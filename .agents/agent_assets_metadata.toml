@@ -154,3 +154,17 @@ mtime_ms = 1795046312002
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:42f84b92-955d-4943-892d-c0e5f14f9aa6/53c75dc1-b256-41be-aa81-063bfa725891/bf93410e-59ad-498f-862a-7e702670613b"
 storage_version_token = "1795046335270951"
 content_type = "text/plain"
+
+[[outputs]]
+id = "X5XfCxJ4x5to4wlPQLXqh"
+uri = "file://generated-artifacts/deployment-logs-2026-11-19/production-logs-2026-11-19.html"
+type = "html"
+title = "November 19 deployed logs"
+description = "Complete 24-hour production log export in chronological order; includes search and a plain-text download, with credential-like values redacted."
+logical_id = "b417a5b4-7637-4306-b07e-3f8858a99ece"
+content_hash = "sha256:682a841e6934e2e50fcc0fcb009a44d67f473822a209fe682609440c74e9679f"
+size = 16118510
+mtime_ms = 1795202616618
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:42f84b92-955d-4943-892d-c0e5f14f9aa6/b417a5b4-7637-4306-b07e-3f8858a99ece/11bef76a-2257-4a27-b58d-661e080806d6"
+storage_version_token = "1795202629431050"
+content_type = "text/html"

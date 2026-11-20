@@ -78,3 +78,6 @@ stock_training_artifacts/
 
 # Local app launcher (scripts/run_local_app.sh): generated role keys
 /.local-app.env
+
+# Generated reports, exports, and other build outputs
+/generated-artifacts/
