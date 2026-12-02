@@ -168,3 +168,17 @@ mtime_ms = 1795202616618
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:42f84b92-955d-4943-892d-c0e5f14f9aa6/b417a5b4-7637-4306-b07e-3f8858a99ece/11bef76a-2257-4a27-b58d-661e080806d6"
 storage_version_token = "1795202629431050"
 content_type = "text/html"
+
+[[outputs]]
+id = "pjQlyscn-EDE7I4LprsVD"
+uri = "file://generated-artifacts/deployment-logs-2026-11-20-to-2026-12-02/deployment-runtime-logs-viewer.html"
+type = "html"
+title = "Deployed runtime logs — last 12 days"
+description = "Searchable, chronological export of all 837,649 log entries from Nov 20–Dec 2; credential-like values redacted. Includes plain-text download."
+logical_id = "7f6c297e-a67f-4ee1-ad85-c7f62c549a5f"
+content_hash = "sha256:658a018308cb625f88884c829f99445c99e04d49efbb94ad5b697ab9cd7bcb65"
+size = 27882796
+mtime_ms = 1796228526971
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:42f84b92-955d-4943-892d-c0e5f14f9aa6/7f6c297e-a67f-4ee1-ad85-c7f62c549a5f/07817385-51a0-411d-8478-ac6454ef447b"
+storage_version_token = "1796228592480769"
+content_type = "text/html"
