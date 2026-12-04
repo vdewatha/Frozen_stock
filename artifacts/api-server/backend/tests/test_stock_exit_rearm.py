@@ -484,6 +484,26 @@ class ExitRearmTests(unittest.TestCase):
             self.rearm(db, gateway)
             self.assertEqual(gateway.calls, 1)
 
+    def test_unsent_sell_reservation_past_its_grace_is_released_when_the_stop_is_restored(self):
+        with Session(self.engine) as db:
+            self.legacy(db)
+            db.add(StockPaperOrder(account_id=1, client_order_id="sp-stuck-sell", symbol="SPY", side="sell",
+                                   quantity=Decimal("10"), order_type="limit", time_in_force="day",
+                                   limit_price=Decimal("101"), reserved_cash=Decimal("0"), status="reserved",
+                                   source="scheduled_paper_signal",
+                                   created_at=self.now - timedelta(minutes=30)))
+            db.commit()
+            gateway = RearmGateway(positions=[_position("10")])
+            result = self.rearm(db, gateway)
+            self.assertEqual(gateway.calls, 1)
+            stuck = db.query(StockPaperOrder).filter_by(client_order_id="sp-stuck-sell").one()
+            self.assertEqual(stuck.status, "cancelled")
+            self.assertEqual(result["results"][0]["released_reservation_ids"], [stuck.id])
+            # Nothing is left reserved against the shares, so only the new
+            # exit group holds them and a later exit sell can replace it.
+            reserved = db.query(StockPaperOrder).filter_by(symbol="SPY", status="reserved").count()
+            self.assertEqual(reserved, 0)
+
     def test_partially_filled_entry_is_cancelled_after_grace_not_overlapped(self):
         """Gap (b): held legs never activate on a partial fill."""
         with Session(self.engine) as db:

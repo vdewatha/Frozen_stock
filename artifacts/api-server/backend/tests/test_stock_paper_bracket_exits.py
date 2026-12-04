@@ -556,6 +556,75 @@ def test_sell_signal_releases_reservation_when_a_leg_already_filled():
     assert result["results"][0]["status"] == "skipped"
 
 
+def _reserved_sell(age_minutes):
+    return SimpleNamespace(
+        id=77, side="sell", leg_role=None, status="reserved", source="scheduled_paper_signal",
+        submission_attempted_at=None, broker_order_id=None, strategy_id=3, parent_order_id=None,
+        created_at=datetime.now(timezone.utc) - timedelta(minutes=age_minutes))
+
+
+def test_deferred_sell_is_sent_once_the_legs_are_confirmed_cancelled():
+    # The cycle after a deferral: the legs are terminal, the sell is still
+    # reserved. It used to be skipped as "already pending" and never sent.
+    position = SimpleNamespace(quantity=Decimal("5"), average_entry_price=Decimal("100"))
+    db = _ModelDb([_LEGACY], {"StockPaperPosition": [position]})
+    reserved = _reserved_sell(1)
+    result, calls = _cycle(db, "SELL", holdings={"legacy_bracket": Decimal("5")}, pending=[reserved])
+    calls.reserve.assert_not_called()
+    calls.release.assert_not_called()
+    calls.dispatch.assert_called_once()
+    assert calls.dispatch.call_args.args[1] == 77
+    assert result["results"][0]["status"] == "submitted"
+    assert result["results"][0]["resumed_reservation_id"] == 77
+
+
+def test_deferred_sell_keeps_waiting_without_reserving_again_while_a_leg_is_live():
+    # Reserving again reused the day's key at a new price and was refused as
+    # "Idempotency key was already used for a different order" every cycle.
+    position = SimpleNamespace(quantity=Decimal("5"), average_entry_price=Decimal("100"))
+    db = _ModelDb([_LEGACY], {"StockPaperPosition": [position]})
+    legs, reserved = [_leg_row()], _reserved_sell(1)
+    result, calls = _cycle(db, "SELL", holdings={"legacy_bracket": Decimal("5")}, pending=legs + [reserved],
+                           exit_orders=legs, price="99",
+                           cancel={"cancelled_order_ids": [], "clear": False, "leg_filled": False})
+    calls.reserve.assert_not_called()
+    calls.dispatch.assert_not_called()
+    assert result["results"][0]["status"] == "deferred"
+    assert result["blocked_count"] == 0
+
+
+def test_stale_unsent_sell_is_released_and_a_fresh_exit_replaces_it():
+    # A reservation left from an earlier session (the exit re-arm has put a
+    # stop back since): its shares counted as committed, so each new exit
+    # was refused as "Sell would create a short position".
+    position = SimpleNamespace(quantity=Decimal("5"), average_entry_price=Decimal("100"))
+    db = _ModelDb([_LEGACY], {"StockPaperPosition": [position]})
+    legs, reserved = [_leg_row()], _reserved_sell(60 * 24 * 3)
+    result, calls = _cycle(db, "SELL", holdings={"legacy_bracket": Decimal("5")}, pending=legs + [reserved],
+                           exit_orders=legs,
+                           cancel={"cancelled_order_ids": [11], "clear": True, "leg_filled": False})
+    calls.release.assert_called_once()
+    assert calls.release.call_args.args[1] == 77
+    calls.reserve.assert_called_once()
+    assert calls.reserve.call_args.kwargs["replacing_exit_order_ids"] == {11}
+    calls.dispatch.assert_called_once()
+    assert calls.dispatch.call_args.args[1] == 42
+    assert result["results"][0]["status"] == "submitted"
+    assert result["results"][0]["released_reservation_id"] == 77
+
+
+def test_a_sell_already_at_the_broker_still_skips_as_pending():
+    position = SimpleNamespace(quantity=Decimal("5"), average_entry_price=Decimal("100"))
+    db = _ModelDb([_LEGACY], {"StockPaperPosition": [position]})
+    working = SimpleNamespace(id=78, side="sell", leg_role=None, status="new", source="scheduled_paper_signal",
+                              submission_attempted_at=datetime.now(timezone.utc), broker_order_id="b-78",
+                              strategy_id=3, parent_order_id=None, created_at=datetime.now(timezone.utc))
+    result, calls = _cycle(db, "SELL", holdings={"legacy_bracket": Decimal("5")}, pending=[working])
+    calls.reserve.assert_not_called()
+    calls.dispatch.assert_not_called()
+    assert result["results"][0]["reason"] == "sell order is already pending"
+
+
 def test_cycle_timing_splits_reservation_and_dispatch_time():
     db = _ModelDb([_LEGACY], {})
     result, _calls = _cycle(db, "BUY", rules={"max_risk_per_trade": "0.01"}, price="333")

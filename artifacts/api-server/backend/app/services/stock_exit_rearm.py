@@ -415,12 +415,31 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
         if block:
             results.append(entry | {"status": "skipped", "reason": block})
             continue
-        reserved_ids = {
-            row.id for row in db.query(StockPaperOrder).filter(
-                StockPaperOrder.account_id == account.id, StockPaperOrder.symbol == symbol,
-                StockPaperOrder.side == "sell", StockPaperOrder.status == "reserved",
-            ).all()
-        }
+        reserved_rows = db.query(StockPaperOrder).filter(
+            StockPaperOrder.account_id == account.id, StockPaperOrder.symbol == symbol,
+            StockPaperOrder.side == "sell", StockPaperOrder.status == "reserved",
+        ).all()
+        reserved_ids = {row.id for row in reserved_rows}
+        # ``_symbol_block`` let these through, so each is a sell reservation
+        # that did not go out in its grace (or cannot while trading is off).
+        # This run covers its shares with broker exits instead, so release the
+        # ones that never reached the broker: left reserved, one kept every
+        # later exit sell out as "would create a short position" (NFLX,
+        # reserved 2026-11-25 and still blocking exits a week later).
+        released = [
+            row for row in reserved_rows
+            if not row.leg_role and row.submission_attempted_at is None and not row.broker_order_id
+        ]
+        for row in released:
+            row.status, row.reserved_cash = "cancelled", Decimal("0")
+            _event(db, account, "order_reservation", "released",
+                   "App-side sell reservation was never sent; exit re-arm covers the shares",
+                   {"client_order_id": row.client_order_id, "exit_rearm": True})
+        if released:
+            entry["released_reservation_ids"] = [row.id for row in released]
+            db.commit()
+            # The commit ended the account lock this run works under.
+            account = active_paper_account(db, for_update=True)
         # Shares the broker already holds for a live exit group or sell.
         committed = _committed_sell_quantity(db, account.id, symbol, exclude_ids=reserved_ids)
         capacity = min(position.quantity - committed, available).quantize(WHOLE_SHARE, rounding=ROUND_DOWN)
