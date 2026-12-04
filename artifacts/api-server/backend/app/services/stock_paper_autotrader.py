@@ -315,6 +315,30 @@ def _pending_orders(db: Session, account_id: int, symbol: str) -> list:
     ).all()
 
 
+# A deferred exit sell waits for the broker to confirm that the exit legs it
+# replaces are cancelled. It is sent as reserved while it is this fresh; an
+# older one is released and reserved again at the current price. The exit
+# re-arm gives a reservation the same time before it restores the stop.
+DEFERRED_SELL_MAX_AGE = timedelta(minutes=10)
+
+
+def _unsent_exit_reservation(row) -> bool:
+    """An autonomous app-side exit sell reserved locally and never sent to the broker."""
+    return (
+        row.side == "sell"
+        and row.status == "reserved"
+        and not getattr(row, "leg_role", None)
+        and getattr(row, "source", None) in {SCHEDULED_SOURCE, EXPLORATION_SOURCE}
+        and getattr(row, "submission_attempted_at", None) is None
+        and not getattr(row, "broker_order_id", None)
+    )
+
+
+def _reservation_age(row, now: datetime) -> timedelta | None:
+    created = getattr(row, "created_at", None)
+    return now - _aware(created) if created is not None else None
+
+
 def _fill_sort_key(item: tuple[int, object]) -> tuple[datetime, int]:
     index, fill = item
     filled_at = getattr(fill, "filled_at", None)
@@ -1321,6 +1345,7 @@ def _run_signal_cycle(db: Session) -> dict:
                 action = signal["signal_action"]
                 reference_price = Decimal(signal["reference_price"])
                 owned = holdings.get(strategy.strategy_type, Decimal("0"))
+                resumed = None  # a deferred exit sell from an earlier cycle, sent as reserved
                 if action == "BUY":
                     if exiting:
                         result.update({"status": "skipped", "reason": "an exit for this symbol is pending; no same-cycle re-entry"})
@@ -1522,7 +1547,24 @@ def _run_signal_cycle(db: Session) -> dict:
                     exit_orders = live_exit_orders(
                         db, account.id, symbol, strategy_ids=strategy_ids if attributed else None,
                     ) if any(_is_exit_leg(row) for row in pending) else []
-                    if pending_sell and not (exit_orders and pending_sell.status == "reserved"):
+                    if pending_sell and _unsent_exit_reservation(pending_sell):
+                        # An earlier cycle reserved this exit and deferred it
+                        # until the broker confirmed the leg cancellation.
+                        # Nothing else sends it: skipping here as "already
+                        # pending" left it reserved for good, and reserving
+                        # again was refused (same key at a new price that day,
+                        # "would create a short position" on later days), so
+                        # the exit never went out (NFLX, 2026-11-25 onwards).
+                        age = _reservation_age(pending_sell, now)
+                        if age is not None and age <= DEFERRED_SELL_MAX_AGE:
+                            resumed = pending_sell
+                        else:
+                            release_unsubmitted_reservation(
+                                db, pending_sell.id,
+                                "Deferred exit sell was never sent; a fresh exit replaces it",
+                            )
+                            result["released_reservation_id"] = pending_sell.id
+                    elif pending_sell:
                         result.update({"status": "skipped", "reason": "sell order is already pending", "order_id": pending_sell.id})
                         results.append(result)
                         continue
@@ -1582,7 +1624,9 @@ def _run_signal_cycle(db: Session) -> dict:
                     f"{'explore' if exploring else 'scheduled'}-paper:{session_key}:{symbol}:"
                     f"{strategy.strategy_type}:{side}"
                 )
-                if side == "sell":
+                if resumed is not None:
+                    pass  # the reservation keeps the key it was made with
+                elif side == "sell":
                     idempotency_key = _sell_key(db, account.id, symbol, idempotency_key, now)
                 else:
                     try:
@@ -1595,17 +1639,21 @@ def _run_signal_cycle(db: Session) -> dict:
                         continue
                 reserve_started = time.perf_counter()
                 try:
-                    order = reserve_stock_paper_order(
-                        db,
-                        symbol=symbol,
-                        side=side,
-                        quantity=quantity,
-                        reference_price=reference_price,
-                        idempotency_key=idempotency_key,
-                        source=EXPLORATION_SOURCE if exploring else SCHEDULED_SOURCE,
-                        signal_id=signal["signal_id"],
-                        **extra,
-                    )
+                    if resumed is not None:
+                        order = resumed
+                        result["resumed_reservation_id"] = resumed.id
+                    else:
+                        order = reserve_stock_paper_order(
+                            db,
+                            symbol=symbol,
+                            side=side,
+                            quantity=quantity,
+                            reference_price=reference_price,
+                            idempotency_key=idempotency_key,
+                            source=EXPLORATION_SOURCE if exploring else SCHEDULED_SOURCE,
+                            signal_id=signal["signal_id"],
+                            **extra,
+                        )
                 finally:
                     order_ms["reserve"] += (time.perf_counter() - reserve_started) * 1000
                 if side == "sell" and exit_orders:
