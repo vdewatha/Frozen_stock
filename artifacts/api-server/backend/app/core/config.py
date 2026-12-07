@@ -544,7 +544,9 @@ class Settings(BaseSettings):
     # "e_process" (always-valid betting e-process on SPY-adjusted paired
     # differences, e-LOND confirmations, 120-trade cap).  Both are computed
     # and recorded in every change_verdict payload; only this one acts.
-    experiment_verdict_method: Literal["fixed_20", "e_process"] = "fixed_20"
+    # "e_process" since 2026-12-07: fixed_20 compared 20 unpaired trades with
+    # the 20 before, checked daily, and confirmed or reverted on noise.
+    experiment_verdict_method: Literal["fixed_20", "e_process"] = "e_process"
     # Multiplicity hurdle on adoption: the adopted candidate's backtest
     # expectancy must clear t >= 3 or a deflated Sharpe > 0.95 counting every
     # candidate ever tried for the strategy; an additional check beside RULE,

@@ -43,15 +43,29 @@ strategy or an order.  Everything is hindsight evaluation.
 """
 from __future__ import annotations
 
+import math
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional
 
 UTC = timezone.utc
-DIAGNOSIS_VERSION = "loss-diagnosis-v2"
+DIAGNOSIS_VERSION = "loss-diagnosis-v3"
 # A benchmark that moved this much over the hold, with the stock within this
 # much of it, explains the trade.
 MOVE_RETURN = 0.01
+
+
+def move_threshold(held_sessions: Optional[int] = None) -> float:
+    """How far the market or sector must move over a hold to count as a move.
+
+    ``MOVE_RETURN`` (1%) is about one session of SPY.  Applied flat to a
+    ten-session hold it called an ordinary fortnight a market move, so
+    ``missed_market_move`` meant little more than "SPY was down".  The bar
+    grows with the square root of the sessions held, as the size of a random
+    walk does; an unknown hold keeps the one-session bar.
+    """
+    sessions = max(int(held_sessions or 1), 1)
+    return MOVE_RETURN * math.sqrt(sessions)
 NOISE_RETURN = 0.005
 CLUSTERED_STOPS = 3
 EXIT_TOLERANCE = 0.005
@@ -124,8 +138,10 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
              macro_events_in_hold: Optional[list[str]] = None, entry_vix: Optional[float] = None,
              entry_breadth: Optional[float] = None, exit_cause: Optional[str] = None,
              post_exit: Optional[dict] = None, hold_mfe: Optional[float] = None,
-             take_profit_pct: Optional[float] = None) -> dict:
+             take_profit_pct: Optional[float] = None, held_sessions: Optional[int] = None) -> dict:
     """One trade's cause and contributing flags.  Pure and deterministic.
+
+    ``held_sessions`` scales the market and sector move bar (``move_threshold``).
 
     ``exit_cause`` is the attribution vocabulary (``catastrophe_stop``,
     ``time_stop``, ...); ``post_exit`` the attribution's exit-to-horizon path
@@ -133,6 +149,7 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
     the entry price; ``take_profit_pct`` the strategy's declared target.
     """
     r = float(gross_return)
+    move = move_threshold(held_sessions)
     excess_market = r - benchmark_return if benchmark_return is not None else None
     sector_differs = sector_symbol not in {None, "SPY"} and sector_return is not None
     excess_sector = r - sector_return if sector_differs else None
@@ -143,7 +160,7 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
         contributing.append("clustered_stops")
     if exit_tested is False:
         contributing.append("exit_untested")
-    if benchmark_return is not None and benchmark_return <= -MOVE_RETURN:
+    if benchmark_return is not None and benchmark_return <= -move:
         contributing.append("market_down")
     if macro_events_in_hold:
         contributing.append("macro_event_in_hold")
@@ -155,7 +172,7 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
                                    take_profit_pct=take_profit_pct))
 
     if not is_loss:
-        cause = "market_tailwind" if (benchmark_return is not None and benchmark_return >= MOVE_RETURN
+        cause = "market_tailwind" if (benchmark_return is not None and benchmark_return >= move
                                       and excess_market is not None and excess_market <= 0) else "edge"
     elif earnings_in_hold:
         cause = "missed_earnings"
@@ -163,9 +180,9 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
         cause = "noise"
     elif benchmark_return is None:
         cause = "unknown_context"
-    elif benchmark_return <= -MOVE_RETURN and excess_market > -MOVE_RETURN:
+    elif benchmark_return <= -move and excess_market > -move:
         cause = "missed_market_move"
-    elif sector_differs and sector_return <= -MOVE_RETURN and excess_sector > -MOVE_RETURN:
+    elif sector_differs and sector_return <= -move and excess_sector > -move:
         cause = "missed_sector_move"
     elif news_used and (news_sentiment or 0) > 0:
         cause = "news_wrong"
@@ -183,6 +200,7 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
         "entry_vix": entry_vix, "entry_breadth": entry_breadth, "exit_cause": exit_cause,
         "post_exit_return": _ret((post_exit or {}).get("return")), "post_exit_mfe": _ret((post_exit or {}).get("mfe")),
         "hold_mfe": _ret(hold_mfe), "take_profit_pct": take_profit_pct, "hindsight_only": True,
+        "held_sessions": held_sessions, "move_threshold": _ret(move),
     }
 
 
@@ -347,7 +365,11 @@ def repeating_failures(rows: Iterable, *, window: int = 20, min_count: int = 3,
                 # experiment it triggers can be traced back to them.
                 "attribution_ids": sorted(item[3] for item in members if item[3] is not None),
                 "lesson": LESSONS[cause], "proposal": PROPOSALS.get(cause),
-                "contributing": {flag: n for flag, n in flags.most_common() if flag in CONTRIBUTING_PROPOSALS},
+                # A flag repeats on the same bar as a cause.  One flagged loss used to
+                # be enough to trigger an experiment template, so the run's budget, not
+                # the diagnosis, decided which experiments ran.
+                "contributing": {flag: n for flag, n in flags.most_common()
+                                 if flag in CONTRIBUTING_PROPOSALS and n >= min_count and n / len(losses) >= min_share},
                 "auto_apply": False, "requires_fresh_holdout_and_forward_trial": True,
             })
     out.sort(key=lambda item: (item["strategy_type"] != "all", -item["count"], item["strategy_type"], item["cause"]))

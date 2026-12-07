@@ -2677,3 +2677,24 @@ class ForwardTrialTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_benchmark_matched_pnl_charges_each_lot_for_the_time_its_capital_was_at_work():
+    from datetime import date as _date, datetime as _datetime, timedelta as _timedelta, timezone as _timezone
+    from decimal import Decimal as _Decimal
+
+    from app.services.stock_forward_trial import benchmark_matched_pnl
+
+    start = _datetime(2026, 12, 1, 15, 0, tzinfo=_timezone.utc)
+    dates = [_date(2026, 12, 1) + _timedelta(days=n) for n in range(10)]   # a 10-day window
+    lots = [{"entry_cost": _Decimal("1000"), "open_at": start, "close_at": start + _timedelta(days=5)},
+            {"entry_cost": _Decimal("2000"), "open_at": start, "close_at": start + _timedelta(days=1)}]
+    # 4% over the window: 1000 x 4% x 5/10 + 2000 x 4% x 1/10 = 20 + 8.
+    assert benchmark_matched_pnl(lots, _Decimal("0.04"), dates) == _Decimal("28.00")
+    # A lot held longer than the window is charged the whole window return, never more.
+    long_lot = [{"entry_cost": _Decimal("1000"), "open_at": start, "close_at": start + _timedelta(days=30)}]
+    assert benchmark_matched_pnl(long_lot, _Decimal("0.04"), dates) == _Decimal("40.00")
+    # Unknown benchmark, no lots or a lot without its times: not computable.
+    assert benchmark_matched_pnl(lots, None, dates) is None
+    assert benchmark_matched_pnl([], _Decimal("0.04"), dates) is None
+    assert benchmark_matched_pnl([{"entry_cost": _Decimal("1"), "close_at": start}], _Decimal("0.04"), dates) is None

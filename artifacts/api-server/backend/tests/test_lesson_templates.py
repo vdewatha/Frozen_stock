@@ -478,6 +478,7 @@ def _six_same_day_candidates(frames, spy, replays, setups, *, simulate, **extra)
 
 def test_run_adopts_the_entry_cap_on_the_risk_rule_and_judges_the_book(db, monkeypatch, universe):  # noqa: F811
     monkeypatch.setattr(settings, "experiment_verdict_min_trades", 4)
+    monkeypatch.setattr(settings, "experiment_verdict_method", "fixed_20")   # this test covers the fixed judge
     _strategy(db, "channel_breakout")
     _strategy(db, "rsi2_pullback")
     _repeat(db, "channel_breakout", "signal_wrong", contributing=["clustered_stops"])

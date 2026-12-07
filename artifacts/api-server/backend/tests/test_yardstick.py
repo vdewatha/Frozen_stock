@@ -350,7 +350,8 @@ def test_monthly_sleeves_skip_fixed_20_and_are_judged_by_the_guardrail(db):  # n
     assert "market_gate_sma" not in row.parameters and row.parameters["sleeve_cadence"] == "monthly"
 
 
-def test_short_horizon_changes_keep_fixed_20(db):  # noqa: F811
+def test_short_horizon_changes_keep_fixed_20(db, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(settings, "experiment_verdict_method", "fixed_20")   # when the fixed judge is the acting one
     row = _strategy(db, "channel_breakout", {"market_gate_sma": 20})
     now = datetime(2027, 6, 1, 22, tzinfo=UTC)
     _sleeve_change(db, row, adopted_at=now - timedelta(days=5))

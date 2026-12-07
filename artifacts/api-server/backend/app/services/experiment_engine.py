@@ -96,9 +96,20 @@ applied the result.  This module lets the bot run that loop itself.
      them (``review_changes``); an exit or scope change could never be
      judged, so it is not tested;
    * a row bound to a **frozen forward experiment**
-     (``forward_experiments.is_registered_row``) is never tested or changed:
-     its rule, exits and gate are pre-registered and judged only at its
-     scheduled review.
+     (``forward_experiments.is_registered_row``) is never changed: its rule,
+     exits and gate are pre-registered and judged only at its scheduled
+     review.
+
+8. **Successor proposals** (``successor_proposals``).  The frozen rows are
+   the only rows that trade, so until 2026-12-07 every lesson from a real
+   losing trade was skipped at the frozen check and nothing was learned
+   from it.  A lesson on a frozen rule row is now replayed like any other
+   (``gate_replay.register_rule_rows`` replays the row's own rule, exits and
+   scope), on every template kind, and judged by the same ``RULE`` and
+   multiplicity hurdle.  The result is recorded as an experiment with
+   ``proposal: true`` and is **never adopted**: the row is not touched.  A
+   proposal whose candidate passes is evidence for the row's scheduled
+   review: the change to pre-register in a successor experiment.
 
    A book template replays the same learning set: the strategies whose
    trades taught the lesson.  Moving a shadow strategy back to trading stays
@@ -144,6 +155,7 @@ SHADOW_STATUS = "shadow"
 LEARNING_STATUSES = (*ACTIVE_STATUSES, SHADOW_STATUS)
 FROZEN_REASON = ("frozen forward experiment: its rule, exits and gate are pre-registered and judged only at its "
                  "scheduled review")
+FROZEN_NOT_REPLAYABLE_REASON = FROZEN_REASON + " (its rule cannot be replayed over daily history, so no proposal either)"
 SHADOW_GATES_ONLY_REASON = ("shadow strategy: it has no trades to judge an exit or scope change, so only entry "
                             "gates are tested")
 SOURCES = ("scheduled_round_trip", "exploration_round_trip")
@@ -514,7 +526,8 @@ def lesson_identity(lesson: Mapping) -> dict:
 def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, now: datetime,
                      history: Iterable[dict], cooldown_days: int, max_experiments: int,
                      frozen: Iterable[str] = (), shadow: Iterable[str] = (),
-                     statuses: Optional[Mapping[str, str]] = None) -> dict:
+                     statuses: Optional[Mapping[str, str]] = None,
+                     frozen_rows: Optional[Mapping[str, Any]] = None) -> dict:
     """Which (strategy, template) experiments the repeating failures call for.
 
     ``history`` is earlier experiment payloads (``experiment_history``).  A
@@ -527,8 +540,14 @@ def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, 
     the shadow strategies, tested on entry gates only; ``statuses`` (every
     strategy's status) only words the reason a strategy outside the learning
     set is skipped.
+
+    ``frozen_rows`` (strategy type -> row) lets a lesson on a frozen row plan
+    a **successor proposal** when the row can be replayed: the experiment
+    runs, is recorded with ``proposal: true`` and is never adopted.  Without
+    it a frozen row is skipped, as before.
     """
     frozen, shadow, statuses = frozenset(frozen), frozenset(shadow), dict(statuses or {})
+    frozen_rows = dict(frozen_rows or {})
     from app.services.gate_replay import replayable
 
     latest: dict[tuple[str, str], dict] = {}
@@ -567,23 +586,36 @@ def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, 
                         wanted[key] = candidate
                     acted = True
                     continue
+                proposal = False
                 if target in frozen:
-                    skipped.append({"strategy_type": target, "template": template.name, "reason": FROZEN_REASON})
-                    continue
-                if target not in strategies:
+                    row = frozen_rows.get(target)
+                    if row is None:
+                        skipped.append({"strategy_type": target, "template": template.name, "reason": FROZEN_REASON})
+                        continue
+                    if not replayable(target):
+                        skipped.append({"strategy_type": target, "template": template.name,
+                                        "reason": FROZEN_NOT_REPLAYABLE_REASON})
+                        continue
+                    if template.dynamic is not None and not template.candidates_for(target, row):
+                        no_candidates = {"strategy_type": target, "template": template.name,
+                                         "reason": f"no {template.name} candidates in the latest signal autopsy"}
+                        skipped.append(no_candidates)
+                        continue
+                    proposal = True
+                elif target not in strategies:
                     status = statuses.get(target)
                     skipped.append({"strategy_type": target, "template": template.name,
                                     "reason": "not an active strategy" + (f" ({status})" if status else "")})
                     continue
-                if not replayable(target):
+                elif not replayable(target):
                     skipped.append({"strategy_type": target, "template": template.name,
                                     "reason": "strategy cannot be replayed over daily history"})
                     continue
-                if target in shadow and template.kind != "gate":
+                elif target in shadow and template.kind != "gate":
                     skipped.append({"strategy_type": target, "template": template.name,
                                     "reason": SHADOW_GATES_ONLY_REASON})
                     continue
-                if template.dynamic is not None and not template.candidates_for(target, strategies[target]):
+                elif template.dynamic is not None and not template.candidates_for(target, strategies[target]):
                     # A dynamic template without candidates (no signal autopsy row, or one with nothing that
                     # separates) cannot plan; the lesson is untemplated unless another template acts on it.
                     no_candidates = {"strategy_type": target, "template": template.name,
@@ -597,6 +629,8 @@ def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, 
                              "lesson": lesson.get("lesson"), **lesson_identity(lesson)}
                 if named is not None:
                     candidate["shadow_candidate"] = lesson.get("candidate")
+                if proposal:
+                    candidate["proposal"] = True
                 if key not in wanted or wanted[key]["lesson_count"] < candidate["lesson_count"]:
                     wanted[key] = candidate
         if not acted and no_candidates is not None:
@@ -1078,6 +1112,7 @@ def learning_set(db: Session) -> dict:
     frozen = frozenset(row.strategy_type for row in learning if is_registered_row(row.parameters))
     strategies = {row.strategy_type: row for row in learning if row.strategy_type not in frozen}
     return {"strategies": strategies, "frozen": frozen,
+            "frozen_rows": {row.strategy_type: row for row in learning if row.strategy_type in frozen},
             "shadow": frozenset(name for name, row in strategies.items() if row.current_status == SHADOW_STATUS),
             "statuses": {row.strategy_type: row.current_status for row in rows}}
 
@@ -1154,6 +1189,11 @@ def apply_admission(db: Session, plan: dict, attributions: Iterable, *, now: dat
         return plan
     kept, skipped, deferred, spent = [], list(plan["skipped"]), list(plan["deferred"]), 0.0
     for item in plan["planned"]:
+        if item.get("proposal"):
+            # A successor proposal is never adopted, so it has no forward
+            # verdict to wait for; the run's experiment budget still bounds it.
+            kept.append(item)
+            continue
         decision = admission.check_engine(item, rates, inputs=inputs, compute_spent_minutes=spent, book=BOOK)
         admission.record(db, decision, known=known, now=now)
         if decision["admitted"]:
@@ -1167,9 +1207,22 @@ def apply_admission(db: Session, plan: dict, attributions: Iterable, *, now: dat
     return {**plan, "planned": kept, "skipped": skipped, "deferred": deferred}
 
 
-def run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loader=None, earnings_loader=None,
-                          vix_loader=None, simulate=None, breadth_loader=None, book_candidates=None) -> dict:
-    """Weekly pass: plan from the repeating failures, replay, decide, adopt (paper only)."""
+def run_experiment_engine(db: Session, **kwargs) -> dict:
+    """Weekly pass: plan from the repeating failures, replay, decide, adopt (paper only).
+
+    The rule rows registered for replay are cleared when the run ends, so no
+    other job in the same worker sees them (``gate_replay.register_rule_rows``).
+    """
+    from app.services import gate_replay
+
+    try:
+        return _run_experiment_engine(db, **kwargs)
+    finally:
+        gate_replay.register_rule_rows({})
+
+
+def _run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loader=None, earnings_loader=None,
+                           vix_loader=None, simulate=None, breadth_loader=None, book_candidates=None) -> dict:
     from app.services.loss_diagnosis import repeating_failures
     from app.services.trade_attribution import current_attributions
 
@@ -1184,10 +1237,18 @@ def run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loader
     lessons = [*lessons, *gate_lessons, *shadow]
     learning = learning_set(db)
     strategies = learning["strategies"]
+    frozen_rows = learning["frozen_rows"]
+    from app.services import gate_replay as _gate_replay
+
+    # Rule rows carry their own rule: hand them to the replay before planning.
+    _gate_replay.register_rule_rows({
+        name: getattr(row, "parameters", None) for name, row in {**strategies, **frozen_rows}.items()
+        if name not in _gate_replay.STRATEGIES})
     plan = plan_experiments(lessons, strategies, now=now, history=experiment_history(db),
                             cooldown_days=settings.experiment_engine_cooldown_days,
                             max_experiments=settings.experiment_engine_max_experiments,
-                            frozen=learning["frozen"], shadow=learning["shadow"], statuses=learning["statuses"])
+                            frozen=learning["frozen"], shadow=learning["shadow"], statuses=learning["statuses"],
+                            frozen_rows=frozen_rows)
     plan = apply_admission(db, plan, attributions, now=now)
     experiments, adopted, errors = [], [], []
     history = None
@@ -1266,7 +1327,8 @@ def run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loader
         for item in plan["planned"]:
             template = TEMPLATE_BY_NAME[item["template"]]
             book = template.kind == "book"
-            strategy = None if book else strategies[item["strategy_type"]]
+            proposal = bool(item.get("proposal"))
+            strategy = None if book else (frozen_rows if proposal else strategies)[item["strategy_type"]]
             started = time.monotonic()
             try:
                 if not frames or spy is None:
@@ -1304,9 +1366,11 @@ def run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loader
                                "lesson_scope": item["lesson_scope"], "ran_at": _iso(now),
                                "symbols": len(frames), "missing_symbols": missing, "universe": universe_summary,
                                "breadth_history": breadth is not None,
-                               "applied": bool(experiment["adopted"]) and settings.experiment_engine_adoption_enabled})
+                               "proposal": proposal,
+                               "applied": bool(experiment["adopted"]) and settings.experiment_engine_adoption_enabled
+                               and not proposal})
             change = None
-            if experiment["adopted"] and settings.experiment_engine_adoption_enabled:
+            if experiment["adopted"] and settings.experiment_engine_adoption_enabled and not proposal:
                 recent = [row for row in attributions if book or row.strategy_type == strategy.strategy_type]
                 change = adopt_change(db, strategy, experiment, now=now, recent_rows=recent)
                 experiment["change_id"] = change["change_id"]
@@ -1314,9 +1378,12 @@ def run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loader
             write_audit_log(
                 db, event_type=EVENT, entity_type="risk_rule" if book else "strategy",
                 entity_id=None if book else strategy.id, action=ACTION_EXPERIMENT,
-                status="adopted" if change else ("eligible" if experiment["adopted"] else "rejected"),
-                message=(f"{item['strategy_type']} / {template.name} ({item['trigger']} x{item['lesson_count']}): "
-                         + (f"adopt {experiment['adopted']}: {experiment['adopted_description']}" if experiment["adopted"]
+                status="adopted" if change else (
+                    ("proposed" if proposal else "eligible") if experiment["adopted"] else "rejected"),
+                message=(("successor proposal, frozen row unchanged: " if proposal else "")
+                         + f"{item['strategy_type']} / {template.name} ({item['trigger']} x{item['lesson_count']}): "
+                         + ((f"propose {experiment['adopted']}" if proposal else f"adopt {experiment['adopted']}")
+                            + f": {experiment['adopted_description']}" if experiment["adopted"]
                             else (f"{experiment['decision']['blocked_by_hurdle']} passed the rule but not the "
                                   "multiplicity hurdle" if experiment["decision"].get("blocked_by_hurdle")
                                   else ("vetoed by the short-hold veto: "
@@ -1335,7 +1402,7 @@ def run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loader
                "shadow_lessons": [{k: lesson.get(k) for k in ("strategy_type", "template", "candidate", "live", "count",
                                                                 "trades", "delta_expectancy_bps")} for lesson in shadow],
                "experiments": [{k: e.get(k) for k in ("strategy_type", "template", "trigger", "adopted",
-                                                       "adopted_description", "change_id", "applied")}
+                                                       "adopted_description", "change_id", "applied", "proposal")}
                                for e in experiments],
                "adopted": [c["change_id"] for c in adopted], "errors": errors, "deferred": plan["deferred"],
                "skipped": plan["skipped"], "untemplated": plan["untemplated"],
@@ -1385,11 +1452,13 @@ def judge(before: Mapping, after: Mapping, *, max_trades: int) -> str:
     share_b, share_a = before.get("cause_share"), after.get("cause_share")
     if exp_b is None or exp_a is None:
         return "inconclusive"
-    cause_rarer = share_b is not None and (share_a is None or share_a <= share_b / 2)
     cause_no_rarer = share_b is None or (share_a is not None and share_a >= share_b)
     if exp_a < exp_b - REVERT_EXPECTANCY_BPS and cause_no_rarer:
         return "not_helping"
-    if exp_a >= exp_b or cause_rarer:
+    # A rarer cause alone no longer confirms a change: a gate that blocks
+    # market-down days makes ``missed_market_move`` rarer by construction,
+    # whatever it does to profit.
+    if exp_a >= exp_b:
         return "working"
     return "inconclusive" if after.get("trades", 0) >= max_trades else "watching"
 
@@ -1863,6 +1932,28 @@ def _ledger_yardstick(db: Session) -> dict:
             "monthly_sleeves": sleeve_guardrail.RULE, "trial_families": families}
 
 
+def successor_proposals(db: Session, *, limit: int = 200) -> list[dict]:
+    """The latest proposal per (frozen row, template) whose candidate passed the rule and the hurdle.
+
+    Evidence for the row's scheduled review, never a change: each names the
+    lesson and losing trades it came from and the setup a successor
+    experiment would pre-register.
+    """
+    latest: dict[tuple, dict] = {}
+    for item in experiment_history(db, limit=limit):   # newest first
+        if not item.get("proposal"):
+            continue
+        latest.setdefault((item.get("strategy_type"), item.get("template")), item)
+    return [{"strategy_type": item.get("strategy_type"), "template": item.get("template"),
+             "trigger": item.get("trigger"), "lesson": item.get("lesson"), "lesson_id": item.get("lesson_id"),
+             "lesson_count": item.get("lesson_count"), "lesson_attribution_ids": item.get("lesson_attribution_ids"),
+             "proposed": item.get("adopted"), "proposed_description": item.get("adopted_description"),
+             "proposed_setup": item.get("adopted_setup"), "baseline_setup": item.get("baseline_setup"),
+             "multiplicity_hurdle": item.get("multiplicity_hurdle"), "ran_at": item.get("ran_at"),
+             "applied": False, "next_step": "pre-register as a successor experiment at the row's scheduled review"}
+            for item in latest.values() if item.get("adopted")]
+
+
 def experiment_ledger(db: Session, *, limit: int = 30) -> dict:
     runs = _history_rows(db, ACTION_RUN, 1)
     return {"rule": RULE, "yardstick": _ledger_yardstick(db), "verdict_methods": verdict_methods_view(db), "templates": [{"name": t.name, "kind": t.kind, "triggers": sorted(t.triggers), "key": t.key,
@@ -1871,6 +1962,7 @@ def experiment_ledger(db: Session, *, limit: int = 30) -> dict:
                                                                   if t.reversion_candidates else None)}
                                         for t in TEMPLATES],
             "changes": adopted_changes(db), "experiments": experiment_history(db, limit=limit),
+            "successor_proposals": successor_proposals(db),
             "latest_run": (runs[0].payload if runs else None), "paper_only": True}
 
 
