@@ -87,7 +87,12 @@ BROKER_EXIT_ORDER_CLASSES = frozenset({"bracket", "oto", "oco"})
 EXIT_LEG_ROLES = frozenset({"take_profit", "stop_loss"})
 EXIT_ENTRY_TIME_IN_FORCE = "gtc"
 STALE_ENTRY_STATUSES = frozenset({"new", "accepted", "pending_new", "partially_filled"})
-MAX_BROKER_SNAPSHOT_AGE = timedelta(minutes=5)
+# Reconciliation runs every five minutes and stamps the snapshot when it
+# starts.  At five minutes the limit equalled the interval, so every order
+# path was refused as "snapshot is stale" from the moment a pass was due
+# until it finished (40-85 s on the hosted database).  Eight minutes covers
+# one interval plus a slow pass; two missed passes still refuse.
+MAX_BROKER_SNAPSHOT_AGE = timedelta(minutes=8)
 TRADIER_PAPER_EVIDENCE = {
     "complete": False,
     "status": "incomplete",
@@ -2248,13 +2253,33 @@ def _never_reached_broker(order: StockPaperOrder, observed: datetime) -> bool:
         return False  # only Alpaca's lookup distinguishes "not found" from failure
     attempted = order.submission_attempted_at or order.created_at
     return bool(
-        order.uncertain_submission
-        and not order.broker_order_id
-        and order.submitted_at is None
-        and order.status == "unknown"
+        _unanswered_submission(order)
         and attempted is not None
         and _utc(observed) - _utc(attempted) >= UNSUBMITTED_ORDER_GRACE
     )
+
+
+def _unanswered_submission(order: StockPaperOrder) -> bool:
+    """A dispatch whose POST got no answer the ledger recorded.
+
+    ``unknown`` with ``uncertain_submission`` is the POST that raised in this
+    process.  ``submitting`` is the POST that never returned at all: the
+    status is committed just before the POST, so a worker killed in between
+    (the memory guard, a publish) left the row there, nothing ever moved it,
+    and the account halted on every reconciliation until an operator
+    cancelled it.
+    """
+    if order.broker_order_id or order.submitted_at is not None:
+        return False
+    return bool((order.status == "unknown" and order.uncertain_submission) or order.status == "submitting")
+
+
+def _submission_in_flight(order: StockPaperOrder, observed: datetime) -> bool:
+    """A ``submitting`` row still inside the grace: its POST may simply not have landed yet."""
+    if active_paper_broker_name() != LEGACY_BROKER or order.status != "submitting" or not _unanswered_submission(order):
+        return False
+    attempted = order.submission_attempted_at or order.created_at
+    return attempted is not None and _utc(observed) - _utc(attempted) < UNSUBMITTED_ORDER_GRACE
 
 
 # Alpaca can move cash and positions for a fill before it posts the FILL to
@@ -2566,6 +2591,10 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     _event(db, account, "order_resolution", "rejected",
                            "Uncertain submission never reached the broker",
                            {"client_order_id": order.client_order_id, "order_id": order.id})
+                    continue
+                if _submission_in_flight(order, observed):
+                    # Not at the broker yet and not old enough to call lost:
+                    # the next pass adopts it by client id or releases it.
                     continue
                 unresolved_nonterminal.append(order.client_order_id)
         values = _account_values(raw_account, observed)

@@ -747,9 +747,23 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
     rows = tranche_rows(db)
     existing = next((row for row in reversed(rows) if (row.payload or {}).get("cycle") == cycle
                      and int((row.payload or {}).get("tranche", 0)) == tranche), None)
-    if existing is not None and (existing.payload or {}).get("executed_on") != today.isoformat():
-        return base | {"status": "skipped",
+    # A tranche planned on an earlier session of its week is not planned again,
+    # but the orders it still misses are sent: a day held back by a
+    # reconciliation or a stale price used to leave the book off target until
+    # the next month, and the month-end weight check then paused the engine.
+    catch_up = existing is not None and (existing.payload or {}).get("executed_on") != today.isoformat()
+    if catch_up:
+        done = base | {"status": "skipped",
                        "reason": f"tranche {tranche} already rebalanced on {existing.payload.get('executed_on')}"}
+        planned_prices = {sym: _d(price) for sym, price in (existing.payload.get("prices") or {}).items()}
+        wanted = book_target(tranche_states(rows))
+        have = {row.symbol: _d(row.quantity) for row in db.query(StockPaperPosition).filter(
+            StockPaperPosition.account_id == account.id, StockPaperPosition.symbol.in_(list(planned_prices))).all()}
+        floor = _d(settings.target_weight_min_order_notional)
+        if not any(abs(wanted.get(sym, ZERO) - have.get(sym, ZERO)) * price >= floor
+                   for sym, price in planned_prices.items()):
+            return done      # on target: nothing to price, nothing to report
+        base |= {"catch_up_of": existing.payload.get("executed_on")}
     active, shadow = sleeve_allocations(db)
     symbols = sorted({sym for sleeve in active for sym in sleeve["weights"]}
                      | set(book_target(tranche_states(rows))))
@@ -835,7 +849,8 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
             if quantity <= 0 or quantity * limit < _d(settings.target_weight_min_order_notional):
                 results.append(result | {"status": "waiting", "reason": "free cash does not cover the buy yet"})
                 continue
-        key = f"tw:{cycle}:t{tranche}:{symbol}:{side}:{attempts}"
+        # Attempts are counted per day, so a catch-up day names itself in the key.
+        key = f"tw:{cycle}:t{tranche}:{symbol}:{side}:" + (f"d{today.day}:" if catch_up else "") + str(attempts)
         try:
             outcome = run(symbol=symbol, side=side, quantity=quantity, limit=limit, key=key,
                           strategy_id=_owner(states, symbol, arm.id))
@@ -859,6 +874,8 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
                         payload={"cycle": cycle, "tranche": tranche, "orders": results, "turnover": usage,
                                  "hard_cap": hard_cap, "paper_only": True})
     db.commit()
+    if catch_up and not results:
+        return done
     return base | {"status": "complete", "orders": results, "turnover": usage,
                    "target": {sym: _s(qty) for sym, qty in target.items()}}
 
@@ -1087,32 +1104,23 @@ def record_tranche_checks(db: Session, account: Any, through: date) -> dict:
     out = []
     for row in rows:
         payload = row.payload or {}
-        day = date.fromisoformat(payload["executed_on"])
-        if row.id in checked or day > through:
+        planned_on = date.fromisoformat(payload["executed_on"])
+        if row.id in checked or planned_on > through:
             continue
-        _start, end = _session_window(day)
-        target = book_target(tranche_states(rows, through=day))
-        equity = _d(account.equity)
-        gaps, missing = {}, []
-        for symbol in sorted(set(target) | {s for s in symbols if fills.get(s)}):
-            # The day's consolidated close once imported; until then the newest
-            # execution-feed bar (the check runs after that session's close).
-            price = daily_close(db, symbol, day) or latest_price(db, symbol) \
-                or _d((payload.get("prices") or {}).get(symbol)) or None
-            if price is None:
-                missing.append(symbol)
+        result = _tranche_check(db, account, rows, row, planned_on, fills, symbols, tolerance)
+        # run_rebalance keeps sending what a tranche misses for the rest of its
+        # week, so a miss on the planning day is judged at the week's end (or
+        # the month's, where the verdict needs it), not on the first evening.
+        deadline = _tranche_check_deadline(payload, planned_on)
+        if not result["passed"] and planned_on < deadline:
+            if through < deadline:
                 continue
-            actual = shares_before(fills.get(symbol, []), end)
-            gap = (actual - target.get(symbol, ZERO)) * price / equity if equity > 0 else ZERO
-            gaps[symbol] = {"target_shares": _s(target.get(symbol, ZERO)), "actual_shares": _s(actual),
-                            "target_weight": _f(target.get(symbol, ZERO) * price / equity, 6) if equity > 0 else None,
-                            "actual_weight": _f(actual * price / equity, 6) if equity > 0 else None,
-                            "gap": _f(gap, 6)}
-        worst = max((abs(_d(item["gap"])) for item in gaps.values()), default=ZERO)
-        passed = not missing and worst <= tolerance
-        result = {"rebalance_audit_id": row.id, "cycle": payload["cycle"], "tranche": payload["tranche"],
-                  "session": day.isoformat(), "tolerance": _f(tolerance), "worst_gap": _f(worst, 6),
-                  "holdings": gaps, "missing_prices": missing, "passed": passed, "paper_only": True}
+            day = deadline
+            while session_bounds(day) is None and day > planned_on:
+                day -= timedelta(days=1)
+            if day > planned_on:
+                result = _tranche_check(db, account, rows, row, day, fills, symbols, tolerance)
+        passed, worst = result["passed"], _d(result["worst_gap"])
         write_audit_log(db, event_type=EVENT, entity_type="target_weight_tranche", entity_id=int(payload["tranche"]),
                         action=CHECK_ACTION, status="passed" if passed else "failed",
                         message=(f"Tranche {payload['tranche']} of {payload['cycle']}: worst holding gap "
@@ -1121,6 +1129,44 @@ def record_tranche_checks(db: Session, account: Any, through: date) -> dict:
         out.append(result)
     db.flush()
     return {"checked": len(out), "failed": [item["tranche"] for item in out if not item["passed"]]}
+
+
+def _tranche_check_deadline(payload: Mapping, planned_on: date) -> date:
+    """Last day a tranche's missing orders can still be sent: the end of its week or of its month."""
+    try:
+        scheduled = date.fromisoformat(str(payload.get("scheduled_date")))
+    except ValueError:
+        return planned_on
+    return max(planned_on, min(scheduled + timedelta(days=6),
+                               last_session_of_month(planned_on.year, planned_on.month)))
+
+
+def _tranche_check(db: Session, account: Any, rows: list[AuditLog], row: AuditLog, day: date,
+                   fills: Mapping[str, list], symbols: list[str], tolerance: Decimal) -> dict:
+    payload = row.payload or {}
+    _start, end = _session_window(day)
+    target = book_target(tranche_states(rows, through=day))
+    equity = _d(account.equity)
+    gaps, missing = {}, []
+    for symbol in sorted(set(target) | {s for s in symbols if fills.get(s)}):
+        # The day's consolidated close once imported; until then the newest
+        # execution-feed bar (the check runs after that session's close).
+        price = daily_close(db, symbol, day) or latest_price(db, symbol) \
+            or _d((payload.get("prices") or {}).get(symbol)) or None
+        if price is None:
+            missing.append(symbol)
+            continue
+        actual = shares_before(fills.get(symbol, []), end)
+        gap = (actual - target.get(symbol, ZERO)) * price / equity if equity > 0 else ZERO
+        gaps[symbol] = {"target_shares": _s(target.get(symbol, ZERO)), "actual_shares": _s(actual),
+                        "target_weight": _f(target.get(symbol, ZERO) * price / equity, 6) if equity > 0 else None,
+                        "actual_weight": _f(actual * price / equity, 6) if equity > 0 else None,
+                        "gap": _f(gap, 6)}
+    worst = max((abs(_d(item["gap"])) for item in gaps.values()), default=ZERO)
+    passed = not missing and worst <= tolerance
+    return {"rebalance_audit_id": row.id, "cycle": payload["cycle"], "tranche": payload["tranche"],
+            "session": day.isoformat(), "tolerance": _f(tolerance), "worst_gap": _f(worst, 6),
+            "holdings": gaps, "missing_prices": missing, "passed": passed, "paper_only": True}
 
 
 def benchmark_fills(db: Session, account: Any, through: date, now: datetime, *, client: Any = None) -> dict:

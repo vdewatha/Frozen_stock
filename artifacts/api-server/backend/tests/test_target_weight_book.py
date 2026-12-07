@@ -207,11 +207,59 @@ def test_rebalance_plans_only_the_due_tranche_once_and_records_its_state(db):
     assert len(recorder.calls) == 2 * first_calls
     assert {call["key"].rsplit(":", 1)[0] for call in recorder.calls[:first_calls]} == \
         {call["key"].rsplit(":", 1)[0] for call in recorder.calls[first_calls:]}
-    # Next day of the same week: tranche 2 is done for this month.
-    later = twb.run_rebalance(db, now=REBALANCE_NOW + timedelta(days=1), executor=recorder, gateway=Gateway())
-    assert later["status"] == "skipped" and "already rebalanced" in later["reason"]
+    # Next day of the same week: no new plan, but the orders the tranche still
+    # misses go out again, under keys of their own day.
+    day_two = REBALANCE_NOW + timedelta(days=1)
+    _bar(db, "VOO", "500", at=day_two)
+    _bar(db, "SGOV", "100", at=day_two)
+    sent = len(recorder.calls)
+    later = twb.run_rebalance(db, now=day_two, executor=recorder, gateway=Gateway())
+    assert later["status"] == "complete" and later["catch_up_of"] == "2026-11-10" and "planned" not in later
+    assert len(twb.tranche_rows(db)) == 1 and len(recorder.calls) == sent + first_calls
+    assert all(":d11:" in call["key"] for call in recorder.calls[sent:])
     assert all(call["strategy_id"] == arm.id for call in recorder.calls)
     assert all(call["key"].startswith("tw:2026-11:t2:") for call in recorder.calls)
+    # Once the book holds its target the tranche is done for the month; with
+    # nothing to send, a missing quote is not reported as a block.
+    for symbol, quantity in twb.book_target(twb.tranche_states(twb.tranche_rows(db))).items():
+        db.add(StockPaperPosition(account_id=account.id, symbol=symbol, quantity=quantity, market_value=D("0"),
+                                  current_price=D("1"), observed_at=day_two, raw_payload={}))
+    db.commit()
+    done = twb.run_rebalance(db, now=REBALANCE_NOW + timedelta(days=2), executor=recorder, gateway=Gateway())
+    assert done["status"] == "skipped" and "already rebalanced" in done["reason"]
+    assert len(recorder.calls) == sent + first_calls
+
+
+def test_a_tranche_filled_later_in_its_week_is_checked_at_the_week_end(db):
+    account = _account(db)
+    arm = _arm(db)
+    write_audit_log(db, event_type=twb.EVENT, entity_type="target_weight_tranche", entity_id=2,
+                    action=twb.REBALANCE_ACTION, status="planned", message="test plan",
+                    payload={"cycle": "2026-11", "tranche": 2, "executed_on": "2026-11-10",
+                             "scheduled_date": "2026-11-10", "sleeves": {str(arm.id): {"VOO": "40"}},
+                             "prices": {"VOO": "500"}, "funding": True, "tranche_capital": "20000"})
+    db.commit()
+    # Nothing filled on the planning day (20% of equity short): the verdict waits for the week.
+    assert twb.record_tranche_checks(db, account, date(2026, 11, 10)) == {"checked": 0, "failed": []}
+    _fill(db, account, "VOO", "buy", "40", "500", datetime(2026, 11, 12, 15, 30, tzinfo=UTC), strategy_id=arm.id)
+    assert twb.record_tranche_checks(db, account, date(2026, 11, 11)) == {"checked": 0, "failed": []}
+    assert twb.record_tranche_checks(db, account, date(2026, 11, 16)) == {"checked": 1, "failed": []}
+    check = db.query(AuditLog).filter_by(event_type=twb.EVENT, action=twb.CHECK_ACTION).one()
+    assert check.status == "passed" and check.payload["session"] == "2026-11-16"
+    assert twb.record_tranche_checks(db, account, date(2026, 11, 17)) == {"checked": 0, "failed": []}
+
+
+def test_a_tranche_never_filled_fails_its_check_once_the_week_is_over(db):
+    account = _account(db)
+    arm = _arm(db)
+    write_audit_log(db, event_type=twb.EVENT, entity_type="target_weight_tranche", entity_id=2,
+                    action=twb.REBALANCE_ACTION, status="planned", message="test plan",
+                    payload={"cycle": "2026-11", "tranche": 2, "executed_on": "2026-11-10",
+                             "scheduled_date": "2026-11-10", "sleeves": {str(arm.id): {"VOO": "40"}},
+                             "prices": {"VOO": "500"}, "funding": True, "tranche_capital": "20000"})
+    db.commit()
+    assert twb.record_tranche_checks(db, account, date(2026, 11, 13)) == {"checked": 0, "failed": []}
+    assert twb.record_tranche_checks(db, account, date(2026, 11, 16)) == {"checked": 1, "failed": [2]}
 
 
 # ------------------------------------------------------ passive-arm sizing
@@ -668,3 +716,19 @@ def test_slot_reserve_default_leaves_probe_headroom_only():
     assert default == 0.02
     # One probe at its notional cap fits in reserve plus buffer on a $100k paper account.
     assert (default + Settings.model_fields["target_weight_cash_buffer"].default) * 100_000 >= live.cost_probe_max_notional
+
+
+def test_an_automatic_pause_of_every_strategy_leaves_the_sleeve_to_the_kill_switch(db):
+    from app.services.risk_actions import _pause_strategies_without_commit
+
+    arm = _arm(db)
+    other = Strategy(name="RSI", strategy_type="rsi_mean_reversion", is_active=True,
+                     current_status="paper_trading_candidate", parameters={})
+    db.add(other)
+    db.commit()
+    affected = _pause_strategies_without_commit(db, "drawdown limit", {})
+    db.commit()
+    assert affected == [other.id] and other.current_status == "paused"
+    assert arm.current_status == twb.SLEEVE_ACTIVE
+    audit = db.query(AuditLog).filter_by(action="pause_all_strategies").one()
+    assert audit.payload["sleeves_left_to_the_kill_switch"] == [arm.id]

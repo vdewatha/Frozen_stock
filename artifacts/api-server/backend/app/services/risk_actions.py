@@ -43,12 +43,23 @@ def _set_kill_switch_without_commit(db: Session, enabled: bool, reason: str, pay
     return {"id": rule.id, "name": rule.name, "value": rule.value, "is_active": rule.is_active}
 
 
+SLEEVE_STATUS_PREFIX = "target_weight_"   # target_weight_book.SLEEVE_ACTIVE and its shadow status
+
+
 def _pause_strategies_without_commit(db: Session, reason: str, payload: dict) -> list[int]:
     strategies = db.query(Strategy).order_by(Strategy.name).all()
     affected_ids: list[int] = []
     old_statuses: dict[int, str] = {}
+    kept_sleeves: list[int] = []
     for strategy in strategies:
         old_statuses[strategy.id] = strategy.current_status
+        if str(strategy.current_status or "").startswith(SLEEVE_STATUS_PREFIX):
+            # The slow book's sleeves keep their status.  The kill switch set
+            # with this action already stops their orders; a status of
+            # "paused" outlived it, because only a manual engine resume
+            # restores a sleeve, and the book then sat idle with no alert.
+            kept_sleeves.append(strategy.id)
+            continue
         if strategy.current_status != "paused":
             strategy.current_status = "paused"
             strategy.updated_at = datetime.utcnow()
@@ -62,7 +73,8 @@ def _pause_strategies_without_commit(db: Session, reason: str, payload: dict) ->
         action="pause_all_strategies",
         status="complete",
         message=reason,
-        payload=payload | {"affected_strategy_ids": affected_ids, "old_statuses": old_statuses},
+        payload=payload | {"affected_strategy_ids": affected_ids, "old_statuses": old_statuses,
+                           "sleeves_left_to_the_kill_switch": kept_sleeves},
     )
     return affected_ids
 
