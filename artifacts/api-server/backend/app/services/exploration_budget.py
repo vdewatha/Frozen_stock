@@ -601,6 +601,7 @@ class ExplorationPlan:
         return {"session": self.session, "budget": str(self.budget), "spent_before": str(self.spent_before),
                 "planned": str(planned), "remaining": str(max(self.budget - self.spent_before - planned, Decimal("0"))),
                 "ranked": len(self.decisions), "taken": len(self.taken), "skipped": len(self.skipped),
+                "gate_refused": sum(1 for row in self.decisions.values() if row.get("gate_refused")),
                 "degraded": self.degraded, "paper_only": True}
 
     def picture(self) -> list:
@@ -663,8 +664,14 @@ def rank_entries(entries: list[dict], items: Iterable[Mapping], *, in_flight: Op
 
 def plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies: Iterable,
                      news_admitted: Optional[Mapping] = None, *, now: datetime,
-                     lane_admitted: Optional[Mapping] = None) -> ExplorationPlan:
+                     lane_admitted: Optional[Mapping] = None,
+                     refused: Optional[Mapping] = None) -> ExplorationPlan:
     """Rank this cycle's learning BUYs against the evidence map and allot the session's budget.
+
+    ``refused`` maps the ``(symbol, strategy_type)`` of each BUY an entry
+    gate already refuses this cycle to the gate's reason.  Those BUYs are
+    recorded as skipped and take no share of the budget: allotted a lot,
+    they would spend it on an order that is never placed.
 
     Every read degrades explicitly: without the map each strategy needs its
     full minimum, without the ledger nothing was spent yet.  The plan never
@@ -673,7 +680,7 @@ def plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies:
     """
     try:
         return _plan_exploration(db, account, signal_outcomes, strategies, news_admitted, now=now,
-                                 lane_admitted=lane_admitted)
+                                 lane_admitted=lane_admitted, refused=refused)
     except Exception as exc:
         logger.warning("exploration budget: plan unavailable, learning BUYs taken unranked: %s", exc.__class__.__name__)
         return ExplorationPlan(session=_utc(now).astimezone(ET).date().isoformat(), budget=Decimal("0"),
@@ -683,7 +690,8 @@ def plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies:
 
 def _plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies: Iterable,
                       news_admitted: Optional[Mapping], *, now: datetime,
-                      lane_admitted: Optional[Mapping] = None) -> ExplorationPlan:
+                      lane_admitted: Optional[Mapping] = None,
+                      refused: Optional[Mapping] = None) -> ExplorationPlan:
     now = _utc(now)
     strategies = list(strategies)
     try:
@@ -692,9 +700,20 @@ def _plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies
         session = now.astimezone(ET).date().isoformat()
     equity = max(Decimal(str(getattr(account, "equity", 0) or 0)), Decimal("0"))
     budget = equity * Decimal(str(settings.exploration_budget_fraction))
-    entries = pending_entries(signal_outcomes, strategies, news_admitted, lane_admitted)
+    refused = dict(refused or {})
+    every_entry = pending_entries(signal_outcomes, strategies, news_admitted, lane_admitted)
+    entries = [entry for entry in every_entry if (entry["symbol"], entry["strategy_type"]) not in refused]
+    gate_refused = {
+        (entry["symbol"], entry["strategy_type"]): {
+            "status": "skipped", "symbol": entry["symbol"], "strategy_type": entry["strategy_type"], "rank": None,
+            "priority": None, "trades_needed": None, "items": [], "multiplier": 1.0, "estimated_notional": None,
+            "gate_refused": True, "news": entry["news"], "exploring": entry["exploring"],
+            "lane": entry.get("lane", False),
+            "reason": f"refused by an entry gate before the budget was allotted: "
+                      f"{refused[(entry['symbol'], entry['strategy_type'])]}",
+        } for entry in every_entry if (entry["symbol"], entry["strategy_type"]) in refused}
     if not entries:
-        return ExplorationPlan(session=session, budget=budget, spent_before=Decimal("0"), decisions={})
+        return ExplorationPlan(session=session, budget=budget, spent_before=Decimal("0"), decisions=gate_refused)
     degraded = []
     lane_types = sorted({entry["strategy_type"] for entry in entries if entry.get("lane")})
     evidence = _guarded(db, lambda: evidence_map(db, now=now, strategies=strategies, news_admitted=news_admitted,
@@ -716,6 +735,7 @@ def _plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies
         in_flight = {}
     items = [dict(item) for item in evidence.get("items") or []]
     decisions = rank_entries(entries, items, in_flight=in_flight, equity=equity, budget=budget, spent=spent)
+    decisions.update(gate_refused)
     return ExplorationPlan(session=session, budget=budget, spent_before=spent, decisions=decisions, evidence=evidence,
                            degraded="; ".join(degraded) or None)
 

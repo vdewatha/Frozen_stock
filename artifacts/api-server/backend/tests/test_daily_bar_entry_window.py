@@ -197,3 +197,36 @@ def test_withheld_buy_does_not_poison_the_signal_cache():
     _run_batch(OPEN + timedelta(minutes=60))
     outcomes, _features = _run_batch(OPEN + timedelta(minutes=10))
     assert outcomes[("SPY", "rsi2_pullback")]["signal_action"] == "BUY"
+
+
+# ---------------------------------------------------------- stale signal bar
+
+def _bars(last_day):
+    import pandas as pd
+
+    return pd.DataFrame({"date": pd.to_datetime([last_day], utc=True), "close": [100.0]})
+
+
+def test_a_buy_on_the_previous_sessions_bar_is_allowed():
+    # Thursday 2026-10-29: the previous session is Wednesday 2026-10-28.
+    gated = gate_daily_bar_entry(_buy(), OPEN + timedelta(minutes=20), _bars("2026-10-28"))
+    assert gated.action == "BUY" and "stale_signal_bar" not in gated.features["entry_timing"]
+
+
+def test_a_buy_on_an_older_bar_is_withheld_with_the_reason():
+    gated = gate_daily_bar_entry(_buy(), OPEN + timedelta(minutes=20), _bars("2026-10-26"))
+    timing = gated.features["entry_timing"]
+    assert gated.action == "HOLD" and timing["withheld_action"] == "BUY"
+    assert "2026-10-26" in timing["stale_signal_bar"] and "2026-10-28" in timing["stale_signal_bar"]
+    assert "newest daily bar is 2026-10-26" in gated.reason
+
+
+def test_the_previous_session_skips_weekends_and_an_unknown_bar_is_not_refused():
+    from app.services.strategy_execution_policy import previous_session, stale_signal_bar
+    from datetime import date
+
+    monday = datetime(2026, 11, 2, 14, 0, tzinfo=UTC)
+    assert previous_session(monday.date()) == date(2026, 10, 30)
+    assert stale_signal_bar("2026-10-30", monday) is None
+    assert stale_signal_bar("2026-10-29", monday) is not None
+    assert stale_signal_bar(None, monday) is None

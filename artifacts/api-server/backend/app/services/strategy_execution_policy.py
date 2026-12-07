@@ -102,6 +102,36 @@ def _last_bar_date(prices: Any) -> str | None:
     return None if pd.isna(value) else value.date().isoformat()
 
 
+def previous_session(day: date) -> date:
+    """The last NYSE session before ``day``."""
+    probe = day - timedelta(days=1)
+    for _ in range(14):
+        if is_nyse_session(probe):
+            return probe
+        probe -= timedelta(days=1)
+    return probe
+
+
+def stale_signal_bar(signal_bar: str | None, now: datetime) -> str | None:
+    """Why a daily-bar BUY's bar is too old to act on today, or None.
+
+    The tested rule decides on session D's close and fills at D+1's open.
+    Trusted history accepts bars up to a week old, so when the daily import
+    missed a symbol the rule fired on an older bar and the BUY was recorded
+    as an ordinary next-open entry.  An unknown bar date is not refused.
+    """
+    if not signal_bar:
+        return None
+    try:
+        bar = date.fromisoformat(signal_bar)
+    except ValueError:
+        return None
+    expected = previous_session(now.astimezone(ET).date())
+    if bar >= expected:
+        return None
+    return f"the newest daily bar is {bar.isoformat()}, not the previous session {expected.isoformat()}"
+
+
 def gate_daily_bar_entry(generated: Any, now: datetime, prices: Any = None) -> Any:
     """Apply the daily-bar entry window to a strategy's signal.
 
@@ -126,6 +156,13 @@ def gate_daily_bar_entry(generated: Any, now: datetime, prices: Any = None) -> A
         "in_window": in_window,
     }
     features = dict(getattr(generated, "features", None) or {})
+    stale = stale_signal_bar(timing["signal_bar"], now)
+    if stale is not None:
+        timing["stale_signal_bar"] = stale
+    if getattr(generated, "action", None) == "BUY" and in_window and stale is not None:
+        timing["withheld_action"] = "BUY"
+        reason = f"BUY withheld: {stale} (the rule fills at the open after its signal bar). {getattr(generated, 'reason', '')}"
+        return neutral_signal(reason.strip(), {**features, "entry_timing": timing})
     if getattr(generated, "action", None) == "BUY" and not in_window:
         timing["withheld_action"] = "BUY"
         if window is None:
