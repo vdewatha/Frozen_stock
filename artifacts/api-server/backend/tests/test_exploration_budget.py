@@ -490,3 +490,57 @@ def test_evidence_map_has_a_lane_item_per_strategy_while_the_lane_is_open(db, mo
     monkeypatch.setattr("app.services.exploration_universe.latest_state", lambda _db: {})
     assert not [i for i in xb.evidence_map(db, now=NOW, lane_strategies=["macd_momentum"])["items"]
                 if i["kind"] == "lane"]
+
+
+# ------------------------------------------------- gates before the budget
+
+def test_a_buy_the_entry_gates_refuse_never_takes_the_lot_from_one_they_allow():
+    # One lot of budget (200). AAPL is already held by the strategy, so the
+    # cycle refuses it as pyramiding; MSFT passes every gate.  Allotted before
+    # the gates, the lot went to AAPL (first by symbol) and MSFT was skipped
+    # as exploration_budget on every cycle of the session.
+    held = lambda _db, _account_id, symbol, _types: (  # noqa: E731
+        ({"macd_momentum": Decimal("2")}, True) if symbol == "AAPL" else ({}, True))
+    with patch("app.services.stock_paper_autotrader._strategy_holdings", side_effect=held):
+        result, reserve = _cycle(["AAPL", "MSFT"], budget_fraction=0.002)
+    by_symbol = {row["symbol"]: row for row in result["results"]}
+    assert by_symbol["AAPL"]["status"] == "skipped" and "no pyramiding" in by_symbol["AAPL"]["reason"]
+    assert by_symbol["MSFT"]["status"] == "submitted"
+    assert by_symbol["MSFT"]["exploration"]["status"] == "taken" and by_symbol["MSFT"]["exploration"]["rank"] == 1
+    assert reserve.call_count == 1 and reserve.call_args.kwargs["symbol"] == "MSFT"
+    summary = result["exploration_budget"]
+    assert summary["gate_refused"] == 1 and summary["taken"] == 1 and summary["ranked"] == 2
+
+
+def test_a_gate_refused_entry_is_recorded_as_skipped_and_spends_nothing(db):  # noqa: F811
+    outcomes = {("AAPL", "rule_ibs"): {"signal_action": "BUY", "reference_price": "100"},
+                ("MSFT", "rule_ibs"): {"signal_action": "BUY", "reference_price": "100"}}
+    strategy = SimpleNamespace(id=1, strategy_type="rule_ibs", current_status="paper_trading_candidate", parameters={})
+    account = SimpleNamespace(id=1, equity=Decimal("100000"))
+    with patch.object(settings, "paper_exploration_enabled", True), \
+         patch.object(settings, "paper_exploration_risk_fraction", 0.0025), \
+         patch.object(settings, "exploration_budget_fraction", 0.002):
+        plan = xb.plan_exploration(db, account, outcomes, [strategy], {}, now=datetime(2026, 12, 7, 15, tzinfo=timezone.utc),
+                                   refused={("AAPL", "rule_ibs"): "exit cooldown"})
+    assert plan.decide("AAPL", "rule_ibs")["status"] == "skipped"
+    assert "exit cooldown" in plan.decide("AAPL", "rule_ibs")["reason"]
+    assert plan.decide("MSFT", "rule_ibs")["status"] == "taken"
+    assert Decimal(plan.summary()["planned"]) == Decimal("200")
+
+
+def test_the_ledger_admits_the_one_whole_share_the_cycle_rounds_a_learning_lot_up_to():
+    from app.services.stock_paper_ledger import _whole_share_learning_lot
+
+    equity, budget = Decimal("100000"), Decimal("1000")  # a 1% learning lot
+    with patch.object(settings, "paper_min_one_share_equity_fraction", 0.015), \
+         patch.object(settings, "paper_min_share_round_up", 0.5):
+        # 1,200 a share: over the 1,000 lot, inside the 1.5% one-share floor.
+        assert _whole_share_learning_lot(equity, Decimal("1"), Decimal("1200"), budget)
+        # 1,900 a share: 0.53 of a share is rounded up to one by the cycle.
+        assert _whole_share_learning_lot(equity, Decimal("1"), Decimal("1900"), budget)
+        # 2,100 a share is neither; two shares are never the floor.
+        assert not _whole_share_learning_lot(equity, Decimal("1"), Decimal("2100"), budget)
+        assert not _whole_share_learning_lot(equity, Decimal("2"), Decimal("600"), budget)
+    with patch.object(settings, "paper_min_one_share_equity_fraction", 0.0), \
+         patch.object(settings, "paper_min_share_round_up", 0.0):
+        assert not _whole_share_learning_lot(equity, Decimal("1"), Decimal("1200"), budget)

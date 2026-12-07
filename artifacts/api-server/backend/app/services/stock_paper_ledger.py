@@ -3268,6 +3268,23 @@ def _exploration_lift(signal: StrategySignal) -> Decimal:
     return min(max(multiplier, Decimal("1")), Decimal(str(settings.exploration_lift_max)))
 
 
+def _whole_share_learning_lot(equity: Decimal, quantity: Decimal, reference_price: Decimal, budget: Decimal) -> bool:
+    """Whether an over-budget learning lot is the one whole share the cycle rounds a sub-share size up to.
+
+    Bracket exits need whole shares, so the cycle buys one share when the
+    sized quantity is at least ``paper_min_share_round_up`` of a share, or
+    when the share costs at most ``paper_min_one_share_equity_fraction`` of
+    equity.  The budget check used to know neither rule: with a 1% lot, a
+    share priced between 1% and 1.5% of equity was rounded up by the cycle
+    and refused here on every cycle.
+    """
+    if quantity != Decimal("1") or reference_price <= 0 or equity <= 0:
+        return False
+    one_share_cap = equity * Decimal(str(settings.paper_min_one_share_equity_fraction))
+    round_up = Decimal(str(settings.paper_min_share_round_up))
+    return bool(reference_price <= one_share_cap or (round_up > 0 and budget / reference_price >= round_up))
+
+
 def _validate_exploration_buy(db: Session, account: StockPaperAccount, symbol: str, signal_id: int | None,
                               quantity: Decimal, reference_price: Decimal, rules: dict,
                               now: datetime, *, dispatching_order_id: int | None = None) -> StrategySignal:
@@ -3306,7 +3323,8 @@ def _validate_exploration_buy(db: Session, account: StockPaperAccount, symbol: s
     # the ledger admits the lift only when the signal carries that record,
     # and never beyond the configured maximum.
     budget *= _exploration_lift(signal)
-    if account.equity <= 0 or quantity * reference_price > budget * Decimal("1.0001"):
+    if account.equity <= 0 or (quantity * reference_price > budget * Decimal("1.0001")
+                               and not _whole_share_learning_lot(account.equity, quantity, reference_price, budget)):
         raise StockPaperError("Exploration order exceeds the per-trade exploration budget")
     book = _lane_book(db, lane_state)
     if symbol in book:

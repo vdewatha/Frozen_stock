@@ -105,6 +105,10 @@ PAPER_EXPLORATION_RISK_FRACTION = "0.01"
 # 12 open exploration lots became the main limit on trades (2026-11-04);
 # 20 keeps each lot at 1% of equity (about 20% exposure at most) for faster learning.
 PAPER_EXPLORATION_MAX_POSITIONS = "20"
+# The session learning budget was 1% of equity, the same as one learning lot,
+# so the six trading rules shared about one entry a day (2026-12-07 review).
+# 5% is five lots a session; the 20-lot cap above still bounds exposure.
+EXPLORATION_BUDGET_FRACTION = "0.05"
 ACTIVE_PAPER_BROKER = "alpaca_paper"
 ALPACA_PAPER_ZERO_COMMISSION_CONTRACT = "true"
 ALPACA_ACTIVITY_SSE_ENABLED = "true"

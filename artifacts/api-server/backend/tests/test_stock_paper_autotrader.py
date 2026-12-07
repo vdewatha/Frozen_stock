@@ -306,3 +306,42 @@ def test_protective_stop_does_not_fire_inside_budget_or_when_disabled():
     db = _ModelDb([_MA], {"StockPaperPosition": [_stop_position("150")], "RiskRule": [rule]})
     _result, reserve = _run(db, {"moving_average_crossover": "HOLD"}, {})
     reserve.assert_not_called()
+
+
+# ------------------------------------------------ held symbols keep their exits
+
+def test_a_held_symbol_left_out_of_the_lists_rejoins_the_cycle_for_exits_only():
+    from app.services.stock_paper_autotrader import _entry_refusal, _held_outside_cycle
+
+    db = SimpleNamespace(info={"stock_paper_cycle_reads": {"account_id": 1, "positions": {
+        "OLD": SimpleNamespace(symbol="OLD", quantity=Decimal("3")),
+        "SPY": SimpleNamespace(symbol="SPY", quantity=Decimal("1")),
+        "VOO": SimpleNamespace(symbol="VOO", quantity=Decimal("9")),
+        "GONE": SimpleNamespace(symbol="GONE", quantity=Decimal("0"))}}})
+    account = SimpleNamespace(id=1)
+    assert _held_outside_cycle(db, account, {"SPY"}, frozenset({"VOO"})) == {"OLD"}
+    gates = SimpleNamespace(type_by_id={}, news_exits_only=set(), held_exits_only={"OLD"})
+    block, _notes = _entry_refusal(gates, "OLD", SimpleNamespace(strategy_type="rsi2_pullback"), {},
+                                   mode=None, holdings={}, pending=[], exiting=False)
+    assert block["status"] == "skipped" and "exits only" in block["reason"]
+
+
+def test_exits_fall_back_to_a_fresh_broker_mark_when_no_signal_priced_the_symbol():
+    from datetime import datetime, timedelta, timezone
+    from app.services.stock_paper_autotrader import _exit_fallback_price
+
+    now = datetime(2026, 12, 7, 15, 0, tzinfo=timezone.utc)
+
+    def db_with(position):
+        return SimpleNamespace(info={"stock_paper_cycle_reads": {"account_id": 1, "positions": {"NFLX": position}}})
+
+    account = SimpleNamespace(id=1)
+    fresh = SimpleNamespace(symbol="NFLX", quantity=Decimal("6"), current_price=Decimal("59.15"),
+                            observed_at=now - timedelta(minutes=4))
+    assert _exit_fallback_price(db_with(fresh), account, "NFLX", now) == (Decimal("59.15"), None)
+    stale = SimpleNamespace(symbol="NFLX", quantity=Decimal("6"), current_price=Decimal("59.15"),
+                            observed_at=now - timedelta(minutes=40))
+    price, why = _exit_fallback_price(db_with(stale), account, "NFLX", now)
+    assert price is None and "stale" in why
+    # Nothing held: no price and no row for the cycle to report.
+    assert _exit_fallback_price(db_with(fresh), account, "AAPL", now) == (None, None)

@@ -14,6 +14,7 @@ import logging
 import re
 import math
 import time
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
@@ -41,6 +42,7 @@ from app.services.stock_paper_ledger import (
 from app.services.earnings_calendar import earnings_blackout, earnings_known, strategy_blackout_sessions
 from app.services.exploration_universe import sector_for
 from app.services.exploration_budget import (
+    pending_entries,
     SKIP_REASON as EXPLORATION_BUDGET_REASON,
     apply_lift,
     plan_exploration,
@@ -838,6 +840,136 @@ def _other_holders(symbol: str, strategy_type: str, holdings: dict, pending: lis
         holders.add("an unattributed position")
     return sorted(str(holder) for holder in holders)
 
+def _explores(strategy, symbol: str, lane_admitted) -> bool:
+    """Whether this row's order on ``symbol`` is a learning-sized exploration order."""
+    status = getattr(strategy, "current_status", "paper_trading_active")
+    return bool(
+        status != "paper_trading_active" and settings.paper_exploration_enabled
+        and getattr(strategy, "current_status", None) in EXPLORATION_STRATEGY_STATUSES
+    ) or bool(
+        # Any strategy explores a lane candidate (learning-sized).
+        symbol in lane_admitted and settings.paper_exploration_enabled
+        and status in EXPLORATION_STRATEGY_STATUSES | {"paper_trading_active"}
+    )
+
+
+def _entry_refusal(gates, symbol: str, strategy, signal: dict, *, mode, holdings: dict, pending: list,
+                   exiting: bool) -> tuple[dict | None, dict]:
+    """The entry gates a BUY must clear before it is sized: ``(refusal, notes)``.
+
+    ``refusal`` is the result update of the first gate that refuses the BUY
+    (None when all pass); ``notes`` are evidence fields for the result either
+    way.  Read-only: the cycle calls it for every BUY it is about to size,
+    and once more before the learning budget is allotted, so a BUY these
+    gates refuse never takes a lot away from one they would let through.
+    """
+    notes: dict = {}
+    strategy_type = strategy.strategy_type
+
+    def refuse(reason: str, status: str = "skipped") -> tuple[dict, dict]:
+        return {"status": status, "reason": reason}, notes
+
+    if exiting:
+        return refuse("an exit for this symbol is pending; no same-cycle re-entry")
+    owned = holdings.get(strategy_type, Decimal("0"))
+    if owned > 0 or any(
+        row.side == "buy" and gates.type_by_id.get(row.strategy_id) == strategy_type for row in pending
+    ):
+        # Crossover/MACD signals are states, not events: a persistent BUY
+        # must not add a new lot every session.
+        return refuse("strategy already holds or is buying this symbol; no pyramiding on a persistent signal")
+    if symbol in gates.news_exits_only:
+        return refuse("news admission expired; the symbol stays in the cycle for exits only")
+    if symbol in gates.held_exits_only:
+        return refuse("held outside today's symbol list; the symbol stays in the cycle for exits only")
+    if symbol in gates.lane_book and (symbol not in gates.lane_admitted or mode != "explore"):
+        return refuse(
+            "exploration-lane name: learning-sized exploration entries only, while it is a candidate"
+            if symbol in gates.lane_admitted else
+            "exploration-lane admission lapsed; the symbol stays in the cycle for exits only")
+    holders = _other_holders(symbol, strategy_type, holdings, pending, gates.type_by_id,
+                             gates.cycle_buyers, gates.entry_limits.held) \
+        if settings.paper_one_position_per_symbol else []
+    if holders:
+        # Two strategies in one name doubled every loss on it (GOOGL x3,
+        # META, AMD and AAPL x2 in the first 20 trades).
+        return refuse(f"one position per symbol: {', '.join(holders)} already holds or is buying {symbol}")
+    protection_block = gates.protections.check(symbol, strategy_type)
+    if protection_block is not None:
+        return dict(protection_block), notes
+    earnings_block = earnings_blackout(
+        symbol, gates.now, sessions=strategy_blackout_sessions(getattr(strategy, "parameters", None)))
+    if earnings_block is not None:
+        return dict(earnings_block), notes
+    if not earnings_known(symbol):
+        notes["earnings_unknown"] = True
+    # Every lot in this cycle may be held overnight (no end-of-day flatten),
+    # so the session-before rule applies.
+    event_block = event_blackout(gates.market_events, gates.now, holds_overnight=True)
+    if event_block is not None:
+        return dict(event_block), notes
+    if gates.market_events is None:
+        notes["event_calendar_unknown"] = True
+    group = sector_group(symbol)
+    group_symbols = gates.sector_groups.get(group, set())
+    if gates.sector_cap and symbol not in group_symbols and len(group_symbols) >= gates.sector_cap:
+        # Correlation guard: a new name in a sector group that already has
+        # ``sector_cap`` open/pending names.
+        return refuse(f"sector group {group} already has {len(group_symbols)} open or pending "
+                      f"positions (cap {gates.sector_cap})")
+    if mode == "explore":
+        date_block = gates.date_caps.check(strategy_type, sector_for(symbol, gates.lane_sectors))
+        if date_block is not None:
+            return dict(date_block), notes
+    limit_block = gates.entry_limits.check(symbol, signal, exploring=mode == "explore")
+    if limit_block is not None:
+        return refuse(limit_block, "blocked")
+    if any(_is_exit_leg(row) for row in pending):
+        # Another lot's resting exit legs are opposite-side orders; Alpaca
+        # may reject a new entry as a potential wash trade, and a rejected
+        # POST halts the ledger.
+        return refuse("broker-side exit legs are live for this symbol; no new entry until they close")
+    meta_allowed, meta_reason = gates.meta_label.allows_buy(signal.get("meta_label"), strategy_type)
+    if not meta_allowed:
+        # Global enforce, or this strategy was auto-promoted to enforce on
+        # measured shadow precision/recall.
+        return refuse(meta_reason)
+    return None, notes
+
+
+def _gate_refused_learning_buys(db: Session, account, gates, signal_outcomes: dict, strategies: list,
+                                news_admitted: dict, lane_admitted: dict) -> dict[tuple[str, str], str]:
+    """Learning BUYs the entry gates refuse as the cycle starts: ``{(symbol, strategy): reason}``.
+
+    The learning budget covers about one lot a session.  Allotted before the
+    gates, it went to the highest-priority BUY even when that BUY was then
+    refused (already held, cooldown, earnings blackout), and every BUY the
+    gates would have let through was skipped as ``exploration_budget``, the
+    same way each cycle.  A BUY that cannot be checked here stays in the plan.
+    """
+    rows = {}
+    for row in strategies:
+        rows.setdefault(row.strategy_type, row)
+    refused: dict[tuple[str, str], str] = {}
+    for entry in pending_entries(signal_outcomes, strategies, news_admitted, lane_admitted):
+        key = (entry["symbol"], entry["strategy_type"])
+        try:
+            symbol, strategy = key[0], rows[key[1]]
+            holdings, _attributed = _strategy_holdings(db, account.id, symbol, gates.type_by_id)
+            pending = _pending_orders(db, account.id, symbol)
+            exiting = any(row.side == "sell" and not _is_exit_leg(row) for row in pending)
+            block, _notes = _entry_refusal(
+                gates, symbol, strategy, signal_outcomes[key],
+                mode="explore" if _explores(strategy, symbol, lane_admitted) else None,
+                holdings=holdings, pending=pending, exiting=exiting)
+        except Exception as exc:  # the cycle's own gate still decides; never stop the plan
+            logger.info("entry gates not pre-checked for %s %s: %s", key[0], key[1], exc.__class__.__name__)
+            continue
+        if block is not None:
+            refused[key] = str(block.get("reason") or "refused by an entry gate")
+    return refused
+
+
 
 def _sector_exposure(db: Session, account_id: int) -> dict[str, set[str]]:
     """Symbols held or being bought, grouped by sector ETF group."""
@@ -913,6 +1045,53 @@ def _is_sleeve(row) -> bool:
     from app.services.target_weight_book import is_sleeve
 
     return is_sleeve(row)
+
+
+EXIT_FALLBACK_PRICE_MAX_AGE = timedelta(minutes=15)
+
+
+def _held_outside_cycle(db: Session, account, symbols: set[str], target_book) -> set[str]:
+    """Held slot symbols that today's lists left out of the cycle.
+
+    The symbol list came from configuration, news state and the lane only.
+    A name dropped from the configuration, or one held when the news state
+    could not be read, was never evaluated again: no time stop, no indicator
+    exit, no app-side stop.  It rejoins the cycle here, for exits only.
+    """
+    try:
+        reads = _cycle_reads(db, account.id)
+        positions = list(reads["positions"].values()) if reads is not None else \
+            db.query(StockPaperPosition).filter_by(account_id=account.id).all()
+    except Exception as exc:  # the cycle still runs on its own lists
+        db.rollback()
+        logger.info("held positions unavailable for the cycle symbol list: %s", exc.__class__.__name__)
+        return set()
+    held = {getattr(row, "symbol", None) for row in positions if getattr(row, "quantity", None) and row.quantity > 0}
+    return {symbol for symbol in held if symbol and symbol not in symbols and symbol not in target_book}
+
+
+def _exit_fallback_price(db: Session, account, symbol: str, now: datetime) -> tuple[Decimal | None, str | None]:
+    """A recent broker mark for a held symbol with no signal price: ``(price, why_not)``.
+
+    ``(None, None)`` when nothing is held, so symbols without a position add
+    no rows.  The mark comes from reconciliation (every five minutes); an
+    older one is not used.
+    """
+    try:
+        position = _position(db, account.id, symbol)
+    except Exception:
+        db.rollback()
+        return None, None
+    if not position or not position.quantity or position.quantity <= 0:
+        return None, None
+    price, observed = getattr(position, "current_price", None), getattr(position, "observed_at", None)
+    if price is None or price <= 0 or observed is None:
+        return None, "held position has no trusted price this cycle and no broker mark; exits retry next cycle"
+    if observed.tzinfo is None:
+        observed = observed.replace(tzinfo=UTC)
+    if now - observed > EXIT_FALLBACK_PRICE_MAX_AGE:
+        return None, "held position has no trusted price this cycle and its broker mark is stale; exits retry next cycle"
+    return Decimal(str(price)), None
 
 
 def _target_book_symbols(db: Session) -> frozenset[str]:
@@ -1068,6 +1247,12 @@ def _run_signal_cycle(db: Session) -> dict:
         symbols = [symbol for symbol in symbols if symbol not in target_book]
         base["symbols"] = list(symbols)
         base["target_weight_book_symbols"] = sorted(target_book)
+    # A held slot position always gets its exits, whatever today's lists say.
+    held_exits_only = _held_outside_cycle(db, account, set(symbols), target_book)
+    if held_exits_only:
+        symbols = [*symbols, *sorted(held_exits_only)]
+        base["symbols"] = list(symbols)
+        base["held_exits_only"] = sorted(held_exits_only)
     market_events, gauges = _market_backdrop(db, now)
     market_context = entry_context(gauges, market_events, now)
     base["market_context"] = market_context
@@ -1178,15 +1363,24 @@ def _run_signal_cycle(db: Session) -> dict:
                 and (_shadow_entry(cycle_rows[key[1]], key[0]) is not None
                      or getattr(cycle_rows[key[1]], "id", None) in closed_entries))
     }
+    cycle_buyers: dict[str, set[str]] = {}
+    gates = SimpleNamespace(
+        now=now, type_by_id=type_by_id, news_exits_only=news_exits_only, held_exits_only=held_exits_only,
+        lane_book=lane_book,
+        lane_admitted=lane_admitted, lane_sectors=lane_sectors, cycle_buyers=cycle_buyers, entry_limits=entry_limits,
+        protections=protections, market_events=market_events, sector_cap=sector_cap, sector_groups=sector_groups,
+        date_caps=date_caps, meta_label=meta_label)
+    # The budget goes only to BUYs the entry gates let through.
+    gate_refused = _gate_refused_learning_buys(db, account, gates, plan_outcomes, strategies, news_admitted,
+                                               lane_admitted)
     exploration_plan = plan_exploration(db, account, plan_outcomes, strategies, news_admitted, now=now,
-                                        lane_admitted=lane_admitted)
+                                        lane_admitted=lane_admitted, refused=gate_refused)
     base["exploration_budget"] = exploration_plan.summary()
     # Time spent reserving (account row lock, gates, risk checks) and
     # dispatching (broker POST), so a slow orders phase shows its cause.
     order_ms = {"reserve": 0.0, "dispatch": 0.0}
     base["entry_protections"] = protections.summary()
     results: list[dict] = []
-    cycle_buyers: dict[str, set[str]] = {}
     for symbol in symbols:
         # Phase 1: observe every strategy for this symbol before acting, so
         # opposing signals from different strategies are resolved
@@ -1245,16 +1439,7 @@ def _run_signal_cycle(db: Session) -> dict:
                     result.update({"status": "observed", "reason": closed_reason, "experiment_closed": True})
                     results.append(result)
                     continue
-                exploring = (
-                    research_only
-                    and settings.paper_exploration_enabled
-                    and getattr(strategy, "current_status", None) in EXPLORATION_STRATEGY_STATUSES
-                ) or (
-                    # Any strategy explores a lane candidate (learning-sized).
-                    symbol in lane_admitted and settings.paper_exploration_enabled
-                    and getattr(strategy, "current_status", "paper_trading_active")
-                    in EXPLORATION_STRATEGY_STATUSES | {"paper_trading_active"}
-                )
+                exploring = _explores(strategy, symbol, lane_admitted)
                 if exploring and signal["signal_action"] in {"BUY", "SELL"}:
                     # Small tagged learning order; never promotion evidence.
                     result["mode"] = "explore"
@@ -1279,6 +1464,17 @@ def _run_signal_cycle(db: Session) -> dict:
                 db.rollback()
                 result.update({"status": "failed", "reason": f"{exc.__class__.__name__}: {exc}"})
             results.append(result)
+        if observed_price is None:
+            # No strategy produced a trusted price (a feed gap, an out-of-scope
+            # or delisted name).  Entries need that data; a held lot's stop and
+            # time stop must not wait for it.
+            observed_price, unpriced = _exit_fallback_price(db, account, symbol, now)
+            if observed_price is not None:
+                results.append({"symbol": symbol, "strategy": "exit_price", "status": "observed",
+                                "reference_price": str(observed_price),
+                                "reason": "no trusted signal price this cycle; exits use the broker's position mark"})
+            elif unpriced is not None:
+                results.append({"symbol": symbol, "strategy": "exit_price", "status": "blocked", "reason": unpriced})
         stop_result = _protective_stop(db, account, symbol, observed_price, rules, session_key, type_by_id)
         if stop_result is not None:
             results.append(stop_result)
@@ -1347,101 +1543,11 @@ def _run_signal_cycle(db: Session) -> dict:
                 owned = holdings.get(strategy.strategy_type, Decimal("0"))
                 resumed = None  # a deferred exit sell from an earlier cycle, sent as reserved
                 if action == "BUY":
-                    if exiting:
-                        result.update({"status": "skipped", "reason": "an exit for this symbol is pending; no same-cycle re-entry"})
-                        results.append(result)
-                        continue
-                    if owned > 0 or any(
-                        row.side == "buy" and type_by_id.get(row.strategy_id) == strategy.strategy_type
-                        for row in pending
-                    ):
-                        # Crossover/MACD signals are states, not events: a
-                        # persistent BUY must not add a new lot every session.
-                        result.update({"status": "skipped", "reason": "strategy already holds or is buying this symbol; no pyramiding on a persistent signal"})
-                        results.append(result)
-                        continue
-                    if symbol in news_exits_only:
-                        result.update({"status": "skipped",
-                                       "reason": "news admission expired; the symbol stays in the cycle for exits only"})
-                        results.append(result)
-                        continue
-                    if symbol in lane_book and (symbol not in lane_admitted or result.get("mode") != "explore"):
-                        result.update({"status": "skipped", "reason": (
-                            "exploration-lane name: learning-sized exploration entries only, while it is a candidate"
-                            if symbol in lane_admitted else
-                            "exploration-lane admission lapsed; the symbol stays in the cycle for exits only")})
-                        results.append(result)
-                        continue
-                    holders = _other_holders(symbol, strategy.strategy_type, holdings, pending, type_by_id,
-                                             cycle_buyers, entry_limits.held) \
-                        if settings.paper_one_position_per_symbol else []
-                    if holders:
-                        # Two strategies in one name doubled every loss on it
-                        # (GOOGL x3, META, AMD and AAPL x2 in the first 20 trades).
-                        result.update({"status": "skipped",
-                                       "reason": f"one position per symbol: {', '.join(holders)} already holds "
-                                                 f"or is buying {symbol}"})
-                        results.append(result)
-                        continue
-                    protection_block = protections.check(symbol, strategy.strategy_type)
-                    if protection_block is not None:
-                        result.update(protection_block)
-                        results.append(result)
-                        continue
-                    earnings_block = earnings_blackout(
-                        symbol, now, sessions=strategy_blackout_sessions(getattr(strategy, "parameters", None)))
-                    if earnings_block is not None:
-                        result.update(earnings_block)
-                        results.append(result)
-                        continue
-                    if not earnings_known(symbol):
-                        result["earnings_unknown"] = True
-                    # Every lot in this cycle may be held overnight (no
-                    # end-of-day flatten), so the session-before rule applies.
-                    event_block = event_blackout(market_events, now, holds_overnight=True)
-                    if event_block is not None:
-                        result.update(event_block)
-                        results.append(result)
-                        continue
-                    if market_events is None:
-                        result["event_calendar_unknown"] = True
-                    group = sector_group(symbol)
-                    group_symbols = sector_groups.get(group, set())
-                    if sector_cap and symbol not in group_symbols and len(group_symbols) >= sector_cap:
-                        # Correlation guard: a new name in a sector group that
-                        # already has ``sector_cap`` open/pending names.
-                        result.update({
-                            "status": "skipped",
-                            "reason": (
-                                f"sector group {group} already has {len(group_symbols)} open or pending "
-                                f"positions (cap {sector_cap})"
-                            ),
-                        })
-                        results.append(result)
-                        continue
-                    if result.get("mode") == "explore":
-                        date_block = date_caps.check(strategy.strategy_type, sector_for(symbol, lane_sectors))
-                        if date_block is not None:
-                            result.update(date_block)
-                            results.append(result)
-                            continue
-                    limit_block = entry_limits.check(symbol, signal, exploring=result.get("mode") == "explore")
-                    if limit_block is not None:
-                        result.update({"status": "blocked", "reason": limit_block})
-                        results.append(result)
-                        continue
-                    if any(_is_exit_leg(row) for row in pending):
-                        # Another lot's resting exit legs are opposite-side
-                        # orders; Alpaca may reject a new entry as a potential
-                        # wash trade, and a rejected POST halts the ledger.
-                        result.update({"status": "skipped", "reason": "broker-side exit legs are live for this symbol; no new entry until they close"})
-                        results.append(result)
-                        continue
-                    meta_allowed, meta_reason = meta_label.allows_buy(signal.get("meta_label"), strategy.strategy_type)
-                    if not meta_allowed:
-                        # Global enforce, or this strategy was auto-promoted
-                        # to enforce on measured shadow precision/recall.
-                        result.update({"status": "skipped", "reason": meta_reason})
+                    block, notes = _entry_refusal(gates, symbol, strategy, signal, mode=result.get("mode"),
+                                                  holdings=holdings, pending=pending, exiting=exiting)
+                    result.update(notes)
+                    if block is not None:
+                        result.update(block)
                         results.append(result)
                         continue
                     size_scale = Decimal("1")
