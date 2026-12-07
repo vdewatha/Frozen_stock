@@ -124,11 +124,60 @@ def reset_calibration_cache() -> None:
     _calibration_cache.update(at=None, value=None)
 
 
+# Discovered rule rows (``rule_<id>``) the caller has registered for replay:
+# strategy type -> the row's parameters (rule, exits, symbol scope).  The
+# hand-written strategies replay from fixed replicas; a rule row carries its
+# own rule, so it has to be handed in (``register_rule_rows``).
+_RULE_ROWS: dict[str, dict] = {}
+
+
+def rule_replay_problem(parameters: Optional[Mapping]) -> Optional[str]:
+    """Why a rule row cannot be replayed over daily history, or None."""
+    from app.services.strategies import rules
+
+    try:
+        rule = rules.validate_rule((parameters or {}).get("rule"))
+    except Exception as exc:
+        return f"no valid rule ({exc.__class__.__name__})"
+    if not rule.get("entry"):
+        return "the rule has no entry conditions"
+    if rules.timing(rule) == "open":
+        return "the rule trades at the open; the daily replay decides on the close"
+    if rules.uses_news(rule):
+        return "the rule reads news tone, which the replay frames do not carry"
+    return None
+
+
+def register_rule_rows(rows: Mapping[str, Optional[Mapping]]) -> dict[str, str]:
+    """Replace the registered rule rows; returns ``{strategy_type: why not}`` for the ones left out."""
+    _RULE_ROWS.clear()
+    problems: dict[str, str] = {}
+    for strategy_type, parameters in rows.items():
+        if strategy_type in STRATEGIES:
+            continue
+        problem = rule_replay_problem(parameters)
+        if problem is None:
+            _RULE_ROWS[strategy_type] = dict(parameters or {})
+        else:
+            problems[strategy_type] = problem
+    return problems
+
+
+def _rule_of(strategy: str) -> Optional[dict]:
+    from app.services.strategies import rules
+
+    parameters = _RULE_ROWS.get(strategy)
+    return None if parameters is None else rules.validate_rule(parameters.get("rule"))
+
+
 def replayable(strategy: str) -> bool:
-    return strategy in STRATEGIES
+    return strategy in STRATEGIES or strategy in _RULE_ROWS
 
 
 def scope(strategy: str, symbols: list[str]) -> list[str]:
+    if strategy in _RULE_ROWS:
+        declared = {str(s).strip().upper() for s in (_RULE_ROWS[strategy].get("symbol_scope") or [])}
+        return [s for s in symbols if s in declared] if declared else symbols
     if strategy == "rsi2_pullback":
         return [s for s in symbols if s in RSI2_WIDENED_SCOPE]
     if strategy == "ibs_mean_reversion":
@@ -140,7 +189,34 @@ def scope(strategy: str, symbols: list[str]) -> list[str]:
     return symbols
 
 
+def _rule_entries(frame: pd.DataFrame, rule: dict) -> np.ndarray:
+    """A rule row's BUY bars: its entry conditions on the close, with enough history (``RuleStrategy``)."""
+    from app.services.strategies import rules
+
+    if (rules.uses_sector(rule) and rules.SECTOR_CLOSE_COLUMN not in frame.columns) or \
+            (rules.uses_feature(rule, SURPRISE_COLUMN) and SURPRISE_COLUMN not in frame.columns):
+        return np.zeros(len(frame), dtype=bool)   # live, the rule holds without the history it reads
+    buy = np.asarray(rules.entry_signals(frame, rule), dtype=bool)
+    valid = np.arange(len(frame)) >= rules.rule_lookback(rule) - 1
+    return buy & valid
+
+
+def exit_signals_for(strategy: str, frame: pd.DataFrame) -> Optional[np.ndarray]:
+    """Per-bar indicator exit of a strategy or a registered rule row (None when it has none)."""
+    rule = _rule_of(strategy)
+    if rule is None:
+        return primary.replay_exit_signals(frame, strategy)
+    if not rule.get("exit"):
+        return None
+    from app.services.strategies import rules
+
+    return np.asarray(rules.exit_signals(frame.reset_index(drop=True), rule), dtype=bool)
+
+
 def entries(strategy: str, frame: pd.DataFrame, replay: dict) -> np.ndarray:
+    rule = _rule_of(strategy)
+    if rule is not None:
+        return _rule_entries(frame.reset_index(drop=True), rule)
     if strategy == "ibs_mean_reversion":
         signal = primary.ibs_mean_reversion(frame, entry_threshold=0.1)
     elif strategy not in replay and strategy in primary.SECTOR_STRATEGIES:
@@ -263,7 +339,14 @@ def setup_from_parameters(parameters: Optional[Mapping]) -> dict:
 
 def barrier_for(strategy: str, setup: Optional[Mapping] = None) -> BarrierConfig:
     """The exit geometry a setup replays with: the strategy's fixed barrier, overridden key by key."""
-    base = REVERSION_BARRIER if strategy in REVERSION else BRACKET
+    base = REVERSION_BARRIER if strategy in REVERSION or strategy in _RULE_ROWS else BRACKET
+    if strategy in _RULE_ROWS:
+        # A rule row's own exits (``RuleStrategy``: 10% stop, no target, 10
+        # sessions unless the row says otherwise) are the base a setup overrides.
+        own = setup_from_parameters(_RULE_ROWS[strategy])
+        base = replace(base, **{name: kind(own[key]) for key, name, kind in (
+            ("stop_loss_pct", "stop_loss_pct", float), ("take_profit_pct", "take_profit_pct", float),
+            ("max_holding_sessions", "max_holding_days", int)) if own[key] is not None})
     setup = setup_from_parameters(setup)
     changes = {}
     if setup["stop_loss_pct"] is not None:
@@ -304,7 +387,8 @@ def simulate(strategy: str, frames: Mapping[str, pd.DataFrame], spy: Optional[pd
     out = []
     for symbol in scope(strategy, list(frames)):
         frame = frames[symbol]
-        replay = replays[symbol] if replays is not None else primary.replay_signals(frame)
+        replay = {} if strategy in _RULE_ROWS else (
+            replays[symbol] if replays is not None else primary.replay_signals(frame))
         buy = (entries(strategy, frame, replay)
                & spy_gate_on(frame, spy, setup["market_gate_sma"])
                & vix_gate_on(frame, vix, setup["vix_gate"], setup["vix_level"])
@@ -322,7 +406,7 @@ def simulate(strategy: str, frames: Mapping[str, pd.DataFrame], spy: Optional[pd
         if not len(positions):
             continue
         costs: Optional[CostMultipliers] = calibration.for_symbol(symbol) if calibration is not None else None
-        labels = label_events(frame, positions, barrier, exit_signals=primary.replay_exit_signals(frame, strategy),
+        labels = label_events(frame, positions, barrier, exit_signals=exit_signals_for(strategy, frame),
                               calibration=costs)
         if labels.empty:
             continue

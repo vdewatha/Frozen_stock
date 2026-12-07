@@ -165,6 +165,8 @@ def test_plan_tests_shadow_strategies_on_gates_only_and_never_a_frozen_row():
 def small_universe(monkeypatch):
     monkeypatch.setattr(settings, "paper_execution_symbols", ["SPY", "AAPL"])
     monkeypatch.setattr(settings, "experiment_engine_max_experiments", 4)
+    # These tests cover the fixed 20-trade judge; the acting default is the e-process.
+    monkeypatch.setattr(settings, "experiment_verdict_method", "fixed_20")
     frames = {"SPY": _walk(rows=400, seed=3, start="2024-01-02"), "AAPL": _walk(rows=400, seed=4, start="2024-01-02")}
     return {"loader": lambda symbol: frames[symbol], "earnings_loader": lambda symbol: pd.DataFrame(),
             "vix_loader": lambda start: pd.DataFrame(columns=["date", "close"])}
@@ -287,7 +289,7 @@ def test_run_tests_a_shadow_strategy_and_never_touches_a_frozen_forward_experime
     assert shadow.parameters["market_gate_sma"] == 20 and shadow.current_status == "shadow"   # still places no orders
     assert frozen.parameters == frozen_parameters and paused.parameters == {}
     reasons = {s["strategy_type"]: s["reason"] for s in result["skipped"]}
-    assert reasons["rule_abc123"] == engine.FROZEN_REASON
+    assert reasons["rule_abc123"] == engine.FROZEN_NOT_REPLAYABLE_REASON   # {"all": []} is not a rule
     assert reasons["bollinger_mean_reversion"] == "not an active strategy (paused)"
 
 
@@ -418,12 +420,18 @@ def test_verdict_reverts_a_change_that_is_not_helping(db, monkeypatch, small_uni
     assert engine.adopted_changes(db)[0]["state"] == "reverted"
 
 
+def test_the_acting_forward_judge_defaults_to_the_e_process():
+    from app.core.config import Settings
+
+    assert Settings.model_fields["experiment_verdict_method"].default == "e_process"
+
+
 def test_judge_rules():
     judge = engine.judge
     assert judge({"expectancy_bps": 10.0, "cause_share": 0.8}, {"expectancy_bps": 12.0, "cause_share": 0.8, "trades": 20},
                  max_trades=60) == "working"
     assert judge({"expectancy_bps": 10.0, "cause_share": 0.8}, {"expectancy_bps": 5.0, "cause_share": 0.3, "trades": 20},
-                 max_trades=60) == "working"                       # cause halved: the lesson was learned
+                 max_trades=60) == "watching"                      # a rarer cause alone confirms nothing
     assert judge({"expectancy_bps": 10.0, "cause_share": 0.8}, {"expectancy_bps": -5.0, "cause_share": 0.9, "trades": 20},
                  max_trades=60) == "not_helping"
     assert judge({"expectancy_bps": 10.0, "cause_share": 0.8}, {"expectancy_bps": 5.0, "cause_share": 0.6, "trades": 20},
@@ -521,3 +529,77 @@ def test_real_replay_runs_end_to_end(db, monkeypatch, small_universe):  # noqa: 
     assert set(payload["rows"]["baseline"]) == set(engine.WINDOWS)
     assert {"trades", "expectancy_bps", "total_profit_bps", "portfolio_max_drawdown"} <= set(payload["rows"]["baseline"]["all"])
     assert payload["decision"]["rule"] == engine.RULE
+
+
+# ------------------------------------------------------- successor proposals
+
+RSI2_RULE = {"entry": [{"f": "rsi_2", "op": "<", "v": 15}], "exit": [{"f": "rsi_2", "op": ">", "v": 70}]}
+
+
+def test_a_lesson_on_a_frozen_rule_row_becomes_a_proposal_and_never_changes_the_row(db, monkeypatch, small_universe):  # noqa: F811
+    from app.services.forward_experiments import PARAMETER_KEY
+
+    parameters = {"rule": RSI2_RULE, "stop_loss_pct": 0.1, "take_profit_pct": 0.0, "max_holding_sessions": 10,
+                  "symbol_scope": ["AAPL"], PARAMETER_KEY: {"candidate": 2}}
+    frozen = _strategy(db, "rule_1cd460d679", dict(parameters), status="paper_trading_candidate")
+    _repeat_market_losses(db, "rule_1cd460d679")
+    simulate = _fake_replay(monkeypatch, {"baseline": (5.0, 0.20, 200), "sma20": (12.0, 0.15, 150)})
+    result = engine.run_experiment_engine(db, now=NOW, simulate=simulate, **small_universe)
+    assert result["errors"] == [] and result["adopted"] == []
+    assert [(e["strategy_type"], e["template"], e["adopted"], e["applied"], e["proposal"])
+            for e in result["experiments"]] == [("rule_1cd460d679", "market_gate", "sma20", False, True)]
+    db.refresh(frozen)
+    assert frozen.parameters == parameters                       # the pre-registered row is untouched
+    assert engine.adopted_changes(db) == []
+    row = db.scalars(select(AuditLog).where(AuditLog.event_type == engine.EVENT,
+                                            AuditLog.action == engine.ACTION_EXPERIMENT)).one()
+    assert row.status == "proposed" and row.message.startswith("successor proposal, frozen row unchanged")
+    proposals = engine.successor_proposals(db)
+    assert [(p["strategy_type"], p["template"], p["proposed"], p["applied"]) for p in proposals] == [
+        ("rule_1cd460d679", "market_gate", "sma20", False)]
+    assert proposals[0]["proposed_setup"]["market_gate_sma"] == 20 and proposals[0]["lesson_attribution_ids"]
+    assert engine.experiment_ledger(db)["successor_proposals"] == proposals
+
+
+def test_a_frozen_row_plans_a_proposal_only_when_its_row_is_given_and_replayable():
+    gate_replay.register_rule_rows({"rule_abc": {"rule": RSI2_RULE}, "rule_open": {"rule": {**RSI2_RULE, "timing": "open"}}})
+    try:
+        lessons = [_lesson("rule_abc", "missed_market_move", 4, {"gave_back_gains": 3}), _lesson("rule_open", "missed_market_move", 4)]
+        rows = {"rule_abc": object(), "rule_open": object()}
+        plan = engine.plan_experiments(lessons, {}, now=NOW, history=[], cooldown_days=28, max_experiments=5,
+                                       frozen=set(rows), frozen_rows=rows)
+        # A trading row has trades to judge an exit change on, so every template kind may be proposed.
+        assert {(p["strategy_type"], p["template"], p["proposal"]) for p in plan["planned"]} == {
+            ("rule_abc", "market_gate", True), ("rule_abc", "time_stop", True)}
+        assert {s["strategy_type"]: s["reason"] for s in plan["skipped"]} == {
+            "rule_open": engine.FROZEN_NOT_REPLAYABLE_REASON}
+        # Without the rows (older callers) a frozen row is skipped as before.
+        plan = engine.plan_experiments(lessons, {}, now=NOW, history=[], cooldown_days=28, max_experiments=5,
+                                       frozen=set(rows))
+        assert plan["planned"] == [] and {s["reason"] for s in plan["skipped"]} == {engine.FROZEN_REASON}
+    finally:
+        gate_replay.register_rule_rows({})
+
+
+def test_the_replay_trades_a_registered_rule_row_with_its_own_rule_scope_and_exits():
+    from app.services.strategies import rules
+
+    frames = {"SPY": _walk(rows=400, seed=3, start="2024-01-02"), "AAPL": _walk(rows=400, seed=4, start="2024-01-02")}
+    gate_replay.register_rule_rows({"rule_abc": {"rule": RSI2_RULE, "symbol_scope": ["AAPL"],
+                                                 "max_holding_sessions": 4, "stop_loss_pct": 0.07}})
+    try:
+        assert gate_replay.replayable("rule_abc") and not gate_replay.replayable("rule_other")
+        assert gate_replay.scope("rule_abc", list(frames)) == ["AAPL"]
+        expected = np.asarray(rules.entry_signals(frames["AAPL"].reset_index(drop=True), RSI2_RULE), dtype=bool)
+        fired = gate_replay.entries("rule_abc", frames["AAPL"], {})
+        assert fired.any() and (fired <= expected).all()
+        barrier = gate_replay.barrier_for("rule_abc", {})
+        assert (barrier.stop_loss_pct, barrier.take_profit_pct, barrier.max_holding_days) == (0.07, 0.0, 4)
+        assert gate_replay.barrier_for("rule_abc", {"max_holding_sessions": 6}).max_holding_days == 6
+        assert gate_replay.exit_signals_for("rule_abc", frames["AAPL"]) is not None
+        trades = gate_replay.simulate("rule_abc", frames, frames["SPY"], {}, None, calibration=None)
+        assert len(trades) and set(trades["symbol"]) == {"AAPL"} and set(trades["strategy"]) == {"rule_abc"}
+    finally:
+        gate_replay.register_rule_rows({})
+    assert gate_replay.rule_replay_problem({"rule": {"all": []}}) is not None
+    assert gate_replay.rule_replay_problem({"rule": RSI2_RULE}) is None

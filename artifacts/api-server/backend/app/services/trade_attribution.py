@@ -645,6 +645,7 @@ def attribute_round_trips(db: Session, *, account_id: Optional[int] = None,
             macro_events_in_hold=market_events.events_between(calendar, opened_at, closed_at),
             entry_vix=_f(market.get("vix")), entry_breadth=_f(market.get("breadth_above_200d")),
             exit_cause=cause, post_exit=post_exit, hold_mfe=hold_path["mfe"] if hold_path else None,
+            held_sessions=sessions,
             take_profit_pct=_f(policy.take_profit_pct) if policy is not None else None,
         )
         record = _record(

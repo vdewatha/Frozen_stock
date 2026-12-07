@@ -144,7 +144,7 @@ def test_diagnose_records_the_exit_evidence_next_to_the_cause():
     assert diagnosis["cause"] == "signal_wrong" and diagnosis["contributing"] == ["premature_stop"]
     assert diagnosis["exit_cause"] == "catastrophe_stop" and diagnosis["post_exit_return"] == 0.045
     assert diagnosis["post_exit_mfe"] == 0.05 and diagnosis["hold_mfe"] == 0.004 and diagnosis["take_profit_pct"] == 0.06
-    assert diagnosis["version"] == "loss-diagnosis-v2"
+    assert diagnosis["version"] == "loss-diagnosis-v3"
     assert {"premature_stop", "gave_back_gains", "held_too_long"} <= set(ld.CONTRIBUTING_PROPOSALS)
     # Without the evidence nothing is flagged and the old shape still holds.
     plain = ld.diagnose(gross_return=-0.03, is_loss=True, benchmark_return=0.002)

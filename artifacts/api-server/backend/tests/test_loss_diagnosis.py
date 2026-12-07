@@ -168,3 +168,34 @@ def test_intraday_attribution_job_is_scheduled_on_the_fast_learning_queue():
     entry = celery_app.conf.beat_schedule["trade-attribution"]
     assert entry["task"] == "app.tasks.jobs.trade_attribution_job"
     assert celery_app.conf.task_routes["app.tasks.jobs.trade_attribution_job"] == {"queue": "learning_fast"}
+
+
+def test_a_flag_on_one_loss_is_not_a_repeating_flag():
+    # Three market-move losses make the cause repeat; a flag seen on only one
+    # of them used to ride along and trigger its own experiment template.
+    rows = [_detail("mpl", "missed_market_move", d) for d in (2, 3, 5)]
+    for row in rows:
+        row["diagnosis"]["contributing"] = []
+    rows[0]["diagnosis"]["contributing"] = ["gave_back_gains"]
+    found = {item["strategy_type"]: item for item in ld.repeating_failures(rows)}
+    assert found["mpl"]["contributing"] == {}
+    for row in rows:
+        row["diagnosis"]["contributing"] = ["gave_back_gains"]
+    found = {item["strategy_type"]: item for item in ld.repeating_failures(rows)}
+    assert found["mpl"]["contributing"] == {"gave_back_gains": 3}
+
+
+def test_the_market_move_bar_grows_with_the_sessions_held():
+    assert ld.move_threshold(None) == ld.MOVE_RETURN and ld.move_threshold(1) == ld.MOVE_RETURN
+    assert abs(ld.move_threshold(9) - 0.03) < 1e-12
+    kwargs = dict(gross_return=-0.02, is_loss=True, benchmark_return=-0.015, earnings_in_hold=False)
+    # SPY down 1.5% in one session is a market move; over nine sessions it is an ordinary fortnight.
+    one = ld.diagnose(**kwargs, held_sessions=1)
+    nine = ld.diagnose(**kwargs, held_sessions=9)
+    assert one["cause"] == "missed_market_move" and "market_down" in one["contributing"]
+    assert nine["cause"] == "signal_wrong" and "market_down" not in nine["contributing"]
+    assert nine["move_threshold"] == 0.03 and nine["held_sessions"] == 9
+    # A real slide over the same nine sessions still counts.
+    slide = ld.diagnose(gross_return=-0.05, is_loss=True, benchmark_return=-0.04, earnings_in_hold=False,
+                        held_sessions=9)
+    assert slide["cause"] == "missed_market_move"

@@ -252,9 +252,33 @@ def _lot_outcomes(db: Session, lots: list[StockPaperTrialLot]) -> list[dict]:
             "outcome": gross_outcome,
             "net_outcome": gross_outcome - entry_fees - matched_exit_fees if costs_known else None,
             "costs_known": costs_known,
+            "open_at": min(f.filled_at for f in entries),
             "close_at": max(f.filled_at for f in exits),
         })
     return result
+
+
+def benchmark_matched_pnl(outcomes: list[dict], benchmark: Decimal | None, dates: list) -> Decimal | None:
+    """What the trial's own dollars would have earned in the buy-and-hold benchmark.
+
+    ``benchmark`` is the equal-weight return of the trial universe over the
+    window.  Each closed lot is charged the share of that return its capital
+    was at work for (entry cost x benchmark x holding time / window length),
+    so a trial that was mostly in cash is not held to the full window return,
+    and one that was long through a rising month is.  None when it cannot be
+    computed.
+    """
+    if benchmark is None or not dates or not outcomes:
+        return None
+    window = Decimal((dates[-1] - dates[0]).days + 1) * Decimal(86400)
+    total = Decimal("0")
+    for outcome in outcomes:
+        opened, closed, cost = outcome.get("open_at"), outcome.get("close_at"), outcome.get("entry_cost")
+        if opened is None or closed is None or cost is None:
+            return None
+        held = Decimal(str(max((closed - opened).total_seconds(), 0.0)))
+        total += Decimal(cost) * benchmark * min(held / window, Decimal("1"))
+    return total
 
 def _trial_allocated_notional(db: Session, trial: StockPaperTrial) -> Decimal:
     """Conservative open allocation, counting each owned entry exactly once."""
@@ -1941,6 +1965,7 @@ def evaluate_trial(db: Session, trial_id: str) -> StockPaperTrialMetric:
                 benchmark_returns.append((last - first) / first)
     benchmark = (sum(benchmark_returns, Decimal("0")) / Decimal(len(benchmark_returns))
                  if len(benchmark_returns) == len(universe) else None)
+    matched_benchmark = benchmark_matched_pnl(exact_outcomes, benchmark, dates)
     account = active_paper_account(db)
     account_drawdown = ((trial.peak_equity - account.equity) / trial.peak_equity
                         if account and trial.peak_equity and trial.peak_equity > 0 else None)
@@ -1963,6 +1988,9 @@ def evaluate_trial(db: Session, trial_id: str) -> StockPaperTrialMetric:
                "max_drawdown": str(trial_drawdown) if trial_drawdown is not None else None,
                "account_drawdown": str(account_drawdown) if account_drawdown is not None else None,
                "benchmark_buy_hold": str(benchmark) if benchmark is not None else None,
+               "benchmark_matched_pnl": str(matched_benchmark) if matched_benchmark is not None else None,
+               "net_pnl_over_benchmark": (str(net - matched_benchmark) if matched_benchmark is not None
+                                          and costs_known and closed and closed_costs_known else None),
                "costs_known": costs_known,
                "accuracy": accuracy_evidence,
                "accuracy_report_id": accuracy_report.id,
@@ -1972,7 +2000,11 @@ def evaluate_trial(db: Session, trial_id: str) -> StockPaperTrialMetric:
         classification = "insufficient" if trial.status in {"stopped", "completed"} else "accumulating"
     elif closed < int(trial.policy["minimum_closed_trades"]) or coverage < Decimal(str(trial.policy["minimum_decision_coverage"])) or not costs_known:
         classification = "insufficient"
-    elif net <= 0 or gross <= 0 or payload["benchmark_buy_hold"] is None or payload["max_drawdown"] is None:
+    elif (net <= 0 or gross <= 0 or matched_benchmark is None or payload["max_drawdown"] is None
+          # Making money is not the bar: a long-only trial does that in most
+          # rising months.  It must beat buy-and-hold on the same dollars for
+          # the same time.  The benchmark used to be computed and never compared.
+          or net <= matched_benchmark):
         classification = "failing"
     else:
         classification = "passing"
