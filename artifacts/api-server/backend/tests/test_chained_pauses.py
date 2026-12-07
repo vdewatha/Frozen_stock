@@ -132,3 +132,36 @@ def test_the_heartbeat_restore_shortcut_never_restores_a_chain():
     with patch.object(recovery, "_now", return_value=NOW):
         assert recovery.restore_after_transient_heartbeat_pause(db, account) is False
     assert db.get(StockPaperRecoveryState, 1).status == "cooldown"
+
+
+def test_auto_resume_leaves_on_a_kill_switch_an_operator_set_during_the_pause():
+    from app.models import AuditLog
+    from app.services.audit import write_audit_log
+
+    db = _db()
+    _account(db, NOW, halt_reason="pause")
+    _paused(db, NOW, actor="stock_monitor", payload={"monitor_breach_keys": ["health.broker", "health.reconciliation"]},
+            paused_minutes_ago=60)
+    account = db.get(StockPaperAccount, 1)
+    account.reconciliation_required = False
+    account.last_reconciled_at = NOW - timedelta(minutes=1)
+    # The control room's switch leaves a safety_control audit row; a pause does not.
+    def switch(status, minutes_ago):
+        write_audit_log(db, event_type="safety_control", entity_type="risk_rule", action="set_kill_switch",
+                        status=status, message="Manual kill switch from control room.", payload={"actor": "admin"})
+        db.flush()
+        db.query(AuditLog).order_by(AuditLog.id.desc()).first().created_at = (
+            NOW - timedelta(minutes=minutes_ago)).replace(tzinfo=None)
+        db.commit()
+
+    switch("enabled", 20)
+    assert recovery.operator_kill_switch_since(db, NOW - timedelta(minutes=60))["actor"] == "admin"
+    result = _resume(db, NOW)
+    assert result["status"] == "waiting" and result["reason"] == recovery.OPERATOR_KILL_SWITCH_WAIT, result
+    assert db.query(RiskRule).first().value["kill_switch_enabled"] is True
+    # A manual reset (or a switch set before the pause began) does not hold the resume.
+    assert recovery.operator_kill_switch_since(db, NOW - timedelta(minutes=10)) is None
+    switch("disabled", 5)
+    assert recovery.operator_kill_switch_since(db, NOW - timedelta(minutes=60)) is None
+    assert _resume(db, NOW)["status"] == "resumed"
+    assert db.query(RiskRule).first().value["kill_switch_enabled"] is False

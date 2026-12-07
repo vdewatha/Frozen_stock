@@ -187,6 +187,7 @@ def test_signal_cycle_gate_refusals_are_counted_but_rule_refusals_are_not():
     ({"status": "skipped", "reason": "outside the rebalance window (regular session, clear of the auctions)"}, False),
     ({"status": "skipped", "reason": "tranche 1 already rebalanced on 2026-11-10"}, False),
     ({"status": "skipped", "reason": "kill switch is on"}, False),
+    ({"status": "skipped", "reason": "passive arm is not active; holding"}, True),
     ({"status": "complete"}, False),
 ])
 def test_target_weight_held_back_classification(result, held):

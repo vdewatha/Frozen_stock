@@ -59,6 +59,9 @@ SIGNAL_GATE_PREFIXES = (
 TARGET_WEIGHT_HELD_PREFIXES = (
     "engine is paused",
     "stock paper account is not",
+    # Stopped the book with no alert: only a manual engine resume restores a
+    # paused arm.  (The kill switch has its own alerts and stays out of this.)
+    "passive arm is not active",
 )
 
 

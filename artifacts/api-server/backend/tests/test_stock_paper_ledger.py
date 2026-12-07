@@ -591,6 +591,32 @@ class StockPaperLedgerTests(unittest.TestCase):
             )
 
 
+    def test_a_submission_lost_to_a_killed_worker_is_released_after_the_grace(self):
+        from datetime import datetime, timedelta, timezone
+        from app.models.stock_paper import StockPaperAccount, StockPaperOrder
+        with Session(self.engine) as db:
+            initialize_stock_paper_account(db, FakeAlpaca())
+            account = db.query(StockPaperAccount).one()
+            # The status is committed just before the POST; the worker died in between.
+            db.add(StockPaperOrder(account_id=account.id, client_order_id="lost-1", symbol="SPY", side="buy",
+                quantity=Decimal("1"), order_type="limit", time_in_force="day", limit_price=Decimal("100"),
+                reserved_cash=Decimal("100"), status="submitting", source="manual",
+                submission_attempted_at=datetime.now(timezone.utc) - timedelta(minutes=1)))
+            db.commit()
+            # Inside the grace the POST may still land: fail closed, release nothing.
+            gateway = FakeAlpaca()
+            self.assertEqual(reconcile_stock_paper_account(db, gateway)["status"], "halted")
+            order = db.query(StockPaperOrder).one()
+            self.assertEqual((order.status, order.reserved_cash), ("submitting", Decimal("100")))
+            order.submission_attempted_at = datetime.now(timezone.utc) - timedelta(minutes=6)
+            db.commit()
+            # Past it, with the broker still not knowing the order, it is released.
+            gateway = FakeAlpaca()
+            self.assertEqual(reconcile_stock_paper_account(db, gateway)["status"], "reconciled")
+            order = db.query(StockPaperOrder).one()
+            self.assertEqual((order.status, order.reserved_cash), ("rejected", Decimal("0")))
+            self.assertEqual(gateway.lookups, 1)
+
     def test_submitting_lookup_and_activity_pagination_are_read_only(self):
         with Session(self.engine) as db:
             initialize_stock_paper_account(db, FakeAlpaca())

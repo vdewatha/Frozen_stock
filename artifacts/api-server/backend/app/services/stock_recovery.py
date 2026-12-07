@@ -216,6 +216,38 @@ def _set_kill_switch(db: Session, enabled: bool) -> None:
         rule.value = (rule.value or {}) | {"kill_switch_enabled": enabled, "paper_only": True}
 
 
+def operator_kill_switch_since(db: Session, since: datetime | None) -> dict | None:
+    """The operator's own kill-switch ON that no manual reset has undone, if set after ``since``.
+
+    A pause sets the same boolean the control room's kill switch does, and an
+    automatic resume cleared it whoever had set it: an operator who hit the
+    switch during a watchdog or monitor pause had it turned off again about
+    fifteen minutes later.  The manual switch leaves a ``safety_control``
+    audit row (a pause does not), so the latest such row tells the two apart.
+    """
+    from app.models import AuditLog
+
+    latest = (
+        db.query(AuditLog)
+        .filter(AuditLog.event_type == "safety_control", AuditLog.action == "set_kill_switch")
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+    if latest is None or latest.status != "enabled":
+        return None
+    created = latest.created_at
+    if created is not None and created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    if since is not None and created is not None and created <= _utc(since):
+        return None
+    return {"actor": (latest.payload or {}).get("actor"), "at": created.isoformat() if created else None,
+            "reason": latest.message}
+
+
+OPERATOR_KILL_SWITCH_WAIT = ("The kill switch was turned on from the control room during this pause; "
+                             "automatic resume leaves it on until an operator resets it")
+
+
 def _chain_pause_context(db: Session, state: StockPaperRecoveryState, context: dict | None) -> dict | None:
     """A detector pause that lands while recovery is already halted joins that halt.
 
@@ -365,6 +397,8 @@ def restore_after_transient_heartbeat_pause(db: Session, account: StockPaperAcco
     if _heartbeat_issue(account.last_reconciled_at, now, "broker reconciliation heartbeat") or _heartbeat_issue(
         state.last_monitor_heartbeat_at, now, "continuous monitor heartbeat"
     ):
+        return False
+    if operator_kill_switch_since(db, pause.created_at) is not None:
         return False
     state.status = payload["prior_status"]
     state.cooldown_until = None
@@ -669,6 +703,8 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
     okay, monitoring_reason = _fresh_monitoring_is_clear(db, now)
     if not okay:
         return wait(monitoring_reason)
+    if operator_kill_switch_since(db, pause_at) is not None:
+        return wait(OPERATOR_KILL_SWITCH_WAIT)
     open_positions = db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.quantity != 0,
     ).count()
