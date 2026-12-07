@@ -2268,18 +2268,13 @@ def _unanswered_submission(order: StockPaperOrder) -> bool:
     (the memory guard, a publish) left the row there, nothing ever moved it,
     and the account halted on every reconciliation until an operator
     cancelled it.
+
+    Inside the grace either one still halts the account (the POST may yet
+    land, so nothing else is sent); past it, the order is released.
     """
     if order.broker_order_id or order.submitted_at is not None:
         return False
     return bool((order.status == "unknown" and order.uncertain_submission) or order.status == "submitting")
-
-
-def _submission_in_flight(order: StockPaperOrder, observed: datetime) -> bool:
-    """A ``submitting`` row still inside the grace: its POST may simply not have landed yet."""
-    if active_paper_broker_name() != LEGACY_BROKER or order.status != "submitting" or not _unanswered_submission(order):
-        return False
-    attempted = order.submission_attempted_at or order.created_at
-    return attempted is not None and _utc(observed) - _utc(attempted) < UNSUBMITTED_ORDER_GRACE
 
 
 # Alpaca can move cash and positions for a fill before it posts the FILL to
@@ -2591,10 +2586,6 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     _event(db, account, "order_resolution", "rejected",
                            "Uncertain submission never reached the broker",
                            {"client_order_id": order.client_order_id, "order_id": order.id})
-                    continue
-                if _submission_in_flight(order, observed):
-                    # Not at the broker yet and not old enough to call lost:
-                    # the next pass adopts it by client id or releases it.
                     continue
                 unresolved_nonterminal.append(order.client_order_id)
         values = _account_values(raw_account, observed)
