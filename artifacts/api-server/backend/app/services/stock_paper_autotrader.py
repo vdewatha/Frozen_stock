@@ -41,6 +41,7 @@ from app.services.stock_paper_ledger import (
 )
 from app.services.earnings_calendar import earnings_blackout, earnings_known, strategy_blackout_sessions
 from app.services.exploration_universe import sector_for
+from app.services.reason_codes import stamp as stamp_reason_codes
 from app.services.exploration_budget import (
     pending_entries,
     SKIP_REASON as EXPLORATION_BUDGET_REASON,
@@ -1009,7 +1010,7 @@ def _record_buy_outcomes(db: Session, results: list[dict], now: datetime) -> Non
         (
             {"symbol": item.get("symbol"), "strategy": item.get("strategy"),
              "mode": item.get("mode", "governed"), "status": item.get("status"),
-             "reason": item.get("reason")}
+             "reason": item.get("reason"), "reason_code": item.get("reason_code")}
             for item in results
             if item.get("signal_action") == "BUY" or item.get("gated_action") == "BUY"
         ),
@@ -1445,7 +1446,13 @@ def _run_signal_cycle(db: Session) -> dict:
                     result["mode"] = "explore"
                     actionable.append((strategy, signal, result))
                     continue
-                if research_only:
+                if research_only and signal.get("gated_action") == "BUY":
+                    # No order path either way, but the BUY its own gate
+                    # withheld is recorded as that, not as "research-only":
+                    # the gate's cost on this row is otherwise invisible.
+                    result.update({"status": "observed", "gated_action": "BUY", "research_only": True,
+                                   "reason": signal.get("gate_reason") or "strategy gate withheld the BUY"})
+                elif research_only:
                     result.update({"status": "observed", "reason": "research-only strategy; no order path"})
                 elif signal["signal_action"] in {"BUY", "SELL"}:
                     actionable.append((strategy, signal, result))
@@ -1813,6 +1820,7 @@ def _run_signal_cycle(db: Session) -> dict:
     submitted = sum(item.get("status") == "submitted" for item in results)
     blocked = sum(item.get("status") in {"blocked", "failed"} for item in results)
     try:
+        stamp_reason_codes(results)
         _record_buy_outcomes(db, results, now)
     except Exception as exc:  # evidence only; never fail the cycle
         db.rollback()

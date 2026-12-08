@@ -55,6 +55,26 @@ export type OverviewStrategy = {
   open_positions: number; position_limit: number | null;
   last_signal: { action: string; symbol: string; at: string | null; withheld: boolean | null; reason: string | null } | null;
 };
+/** Whole-account result since the first recorded equity, against the same money held in the index fund. */
+export type OverviewHeadline = {
+  status: "ok" | "unavailable";
+  reason?: string | null;
+  benchmark_symbol?: string;
+  start_at?: string;
+  days?: number;
+  start_equity?: string;
+  equity?: string;
+  net_funding?: string;
+  profit?: string;
+  return_pct?: number;
+  basis?: string;
+  benchmark?: {
+    status: "ok" | "unavailable"; reason?: string;
+    from_date?: string; to_date?: string; return_pct?: number; profit?: string;
+    includes_dividends?: boolean; basis?: string;
+  } | null;
+  versus_benchmark?: { profit: string; return_pct_points: number; ahead: boolean } | null;
+};
 export type PaperOverview = {
   generated_at: string;
   mode: "paper";
@@ -62,6 +82,7 @@ export type PaperOverview = {
   bot: { state: string; reason: string | null; kill_switch: boolean | null; mandate_status: string | null };
   bounds: { starts_at: string | null; ends_at: string | null; max_positions: number | null; max_gross: string | null; per_symbol: string | null };
   account: { status: string; last_reconciled_at: string | null; stale: boolean; equity: string | null; cash: string | null; exposure: string | null; exposure_pct: number | null; pnl_verified: boolean; broker_unrealized_pl?: string | null };
+  headline?: OverviewHeadline;
   equity_curve: { observed_at: string | null; equity: string | null }[];
   positions: OverviewPosition[];
   strategies: OverviewStrategy[];

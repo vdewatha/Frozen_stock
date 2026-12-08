@@ -395,3 +395,24 @@ def test_job_route_and_beat_are_wired():
     assert required_role("GET", "/stock-paper/gate-costs") == "viewer"
     assert callable(jobs.gate_cost_job)
     assert settings.gate_cost_lookback_sessions == 60 and settings.gate_cost_min_scored == 30 == gc.MIN_SCORED
+
+
+def test_a_gated_buy_on_a_research_row_is_recorded_as_the_gate_not_as_research_only(db):  # noqa: F811
+    import inspect
+
+    from app.services import stock_paper_autotrader as autotrader
+    from app.services.reason_codes import stamp
+
+    source = inspect.getsource(autotrader._run_signal_cycle)
+    gated, plain = (source.index('if research_only and signal.get("gated_action") == "BUY":'),
+                    source.index("elif research_only:"))
+    assert gated < plain and "stamp_reason_codes(results)" in source
+    # What that branch writes: still no order path, but a withheld BUY with the gate's own code.
+    results = [{"symbol": "AAPL", "strategy": "rule_candidate_2", "signal_action": "HOLD", "gated_action": "BUY",
+                "research_only": True, "status": "observed", "reason": "VIX gate below: VIX 27.0 >= 25 blocks entry. x"}]
+    stamp(results)
+    autotrader._record_buy_outcomes(db, results, NOW)
+    outcome = db.query(AuditLog).filter(AuditLog.action == autotrader.BUY_OUTCOME_ACTION).one().payload["outcomes"][0]
+    assert outcome["reason_code"] == "vix_gate" and gc.outcome_gate(outcome) == "vix_gate"
+    assert [trade["gate"] for trade in gc.blocked_trades(
+        db.query(AuditLog).filter(AuditLog.action == autotrader.BUY_OUTCOME_ACTION).all())] == ["vix_gate"]
