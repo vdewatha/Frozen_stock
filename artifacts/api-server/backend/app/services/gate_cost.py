@@ -39,7 +39,6 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
-import re
 from typing import Any, Callable, Iterable, Mapping, Optional
 from zoneinfo import ZoneInfo
 
@@ -84,44 +83,21 @@ HISTORY_BARS = 260
 # --------------------------------------------------------------- gate names
 
 def gate_for_reason(reason: Any, status: Any = None) -> Optional[str]:
-    """Which gate a withheld BUY's reason names; ``None`` for a submitted or failed signal."""
-    text = str(reason or "")
-    if status == "submitted" or status == "failed":
+    """Which gate a withheld BUY's reason names; ``None`` for a submitted or failed signal.
+
+    The wording is mapped in ``reason_codes`` only; outcome rows written since
+    the cycle stamps ``reason_code`` are read by that code (``outcome_gate``).
+    """
+    from app.services.reason_codes import reason_code
+
+    return reason_code(reason, status)
+
+
+def outcome_gate(outcome: Mapping) -> Optional[str]:
+    """The gate of one BUY-outcome row: its stored code, else its wording (older rows)."""
+    if outcome.get("status") in {"submitted", "failed"}:
         return None
-    match = re.match(r"entry protection ([a-z_]+):", text)
-    if match:
-        return match.group(1)
-    if text.startswith("VIX gate"):
-        return "vix_gate"
-    if text.startswith("Regime gate"):
-        return "regime_gate"
-    if "earnings on" in text and "hold window" in text:
-        return "earnings_blackout"
-    if "no new BUYs until" in text or "position would be held through it" in text:
-        return "announcement_blackout"
-    if text.startswith("one position per symbol"):
-        return "one_position_per_symbol"
-    if text.startswith("sector group"):
-        return "sector_cap"
-    if "meta-label" in text.lower() or "meta label" in text.lower():
-        return "meta_label"
-    if "no same-cycle re-entry" in text:
-        return "exit_pending"
-    if "no pyramiding" in text:
-        return "no_pyramiding"
-    if "broker-side exit legs" in text:
-        return "exit_legs_live"
-    if "news admission expired" in text:
-        return "news_expired"
-    if "open-position risk limit" in text:
-        return "position_limit"
-    if text.startswith("Exploration"):
-        return "exploration_limit"
-    if "daily-bar entry window" in text:
-        return "entry_window"
-    if not text:
-        return None
-    return "other"
+    return outcome.get("reason_code") or gate_for_reason(outcome.get("reason"), outcome.get("status"))
 
 
 # ---------------------------------------------------------------- sessions
@@ -181,7 +157,7 @@ def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
             stamp = _utc(row.created_at)
         session = _session_date(stamp)
         for outcome in payload.get("outcomes") or []:
-            gate = gate_for_reason(outcome.get("reason"), outcome.get("status"))
+            gate = outcome_gate(outcome)
             if gate is None or not outcome.get("symbol") or not outcome.get("strategy"):
                 continue
             key = (str(outcome["symbol"]).upper(), str(outcome["strategy"]), session.isoformat(), gate)

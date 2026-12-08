@@ -153,3 +153,24 @@ test("expanded attribution evidence names each diagnostic and its proposed revie
   assert.match(owned, /net exactly to the broker quantity/);
   assert.doesNotMatch(owned, /Proposed review/);
 });
+
+test("the headline sets the account's profit against the same money held in the index", () => {
+  const html = render({ ...overview, headline: {
+    status: "ok", benchmark_symbol: "VOO", start_at: "2026-09-11T15:00:00Z", days: 87,
+    start_equity: "100000.00", equity: "99192.00", net_funding: "0.00", profit: "-808.00", return_pct: -0.808,
+    basis: "Broker-reported paper equity.",
+    benchmark: { status: "ok", from_date: "2026-09-11", to_date: "2026-12-07", return_pct: 6.0099, profit: "6009.90", includes_dividends: true, basis: "Held in VOO." },
+    versus_benchmark: { profit: "-6817.90", return_pct_points: -6.8179, ahead: false },
+  } });
+  assert.match(html, /Profit against holding VOO/);
+  assert.match(html, /PAPER ACCOUNT<\/small><strong class="ov-negative">−\$808\.00<\/strong><em>-0\.81% on \$100,000\.00<\/em>/);
+  assert.match(html, /SAME MONEY IN VOO<\/small><strong class="ov-positive">\+\$6,009\.90<\/strong><em>\+6\.01% · dividends included/);
+  assert.match(html, /DIFFERENCE<\/small><strong class="ov-negative">−\$6,817\.90<\/strong><em>Behind holding VOO · -6\.82 pts/);
+});
+
+test("a headline that cannot be computed says why and shows no number", () => {
+  const html = render({ ...overview, headline: { status: "unavailable", reason: "no account equity has been recorded yet", benchmark_symbol: "VOO" } });
+  assert.match(html, /Not available: no account equity has been recorded yet\./);
+  assert.doesNotMatch(html, /PAPER ACCOUNT<\/small>/);
+  assert.doesNotMatch(render(overview), /overview-headline/);
+});

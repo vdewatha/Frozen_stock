@@ -278,6 +278,37 @@ function ActivityPanel({ overview }: { overview: PaperOverview }) {
   </section>;
 }
 
+function signedMoney(value: string | null | undefined): { text: string; tone: string } {
+  const amount = decimal(value ?? null);
+  if (amount === null) return { text: "Unknown", tone: "ov-unknown" };
+  return { text: `${amount >= 0 ? "+" : "−"}${moneyFormat.format(Math.abs(amount))}`, tone: amount >= 0 ? "ov-positive" : "ov-negative" };
+}
+
+function HeadlinePanel({ overview }: { overview: PaperOverview }) {
+  const headline = overview.headline;
+  if (!headline) return null;
+  const symbol = headline.benchmark_symbol || "the index";
+  if (headline.status !== "ok") return <section className="ov-headline" data-testid="overview-headline">
+    <div className="ov-section-head compact"><div><div className="ov-kicker">RESULT SINCE START</div><h2>Profit against holding {symbol}</h2></div></div>
+    <p className="ov-empty-inline">Not available: {headline.reason || "reason not reported"}.</p>
+  </section>;
+  const profit = signedMoney(headline.profit);
+  const benchmark = headline.benchmark?.status === "ok" ? headline.benchmark : null;
+  const held = signedMoney(benchmark?.profit);
+  const gap = signedMoney(headline.versus_benchmark?.profit);
+  const verdict = !headline.versus_benchmark ? null : headline.versus_benchmark.ahead ? `Ahead of holding ${symbol}` : `Behind holding ${symbol}`;
+  const funding = decimal(headline.net_funding ?? null);
+  return <section className="ov-headline" data-testid="overview-headline">
+    <div className="ov-section-head compact"><div><div className="ov-kicker">RESULT SINCE START</div><h2>Profit against holding {symbol}</h2></div><span className="ov-next-eval">Since {dateOnly(headline.start_at ?? null)} · {headline.days ?? "?"} days · paper</span></div>
+    <div className="ov-headline-grid">
+      <div><small>PAPER ACCOUNT</small><strong className={profit.tone}>{profit.text}</strong><em>{percentage(headline.return_pct ?? null)} on {money(headline.start_equity ?? null)}{funding ? ` · ${signedMoney(headline.net_funding).text} paid in or out` : ""}</em></div>
+      <div><small>SAME MONEY IN {symbol}</small><strong className={held.tone}>{benchmark ? held.text : "Unknown"}</strong><em>{benchmark ? `${percentage(benchmark.return_pct ?? null)} · ${benchmark.includes_dividends ? "dividends included" : "price only"}` : headline.benchmark?.reason || "No index prices"}</em></div>
+      <div><small>DIFFERENCE</small><strong className={gap.tone}>{gap.text}</strong><em>{verdict ?? "No comparison"}{headline.versus_benchmark ? ` · ${percentage(headline.versus_benchmark.return_pct_points).replace("%", " pts")}` : ""}</em></div>
+    </div>
+    <p className="ov-headline-basis">{headline.basis}{benchmark?.basis ? ` ${benchmark.basis}` : ""}</p>
+  </section>;
+}
+
 function EquityPanel({ overview }: { overview: PaperOverview }) {
   const points = overview.equity_curve.flatMap(point => {
     const equity = decimal(point.equity);
@@ -306,6 +337,7 @@ export function PaperOverviewPanel() {
     <div className="ov-heading"><div><div className="eyebrow">FROZEN STOCK / PAPER BOOK</div><h1>Overview</h1><p>Holdings, ownership and today’s operating state in one view.</p></div><div className="ov-heading-actions"><span className="ov-authority">READ ONLY</span><button className="icon-button refresh-button" aria-label="Refresh overview" title="Refresh overview" disabled={isFetching} onClick={() => void refetch()}><RefreshCw size={18} className={isFetching ? "animate-spin" : ""} /></button></div></div>
     {error && <div className="ov-refresh-warning" role="status">The latest refresh failed. Showing the last successfully loaded snapshot. <button type="button" onClick={() => void refetch()}>Retry</button></div>}
     <StatusStrip overview={data} />
+    <HeadlinePanel overview={data} />
     <PositionsPanel overview={data} />
     <EquityPanel overview={data} />
     <div className="ov-lower-grid">

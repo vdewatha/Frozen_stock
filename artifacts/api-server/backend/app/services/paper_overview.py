@@ -345,6 +345,18 @@ def _position(row, fills, orders, strategies, lots, now, verified):
     }
 
 
+def _headline(db: Session, account, now: datetime) -> dict:
+    """Account against holding the index; a failure here never takes the Overview down."""
+    from app.services.headline_return import headline_return
+
+    try:
+        return headline_return(db, account, now=now)
+    except Exception as exc:
+        db.rollback()   # read-only session: only clears a failed statement
+        return {"status": "unavailable", "reason": f"could not be computed ({exc.__class__.__name__})",
+                "paper_only": True}
+
+
 def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
     now = _utc(now or datetime.now(UTC))
     today = now.astimezone(ET).date()
@@ -525,6 +537,7 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
             # Sum of the broker's unrealized P/L over open positions, before fees.
             "broker_unrealized_pl": _money(broker_open_pl),
         },
+        "headline": _headline(db, account, now),
         "equity_curve": equity_curve,
         "positions": positions, "strategies": admitted,
         "research_count": len(strategies) - len(admitted), "activity": activity[:12],
