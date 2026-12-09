@@ -316,7 +316,10 @@ celery_app.conf.beat_schedule = {
     "trade-candidate-scan-job": {"task": "app.tasks.jobs.trade_candidate_scan_job", "schedule": crontab(minute=0, hour="3,18")},
     "daily-market-regime-detection": {"task": "app.tasks.jobs.daily_market_regime_detection", "schedule": crontab(minute=0, hour=18)},
     "nightly-backtest-job": {"task": "app.tasks.jobs.nightly_backtest_job", "schedule": crontab(minute=0, hour=19)},
-    "nightly-learning-job": {"task": "app.tasks.jobs.nightly_strategy_learning_job", "schedule": crontab(minute=30, hour=19)},
+    # Not scheduled: nightly_strategy_learning_job, paper_trade_reconciliation_job,
+    # memory_replay_gate_monitor_job, strategy_promotion_job and risk_monitor_job.
+    # Each belongs to the retired simulator and only returns "quarantined"; the
+    # stock-paper book has its own learning, reconciliation and risk jobs below.
     "strategy-learning-batch-job": {"task": "app.tasks.jobs.strategy_learning_batch_job", "schedule": crontab(minute=0, hour="*/6")},
     "strategy-learning-dispatch-recovery": {
         "task": "app.tasks.jobs.recover_unpublished_strategy_learning_scopes_job",
@@ -337,17 +340,13 @@ celery_app.conf.beat_schedule = {
         "schedule": 60,
         "options": {"expires": 55},
     },
-    "paper-trade-reconciliation-job": {"task": "app.tasks.jobs.paper_trade_reconciliation_job", "schedule": 60 * 30},
     "stock-paper-broker-reconciliation-job": {
         "task": "app.tasks.jobs.stock_paper_broker_reconciliation_job",
         "schedule": 60 * 5,
         # A tick that waited past the next one is dropped, not run late.
         "options": {"expires": 4 * 60},
     },
-    "memory-replay-gate-monitor-job": {"task": "app.tasks.jobs.memory_replay_gate_monitor_job", "schedule": 60 * 30},
     "deployment-monitor-job": {"task": "app.tasks.jobs.deployment_monitor_job", "schedule": 60 * 15},
-    "strategy-promotion-job": {"task": "app.tasks.jobs.strategy_promotion_job", "schedule": crontab(minute=0, hour=20)},
-    "risk-monitor-job": {"task": "app.tasks.jobs.risk_monitor_job", "schedule": 60 * 5},
     "stock-monitoring-job": {
         "task": "app.tasks.jobs.stock_monitoring_job",
         "schedule": 60 * 5,

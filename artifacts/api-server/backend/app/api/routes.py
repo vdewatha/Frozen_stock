@@ -649,7 +649,10 @@ def import_prices(payload: MarketImportRequest, db: Session = Depends(get_db)) -
 
 @router.get("/market-data/{symbol}", response_model=PriceHistoryResponse)
 def price_history(symbol: str, limit: int = 260, db: Session = Depends(get_db)) -> dict:
-    rows, source = get_price_points(db, symbol, limit=limit)
+    # A read must not write: seeding here let any viewer, signed in or not,
+    # add a symbol to the active list and pull five years of its history from
+    # the providers. Importing a symbol is POST /market-data/import (researcher).
+    rows, source = get_price_points(db, symbol, limit=max(1, min(limit, 2000)), auto_seed=False)
     return {"symbol": symbol.upper(), "source": source, "rows": rows}
 
 

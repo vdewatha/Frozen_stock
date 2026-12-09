@@ -30,6 +30,8 @@ ZERO = Decimal("0")
 # account stale for most of every cycle and lit four warning banners. Seven
 # minutes is one cycle plus margin; a missed cycle still shows as stale.
 STALE_SECONDS = 420
+# How far back the Overview reads the signal table, in rows (newest first).
+RECENT_SIGNAL_ROWS = 200_000
 # Orders reconciliation imported from the broker because no app order claimed them.
 EXTERNAL_ORDER_SOURCE = "broker_import"
 # Slow-book (passive arm) rows hold to a target weight, with no time stop.
@@ -382,14 +384,19 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
     verified = bool(account and account.accounting_verified and account.costs_known)
     positions = [_position(r, [f for f in fills if f.symbol == r.symbol], orders, strategies, lots, now, verified) for r in rows]
 
-    # Latest persisted signal per strategy without reading the whole signal table.
+    # Latest persisted signal per strategy. The table gains rows every cycle
+    # and is never trimmed, so both signal reads on this page look only at the
+    # newest RECENT_SIGNAL_ROWS rows (a primary-key range, no table scan). A
+    # strategy with nothing that recent shows no latest signal.
+    newest_signal_id = db.scalar(select(func.max(StrategySignal.id))) or 0
+    recent_signals = StrategySignal.id > newest_signal_id - RECENT_SIGNAL_ROWS
     ranked = select(
         StrategySignal.id,
         func.row_number().over(
             partition_by=StrategySignal.strategy_id,
             order_by=(StrategySignal.signal_time.desc(), StrategySignal.id.desc()),
         ).label("rank"),
-    ).subquery()
+    ).where(recent_signals).subquery()
     latest_ids = select(ranked.c.id).where(ranked.c.rank == 1)
     signals = {s.strategy_id: s for s in db.scalars(select(StrategySignal).where(StrategySignal.id.in_(latest_ids)))}
     risk = db.query(RiskRule).first()
@@ -487,6 +494,7 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
             "detail": f"{fill.quantity} @ ${fill.price}",
         })
     withheld = db.scalars(select(StrategySignal).where(
+        recent_signals,
         StrategySignal.features["entry_timing"]["withheld_action"].as_string() == "BUY",
     ).order_by(StrategySignal.id.desc()).limit(8)).all()
     for signal in withheld:
