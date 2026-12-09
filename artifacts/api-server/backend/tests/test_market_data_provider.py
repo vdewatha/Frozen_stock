@@ -93,3 +93,27 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(list(observed.date), [date(2026, 9, 3)])
         with self.assertRaises(ValueError):
             market_data._validated_provider_frame(frame, as_of=datetime(2026, 9, 4))
+
+    def test_a_us_listed_bar_is_kept_once_the_session_has_closed(self):
+        frame = pd.DataFrame({"date": ["2026-09-03", "2026-09-04", "2026-09-05"],
+                              "open": 100, "high": 110, "low": 90, "close": 105, "volume": 20})
+
+        def kept(symbol, hour, minute):
+            # 2026-09-04 is a Friday on daylight time: New York is UTC-4.
+            clock = datetime(2026, 9, 4, hour, minute, tzinfo=timezone.utc)
+            return list(market_data._validated_provider_frame(frame, as_of=clock, symbol=symbol).date)
+
+        # 16:29 New York: the session's closing prints may still be arriving.
+        self.assertEqual(kept("SPY", 20, 29), [date(2026, 9, 3)])
+        # 17:15 New York, the evening import: today's bar is finished.
+        self.assertEqual(kept("SPY", 21, 15), [date(2026, 9, 3), date(2026, 9, 4)])
+        self.assertEqual(kept("BRK-B", 21, 15), [date(2026, 9, 3), date(2026, 9, 4)])
+        # Crypto, indices and currencies keep the whole-UTC-day rule.
+        for symbol in ("BTC-USD", "^VIX", "EURUSD=X"):
+            self.assertEqual(kept(symbol, 21, 15), [date(2026, 9, 3)])
+        # Early morning New York: yesterday's bar, never today's.
+        self.assertEqual(
+            list(market_data._validated_provider_frame(
+                frame, as_of=datetime(2026, 9, 5, 12, 15, tzinfo=timezone.utc), symbol="SPY").date),
+            [date(2026, 9, 3), date(2026, 9, 4)],
+        )

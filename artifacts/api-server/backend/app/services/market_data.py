@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 import time
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as dt_time, timedelta, timezone
 from decimal import Decimal
 from urllib.request import Request, urlopen
 from urllib.parse import quote as urlquote, urlencode
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -30,13 +31,40 @@ def _provider_symbol(symbol: str) -> str:
     return symbol
 
 
-def _validated_provider_frame(frame: pd.DataFrame, *, as_of: datetime | None = None) -> pd.DataFrame:
+# A US-listed share or fund (SPY, BRK-B, BRK.B). Indices (^VIX), currencies
+# (EURUSD=X), futures (ES=F) and crypto (BTC-USD) trade on other clocks.
+_US_LISTED_SYMBOL = re.compile(r"[A-Z]{1,5}(?:[.-][A-Z])?")
+_NEW_YORK = ZoneInfo("America/New_York")
+# The regular session ends at 16:00 New York time (13:00 on half days); half
+# an hour later the closing prints are in and the day's bar is finished.
+US_DAILY_BAR_READY = dt_time(16, 30)
+
+
+def _first_unfinished_day(clock: datetime, symbol: str | None) -> pd.Timestamp:
+    """Midnight UTC of the first calendar day whose daily bar is not finished.
+
+    For a US-listed symbol today's bar is finished once it is 16:30 in New
+    York, so the 17:15 import stores it and the evening jobs read today's
+    close.  Before that, and for every other symbol, a bar is finished only
+    once its UTC day is over.
+    """
+    utc_day = pd.Timestamp(clock).tz_convert("UTC").normalize()
+    if symbol is None or not _US_LISTED_SYMBOL.fullmatch(symbol):
+        return utc_day
+    local = clock.astimezone(_NEW_YORK)
+    ready_through = local.date() if local.time() >= US_DAILY_BAR_READY else local.date() - timedelta(days=1)
+    return pd.Timestamp(ready_through + timedelta(days=1), tz="UTC")
+
+
+def _validated_provider_frame(
+    frame: pd.DataFrame, *, as_of: datetime | None = None, symbol: str | None = None,
+) -> pd.DataFrame:
     """Reject incomplete OHLCV rows; adjusted close alone may use raw close.
 
     Missing adjusted close means no adjustment information is available, not
     an invented OHLC observation. Corporate-action normalization remains separate.
-    Daily bars dated today or later in UTC are withheld conservatively. This
-    one-day lag is not an exchange-session calendar or session-close detector.
+    Unfinished daily bars are withheld: see ``_first_unfinished_day``. This is
+    a wall-clock rule, not an exchange-session calendar.
     """
     required = ["date", "open", "high", "low", "close", "volume"]
     if frame.empty or not set(required).issubset(frame.columns) or frame.columns.duplicated().any():
@@ -46,7 +74,7 @@ def _validated_provider_frame(frame: pd.DataFrame, *, as_of: datetime | None = N
     clock = as_of if as_of is not None else datetime.now(timezone.utc)
     if clock.tzinfo is None or clock.utcoffset() is None:
         raise ValueError("Provider validation clock must be timezone aware")
-    cutoff = pd.Timestamp(clock).tz_convert("UTC").normalize()
+    cutoff = _first_unfinished_day(clock, symbol)
     for column in required[1:]:
         # Boolean fields are not market observations.
         frame[column] = frame[column].map(lambda value: np.nan if isinstance(value, bool) else value)
@@ -100,7 +128,7 @@ def fetch_yfinance_prices(symbol: str, period: str = "5y") -> pd.DataFrame:
     frame.columns = [str(column).lower().replace(" ", "_") for column in frame.columns]
     rename = {"adj_close": "adjusted_close"}
     frame = frame.rename(columns=rename)
-    return _validated_provider_frame(frame)
+    return _validated_provider_frame(frame, symbol=symbol)
 
 
 def _period_to_days(period: str) -> int:
@@ -197,7 +225,7 @@ def fetch_yahoo_chart_prices(symbol: str, period: str = "5y") -> pd.DataFrame:
                 "volume": value_at(volume_values, index),
             }
         )
-    return _validated_provider_frame(pd.DataFrame(rows))
+    return _validated_provider_frame(pd.DataFrame(rows), symbol=symbol)
 
 
 # The free Alpaca plan serves consolidated (SIP) bars only for queries that
@@ -304,7 +332,7 @@ def _fetch_alpaca_daily_prices(symbol: str, period: str, *, feed: str) -> pd.Dat
             "adjusted_close": bar.get("c"),
             "volume": bar.get("v"),
         })
-    return _validated_provider_frame(pd.DataFrame(rows), as_of=end)
+    return _validated_provider_frame(pd.DataFrame(rows), as_of=end, symbol=symbol)
 
 
 def upsert_prices(db: Session, symbol: str, prices: pd.DataFrame, source: str = "unknown") -> int:
@@ -572,8 +600,10 @@ def get_price_histories(
     return histories
 
 
-def get_price_points(db: Session, symbol: str, limit: int = 260) -> tuple[list[dict], str]:
-    frame, source = get_price_history(db, symbol, limit)
+def get_price_points(
+    db: Session, symbol: str, limit: int = 260, auto_seed: bool = True,
+) -> tuple[list[dict], str]:
+    frame, source = get_price_history(db, symbol, limit, auto_seed=auto_seed)
     if frame.empty:
         return [], source
     return frame.to_dict(orient="records"), source
