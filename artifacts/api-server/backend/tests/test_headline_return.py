@@ -101,3 +101,42 @@ def test_no_account_or_no_history_is_unavailable(db):
     assert headline_return(db, None, now=NOW)["status"] == "unavailable"
     row = account(db)
     assert headline_return(db, row, now=START)["reason"] == "the account has less than a day of history"
+
+
+def _modelled(db, symbol, ex_date, amount):
+    from app.services.audit import write_audit_log
+    from app.services.target_weight_book import DISTRIBUTION_ACTION, EVENT
+
+    write_audit_log(db, event_type=EVENT, action=DISTRIBUTION_ACTION, status="accrued", message="modelled",
+                    payload={"symbol": symbol, "ex_date": ex_date, "amount": amount, "modeled": True})
+    db.commit()
+
+
+def test_dividends_the_paper_broker_never_paid_count_in_the_comparison_only(db):
+    row = account(db)
+    close(db, date(2026, 9, 11), "505", "505")
+    close(db, date(2026, 12, 7), "525", "535.35")
+    _modelled(db, "SGOV", "2026-12-01", "170.6712")
+    _modelled(db, "SGOV", "2026-09-01", "99")  # before the account's start: not counted
+    out = headline_return(db, row, now=NOW)
+    # The account's own profit is still the broker's equity.
+    assert out["profit"] == "-808.00"
+    unpaid = out["unpaid_distributions"]
+    assert (unpaid["amount"], unpaid["entries"], unpaid["symbols"]) == ("170.67", 1, ["SGOV"])
+    assert unpaid["profit_with_distributions"] == "-637.33"
+    assert out["versus_benchmark"] == {"profit": "-6647.23", "return_pct_points": -6.6472, "ahead": False}
+
+
+def test_a_dividend_the_broker_did_pay_is_not_counted_twice(db):
+    row = account(db)
+    close(db, date(2026, 9, 11), "505", "505")
+    close(db, date(2026, 12, 7), "525", "535.35")
+    _modelled(db, "SGOV", "2026-12-01", "170.6712")
+    db.add(StockPaperBrokerActivity(
+        account_id=row.id, broker_activity_id="d1", activity_type="DIV",
+        raw_payload={"id": "d1", "activity_type": "DIV", "date": "2026-12-04", "net_amount": "170.67", "symbol": "SGOV"},
+        normalized_payload={"id": "d1", "type": "DIV", "effective_date": "2026-12-04", "gross_cash_delta": "170.67"}))
+    db.commit()
+    out = headline_return(db, row, now=NOW)
+    assert "unpaid_distributions" not in out
+    assert out["versus_benchmark"]["profit"] == "-6817.90"

@@ -544,3 +544,50 @@ def test_the_ledger_admits_the_one_whole_share_the_cycle_rounds_a_learning_lot_u
     with patch.object(settings, "paper_min_one_share_equity_fraction", 0.0), \
          patch.object(settings, "paper_min_share_round_up", 0.0):
         assert not _whole_share_learning_lot(equity, Decimal("1"), Decimal("1200"), budget)
+
+
+# ------------------------------------------------------- the weekly budget
+
+def _weekly_plan(db, *, week_spent, weekly_fraction=0.0075, today_spent="0"):
+    outcomes = {(symbol, "rule_ibs"): {"signal_action": "BUY", "reference_price": "100"}
+                for symbol in ("AAPL", "MSFT", "NVDA")}
+    strategy = SimpleNamespace(id=1, strategy_type="rule_ibs", current_status="paper_trading_candidate", parameters={})
+    account = SimpleNamespace(id=1, equity=Decimal("100000"))
+    with patch.object(settings, "paper_exploration_enabled", True), \
+         patch.object(settings, "paper_exploration_risk_fraction", 0.0025), \
+         patch.object(settings, "exploration_budget_fraction", 0.01), \
+         patch.object(settings, "exploration_weekly_budget_fraction", weekly_fraction), \
+         patch.object(xb, "spent_today", return_value=Decimal(today_spent)), \
+         patch.object(xb, "spent_this_week", side_effect=week_spent):
+        return xb.plan_exploration(db, account, outcomes, [strategy], {}, now=datetime(2026, 12, 10, 15, tzinfo=UTC))
+
+
+def test_the_weekly_budget_stops_lots_the_session_budget_would_still_allow(db):  # noqa: F811
+    # Session budget 1,000 (four 250 lots); weekly budget 750 with 500 already
+    # spent in the last seven days leaves room for one lot only.
+    plan = _weekly_plan(db, week_spent=lambda *_a: Decimal("500"))
+    assert (len(plan.taken), len(plan.skipped)) == (1, 2)
+    assert all(row["reason"].startswith("weekly learning budget reached (500 of 750") for row in plan.skipped)
+    assert plan.summary()["weekly"] == {"budget": "750.0000", "spent": "500", "remaining": "250.0000", "binding": True}
+
+
+def test_a_week_with_room_and_a_weekly_budget_of_zero_leave_the_session_budget_alone(db):  # noqa: F811
+    roomy = _weekly_plan(db, week_spent=lambda *_a: Decimal("0"), weekly_fraction=0.05)
+    assert len(roomy.taken) == 3 and roomy.summary()["weekly"]["binding"] is False
+    off = _weekly_plan(db, week_spent=lambda *_a: Decimal("99999"), weekly_fraction=0.0)
+    assert len(off.taken) == 3 and off.summary()["weekly"] is None
+
+
+def test_an_unreadable_week_takes_no_further_lots(db):  # noqa: F811
+    def broken(*_a):
+        raise RuntimeError("ledger unavailable")
+
+    plan = _weekly_plan(db, week_spent=broken)
+    assert not plan.taken and "weekly spend unreadable" in plan.degraded
+
+
+def test_the_week_is_the_seven_days_ending_with_this_session(db):  # noqa: F811
+    seen = {}
+    with patch.object(xb, "_spent_between", side_effect=lambda _db, _account, start, end: seen.update(start=start, end=end) or Decimal("0")):
+        xb.spent_this_week(db, SimpleNamespace(id=1), datetime(2026, 12, 10, 15, tzinfo=UTC))
+    assert seen["end"] == datetime(2026, 12, 10, 21, tzinfo=UTC) and seen["end"] - seen["start"] == timedelta(days=7)

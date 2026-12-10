@@ -74,6 +74,7 @@ export type OverviewHeadline = {
     includes_dividends?: boolean; basis?: string;
   } | null;
   versus_benchmark?: { profit: string; return_pct_points: number; ahead: boolean } | null;
+  unpaid_distributions?: { amount: string; entries: number; symbols: string[]; profit_with_distributions: string; note: string };
 };
 export type PaperOverview = {
   generated_at: string;

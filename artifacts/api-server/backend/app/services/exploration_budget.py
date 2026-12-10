@@ -486,11 +486,24 @@ def session_window(now: datetime) -> tuple[datetime, datetime, str]:
     return start, start + timedelta(days=1), day.isoformat()
 
 
+WEEK = timedelta(days=7)
+
+
 def spent_today(db: Session, account, now: datetime) -> Decimal:
     """Notional of this session's exploration BUYs that were not cancelled or rejected."""
+    start, end, _label = session_window(now)
+    return _spent_between(db, account, start, end)
+
+
+def spent_this_week(db: Session, account, now: datetime) -> Decimal:
+    """The same notional over the seven days ending with this session."""
+    _start, end, _label = session_window(now)
+    return _spent_between(db, account, end - WEEK, end)
+
+
+def _spent_between(db: Session, account, start: datetime, end: datetime) -> Decimal:
     from app.models.stock_paper import StockPaperOrder
 
-    start, end, _label = session_window(now)
     rows = db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account.id, StockPaperOrder.source == EXPLORATION_SOURCE,
         StockPaperOrder.side == "buy", StockPaperOrder.created_at >= start, StockPaperOrder.created_at < end,
@@ -572,13 +585,14 @@ class ExplorationPlan:
     """One cycle's allotment of the session's learning budget."""
 
     def __init__(self, *, session: str, budget: Decimal, spent_before: Decimal, decisions: dict[tuple[str, str], dict],
-                 evidence: Optional[dict] = None, degraded: Optional[str] = None):
+                 evidence: Optional[dict] = None, degraded: Optional[str] = None, weekly: Optional[dict] = None):
         self.session = session
         self.budget = Decimal(str(budget))
         self.spent_before = Decimal(str(spent_before))
         self.decisions = decisions
         self.evidence = evidence
         self.degraded = degraded
+        self.weekly = weekly
 
     def decide(self, symbol: str, strategy_type: str) -> dict:
         found = self.decisions.get((str(symbol), strategy_type))
@@ -602,7 +616,7 @@ class ExplorationPlan:
                 "planned": str(planned), "remaining": str(max(self.budget - self.spent_before - planned, Decimal("0"))),
                 "ranked": len(self.decisions), "taken": len(self.taken), "skipped": len(self.skipped),
                 "gate_refused": sum(1 for row in self.decisions.values() if row.get("gate_refused")),
-                "degraded": self.degraded, "paper_only": True}
+                "weekly": self.weekly, "degraded": self.degraded, "paper_only": True}
 
     def picture(self) -> list:
         return sorted((key[0], key[1], row["status"], row["multiplier"]) for key, row in self.decisions.items())
@@ -729,15 +743,37 @@ def _plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies
     if spent is None:
         degraded.append("session spend unreadable; assumed nothing spent")
         spent = Decimal("0")
+    # Lots bought on neighbouring days are one bet on the market: a single
+    # drop stopped out sixteen of them on 2026-11-05 and ten more two weeks
+    # later.  The weekly budget bounds how many can be open from one stretch.
+    weekly = None
+    weekly_fraction = Decimal(str(settings.exploration_weekly_budget_fraction or 0))
+    if weekly_fraction > 0:
+        week_budget = equity * weekly_fraction
+        week_spent = _guarded(db, lambda: spent_this_week(db, account, now), None, "weekly spend")
+        if week_spent is None:
+            # Unreadable history must not open the tap: hold to what this session already spent.
+            degraded.append("weekly spend unreadable; no further learning lots this cycle")
+            week_spent = week_budget
+        room = max(week_budget - week_spent, Decimal("0"))
+        binding = spent + room < budget
+        weekly = {"budget": str(week_budget), "spent": str(week_spent), "remaining": str(room), "binding": binding}
+        if binding:
+            budget = spent + room
     in_flight = _guarded(db, lambda: in_flight_by_strategy(db, account, now), None, "lots in flight")
     if in_flight is None:
         degraded.append("lots in flight unreadable; no discount")
         in_flight = {}
     items = [dict(item) for item in evidence.get("items") or []]
     decisions = rank_entries(entries, items, in_flight=in_flight, equity=equity, budget=budget, spent=spent)
+    if weekly and weekly["binding"]:
+        for decision in decisions.values():
+            if decision["status"] == "skipped":
+                decision["reason"] = (f"weekly learning budget reached ({weekly['spent']} of {weekly['budget']} "
+                                      f"spent in the last 7 days); {decision['reason']}")
     decisions.update(gate_refused)
     return ExplorationPlan(session=session, budget=budget, spent_before=spent, decisions=decisions, evidence=evidence,
-                           degraded="; ".join(degraded) or None)
+                           degraded="; ".join(degraded) or None, weekly=weekly)
 
 
 # ------------------------------------------------------------ audit rows

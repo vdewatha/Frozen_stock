@@ -226,6 +226,10 @@ class Settings(BaseSettings):
     # times the learning size (never above the scheduled size).
     exploration_budget_fraction: float = Field(default=0.01, gt=0, le=0.05)
     exploration_lift_max: float = Field(default=2.0, ge=1.0, le=2.0)
+    # Learning lots bought over any seven days may not exceed this fraction of
+    # equity (0 = no weekly limit).  Lots opened days apart still fall together
+    # in one market drop; the session budget alone lets 25 open in a week.
+    exploration_weekly_budget_fraction: float = Field(default=0.0, ge=0, le=0.25)
     # Exploration lane (exploration_universe.py, reports/liquid-universe-*.md):
     # "core" keeps every entry on the execution list; "liquid_pit" admits the
     # top ``exploration_universe_terciles`` liquidity terciles of today's

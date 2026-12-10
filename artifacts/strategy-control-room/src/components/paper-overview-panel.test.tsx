@@ -168,6 +168,20 @@ test("the headline sets the account's profit against the same money held in the 
   assert.match(html, /DIFFERENCE<\/small><strong class="ov-negative">−\$6,817\.90<\/strong><em>Behind holding VOO · -6\.82 pts/);
 });
 
+test("dividends the paper broker did not pay are named in the difference", () => {
+  const html = render({ ...overview, headline: {
+    status: "ok", benchmark_symbol: "VOO", start_at: "2026-09-11T15:00:00Z", days: 90,
+    start_equity: "100000.00", equity: "99220.30", net_funding: "0.00", profit: "-779.70", return_pct: -0.7797,
+    basis: "Broker-reported paper equity.",
+    benchmark: { status: "ok", from_date: "2026-09-11", to_date: "2026-12-09", return_pct: -4.9487, profit: "-4948.65", includes_dividends: true, basis: "Held in VOO." },
+    versus_benchmark: { profit: "4339.62", return_pct_points: 4.3396, ahead: true },
+    unpaid_distributions: { amount: "170.67", entries: 1, symbols: ["SGOV"], profit_with_distributions: "-609.03", note: "Dividends the paper broker did not pay in cash." },
+  } });
+  assert.match(html, /PAPER ACCOUNT<\/small><strong class="ov-negative">−\$779\.70<\/strong>/);
+  assert.match(html, /Ahead of holding VOO · \+4\.34 pts · counts \$170\.67 of unpaid dividends/);
+  assert.match(html, /Dividends the paper broker did not pay in cash\. \(SGOV\)\./);
+});
+
 test("a headline that cannot be computed says why and shows no number", () => {
   const html = render({ ...overview, headline: { status: "unavailable", reason: "no account equity has been recorded yet", benchmark_symbol: "VOO" } });
   assert.match(html, /Not available: no account equity has been recorded yet\./);
