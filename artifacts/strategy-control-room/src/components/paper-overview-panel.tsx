@@ -298,14 +298,15 @@ function HeadlinePanel({ overview }: { overview: PaperOverview }) {
   const gap = signedMoney(headline.versus_benchmark?.profit);
   const verdict = !headline.versus_benchmark ? null : headline.versus_benchmark.ahead ? `Ahead of holding ${symbol}` : `Behind holding ${symbol}`;
   const funding = decimal(headline.net_funding ?? null);
+  const unpaid = headline.unpaid_distributions;
   return <section className="ov-headline" data-testid="overview-headline">
     <div className="ov-section-head compact"><div><div className="ov-kicker">RESULT SINCE START</div><h2>Profit against holding {symbol}</h2></div><span className="ov-next-eval">Since {dateOnly(headline.start_at ?? null)} · {headline.days ?? "?"} days · paper</span></div>
     <div className="ov-headline-grid">
       <div><small>PAPER ACCOUNT</small><strong className={profit.tone}>{profit.text}</strong><em>{percentage(headline.return_pct ?? null)} on {money(headline.start_equity ?? null)}{funding ? ` · ${signedMoney(headline.net_funding).text} paid in or out` : ""}</em></div>
       <div><small>SAME MONEY IN {symbol}</small><strong className={held.tone}>{benchmark ? held.text : "Unknown"}</strong><em>{benchmark ? `${percentage(benchmark.return_pct ?? null)} · ${benchmark.includes_dividends ? "dividends included" : "price only"}` : headline.benchmark?.reason || "No index prices"}</em></div>
-      <div><small>DIFFERENCE</small><strong className={gap.tone}>{gap.text}</strong><em>{verdict ?? "No comparison"}{headline.versus_benchmark ? ` · ${percentage(headline.versus_benchmark.return_pct_points).replace("%", " pts")}` : ""}</em></div>
+      <div><small>DIFFERENCE</small><strong className={gap.tone}>{gap.text}</strong><em>{verdict ?? "No comparison"}{headline.versus_benchmark ? ` · ${percentage(headline.versus_benchmark.return_pct_points).replace("%", " pts")}` : ""}{unpaid ? ` · counts ${money(unpaid.amount)} of unpaid dividends` : ""}</em></div>
     </div>
-    <p className="ov-headline-basis">{headline.basis}{benchmark?.basis ? ` ${benchmark.basis}` : ""}</p>
+    <p className="ov-headline-basis">{headline.basis}{benchmark?.basis ? ` ${benchmark.basis}` : ""}{unpaid ? ` ${unpaid.note} (${unpaid.symbols.join(", ")}).` : ""}</p>
   </section>;
 }
 

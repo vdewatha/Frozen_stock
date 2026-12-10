@@ -99,16 +99,20 @@ PAPER_MONITOR_INTERVAL_SECONDS = "60"
 # open lots) so the learning loop gets outcomes quickly.
 # Exploration fills never count as promotion evidence.
 PAPER_EXPLORATION_ENABLED = "true"
-# Broker-side bracket exits need whole shares; 1% of equity (~$1,000) keeps
-# most of the universe tradable for exploration.
-PAPER_EXPLORATION_RISK_FRACTION = "0.01"
+# A learning lot is 0.5% of equity (~$500); a share that costs more is bought
+# as one share (the one-share floor). It was 1% until 2026-12-10: the lots
+# buy lessons, and every one of the 35 that hit its stop lost about $24.
+PAPER_EXPLORATION_RISK_FRACTION = "0.005"
 # 12 open exploration lots became the main limit on trades (2026-11-04);
-# 20 keeps each lot at 1% of equity (about 20% exposure at most) for faster learning.
+# 20 open lots at 0.5% of equity each is about 10% exposure at most.
 PAPER_EXPLORATION_MAX_POSITIONS = "20"
 # The session learning budget was 1% of equity, the same as one learning lot,
 # so the six trading rules shared about one entry a day (2026-12-07 review).
-# 5% is five lots a session; the 20-lot cap above still bounds exposure.
-EXPLORATION_BUDGET_FRACTION = "0.05"
+# Five lots a session: 2.5% of equity at the 0.5% lot (5% at the old 1% lot).
+EXPLORATION_BUDGET_FRACTION = "0.025"
+# Fifteen lots in any seven days. Lots bought days apart still fall together:
+# one drop stopped sixteen on 2026-11-05 and ten more on 11-18 to 11-20.
+EXPLORATION_WEEKLY_BUDGET_FRACTION = "0.075"
 ACTIVE_PAPER_BROKER = "alpaca_paper"
 ALPACA_PAPER_ZERO_COMMISSION_CONTRACT = "true"
 ALPACA_ACTIVITY_SSE_ENABLED = "true"

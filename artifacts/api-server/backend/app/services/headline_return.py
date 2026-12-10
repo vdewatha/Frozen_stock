@@ -14,7 +14,14 @@ comparison between two observations, not a time-weighted return:
 * The index side uses adjusted daily closes (dividends included) when both
   ends have them, and says so when it falls back to plain closes.
 
-Read-only.  Three small queries; nothing here loads a whole table.
+* Alpaca's paper account does not pay most dividends.  A fund that pays one
+  (SGOV pays monthly) drops in price by the payment and the cash never
+  arrives, so the account is short of what a real one would hold.  The
+  passive book already records each such payment as a modelled entry; the
+  ones the broker has not paid are added to the comparison with the index,
+  and shown separately, never folded into the broker-equity profit.
+
+Read-only.  A handful of small queries; nothing here loads a whole table.
 """
 from __future__ import annotations
 
@@ -27,7 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import MarketPrice, StockPaperBrokerActivity, StockPaperEquitySnapshot
+from app.models import AuditLog, MarketPrice, StockPaperBrokerActivity, StockPaperEquitySnapshot
 
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
@@ -89,6 +96,51 @@ def _external_cash(db: Session, account_id: int, after: date) -> tuple[Decimal, 
     return total, None
 
 
+def _unpaid_distributions(db: Session, account_id: int, after: date) -> dict:
+    """Modelled dividends since ``after`` that the paper broker has not paid in cash, per symbol.
+
+    A symbol's modelled entries are netted against the broker's own dividend
+    credits for it over the same period, so a payment that does arrive is
+    never counted twice.
+    """
+    from app.services.target_weight_book import DISTRIBUTION_ACTION, EVENT
+
+    modelled: dict[str, Decimal] = {}
+    entries = 0
+    for (payload,) in db.execute(select(AuditLog.payload).where(
+            AuditLog.event_type == EVENT, AuditLog.action == DISTRIBUTION_ACTION)).all():
+        try:
+            symbol = str(payload["symbol"]).upper()
+            ex_date = date.fromisoformat(str(payload["ex_date"])[:10])
+            amount = Decimal(str(payload["amount"]))
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            continue
+        if ex_date <= after or amount <= 0:
+            continue
+        modelled[symbol] = modelled.get(symbol, ZERO) + amount
+        entries += 1
+    if not modelled:
+        return {"amount": ZERO, "entries": 0, "symbols": []}
+    paid: dict[str, Decimal] = {}
+    for raw, normalized in db.execute(select(
+            StockPaperBrokerActivity.raw_payload, StockPaperBrokerActivity.normalized_payload).where(
+            StockPaperBrokerActivity.account_id == account_id,
+            StockPaperBrokerActivity.activity_type.like("DIV%"))).all():
+        try:
+            symbol = str((raw or {}).get("symbol") or "").upper()
+            effective = date.fromisoformat(str((normalized or {}).get("effective_date") or (raw or {}).get("date"))[:10])
+            cash = Decimal(str((normalized or {}).get("gross_cash_delta") or (raw or {}).get("net_amount")))
+        except (TypeError, ValueError, ArithmeticError):
+            continue
+        if symbol in modelled and effective > after:
+            paid[symbol] = paid.get(symbol, ZERO) + cash
+    # To the cent: the model carries fractions of a cent the broker rounds away.
+    unpaid = {symbol: max(amount - max(paid.get(symbol, ZERO), ZERO), ZERO).quantize(CENT)
+              for symbol, amount in modelled.items()}
+    return {"amount": sum(unpaid.values(), ZERO), "entries": entries,
+            "symbols": sorted(symbol for symbol, amount in unpaid.items() if amount > 0)}
+
+
 def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> dict:
     symbol = str(settings.passive_arm_equity_symbol or "VOO").upper()
     if account is None:
@@ -129,6 +181,17 @@ def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> 
     begin, end = (Decimal(opening[2]), Decimal(closing[2])) if adjusted else (Decimal(opening[1]), Decimal(closing[1]))
     index_return = end / begin - 1
     index_profit = start_equity * index_return
+    # Like for like: when the index side counts its dividends, the account
+    # side counts the ones the paper broker modelled but never paid.
+    unpaid = _unpaid_distributions(db, account.id, start_day) if adjusted else {"amount": ZERO, "entries": 0, "symbols": []}
+    compared = profit + unpaid["amount"]
+    if unpaid["amount"] > 0:
+        result["unpaid_distributions"] = {
+            "amount": _money(unpaid["amount"]), "entries": unpaid["entries"], "symbols": unpaid["symbols"],
+            "profit_with_distributions": _money(compared),
+            "note": ("Dividends the paper broker did not pay in cash, modelled from the shares held on each "
+                     "ex-dividend date. Counted in the difference with the index, not in the account profit."),
+        }
     result["benchmark"] = {
         "status": "ok", "from_date": opening[0].isoformat(), "to_date": closing[0].isoformat(),
         "return_pct": _pct(index_return), "profit": _money(index_profit),
@@ -137,8 +200,8 @@ def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> 
                   f"{closing[0].isoformat()} close, " + ("dividends included." if adjusted else "price only (no dividends).")),
     }
     result["versus_benchmark"] = {
-        "profit": _money(profit - index_profit),
-        "return_pct_points": round(_pct(profit / start_equity) - _pct(index_return), 4),
-        "ahead": profit > index_profit,
+        "profit": _money(compared - index_profit),
+        "return_pct_points": round(_pct(compared / start_equity) - _pct(index_return), 4),
+        "ahead": compared > index_profit,
     }
     return result
