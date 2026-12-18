@@ -1081,6 +1081,65 @@ def _needs_breadth(planned: Iterable[Mapping], strategies: Mapping[str, Any]) ->
     return False
 
 
+class _SymbolReplay:
+    """One symbol's ``strategy -> signals`` view of ``LazyReplays``."""
+
+    __slots__ = ("_owner", "_symbol")
+
+    def __init__(self, owner: "LazyReplays", symbol: str):
+        self._owner, self._symbol = owner, symbol
+
+    def __contains__(self, strategy) -> bool:
+        return strategy in self._owner.strategies
+
+    def __getitem__(self, strategy: str):
+        return self._owner.signals(self._symbol, strategy)
+
+
+class LazyReplays(Mapping):
+    """``replays[symbol][strategy]`` computed when read, one strategy kept at a time.
+
+    The run used to build every strategy's signals for every symbol before the
+    first experiment: about 1.5 MB a symbol, 1.6 GB once the point-in-time
+    universe served its ~1,100 past and present members, on top of the frames.
+    The capped research process (2,048 MiB) was stopped on 2026-12-13 and
+    12-14 and no experiment ran. An experiment replays one strategy under
+    several setups, so only that strategy's signals are kept (about 0.2 GB);
+    a book experiment walks the strategies one after another.
+    """
+
+    def __init__(self, frames: Mapping, strategies: Optional[tuple] = None):
+        from app.services import meta_label_primary as primary
+
+        self._frames = frames
+        self._primary = primary
+        self.strategies = tuple(strategies or primary.REPLAYABLE_STRATEGIES)
+        self._kept: Optional[str] = None
+        self._signals: dict = {}
+
+    def __getitem__(self, symbol: str) -> _SymbolReplay:
+        if symbol not in self._frames:
+            raise KeyError(symbol)
+        return _SymbolReplay(self, symbol)
+
+    def __iter__(self):
+        return iter(self._frames)
+
+    def __len__(self) -> int:
+        return len(self._frames)
+
+    def signals(self, symbol: str, strategy: str):
+        if strategy not in self.strategies:
+            raise KeyError(strategy)
+        if strategy != self._kept:
+            self._kept, self._signals = strategy, {}
+        cached = self._signals.get(symbol)
+        if cached is None:
+            cached = self._primary.replay_signals(self._frames[symbol], (strategy,))[strategy]
+            self._signals[symbol] = cached
+        return cached
+
+
 def release_read_transaction(db: Session, *, strict: bool = False) -> None:
     """End the session's open transaction before minutes of computation.
 
@@ -1313,7 +1372,7 @@ def _run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loade
         except Exception as exc:  # the VIX gate fails open live; replay the same way
             logger.warning("experiment engine: VIX history unavailable: %s", exc)
             vix = None
-        replays = {symbol: primary.replay_signals(frame) for symbol, frame in frames.items()}
+        replays = LazyReplays(frames)
         breadth = None
         if _needs_breadth(plan["planned"], strategies):
             try:

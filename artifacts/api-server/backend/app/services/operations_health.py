@@ -124,13 +124,19 @@ def _latest_completed_bar_close(db: Session, symbol: str, now: datetime) -> Opti
     return _utc(row[0]) + timedelta(minutes=1) if row else None
 
 
-def _intraday_feed_condition(db: Session, now: datetime, in_session: bool) -> dict:
+def _intraday_feed_condition(db: Session, now: datetime, in_session: bool,
+                             session_open: Optional[datetime] = None) -> dict:
     run = latest_intraday_import_run()
     duration = run.get("duration_seconds") if run else None
     slow = isinstance(duration, (int, float)) and duration > INTRADAY_IMPORT_MAX_SECONDS
     bar_close = _latest_completed_bar_close(db, FEED_SYMBOL, now)
     bar_age = (now - bar_close).total_seconds() if bar_close else None
     stale = in_session and (bar_age is None or bar_age > SPY_BAR_MAX_AGE_SECONDS)
+    # The newest bar at the open is the previous session's last one (1,050
+    # minutes old on a weekday), so the alert fired at 09:30 every day. Until
+    # the limit has passed since the open, only a bar from today could be late.
+    if stale and session_open is not None and (now - session_open).total_seconds() <= SPY_BAR_MAX_AGE_SECONDS:
+        stale = False
     problems = []
     if slow:
         problems.append(f"newest intraday import took {duration:.0f}s (limit {INTRADAY_IMPORT_MAX_SECONDS}s)")
@@ -229,7 +235,7 @@ def evaluate_operations_health(db: Session, *, now: Optional[datetime] = None) -
     session = _session(now)
     in_session = bool(session and session[0] <= now < session[1])
     conditions = [
-        _intraday_feed_condition(db, now, in_session),
+        _intraday_feed_condition(db, now, in_session, session[0] if session else None),
         _reconciliation_condition(db, now),
         _recovery_condition(db, now, session),
     ]

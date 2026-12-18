@@ -32,6 +32,8 @@ ZERO = Decimal("0")
 STALE_SECONDS = 420
 # How far back the Overview reads the signal table, in rows (newest first).
 RECENT_SIGNAL_ROWS = 200_000
+WITHHELD_SCAN_ROWS = 240      # newest withheld BUY signals read for the activity feed
+WITHHELD_ACTIVITY_ROWS = 8    # rows shown: one per symbol and strategy
 # Orders reconciliation imported from the broker because no app order claimed them.
 EXTERNAL_ORDER_SOURCE = "broker_import"
 # Slow-book (passive arm) rows hold to a target weight, with no time stop.
@@ -496,13 +498,21 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
     withheld = db.scalars(select(StrategySignal).where(
         recent_signals,
         StrategySignal.features["entry_timing"]["withheld_action"].as_string() == "BUY",
-    ).order_by(StrategySignal.id.desc()).limit(8)).all()
+    ).order_by(StrategySignal.id.desc()).limit(WITHHELD_SCAN_ROWS)).all()
+    # The cycle records the same withheld BUY every minute while it lasts, so
+    # the eight newest rows were one symbol eight times. One row per symbol
+    # and strategy: the newest, with how often it repeated in the scan.
+    repeats: dict = {}
     for signal in withheld:
+        repeats.setdefault((signal.symbol, signal.strategy_id), []).append(signal)
+    for repeated in list(repeats.values())[:WITHHELD_ACTIVITY_ROWS]:
+        signal = repeated[0]
         strategy = strategies.get(signal.strategy_id)
         activity.append({
             "id": f"signal-{signal.id}", "kind": "withheld", "symbol": signal.symbol,
             "strategy": strategy.name if strategy else None, "at": _iso(signal.signal_time),
-            "detail": "BUY withheld · entry window",
+            "detail": "BUY withheld · entry window" + (f" · {len(repeated)} times" if len(repeated) > 1 else ""),
+            "repeats": len(repeated),
         })
     activity.sort(key=lambda a: a["at"] or "", reverse=True)
     # Full account history (daily) plus recent intraday points, not the

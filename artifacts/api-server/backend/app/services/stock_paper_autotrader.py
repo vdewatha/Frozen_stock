@@ -284,6 +284,17 @@ def _volatility_scale_for(db: Session, symbol: str) -> dict:
 CYCLE_READS = "stock_paper_cycle_reads"
 
 
+def _detach(db: Session, rows: list) -> None:
+    expunge = getattr(db, "expunge", None)
+    if expunge is None:  # test doubles
+        return
+    for row in rows:
+        try:
+            expunge(row)
+        except Exception:  # not a mapped row of this session: nothing to detach
+            continue
+
+
 def _cycle_reads(db: Session, account_id: int) -> dict | None:
     info = getattr(db, "info", None)
     reads = info.get(CYCLE_READS) if isinstance(info, dict) else None
@@ -291,6 +302,12 @@ def _cycle_reads(db: Session, account_id: int) -> dict | None:
         return None
     if reads.get("account_id") != account_id:
         positions = db.query(StockPaperPosition).filter_by(account_id=account_id).all()
+        # Detach the position rows: they are a per-cycle snapshot. Left in the
+        # session, every commit expired them, and reconciliation (another
+        # worker) deletes the row of a position that has just closed, so the
+        # next read of it raised ObjectDeletedError and failed the whole cycle
+        # (2026-12-07 after the NFLX exit, 2026-12-14 after a cost-probe sell).
+        _detach(db, positions)
         fills = db.query(StockPaperFill).filter_by(account_id=account_id).all()
         order_ids = {row.order_id for row in fills if row.order_id is not None}
         orders = {row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()} \

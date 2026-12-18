@@ -88,7 +88,7 @@ export type PaperOverview = {
   positions: OverviewPosition[];
   strategies: OverviewStrategy[];
   research_count: number;
-  activity: { id: string; kind: "buy" | "sell" | "withheld"; symbol: string; strategy: string | null; at: string | null; detail: string }[];
+  activity: { id: string; kind: "buy" | "sell" | "withheld"; symbol: string; strategy: string | null; at: string | null; detail: string; repeats?: number }[];
 };
 
 export async function getPaperOverview(): Promise<PaperOverview> {
