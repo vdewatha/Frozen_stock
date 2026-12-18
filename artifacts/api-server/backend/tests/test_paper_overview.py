@@ -286,7 +286,22 @@ def test_persisted_entry_withholding_and_unknown_schedule_are_explicit(book):
     assert "next_evaluation_at" not in result["strategies"][0]
     assert "stop_fraction" not in result["bounds"]
     assert result["activity"][0]["kind"] == "withheld"
+    assert result["activity"][0]["detail"] == "BUY withheld · entry window"
     assert result["bounds"]["starts_at"] is None
+
+
+def test_repeated_withheld_buys_show_as_one_activity_row(book):
+    db, account, strategy = book
+    for minute in range(12):
+        for symbol in ("SPY", "QQQ"):
+            db.add(StrategySignal(
+                strategy_id=strategy.id, symbol=symbol, signal_time=NOW - timedelta(minutes=minute), action="HOLD",
+                reason="BUY withheld", features={"entry_timing": {"withheld_action": "BUY"}},
+            ))
+    db.commit()
+    rows = [row for row in paper_overview(db, now=NOW)["activity"] if row["kind"] == "withheld"]
+    assert sorted(row["symbol"] for row in rows) == ["QQQ", "SPY"]
+    assert all(row["repeats"] == 12 and row["detail"].endswith("· 12 times") for row in rows)
 
 
 def _later(minutes):

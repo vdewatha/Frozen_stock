@@ -62,9 +62,10 @@ def test_the_overview_reads_only_recent_signal_rows(db, monkeypatch):
     db.commit()
 
     monkeypatch.setattr(paper_overview, "RECENT_SIGNAL_ROWS", 2)
+    # One activity row per symbol and strategy; ``repeats`` counts the rows read.
     recent = [a for a in paper_overview.paper_overview(db)["activity"] if a["kind"] == "withheld"]
-    assert len(recent) == 2
+    assert [a["repeats"] for a in recent] == [2]
 
     monkeypatch.setattr(paper_overview, "RECENT_SIGNAL_ROWS", 200_000)
     everything = [a for a in paper_overview.paper_overview(db)["activity"] if a["kind"] == "withheld"]
-    assert len(everything) == 6
+    assert [a["repeats"] for a in everything] == [6]

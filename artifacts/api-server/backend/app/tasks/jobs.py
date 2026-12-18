@@ -324,6 +324,13 @@ def _run_job(job_name: str, work: Callable) -> dict:
             # Deployment monitoring can complete and persist a truthful
             # blocked readiness snapshot without being a failed job.
             "blocked",
+            # The paper signal cycle ran to its end with some orders refused
+            # by a gate. Without this its own failure alert could never
+            # close: the alert blocks launch admission, a blocked order makes
+            # the cycle "partially_complete", and only a clean "complete"
+            # closed the alert. One crashed cycle on 2026-12-07 stopped every
+            # order until 12-11, and one on 12-14 until 12-17.
+            "partially_complete",
         }:
             try:
                 if resolve_successful_job_notifications(db, job_name):
