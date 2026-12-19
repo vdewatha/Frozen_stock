@@ -57,8 +57,12 @@ NY = ZoneInfo("America/New_York")
 MONITOR_KEY = "stock_continuous_monitor"
 # Broker/reconciliation health that may lag while the market is closed (the
 # 02:45 ET model retrain starves the reconciliation worker on the 2 vCPU host)
-# without any order being at risk.
-OFFHOURS_DEFERRABLE_KEYS = frozenset({"health.broker", "health.reconciliation"})
+# without any order being at risk.  The feed check joins them: orders are
+# refused outside the regular session whatever the feed says, and a run of
+# late intraday imports after the close or at a weekend paused the account
+# for nothing (2026-12-07 16:14 ET, Saturday 2026-12-12 14:52 ET).  A feed
+# still down 30 minutes before the open pauses then, as before.
+OFFHOURS_DEFERRABLE_KEYS = frozenset({"health.broker", "health.reconciliation", "data.freshness_provenance"})
 PERSISTENCE_WINDOW = timedelta(minutes=20)
 MIN_PREDICTIONS = 10
 

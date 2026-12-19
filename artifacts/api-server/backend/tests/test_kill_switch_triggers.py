@@ -102,13 +102,13 @@ def test_model_breach_withholds_only_model_dependent_entries(db):
 
 # ------------------------------------------------------------------ 2. off-hours broker lag
 
-def _run_at(db, when, broker_status):
+def _run_at(db, when, broker_status, feed_status="clear"):
     checks = [_check("health.broker", broker_status, "safety"), _check("health.reconciliation", broker_status, "safety")]
     with patch.object(stock_monitoring, "_now", return_value=when), \
          patch.object(stock_monitoring, "_session_bounds", return_value=SESSION), \
          patch.object(stock_monitoring, "_distribution_drift", return_value=[]), \
          patch.object(stock_monitoring, "_performance_drift", return_value=_check("model.realized_performance", "clear", "model")), \
-         patch.object(stock_monitoring, "_freshness_and_provenance", return_value=_check("data.freshness_provenance", "clear", "safety")), \
+         patch.object(stock_monitoring, "_freshness_and_provenance", return_value=_check("data.freshness_provenance", feed_status, "safety")), \
          patch.object(stock_monitoring, "_execution_divergence", return_value=_check("execution.fill_divergence", "clear", "safety")), \
          patch.object(stock_monitoring, "_stock_risk_metrics", return_value=[]), \
          patch.object(stock_monitoring, "_broker_reconciliation_health", return_value=checks), \
@@ -154,6 +154,29 @@ def test_in_session_broker_breach_still_pauses_and_the_switch_can_turn_deferral_
     _run_at(db, datetime(2026, 11, 5, 3, 0, tzinfo=NY).astimezone(UTC), "breach")
     _result, pause = _run_at(db, datetime(2026, 11, 5, 3, 1, tzinfo=NY).astimezone(UTC), "breach")
     pause.assert_called_once()
+
+
+def test_feed_outage_while_the_market_is_closed_waits_for_the_open(db):
+    """2026-12-07 16:14 ET and Saturday 2026-12-12: late imports paused a closed market."""
+    with patch.object(settings, "paper_monitor_offhours_deferral_enabled", True):
+        for minute in (12, 13, 14):  # 16:12-16:14 ET, after the close
+            result, pause = _run_at(db, datetime(2026, 11, 5, 16, minute, tzinfo=NY).astimezone(UTC), "clear", "breach")
+            pause.assert_not_called()
+        deferral = next(action for action in result["actions"] if action["action"] == "offhours_deferral")
+        assert deferral["deferred"] == ["data.freshness_provenance"]
+
+
+def test_feed_outage_before_the_open_and_in_session_still_pauses(db):
+    with patch.object(settings, "paper_monitor_offhours_deferral_enabled", True):
+        _run_at(db, datetime(2026, 11, 5, 8, 59, tzinfo=NY).astimezone(UTC), "clear", "breach")
+        _result, pause = _run_at(db, datetime(2026, 11, 5, 9, 0, tzinfo=NY).astimezone(UTC), "clear", "breach")
+        pause.assert_called_once()
+        assert pause.call_args.args[1] == ["data.freshness_provenance"]
+        db.query(StockMonitoringBreach).delete()
+        db.commit()
+        _run_at(db, datetime(2026, 11, 5, 11, 0, tzinfo=NY).astimezone(UTC), "clear", "breach")
+        _result, pause = _run_at(db, datetime(2026, 11, 5, 11, 1, tzinfo=NY).astimezone(UTC), "clear", "breach")
+        pause.assert_called_once()
 
 
 # ------------------------------------------------------------------ 3. opening feed grace
