@@ -1977,17 +1977,26 @@ def _late_feed_acceptable_for_daily_bar_order(
 BOOK_MAX_MINUTE_BAR_AGE = timedelta(minutes=60)
 
 
-def _late_feed_acceptable_for_book_order(market: dict, now: datetime) -> bool:
+def _late_feed_acceptable_for_book_order(market: dict, now: datetime, symbol: str | None = None) -> bool:
     """True when only lateness or gaps keep the feed from ready and the newest
-    real bar is from this session and at most ``BOOK_MAX_MINUTE_BAR_AGE`` old."""
+    real bar is from this session and at most ``BOOK_MAX_MINUTE_BAR_AGE`` old.
+
+    The passive arm's T-bill ETF needs only the same-session bar: its price
+    barely moves and it can go over an hour without an IEX print
+    (``target_weight_book.tbill_symbol``)."""
     if market.get("execution_status") != "stale" or market.get("status") not in {"stale", "incomplete"}:
         return False
     latest = market.get("exchange_timestamp")
     if not isinstance(latest, datetime):
         return False
     bar_close = _utc(latest) + timedelta(minutes=1)
-    if bar_close > now or now - bar_close > BOOK_MAX_MINUTE_BAR_AGE:
+    if bar_close > now:
         return False
+    if now - bar_close > BOOK_MAX_MINUTE_BAR_AGE:
+        from app.services.target_weight_book import tbill_symbol
+
+        if symbol is None or not tbill_symbol(symbol):
+            return False
     bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
     return bounds is not None and _utc(latest) >= bounds[0]
 
@@ -3637,7 +3646,7 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
         source in AUTONOMOUS_ORDER_SOURCES
         and _late_feed_acceptable_for_daily_bar_order(db, market, signal_id, now)
     ) and not (
-        source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order(market, now)
+        source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order(market, now, symbol)
     ):
         raise StockPaperError(
             "Stock paper order blocked by stale/unavailable market data: "
@@ -3853,7 +3862,7 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
         order.source in AUTONOMOUS_ORDER_SOURCES
         and _late_feed_acceptable_for_daily_bar_order(db, market, order.signal_id, now)
     ) and not (
-        order.source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order(market, now)
+        order.source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order(market, now, order.symbol)
     ):
         raise StockPaperError(
             "Reserved order blocked by stale/unavailable market data: "

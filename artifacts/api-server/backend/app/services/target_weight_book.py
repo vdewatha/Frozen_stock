@@ -464,11 +464,24 @@ def attribution(states: Mapping[int, Mapping], fallback_sleeve: Optional[int] = 
 FRESH_PRICE_AGE = timedelta(minutes=60)
 
 
+def tbill_symbol(symbol: str) -> bool:
+    """The passive arm's T-bill ETF.
+
+    Its price moves about a cent a day, and on IEX it can go over an hour
+    without a print: on 2026-12-08, 12-09 and 12-15 the hourly rebalance runs
+    found "no fresh reference price for SGOV" and sent neither leg.  Any bar of
+    today's regular session prices it; the order stays a collared limit.
+    """
+    return str(symbol).upper() == settings.passive_arm_tbill_symbol.upper()
+
+
 def latest_price(db: Session, symbol: str, *, now: Optional[datetime] = None) -> Optional[Decimal]:
     """Close of the newest execution-feed minute bar (the ledger's reference bar).
 
     With ``now`` a bar older than ``FRESH_PRICE_AGE`` is no price: a plan is
     never sized on a stale quote (the ledger re-checks the feed per order).
+    The T-bill ETF is the exception (``tbill_symbol``): any bar of today's
+    regular session will do.
     """
     from app.services.intraday_data import MARKET_DATA_PROVIDER
 
@@ -476,8 +489,15 @@ def latest_price(db: Session, symbol: str, *, now: Optional[datetime] = None) ->
         .order_by(IntradayBar.opened_at.desc()).first()
     if bar is None or not bar.close or bar.close <= 0:
         return None
-    if now is not None and _utc(bar.opened_at) < _utc(now) - FRESH_PRICE_AGE:
-        return None
+    if now is not None:
+        oldest = _utc(now) - FRESH_PRICE_AGE
+        if tbill_symbol(symbol):
+            bounds = session_bounds(_utc(now).astimezone(ET).date())
+            if bounds is None:
+                return None
+            oldest = _utc(bounds[0])
+        if _utc(bar.opened_at) < oldest:
+            return None
     return Decimal(str(bar.close))
 
 
