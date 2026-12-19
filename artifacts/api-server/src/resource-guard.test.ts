@@ -12,6 +12,7 @@ import {
   parsePressure,
   parseRss,
   readSample,
+  recordHourlyPeak,
   tighter,
   treeBytes,
   victimOf,
@@ -225,4 +226,34 @@ test("the process tree is read from /proc stat lines", () => {
   const parents = new Map([[20, 1], [21, 20], [22, 20], [23, 21], [40, 1]]);
   assert.deepEqual(descendantsOf(parents, 20).sort(), [21, 22, 23]);
   assert.deepEqual(descendantsOf(parents, 40), []);
+});
+
+test("each hour keeps its highest sample and who held the memory", () => {
+  const at = (iso: string, usedGiB: number, coreMiB: number): Sample => ({
+    at: iso,
+    memory: { totalBytes: 8 * GiB, availableBytes: (8 - usedGiB) * GiB, usedBytes: usedGiB * GiB, source: "meminfo", swapTotalBytes: 0, swapFreeBytes: 0 },
+    memoryPressure: { some10: 0, full10: 0 }, cpuPressure: { some10: 0, full10: 0 }, load1: 0,
+    children: [
+      { label: "paper-core", pid: 1, rssBytes: coreMiB * MiB },
+      { label: "paper-research", pid: 2, rssBytes: 100 * MiB, taskProcesses: [{ pid: 3, rssBytes: 900 * MiB }] },
+    ],
+  });
+  let peaks = recordHourlyPeak([], at("2026-12-18T21:10:00.000Z", 3, 400));
+  peaks = recordHourlyPeak(peaks, at("2026-12-18T21:30:31.000Z", 6, 3000));
+  peaks = recordHourlyPeak(peaks, at("2026-12-18T21:45:00.000Z", 4, 500));   // lower: the hour keeps 21:30
+  peaks = recordHourlyPeak(peaks, at("2026-12-18T22:00:05.000Z", 3, 400));
+  assert.equal(peaks.length, 2);
+  assert.deepEqual(peaks[0], {
+    hour: "2026-12-18T21", at: "2026-12-18T21:30:31.000Z", used_bytes: 6 * GiB, used: "6144MiB", available: "2048MiB",
+    top: ["paper-core:3000MiB", "paper-research:1000MiB"],
+  });
+  assert.equal(peaks[1].hour, "2026-12-18T22");
+  // Bounded, oldest first out; a sample without a memory reading changes nothing.
+  let many: ReturnType<typeof recordHourlyPeak> = [];
+  for (let hour = 0; hour < 30; hour += 1) {
+    many = recordHourlyPeak(many, at(`2026-12-${hour < 24 ? "18" : "19"}T${String(hour % 24).padStart(2, "0")}:00:00.000Z`, 3, 400), 24);
+  }
+  assert.equal(many.length, 24);
+  assert.equal(many[0].hour, "2026-12-18T06");
+  assert.equal(recordHourlyPeak(many, { ...at("2026-12-19T09:00:00.000Z", 3, 400), memory: null }), many);
 });

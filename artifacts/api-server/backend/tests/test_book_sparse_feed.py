@@ -47,3 +47,36 @@ def test_only_the_book_gets_the_allowance():
     source = (ledger.__file__)
     text = open(source).read()
     assert text.count("source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order") == 2
+
+
+# 2026-12-08, 12-09, 12-15: "no fresh reference price for SGOV" on the hourly
+# rebalance runs. SGOV can go over an hour without an IEX print; its price
+# moves about a cent a day, so any bar of today's session prices it.
+
+def test_tbill_etf_prices_from_any_bar_of_todays_session(db):  # noqa: F811
+    _bar(db, "SGOV", "100.55", at=REBALANCE_NOW - timedelta(minutes=58))
+    later = REBALANCE_NOW + timedelta(hours=3)          # 13:30 ET, bar is ~4 h old
+    assert float(twb.latest_price(db, "SGOV", now=later)) == 100.55
+    # The equity leg keeps the one-hour rule.
+    _bar(db, "VOO", "600", at=REBALANCE_NOW - timedelta(minutes=58))
+    assert twb.latest_price(db, "VOO", now=later) is None
+
+
+def test_tbill_etf_never_prices_from_an_earlier_session(db):  # noqa: F811
+    _bar(db, "SGOV", "100.55", at=REBALANCE_NOW - timedelta(hours=20))
+    assert twb.latest_price(db, "SGOV", now=REBALANCE_NOW) is None
+    # A day with no session has no price either.
+    saturday = datetime(2026, 11, 14, 15, 30, tzinfo=timezone.utc)
+    assert twb.latest_price(db, "SGOV", now=saturday) is None
+
+
+def test_ledger_admits_tbill_order_on_an_older_same_session_bar():
+    old = NOW - timedelta(minutes=100)                   # 09:50 ET bar at 11:30 ET
+    assert ledger._late_feed_acceptable_for_book_order(market(old), NOW, "SGOV")
+    assert not ledger._late_feed_acceptable_for_book_order(market(old), NOW, "VOO")
+    assert not ledger._late_feed_acceptable_for_book_order(market(old), NOW)
+    # Still never yesterday's bar, a future bar, or an outage-class state.
+    assert not ledger._late_feed_acceptable_for_book_order(market(NOW - timedelta(hours=20)), NOW, "SGOV")
+    assert not ledger._late_feed_acceptable_for_book_order(market(NOW + timedelta(minutes=5)), NOW, "SGOV")
+    assert not ledger._late_feed_acceptable_for_book_order(
+        market(old, status="unavailable", execution_status="unavailable"), NOW, "SGOV")

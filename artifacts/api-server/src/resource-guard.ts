@@ -326,11 +326,38 @@ export function readSample(children: Map<number, string>, now: Date = new Date()
   return { at: now.toISOString(), memory, memoryPressure, cpuPressure, load1: Number.isFinite(load1) ? load1 : null, children: usage };
 }
 
+// One row per clock hour: that hour's highest memory use and who held it.
+// The single all-time peak said when memory was highest but not what used it
+// (2026-12-18: 6.6 GB at 16:30 ET, cause unreadable without the day's logs).
+export type HourlyPeak = { hour: string; at: string; used_bytes: number; used: string; available: string; top: string[] };
+
+export const HOURLY_PEAKS_KEPT = 72;
+
+export function topConsumers(sample: Sample, count = 5): string[] {
+  return [...sample.children].sort((a, b) => treeBytes(b) - treeBytes(a)).slice(0, count)
+    .map((child) => `${child.label}:${mib(treeBytes(child))}`);
+}
+
+export function recordHourlyPeak(peaks: HourlyPeak[], sample: Sample, keep = HOURLY_PEAKS_KEPT): HourlyPeak[] {
+  if (!sample.memory) return peaks;
+  const hour = sample.at.slice(0, 13);
+  const last = peaks[peaks.length - 1];
+  const row = (): HourlyPeak => ({
+    hour, at: sample.at, used_bytes: sample.memory!.usedBytes, used: mib(sample.memory!.usedBytes), available: mib(sample.memory!.availableBytes),
+    top: topConsumers(sample),
+  });
+  if (!last || last.hour !== hour) return [...peaks, row()].slice(-keep);
+  if (sample.memory.usedBytes <= last.used_bytes) return peaks;
+  return [...peaks.slice(0, -1), row()];
+}
+
 export type ResourceGuardStats = {
   enabled: boolean;
   last_sample: Sample | null;
   peak_used_bytes: number | null;
   peak_at: string | null;
+  peak_top: string[];
+  hourly_peaks: HourlyPeak[];
   kills: { at: string; label: string; pid: number; rss: string; reason: string; scope: "task process" | "worker" }[];
 };
 
@@ -342,7 +369,7 @@ export function startResourceGuard(options: {
   env?: NodeJS.ProcessEnv;
 }): ResourceGuardStats {
   const env = options.env ?? process.env;
-  const stats: ResourceGuardStats = { enabled: env.MEMORY_GUARD !== "false", last_sample: null, peak_used_bytes: null, peak_at: null, kills: [] };
+  const stats: ResourceGuardStats = { enabled: env.MEMORY_GUARD !== "false", last_sample: null, peak_used_bytes: null, peak_at: null, peak_top: [], hourly_peaks: [], kills: [] };
   if (env.RESOURCE_SAMPLER === "false") return stats;
   const log = options.log ?? ((line) => console.log(line));
   const warn = options.warn ?? ((line) => console.error(line));
@@ -360,7 +387,9 @@ export function startResourceGuard(options: {
       if (sample.memory && (stats.peak_used_bytes === null || sample.memory.usedBytes > stats.peak_used_bytes)) {
         stats.peak_used_bytes = sample.memory.usedBytes;
         stats.peak_at = sample.at;
+        stats.peak_top = topConsumers(sample);
       }
+      stats.hourly_peaks = recordHourlyPeak(stats.hourly_peaks, sample);
       const decision = stats.enabled
         ? assess(sample, state, config, Date.now())
         : { action: "none" as const, critical: false, reason: "guard disabled" };
