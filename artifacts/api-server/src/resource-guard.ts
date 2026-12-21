@@ -329,7 +329,16 @@ export function readSample(children: Map<number, string>, now: Date = new Date()
 // One row per clock hour: that hour's highest memory use and who held it.
 // The single all-time peak said when memory was highest but not what used it
 // (2026-12-18: 6.6 GB at 16:30 ET, cause unreadable without the day's logs).
-export type HourlyPeak = { hour: string; at: string; used_bytes: number; used: string; available: string; top: string[] };
+//
+// The first two days of rows (2026-12-19 to 12-21) showed four spikes to
+// 5.6-7.0 GiB in which the five largest workers together held under 3 GiB, so
+// a row now lists every supervised process, their sum, and what holds memory
+// outside them: the largest other processes on the VM and shared memory
+// (tmpfs files count as used memory but belong to no process).
+export type HourlyPeak = {
+  hour: string; at: string; used_bytes: number; used: string; available: string;
+  top: string[]; supervised: string; outside: string[];
+};
 
 export const HOURLY_PEAKS_KEPT = 72;
 
@@ -338,17 +347,52 @@ export function topConsumers(sample: Sample, count = 5): string[] {
     .map((child) => `${child.label}:${mib(treeBytes(child))}`);
 }
 
-export function recordHourlyPeak(peaks: HourlyPeak[], sample: Sample, keep = HOURLY_PEAKS_KEPT): HourlyPeak[] {
+export function recordHourlyPeak(
+  peaks: HourlyPeak[], sample: Sample, keep = HOURLY_PEAKS_KEPT, outside: () => string[] = () => [],
+): HourlyPeak[] {
   if (!sample.memory) return peaks;
   const hour = sample.at.slice(0, 13);
   const last = peaks[peaks.length - 1];
   const row = (): HourlyPeak => ({
     hour, at: sample.at, used_bytes: sample.memory!.usedBytes, used: mib(sample.memory!.usedBytes), available: mib(sample.memory!.availableBytes),
-    top: topConsumers(sample),
+    top: topConsumers(sample, sample.children.length),
+    supervised: mib(sample.children.reduce((sum, child) => sum + treeBytes(child), 0)),
+    outside: outside(),
   });
   if (!last || last.hour !== hour) return [...peaks, row()].slice(-keep);
   if (sample.memory.usedBytes <= last.used_bytes) return peaks;
   return [...peaks.slice(0, -1), row()];
+}
+
+// "name:size" for the largest processes that are not a supervised child or
+// one of its descendants, then shared memory. names maps pid -> [name, rss].
+export function outsideConsumers(
+  processes: Map<number, { name: string; rssBytes: number }>, supervised: Set<number>, shmemBytes: number | null, count = 5,
+): string[] {
+  const rows = [...processes].filter(([pid]) => !supervised.has(pid)).map(([, process]) => process)
+    .sort((a, b) => b.rssBytes - a.rssBytes).slice(0, count)
+    .map((process) => `${process.name}:${mib(process.rssBytes)}`);
+  return shmemBytes === null ? rows : [...rows, `shared-memory:${mib(shmemBytes)}`];
+}
+
+// Read only when an hourly row is written, not on every 5 s sample.
+function readOutside(sample: Sample): string[] {
+  const supervised = new Set<number>();
+  for (const child of sample.children) {
+    supervised.add(child.pid);
+    for (const task of child.taskProcesses ?? []) supervised.add(task.pid);
+  }
+  const processes = new Map<number, { name: string; rssBytes: number }>();
+  for (const pid of readParents().keys()) {
+    const status = read(`/proc/${pid}/status`);
+    const rss = status ? parseRss(status) : null;
+    if (rss === null) continue;
+    const command = (read(`/proc/${pid}/cmdline`) ?? "").split("\0").filter(Boolean).slice(0, 3).join(" ").slice(0, 60);
+    const name = pid === process.pid ? "gateway" : command || (/^Name:\s+(.+)$/m.exec(status ?? "")?.[1] ?? String(pid));
+    processes.set(pid, { name, rssBytes: rss });
+  }
+  const meminfo = read("/proc/meminfo");
+  return outsideConsumers(processes, supervised, meminfo ? kib(meminfo, "Shmem") : null);
 }
 
 export type ResourceGuardStats = {
@@ -389,7 +433,7 @@ export function startResourceGuard(options: {
         stats.peak_at = sample.at;
         stats.peak_top = topConsumers(sample);
       }
-      stats.hourly_peaks = recordHourlyPeak(stats.hourly_peaks, sample);
+      stats.hourly_peaks = recordHourlyPeak(stats.hourly_peaks, sample, HOURLY_PEAKS_KEPT, () => readOutside(sample));
       const decision = stats.enabled
         ? assess(sample, state, config, Date.now())
         : { action: "none" as const, critical: false, reason: "guard disabled" };

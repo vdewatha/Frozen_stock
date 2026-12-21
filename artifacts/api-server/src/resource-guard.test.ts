@@ -12,6 +12,7 @@ import {
   parsePressure,
   parseRss,
   readSample,
+  outsideConsumers,
   recordHourlyPeak,
   tighter,
   treeBytes,
@@ -241,11 +242,16 @@ test("each hour keeps its highest sample and who held the memory", () => {
   let peaks = recordHourlyPeak([], at("2026-12-18T21:10:00.000Z", 3, 400));
   peaks = recordHourlyPeak(peaks, at("2026-12-18T21:30:31.000Z", 6, 3000));
   peaks = recordHourlyPeak(peaks, at("2026-12-18T21:45:00.000Z", 4, 500));   // lower: the hour keeps 21:30
-  peaks = recordHourlyPeak(peaks, at("2026-12-18T22:00:05.000Z", 3, 400));
+  let reads = 0;
+  const outside = () => { reads += 1; return ["node build:2100MiB", "shared-memory:900MiB"]; };
+  peaks = recordHourlyPeak(peaks, at("2026-12-18T22:00:05.000Z", 3, 400), 72, outside);
+  peaks = recordHourlyPeak(peaks, at("2026-12-18T22:00:10.000Z", 2, 400), 72, outside);   // not a new peak: nothing read
+  assert.equal(reads, 1);
+  assert.deepEqual(peaks[1].outside, ["node build:2100MiB", "shared-memory:900MiB"]);
   assert.equal(peaks.length, 2);
   assert.deepEqual(peaks[0], {
     hour: "2026-12-18T21", at: "2026-12-18T21:30:31.000Z", used_bytes: 6 * GiB, used: "6144MiB", available: "2048MiB",
-    top: ["paper-core:3000MiB", "paper-research:1000MiB"],
+    top: ["paper-core:3000MiB", "paper-research:1000MiB"], supervised: "4000MiB", outside: [],
   });
   assert.equal(peaks[1].hour, "2026-12-18T22");
   // Bounded, oldest first out; a sample without a memory reading changes nothing.
@@ -256,4 +262,17 @@ test("each hour keeps its highest sample and who held the memory", () => {
   assert.equal(many.length, 24);
   assert.equal(many[0].hour, "2026-12-18T06");
   assert.equal(recordHourlyPeak(many, { ...at("2026-12-19T09:00:00.000Z", 3, 400), memory: null }), many);
+});
+
+test("memory outside the supervised workers is named, largest first, with shared memory", () => {
+  const processes = new Map([
+    [1, { name: "gateway", rssBytes: 150 * MiB }],
+    [2, { name: "paper-core", rssBytes: 400 * MiB }],
+    [3, { name: "task", rssBytes: 900 * MiB }],
+    [9, { name: "pnpm store prune", rssBytes: 2100 * MiB }],
+    [10, { name: "sh", rssBytes: 2 * MiB }],
+  ]);
+  assert.deepEqual(outsideConsumers(processes, new Set([2, 3]), 900 * MiB, 2),
+    ["pnpm store prune:2100MiB", "gateway:150MiB", "shared-memory:900MiB"]);
+  assert.deepEqual(outsideConsumers(processes, new Set([1, 2, 3, 9, 10]), null), []);
 });

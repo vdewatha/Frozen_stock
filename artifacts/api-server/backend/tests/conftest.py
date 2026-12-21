@@ -118,6 +118,14 @@ def _wall_clock_independent_entry_window(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _host_memory_independent_monitoring(monkeypatch):
+    """Monitoring results must not depend on how full the test machine's memory is."""
+    from app.services import vm_memory
+
+    monkeypatch.setattr(vm_memory, "MEMINFO_PATH", "/nonexistent/meminfo")
+
+
+@pytest.fixture(autouse=True)
 def _no_network_earnings_calendar(monkeypatch):
     """The earnings blackout fetches from yfinance; tests never hit the network.
 

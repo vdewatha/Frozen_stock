@@ -71,8 +71,8 @@ PAPER_LEARNING_CONCURRENCY = "1"
 # settings default). Each symbol still needs fresh authenticated intraday data;
 # a stale symbol blocks only itself unless >20% of symbols or SPY/QQQ are stale.
 PAPER_EXECUTION_SYMBOLS = "[\"SPY\", \"QQQ\", \"IWM\", \"DIA\", \"XLK\", \"XLF\", \"XLE\", \"XLV\", \"XLY\", \"XLP\", \"XLI\", \"XLU\", \"XLB\", \"XLRE\", \"XLC\", \"SMH\", \"AAPL\", \"MSFT\", \"NVDA\", \"AMZN\", \"GOOGL\", \"META\", \"TSLA\", \"AVGO\", \"JPM\", \"V\", \"MA\", \"UNH\", \"XOM\", \"LLY\", \"COST\", \"HD\", \"PG\", \"JNJ\", \"ABBV\", \"MRK\", \"PEP\", \"KO\", \"BAC\", \"WMT\", \"NFLX\", \"AMD\", \"CRM\", \"ORCL\", \"ADBE\"]"
-# Updated for each deployable release so hosted readiness can be verified.
-PAPER_BUILD_ID = "paper-chained-pauses-20261106-v1"
+# The release id is no longer set here: the build writes it from the commit
+# (backend/scripts/write_build_info.py) and /api/startup reports it.
 PAPER_EMBEDDED_REDIS = "true"
 IEX_RESEARCH_ENABLED = "true"
 # Feature refreshes retrain every symbol (~98 minutes here); queued from IEX

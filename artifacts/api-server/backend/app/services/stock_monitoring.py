@@ -38,6 +38,7 @@ from app.services.intraday_data import (
     MARKET_DATA_FEED_CLASS,
 )
 from app.services.notifications import create_notification
+from app.services import vm_memory
 from app.services.risk import DEFAULT_RISK_RULES
 from app.services.stock_recovery import enter_stock_recovery, record_stock_monitor_heartbeat
 from app.services.stock_restart_grace import (
@@ -635,6 +636,12 @@ def run_stock_monitoring(db: Session, *, source: str = "stock_monitoring_job") -
     checks = _distribution_drift(db) + [_performance_drift(db), _freshness_and_provenance(db, now), _execution_divergence(db, now)]
     checks += _stock_risk_metrics(db, now)
     checks += _broker_reconciliation_health(db, now) + _worker_scheduler_health(db)
+    # Early memory warning for the operator; it can never pause trading.
+    memory = vm_memory.read_memory()
+    memory_check = vm_memory.memory_check(memory)
+    if memory_check:
+        checks.append(memory_check)
+        vm_memory.record_memory_warning(db, memory, now)
     floor = _persistence_floor(db)
     persisted = [_persist_breach(db, check, now, floor) for check in checks]
     persistent_safety = [check["key"] for check, state in zip(checks, persisted) if state["status"] == "persistent" and check["action_scope"] == "safety"]
