@@ -32,6 +32,9 @@ ALLOWED_SYMBOLS = RESEARCH_CORE_SYMBOLS
 # Symbols per multi-symbol Alpaca bars request. 50 symbols x 60 one-minute bars
 # = 3,000 bars, well inside one 10,000-bar page.
 MULTI_SYMBOL_CHUNK = 50
+# Symbols in a row whose own request must fail, after the multi-symbol request
+# failed, before a run stops asking the provider (see ingest_intraday).
+PROVIDER_DOWN_AFTER_FAILURES = 3
 ENTITLEMENT_VERIFICATION_MAX_AGE = timedelta(minutes=5)
 BAR_CADENCE = timedelta(minutes=1)
 LATE_TRADE_ALLOWANCE = timedelta(seconds=60)
@@ -1184,6 +1187,16 @@ def ingest_intraday(
         latest_window = verify_window
     prefetched: dict[str, tuple[list[dict], int, bool]] = {}
     prefetch_rate_limited: Exception | None = None
+    # A provider that is down fails the multi-symbol request and then every
+    # per-symbol request the same way. On 2026-12-12, after Alpaca answered
+    # 503, each of 51 symbols spent about 3 s in retries: twelve runs in a row
+    # took 160 s (fetch 155.3 s), outlived the job's Redis lease and ended in
+    # a data-freshness pause. After the multi-symbol request fails and
+    # ``PROVIDER_DOWN_AFTER_FAILURES`` symbols in a row fail too, the rest of
+    # the run reuses that failure without asking again.
+    prefetch_failed = False
+    consecutive_fetch_failures = 0
+    provider_down: Exception | None = None
     # Where a run spends its time: on the hosted database a run took 80-95 s,
     # longer than the minute it is scheduled for, and nothing said why.
     run_started = time.monotonic()
@@ -1203,6 +1216,7 @@ def ingest_intraday(
             # fail the whole universe -- except on HTTP 429, where per-symbol
             # retries would only deepen the rate-limit hole.
             prefetched = {}
+            prefetch_failed = True
             if getattr(exc, "status_code", None) == 429:
                 prefetch_rate_limited = exc
     backfill_budget = settings.intraday_backfill_request_budget
@@ -1312,7 +1326,18 @@ def ingest_intraday(
                             # cycle, so the live minute is never held back.
                             break
                         backfill_budget -= 1
-                    rows, duplicates, out_of_order = timed("fetch", _fetch_bars, symbol, window_start, window_end)
+                    if provider_down is not None:
+                        raise provider_down
+                    try:
+                        rows, duplicates, out_of_order = timed(
+                            "fetch", _fetch_bars, symbol, window_start, window_end
+                        )
+                    except Exception as fetch_error:
+                        consecutive_fetch_failures += 1
+                        if prefetch_failed and consecutive_fetch_failures >= PROVIDER_DOWN_AFTER_FAILURES:
+                            provider_down = fetch_error
+                        raise
+                    consecutive_fetch_failures = 0
                 if from_batch is not None:
                     persisted, stored, newly_verified = from_batch
                     index.add(stored)
