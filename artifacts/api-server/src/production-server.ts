@@ -14,6 +14,7 @@ import {
   clerkProxyMiddleware,
   getClerkProxyHost,
 } from "./middlewares/clerkProxyMiddleware";
+import { readBuildInfo } from "./build-info";
 import { probeHealth } from "./health-probe";
 import { installNonBlockingStdio, logRelayStats } from "./log-relay";
 import { createStderrRouter } from "./log-lines";
@@ -34,7 +35,11 @@ if (!Number.isInteger(publicPort) || publicPort <= 0) {
 const internalPort = 8090;
 const internalSecret = randomBytes(32).toString("hex");
 const internalTarget = `http://127.0.0.1:${internalPort}`;
-const buildId = process.env.PAPER_BUILD_ID?.trim() || "unknown";
+// Written by the build (backend/scripts/write_build_info.py): the commit the
+// release was built from and when. PAPER_BUILD_ID is only a fallback for a
+// process started without a build (local runs).
+const buildInfo = readBuildInfo(join(dirname(fileURLToPath(import.meta.url)), "build-info.json"));
+const buildId = buildInfo.build_id ?? (process.env.PAPER_BUILD_ID?.trim() || "unknown");
 // One identity per gateway process (a deploy or VM restart). Paper workers
 // use it to recognise a supervised restart and apply the bounded warm-up
 // grace; a worker respawned by this supervisor keeps the same identity, so a
@@ -245,6 +250,8 @@ app.get("/api/startup", (_req, res) => {
   res.status(ready ? 200 : 503).json({
     status: backendReady && !clerkConfigured ? "auth_missing" : startupState,
     build_id: buildId,
+    build_commit: buildInfo.commit ?? null,
+    built_at: buildInfo.built_at ?? null,
     boot_id: bootId,
     boot_at: bootAt,
     workers_started_at: workersStartedAt ?? null,
