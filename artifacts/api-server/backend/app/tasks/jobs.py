@@ -332,19 +332,32 @@ def _run_job(job_name: str, work: Callable) -> dict:
             # order until 12-11, and one on 12-14 until 12-17.
             "partially_complete",
         }:
-            try:
-                if resolve_successful_job_notifications(db, job_name):
-                    db.commit()
-            except Exception as notification_error:
-                # Notification cleanup is auxiliary. A successful market-data
-                # or reconciliation job must not be converted into a failure
-                # merely because an older/minimal database lacks notification
-                # tables or the notification store is temporarily unavailable.
-                logger.error(
-                    "Successful scheduled job notification cleanup unavailable: job=%s error_type=%s",
-                    job_name, type(notification_error).__name__,
-                )
-                db.rollback()
+            # The work has returned, so anything it meant to keep is committed.
+            # A long job can leave the session's connection unusable (the
+            # server ends a transaction left idle for minutes; an earlier
+            # statement error leaves it aborted). daily_news_import spent ten
+            # minutes on network calls inside a read transaction, and its
+            # cleanup then failed with InternalError on 14 of 16 days in
+            # December 2026, so a failure alert of that job could not close.
+            # The rollback hands that connection back and the second attempt
+            # runs on a fresh one.
+            for cleanup_attempt in (1, 2):
+                try:
+                    if resolve_successful_job_notifications(db, job_name):
+                        db.commit()
+                    break
+                except Exception as notification_error:
+                    db.rollback()
+                    if cleanup_attempt == 1:
+                        continue
+                    # Notification cleanup is auxiliary. A successful market-data
+                    # or reconciliation job must not be converted into a failure
+                    # merely because an older/minimal database lacks notification
+                    # tables or the notification store is temporarily unavailable.
+                    logger.error(
+                        "Successful scheduled job notification cleanup unavailable: job=%s error_type=%s",
+                        job_name, type(notification_error).__name__,
+                    )
         return result
     except Exception as exc:
         # Failure reporting must never commit pending effects of failed work.
@@ -492,14 +505,21 @@ def daily_news_import() -> dict:
         # symbol every morning, which the scanner then read as news.
         from app.services.news_sentiment import import_company_news
 
-        assets = db.query(Asset).filter(Asset.is_active.is_(True)).order_by(Asset.symbol).all()
+        symbols = [
+            asset.symbol for asset in
+            db.query(Asset).filter(Asset.is_active.is_(True)).order_by(Asset.symbol).all()
+        ]
+        # End the read transaction before the provider calls: they take about
+        # ten minutes in all, and a transaction left open that long is ended
+        # by the server, which broke this job's alert cleanup every day.
+        db.rollback()
         results = []
-        for asset in assets:
+        for symbol in symbols:
             try:
-                results.append(import_company_news(db, asset.symbol, "auto", mock_fallback=False))
+                results.append(import_company_news(db, symbol, "auto", mock_fallback=False))
             except Exception as exc:  # one symbol's provider error must not stop the rest
                 db.rollback()
-                results.append({"symbol": asset.symbol, "status": "unavailable", "error": exc.__class__.__name__})
+                results.append({"symbol": symbol, "status": "unavailable", "error": exc.__class__.__name__})
         imported = sum(int(item.get("rows_imported") or 0) for item in results)
         return {"status": "complete", "job": "daily_news_import", "rows_imported": imported,
                 "unavailable": [item["symbol"] for item in results if item.get("status") == "unavailable"]}
