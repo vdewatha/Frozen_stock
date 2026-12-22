@@ -81,6 +81,17 @@ export type PaperOverview = {
   mode: "paper";
   session: { state: "open" | "closed"; opens_at: string | null; closes_at: string | null; entry_start: string | null; entry_end: string | null };
   bot: { state: string; reason: string | null; kill_switch: boolean | null; mandate_status: string | null };
+  learning?: {
+    status: string; stage: string | null; reason: string | null; attempt: string | null;
+    research_only: boolean; cutoff: string | null; trained_days_ago: number | null; bound_days_old: number | null;
+    ledger: { verified: boolean; research_ready: boolean; missing_fees: number | null };
+    comparison: {
+      from: string; through: string; model_trades: number; baseline_trades: number;
+      model_mean_pct: number | null; stress_mean_pct: number | null; baseline_mean_pct: number | null;
+      paper: { closed: number; known_costs: number; mean_net_pct: number | null; mean_gross_pct: number | null };
+      market: { symbol: string; recent_return_pct: number; recent_daily_vol_pct: number; prior_daily_vol_pct: number } | null;
+    } | null;
+  };
   decisions?: {
     blockers: string[];
     changed_at: string | null;

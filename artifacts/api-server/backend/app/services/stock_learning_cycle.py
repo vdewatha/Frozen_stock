@@ -1399,6 +1399,7 @@ def create_learning_cycle(
     seed: int = 42,
     paper_session_date: date | None = None,
     lineage: dict | None = None,
+    calendar_run: bool = False,
 ) -> tuple[StockLearningCycle, bool]:
     """``lineage``: optional provenance (e.g. a governed paper parameter set,
     its experiment and the attributed losses behind it).  It is part of the
@@ -1412,7 +1413,27 @@ def create_learning_cycle(
         raise StockTrainingError("Paper session date must be a regular NYSE session")
     if paper_session_date is not None and normalized != ONE_SESSION_SYMBOLS:
         raise StockTrainingError("One-session paper cycles must use AAPL, MSFT, QQQ, and SPY")
+    extra = {}
+    if calendar_run:
+        from app.services.learning_evidence import calendar_history, ledger_evidence, prior_session
+        now = _now()
+        day = now.astimezone(NY).date()
+        bounds = session_bounds(day)
+        if trigger != "scheduled" or actor != "scheduler" or cutoff_at != day:
+            raise StockTrainingError("Calendar research requires today's scheduler request")
+        if not bounds or not bounds[0] <= now < bounds[1]:
+            raise StockTrainingError("Outside the regular NYSE session")
+        completed = prior_session(day)
+        source, coverage = calendar_history(db, normalized, completed, provider)
+        ledger = ledger_evidence(db, active_paper_account(db), now)
+        provider = source or provider
+        # Historical artifacts cannot bind, even if costs become known later.
+        if not ledger["verified"]:
+            cutoff_at = completed
+        extra = {"ledger": ledger, "coverage": coverage, "research_only": not ledger["verified"],
+                 "completed_session": completed.isoformat()}
     request = {
+        **({"calendar_session": day.isoformat()} if calendar_run else {}),
         "symbols": normalized, "cutoff_date": cutoff_at.isoformat(),
         "horizon_days": horizon_days, "provider": provider,
         "trigger": trigger, "seed": seed,
@@ -1423,9 +1444,12 @@ def create_learning_cycle(
     existing = db.scalar(select(StockLearningCycle).where(
         StockLearningCycle.request_sha256 == request_sha256
     ))
-    if existing:
+    if existing and not (
+        calendar_run and existing.stage == "preflight" and not existing.training_job_id
+        and existing.status in {"blocked", "deferred"}
+    ):
         return existing, True
-    cycle = StockLearningCycle(
+    cycle = existing or StockLearningCycle(
         cycle_id=request_sha256, request_sha256=request_sha256, trigger=trigger,
         status="blocked", stage="preflight", requested_by=actor, symbols=normalized,
         cutoff_date=cutoff_at, horizon_days=horizon_days, provider=provider, seed=seed,
@@ -1434,9 +1458,20 @@ def create_learning_cycle(
     db.add(cycle)
     db.flush()
     gates = evaluate_cycle_prerequisites(db, symbols=normalized, provider=provider)
+    required = dict(gates)
+    if calendar_run:
+        gates["history"] = _gate("pass" if source else "fail",
+            reason=None if source else f"Need 756 daily bars per symbol from one verified source through {completed}")
+        gates["reconciliation"] = _gate("pass" if ledger["research_ready"] else "fail",
+            reason=None if ledger["research_ready"] else "A clean paper reconciliation within 15 minutes is required")
+        required = dict(gates)
+        if extra["research_only"]:
+            # Keep the failed execution gate visible. Only offline training
+            # may use modeled costs, never an admission or a promotion.
+            required.pop("paper_ledger")
     cycle.gates = gates
-    cycle.evidence = {"request": request, "preflight_at": _now().isoformat()}
-    if not _all_pass(gates):
+    cycle.evidence = {"request": request, "preflight_at": _now().isoformat(), **extra}
+    if not _all_pass(required):
         deferred = trigger in AUTOMATED_TRIGGERS and any(
             gate.get("status") == "unknown" for gate in gates.values()
         )
@@ -1446,6 +1481,9 @@ def create_learning_cycle(
             (gate.get("reason") for gate in gates.values() if gate.get("status") != "pass"),
             "Required prerequisite gate is unavailable",
         )
+        if calendar_run:
+            cycle.last_reason = "; ".join(str(g.get("reason") or key) for key, g in required.items()
+                                          if g.get("status") != "pass")
         _event(
             db, cycle=cycle, stage="preflight",
             decision="deferred" if deferred else "blocked", actor=actor,
@@ -1453,12 +1491,15 @@ def create_learning_cycle(
         )
         return cycle, False
     _event(db, cycle=cycle, stage="preflight", decision="pass", actor=actor,
-           reason="Verified feed, scheduler, paper ledger, provenance, and readiness-history gates passed",
+           reason=("Research only: reconciled ledger with modeled costs, no execution permission"
+                   if extra.get("research_only") else "All required preflight checks passed"),
            evidence={"gates": gates})
     try:
         job, duplicate = create_stock_training_job(
             db, symbols=normalized, horizon_bars=horizon_days, actor=actor,
             cutoff_at=cutoff_at, provider=provider, trigger=trigger, seed=seed,
+            **({"require_nonbinding": extra["research_only"], "through_session": completed}
+               if calendar_run else {}),
         )
     except StockTrainingError as exc:
         cycle.status = "deferred" if trigger in AUTOMATED_TRIGGERS else "blocked"
@@ -1485,6 +1526,10 @@ def sync_cycle_from_training_job(db: Session, job_id: str, *, actor: str = "trai
         return None
     job = db.get(StockTrainingJob, job_id)
     if not job:
+        return cycle
+    if job.status == "deferred":
+        cycle.status, cycle.stage = "deferred", "training"
+        cycle.last_reason = job.queue_error or "Awaiting a fresh evaluation interval"
         return cycle
     if job.status in {"queued", "running", "cancel_requested"}:
         cycle.status = "running" if job.status == "running" else "queued"
@@ -1539,6 +1584,17 @@ def sync_cycle_from_training_job(db: Session, job_id: str, *, actor: str = "trai
     if not validation_ok:
         cycle.status = "blocked"
         cycle.last_reason = "Leakage-safe validation and exactly-once holdout evidence are incomplete"
+    elif (cycle.evidence or {}).get("completed_session"):
+        from app.services.learning_evidence import evaluation
+        if "comparison" not in cycle.evidence:
+            comparison = evaluation(db, cycle, manifest)
+            cycle.evidence = {**cycle.evidence, "comparison": comparison}
+            _event(db, cycle=cycle, stage="comparison", decision="complete", actor=actor,
+                   reason="Recorded matched paper outcomes and modeled cost sensitivity",
+                   evidence=comparison)
+        if cycle.evidence.get("research_only"):
+            cycle.status, cycle.stage = "complete", "validation"
+            cycle.last_reason = "Research evaluated with modeled costs. No binding or promotion permitted."
     return cycle
 
 
@@ -1656,6 +1712,15 @@ def admit_scheduled_learning_cycle(
     cycle = db.get(StockLearningCycle, cycle_id)
     if not cycle:
         raise StockTrainingError("Learning cycle not found")
+    if (cycle.evidence or {}).get("research_only"):
+        return cycle
+    if (cycle.evidence or {}).get("completed_session") and not cycle.binding_id:
+        from app.services.learning_evidence import ledger_evidence
+
+        current = ledger_evidence(db, active_paper_account(db), _now())
+        if not current["verified"] or current.get("account_id") != cycle.evidence["ledger"]["account_id"]:
+            return _handoff_failure(db, cycle, stage="admission", status="deferred",
+                                    reason="Verified accounting and complete fill costs required")
     if cycle.trigger not in AUTOMATED_TRIGGERS:
         raise StockTrainingError("Automatic paper admission is limited to scheduled and drift cycles")
     pause_reason = _scheduled_learning_pause_reason(db)
@@ -2438,6 +2503,17 @@ def automate_paper_promotion(
         "paper_only": paper_gate,
         "strategy_edge": _automatic_strategy_edge_gate(db, trial),
     }
+    if (cycle.evidence or {}).get("completed_session"):
+        from app.services.learning_evidence import ledger_evidence
+
+        current = ledger_evidence(db, account, _now())
+        verified = (current["verified"] and not cycle.evidence.get("research_only")
+                    and current.get("account_id") == cycle.evidence["ledger"]["account_id"])
+        gates["calendar_costs"] = _gate(
+            "pass" if verified else "fail",
+            reason=None if verified
+            else "Calendar promotion requires a qualified model and current verified costs",
+        )
     evidence = {
         "report_hash": report.get("report_hash") if report else None,
         "report_id": report.get("id") if report else None,
@@ -2633,6 +2709,7 @@ def run_scheduled_paper_trial_handoff_job(
     # clear exactly that blocker, so it is retried.
     rows = [
         cycle for cycle in rows
+        if cycle.status != "deferred" or cycle.stage != "training"
         if cycle.status != "blocked" or _blocked_only_on_approval(cycle)
     ]
     if pause_reason:

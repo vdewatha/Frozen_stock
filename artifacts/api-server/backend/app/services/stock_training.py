@@ -280,6 +280,12 @@ class StockSplit:
     embargo_until: pd.Timestamp
 
 
+def holdout_boundary(size: int, *, research_only: bool) -> int:
+    # A fresh, non-binding comparison needs two months of unseen sessions.
+    # Preserve the full 20% evaluation for every bindable model.
+    return max(int(size * 0.8), size - 50 if research_only else 0)
+
+
 def purged_expanding_walkforward(
     frame: pd.DataFrame,
     *,
@@ -287,6 +293,7 @@ def purged_expanding_walkforward(
     folds: int,
     embargo_days: int,
     minimum_train_rows: int = 100,
+    research_only: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[StockSplit]]:
     """Return development/final-holdout and horizon-purged expanding folds."""
     if type(folds) is not int or not 2 <= folds <= 5:
@@ -294,7 +301,7 @@ def purged_expanding_walkforward(
     if type(horizon_days) is not int or horizon_days < 1 or type(embargo_days) is not int or embargo_days < 0:
         raise ValueError("Invalid horizon or embargo")
     dates = pd.DatetimeIndex(sorted(pd.unique(frame.date)))
-    boundary = int(len(dates) * 0.8)
+    boundary = holdout_boundary(len(dates), research_only=research_only)
     if boundary <= 0 or len(dates) - boundary < 20:
         raise ValueError("Need at least 20 distinct final holdout dates")
     final_start = dates[boundary]
@@ -492,7 +499,8 @@ def train_stock_model(
 
     frame = prepare_stock_frame(dataset, fee_rate=fee_rate, slippage_rate=slippage_rate)
     development, final, splits = purged_expanding_walkforward(
-        frame, horizon_days=horizon, folds=folds, embargo_days=embargo_days
+        frame, horizon_days=horizon, folds=folds, embargo_days=embargo_days,
+        research_only=dataset.metadata.get("binding_eligible") is False,
     )
     scores: dict[str, dict[str, Any]] = {}
     validation_predictions: list[dict[str, Any]] = []

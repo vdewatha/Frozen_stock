@@ -370,7 +370,7 @@ celery_app.conf.beat_schedule = {
         "schedule": 60 * 15,
         "options": {"expires": 10 * 60},
     },
-    "scheduled-stock-challenger-retraining": {"task": "app.tasks.jobs.scheduled_stock_challenger_retraining_job", "schedule": crontab(minute=30, hour=18)},
+    "scheduled-stock-challenger-retraining": {"task": "app.tasks.jobs.scheduled_stock_challenger_retraining_job", "schedule": crontab(minute=15, hour="11,13", day_of_week="mon-fri")},
     "scheduled-stock-paper-trial-handoff": {"task": "app.tasks.jobs.scheduled_stock_paper_trial_handoff_job", "schedule": 60 * 5},
     "scheduled-stock-paper-promotion": {"task": "app.tasks.jobs.scheduled_stock_paper_promotion_job", "schedule": 60 * 15},
     # Paper-only demotion of trial strategies with statistically confident
