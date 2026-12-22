@@ -437,6 +437,17 @@ def _engine_changes(db: Session) -> list[dict]:
         return []
 
 
+def _loss_alternatives(db: Session) -> dict:
+    from app.services.loss_alternatives import scoreboard_loss_alternatives
+
+    try:
+        return scoreboard_loss_alternatives(db)
+    except Exception:  # the scoreboard must render without it
+        db.rollback()
+        return {"status": "unavailable", "verdict": "The loss-alternatives report could not be read.",
+                "totals": None, "by_gate": [], "lessons": [], "recent": []}
+
+
 def _gate_costs(db: Session) -> dict:
     from app.services.gate_cost import scoreboard_gate_costs
 
@@ -523,6 +534,7 @@ def build_learning_scoreboard(db: Session, *, now: Optional[datetime] = None) ->
         "news_vs_core": _news_vs_core(rows, ever),
         "changes": _changes(rows, _engine_changes(db)),
         "gate_costs": _gate_costs(db),
+        "loss_alternatives": _loss_alternatives(db),
         "setup_shadow": _setup_shadow(db),
         "engine_audit": _engine_audit(db),
         "regime": _regime(db, now),

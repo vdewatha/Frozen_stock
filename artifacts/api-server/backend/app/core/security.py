@@ -53,6 +53,7 @@ READ_PATHS = {
     "/stock-paper/experiment-admissions",
     "/stock-paper/learning-trace",
     "/stock-paper/gate-costs",
+    "/stock-paper/loss-alternatives",
     "/stock-paper/setup-shadow",
     "/stock-paper/exploration-budget",
     "/stock-paper/signal-autopsy",

@@ -250,6 +250,14 @@ def gate_costs(db: Session = Depends(get_db)) -> dict:
     return gate_costs_view(db)
 
 
+@router.get("/loss-alternatives")
+def loss_alternatives(db: Session = Depends(get_db)) -> dict:
+    """Each losing trade next to the BUYs withheld the session it was opened, and how those did (read-only)."""
+    from app.services.loss_alternatives import loss_alternatives_view
+
+    return loss_alternatives_view(db)
+
+
 @router.get("/setup-shadow")
 def setup_shadow(db: Session = Depends(get_db)) -> dict:
     """Every candidate gate value's forward record from the live BUY decisions (read-only)."""
