@@ -35,6 +35,12 @@ MULTI_SYMBOL_CHUNK = 50
 # Symbols in a row whose own request must fail, after the multi-symbol request
 # failed, before a run stops asking the provider (see ingest_intraday).
 PROVIDER_DOWN_AFTER_FAILURES = 3
+# Repair slices the provider already answered with nothing new while the
+# market was closed, kept until the next open: {(symbol, start, end): expiry}.
+# In this process only; after a restart each slice is asked for once more.
+_FUTILE_REPAIR_WINDOWS: dict[tuple[str, datetime, datetime], datetime] = {}
+# Answered slices one symbol may step over in one run while looking for a slice not asked for yet.
+FUTILE_REPAIR_SKIP_LIMIT = 32
 ENTITLEMENT_VERIFICATION_MAX_AGE = timedelta(minutes=5)
 BAR_CADENCE = timedelta(minutes=1)
 LATE_TRADE_ALLOWANCE = timedelta(seconds=60)
@@ -1035,6 +1041,17 @@ def _fetch_bars_multi(
     return fetched
 
 
+def _futile_repair_windows(observed_at: datetime) -> dict[tuple[str, datetime, datetime], datetime] | None:
+    """The answered repair slices still valid at ``observed_at``; None (and forgotten) while a session is open."""
+    bounds = session_bounds(observed_at.astimezone(NY).date())
+    if bounds is not None and bounds[0] <= observed_at < bounds[1]:
+        _FUTILE_REPAIR_WINDOWS.clear()
+        return None
+    for key in [key for key, expiry in _FUTILE_REPAIR_WINDOWS.items() if expiry <= observed_at]:
+        del _FUTILE_REPAIR_WINDOWS[key]
+    return _FUTILE_REPAIR_WINDOWS
+
+
 def _latest_completed_window(observed_at: datetime) -> tuple[datetime, datetime] | None:
     """The newest completed slice every symbol polls in this cycle."""
     today_bounds = session_bounds(observed_at.astimezone(NY).date())
@@ -1155,6 +1172,7 @@ def ingest_intraday(
     *,
     now: datetime | None = None,
     repair_sessions: int = 1,
+    skip_answered_repairs: bool = False,
     backfill_time_budget_seconds: float | None = None,
 ) -> dict:
     if not 1 <= repair_sessions <= 10:
@@ -1195,6 +1213,15 @@ def ingest_intraday(
     # ``PROVIDER_DOWN_AFTER_FAILURES`` symbols in a row fail too, the rest of
     # the run reuses that failure without asking again.
     prefetch_failed = False
+    # With the market closed a session's bars no longer change, yet a symbol
+    # whose gap the feed cannot fill (IEX minutes without a trade, in runs too
+    # long to mark as no-trade) had the same slice fetched and stored again on
+    # every run: 11 of 48 symbols on 2026-12-21, about 17 s of each 26 s run,
+    # some 220 runs a night. With ``skip_answered_repairs`` a slice that came
+    # back with nothing new is not asked for again until the next open, and
+    # the symbol's next unanswered slice is tried instead (before, only its
+    # first gap was ever retried). Missing minutes are reported as before.
+    futile = _futile_repair_windows(observed_at) if skip_answered_repairs else None
     consecutive_fetch_failures = 0
     provider_down: Exception | None = None
     # Where a run spends its time: on the hosted database a run took 80-95 s,
@@ -1305,6 +1332,21 @@ def ingest_intraday(
                 if window_index >= len(windows):
                     break
                 window_start, window_end = windows[window_index]
+                if futile is not None and window_index > 0:
+                    stepped_over = 0
+                    while (symbol, window_start, window_end) in futile and stepped_over < FUTILE_REPAIR_SKIP_LIMIT:
+                        stepped_over += 1
+                        missing.extend(_session_missing(db, symbol, window_start, window_end, index=index))
+                        processed_windows.append((window_start, window_end))
+                        replacement = _next_missing_window(
+                            db, symbol, target_ranges, processed_windows + windows, index=index
+                        )
+                        if replacement is None:
+                            break
+                        windows[window_index] = replacement
+                        window_start, window_end = replacement
+                    if (symbol, window_start, window_end) in futile:
+                        break  # every open slice of this symbol was answered during this closure
                 from_batch = (
                     batched.get(symbol)
                     if window_index == 0 and (window_start, window_end) == latest_window
@@ -1348,6 +1390,7 @@ def ingest_intraday(
                         db, symbol, rows, ingested_at=observed_at, verify_entitlement=True,
                         persisted_minutes=stored,
                     )
+                    new_bars = sum(1 for minute in stored if _aware_utc(minute) not in index.present)
                     index.add(stored)
                     # The authenticated request above succeeded (failures raise),
                     # so bar-less closed minutes in this window are provider
@@ -1364,6 +1407,8 @@ def ingest_intraday(
                         provider=configured_provider,
                         feed_class="iex" if configured_provider == "alpaca_iex" else "sip",
                     )
+                    if futile is not None and window_index > 0 and not new_bars and not newly_verified:
+                        futile[(symbol, window_start, window_end)] = next_regular_session_open(observed_at)
                 index.add(datetime.fromisoformat(minute) for minute in newly_verified)
                 verified_no_trade.extend(newly_verified)
                 saved["rows_imported"] += persisted["rows_imported"]
@@ -1588,7 +1633,7 @@ def collect_scheduled_intraday(db: Session, symbols: list[str] | None = None, *,
     # Historical maintenance also feeds the independent scalp-research lane;
     # it must not silently omit symbols that are research-only for execution.
     selected = [_symbol(value) for value in (symbols or sorted(intraday_symbols()))]
-    result = ingest_intraday(db, selected, now=observed)
+    result = ingest_intraday(db, selected, now=observed, skip_answered_repairs=True)
     complete = bool(result["results"]) and all(row["status"] == "complete" for row in result["results"])
     return _record_preflight_audit(db, {
         **result, "checked_at": observed.isoformat(), "symbols": selected,
