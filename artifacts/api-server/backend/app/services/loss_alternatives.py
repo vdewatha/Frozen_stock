@@ -107,7 +107,7 @@ def _verdict(losses: list[dict], pooled: Mapping, min_scored: int) -> str:
     with_winner = sum(1 for loss in judged if loss["profitable"])
     text = (f"{len(judged)} of {len(losses)} losing trades had other BUY signals that session with a finished "
             f"replay; on {with_winner} of those days at least one would have made money (hindsight). "
-            f"Taken together the {pooled['scored']} alternatives averaged {pooled['mean_net_bps']:+.1f} bps net")
+            f"Taken together the {pooled['scored']} alternatives averaged {pooled['mean_net_bps'] / 100:+.2f}% after costs")
     if pooled["scored"] < min_scored:
         return text + f": too few to judge ({min_scored} needed)."
     if pooled["mean_net_bps"] > 0:
@@ -152,7 +152,7 @@ def build_loss_alternatives(rows: Iterable, gate_report: Optional[Mapping], *, n
     lessons = [{"gate": item["gate"], "scored": item["scored"], "mean_net_bps": item["mean_net_bps"],
                 "win_rate": item["win_rate"],
                 "lesson": (f"On days a trade was opened that lost, the BUYs withheld for '{item['gate']}' averaged "
-                           f"{item['mean_net_bps']:+.1f} bps net over {item['scored']} replays: test this gate."),
+                           f"{item['mean_net_bps'] / 100:+.2f}% after costs over {item['scored']} replays: test this gate."),
                 "auto_apply": False}
                for item in by_gate if item["verdict"] == COSTLY]
     loss_returns = [loss["loss_net_bps"] for loss in losses]
