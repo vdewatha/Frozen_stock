@@ -1,0 +1,193 @@
+"""After a losing trade: what else was on the table that day, and would it have paid?
+
+``loss_diagnosis`` says why a trade lost.  This module asks the next question:
+on the session the losing trade was opened, the paper cycle also saw other BUY
+signals and withheld them (a gate, a cap, the one-position rule).
+``gate_cost`` already replays every withheld BUY from the next open under the
+strategy's tested exits, with costs.  Here each loss is joined to the withheld
+BUYs of its own entry session, so the report can say, loss by loss, which of
+the trades the app passed over would have made money.
+
+Hindsight is the trap.  Among any handful of alternatives one will nearly
+always have won, and "we should have bought that one" teaches nothing, because
+nothing known at the time picked it out.  So the report keeps two numbers
+apart:
+
+* ``best``: the single best alternative of the day.  Shown for the record and
+  marked hindsight; never used for a verdict.
+* ``mean_net_bps``: the average of every scored alternative of the day, which
+  is what choosing among them with no foresight would have earned.
+
+The lesson comes from the pattern across many losses, not from one day:
+``by_gate`` groups the alternatives of all loss days by the reason they were
+withheld.  A reason whose withheld trades averaged a net profit over at least
+``MIN_SCORED`` scored trades is listed in ``lessons`` as worth a test; fewer
+trades is ``too early``.  Nothing here places, blocks or exits an order, and
+nothing changes a strategy: the experiment engine's pre-registered rule stays
+the only way a gate is changed.
+
+Read on demand from the latest stored gate-cost report and the trade
+attributions (two reads, no price loading, no table of its own).
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Iterable, Mapping, Optional
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.services.gate_cost import COSTLY, latest_gate_costs, summarise
+
+UTC = timezone.utc
+ET = ZoneInfo("America/New_York")
+VERSION = "loss-alternatives-v1"
+MAX_LOSSES = 200
+ALTERNATIVE_KEYS = ("symbol", "strategy", "gate", "reason", "status", "entry_date", "exit_date", "barrier",
+                    "net_return", "win")
+METHOD = ("Each losing trade is matched to the BUY signals the app saw and withheld on the session the losing "
+          "trade was opened, leaving out the losing trade's own symbol. Each withheld BUY is replayed from the "
+          "next session's open under its strategy's tested exits, with costs (the gate-cost report). The best "
+          "alternative of a day is hindsight; the average of all of them is the honest comparison.")
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _bps(value: Optional[float]) -> Optional[float]:
+    return round(value * 10_000, 1) if value is not None else None
+
+
+def _loss_return(row) -> float:
+    return float(row.net_return if row.net_return is not None else row.gross_return)
+
+
+def _compact(trade: Mapping) -> dict:
+    return {key: trade.get(key) for key in ALTERNATIVE_KEYS if trade.get(key) is not None}
+
+
+def alternatives_for(row, by_session: Mapping[str, list[dict]]) -> dict:
+    """One losing trade next to the BUYs withheld on its entry session."""
+    session = _utc(row.opened_at).astimezone(ET).date().isoformat()
+    symbol = str(row.symbol).upper()
+    candidates = [trade for trade in by_session.get(session, []) if trade.get("symbol") != symbol]
+    scored = [trade for trade in candidates if trade.get("status") == "scored"]
+    returns = [float(trade["net_return"]) for trade in scored]
+    winners = sorted((trade for trade in scored if float(trade["net_return"]) > 0),
+                     key=lambda trade: -float(trade["net_return"]))
+    mean = sum(returns) / len(returns) if returns else None
+    loss = _loss_return(row)
+    return {
+        "attribution_id": row.id, "symbol": symbol, "strategy": row.strategy_type, "entry_session": session,
+        "closed_at": _utc(row.closed_at).isoformat(), "exit_cause": row.exit_cause,
+        "loss_net_bps": _bps(loss), "costs_known": bool(row.costs_known),
+        "cause": ((row.detail or {}).get("diagnosis") or {}).get("cause"),
+        "alternatives": len(candidates), "scored": len(scored),
+        "open": sum(trade.get("status") == "open" for trade in candidates),
+        "profitable": len(winners),
+        "mean_net_bps": _bps(mean),
+        # What picking among the day's alternatives with no foresight would have changed.
+        "mean_vs_loss_bps": _bps(mean - loss) if mean is not None else None,
+        "average_alternative_profitable": (mean > 0) if mean is not None else None,
+        "best": (_compact(winners[0]) | {"hindsight": True}) if winners else None,
+        "winners": [_compact(trade) for trade in winners[:5]],
+    }
+
+
+def _verdict(losses: list[dict], pooled: Mapping, min_scored: int) -> str:
+    judged = [loss for loss in losses if loss["scored"]]
+    if not losses:
+        return "No losing trades in the window."
+    if not judged:
+        return ("No withheld BUY from a losing trade's entry session has finished its replay yet, "
+                "so there is nothing to compare.")
+    with_winner = sum(1 for loss in judged if loss["profitable"])
+    text = (f"{len(judged)} of {len(losses)} losing trades had other BUY signals that session with a finished "
+            f"replay; on {with_winner} of those days at least one would have made money (hindsight). "
+            f"Taken together the {pooled['scored']} alternatives averaged {pooled['mean_net_bps']:+.1f} bps net")
+    if pooled["scored"] < min_scored:
+        return text + f": too few to judge ({min_scored} needed)."
+    if pooled["mean_net_bps"] > 0:
+        return text + ": on average the trades passed over on loss days made money. See the lessons by reason."
+    return text + ": on average the trades passed over on loss days lost money too, so swapping would not have helped."
+
+
+def build_loss_alternatives(rows: Iterable, gate_report: Optional[Mapping], *, now: Optional[datetime] = None,
+                            min_scored: Optional[int] = None) -> dict:
+    """Join losing trades to the withheld BUYs of their entry session (pure; no database)."""
+    now = _utc(now or datetime.now(UTC))
+    min_scored = int(min_scored if min_scored is not None else settings.gate_cost_min_scored)
+    base = {"version": VERSION, "generated_at": now.isoformat(), "min_scored": min_scored, "method": METHOD,
+            "paper_only": True, "mutates_strategy_state": False}
+    if not gate_report:
+        return base | {"status": "waiting", "gate_costs_as_of": None, "losses": [], "by_gate": [], "lessons": [],
+                       "totals": None,
+                       "verdict": "No gate-cost report yet; the first runs after the next session's close."}
+    by_session: dict[str, list[dict]] = defaultdict(list)
+    for trade in gate_report.get("trades") or []:
+        if trade.get("session"):
+            by_session[str(trade["session"])].append(trade)
+    first = str((gate_report.get("window") or {}).get("first_session") or "")
+    losses = [alternatives_for(row, by_session) for row in rows
+              if row.is_loss and _utc(row.opened_at).astimezone(ET).date().isoformat() >= first]
+    losses.sort(key=lambda item: item["closed_at"], reverse=True)
+    # Every alternative of a loss day once, however many losses were opened that day.
+    pool: dict[tuple, dict] = {}
+    loss_days: dict[str, set[str]] = defaultdict(set)
+    for loss in losses:
+        loss_days[loss["entry_session"]].add(loss["symbol"])
+    for session, symbols in loss_days.items():
+        for trade in by_session.get(session, []):
+            if symbols - {trade.get("symbol")}:  # an alternative to at least one of the day's losses
+                pool[(trade.get("symbol"), trade.get("strategy"), session, trade.get("gate"))] = trade
+    pooled = summarise(pool.values(), min_scored=min_scored)
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for trade in pool.values():
+        groups[str(trade.get("gate"))].append(trade)
+    by_gate = sorted(({"gate": gate} | summarise(trades, min_scored=min_scored) for gate, trades in groups.items()),
+                     key=lambda item: (-(item["scored"]), item["gate"]))
+    lessons = [{"gate": item["gate"], "scored": item["scored"], "mean_net_bps": item["mean_net_bps"],
+                "win_rate": item["win_rate"],
+                "lesson": (f"On days a trade was opened that lost, the BUYs withheld for '{item['gate']}' averaged "
+                           f"{item['mean_net_bps']:+.1f} bps net over {item['scored']} replays: test this gate."),
+                "auto_apply": False}
+               for item in by_gate if item["verdict"] == COSTLY]
+    loss_returns = [loss["loss_net_bps"] for loss in losses]
+    return base | {
+        "status": "ok", "gate_costs_as_of": gate_report.get("as_of"), "window": gate_report.get("window"),
+        "alternatives_truncated": int(gate_report.get("trades_truncated") or 0),
+        "totals": {
+            "losses": len(losses), "losses_with_alternatives": sum(1 for loss in losses if loss["alternatives"]),
+            "losses_with_scored_alternatives": sum(1 for loss in losses if loss["scored"]),
+            "losses_with_a_profitable_alternative": sum(1 for loss in losses if loss["profitable"]),
+            "losses_where_average_alternative_was_profitable": sum(
+                1 for loss in losses if loss["average_alternative_profitable"]),
+            "mean_loss_bps": round(sum(loss_returns) / len(loss_returns), 1) if loss_returns else None,
+            "alternatives": pooled,
+        },
+        "by_gate": by_gate, "lessons": lessons,
+        "verdict": _verdict(losses, pooled, min_scored),
+        "losses": losses[:MAX_LOSSES], "losses_truncated": max(len(losses) - MAX_LOSSES, 0),
+    }
+
+
+def loss_alternatives_view(db: Session, *, now: Optional[datetime] = None) -> dict:
+    """``GET /stock-paper/loss-alternatives``: the latest gate-cost report joined to the attributed losses."""
+    from app.services.trade_attribution import current_attributions
+
+    now = _utc(now or datetime.now(UTC))
+    report = latest_gate_costs(db)
+    # Calendar days that safely cover the report's session window; the session filter does the rest.
+    since = now - timedelta(days=int(settings.gate_cost_lookback_sessions) * 2 + 30)
+    rows = current_attributions(db, since=since) if report else []
+    return build_loss_alternatives(rows, report, now=now)
+
+
+def scoreboard_loss_alternatives(db: Session) -> dict:
+    """The ``loss_alternatives`` section of the learning scoreboard (no per-loss rows beyond the newest ten)."""
+    view = loss_alternatives_view(db)
+    return {key: view.get(key) for key in ("status", "gate_costs_as_of", "window", "totals", "by_gate", "lessons",
+                                           "verdict", "method")} | {"recent": (view.get("losses") or [])[:10]}
