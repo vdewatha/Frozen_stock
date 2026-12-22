@@ -28,7 +28,7 @@ from app.services.stock_dataset import (
     verify_stock_dataset_artifact,
 )
 from app.services.stock_training import (
-    TrainingCancelled, train_stock_model, validate_stock_model_artifact,
+    TrainingCancelled, holdout_boundary, prepare_stock_frame, train_stock_model, validate_stock_model_artifact,
 )
 
 MAX_ATTEMPTS = 3
@@ -337,7 +337,17 @@ def _reserve_holdout(db: Session, dataset: StockDataset, job_id: str) -> StockHo
     dates = pd.to_datetime(dataset.observations["date"], utc=True, errors="raise").sort_values().unique()
     if len(dates) < 30:
         raise StockTrainingError("Verified dataset has too few distinct dates for a controlled holdout")
-    start = pd.Timestamp(dates[int(len(dates) * .8)]).to_pydatetime()
+    # Keep short snapshots admissible for provenance review. No final
+    # scoring is possible without enough labeled rows for the trainer.
+    start = pd.Timestamp(dates[0]).to_pydatetime()
+    if len(dates) >= 200:
+        try:
+            frame = prepare_stock_frame(dataset, fee_rate=0.0005, slippage_rate=0.0005)
+        except ValueError as exc:
+            raise StockTrainingError("Insufficient usable observations for a controlled holdout") from exc
+        decision_dates = frame.date.sort_values().unique()
+        boundary = holdout_boundary(len(decision_dates), research_only=dataset.metadata.get("binding_eligible") is False)
+        start = pd.Timestamp(decision_dates[boundary]).to_pydatetime()
     end = (pd.Timestamp(dates[-1]) + timedelta(days=int(dataset.metadata["horizon_days"]) + 1)).to_pydatetime()
     universe_key = dataset.metadata["universe_sha256"]
     horizon = int(dataset.metadata["horizon_days"])
@@ -361,6 +371,7 @@ def _reserve_holdout(db: Session, dataset: StockDataset, job_id: str) -> StockHo
 def create_stock_training_job(
     db: Session, *, symbols: list[str], horizon_bars: int, actor: str, cutoff_at: date,
     provider: str = "yfinance", trigger: str = "manual", seed: int = 42,
+    require_nonbinding: bool = False, through_session: date | None = None,
 ) -> tuple[StockTrainingJob, bool]:
     if type(horizon_bars) is not int or not 1 <= horizon_bars <= 252 or type(seed) is not int:
         raise StockTrainingError("A supported integer horizon and seed are required")
@@ -375,6 +386,10 @@ def create_stock_training_job(
             db, cutoff=cutoff_at, universe=sorted({str(symbol).strip().upper() for symbol in symbols}),
             horizon_days=horizon_bars, provider=provider,
         )
+        if through_session is not None:
+            latest = dataset.observations.groupby("symbol")["date"].max()
+            if not latest.eq(through_session.isoformat()).all():
+                raise StockTrainingError("Scheduled dataset must end at the last completed session for every symbol")
         existing_snapshot = db.get(StockDatasetSnapshot, dataset.snapshot_id)
         if existing_snapshot is None:
             captured_at = _now()
@@ -405,6 +420,8 @@ def create_stock_training_job(
             dataset = _dataset_from_record(snapshot)
     except (UnverifiedStockDataset, OSError, ValueError) as exc:
         raise StockTrainingError(f"Verified dataset snapshot rejected: {_error(exc)}") from exc
+    if require_nonbinding and dataset.metadata.get("binding_eligible") is not False:
+        raise StockTrainingError("Research requires a strictly nonbinding historical snapshot")
     dedupe_key = hashlib.sha256(_canonical({
         "snapshot_id": snapshot.snapshot_id, "horizon_bars": horizon_bars, "seed": seed,
     })).hexdigest()

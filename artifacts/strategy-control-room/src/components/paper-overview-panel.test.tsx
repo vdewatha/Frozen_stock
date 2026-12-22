@@ -198,3 +198,22 @@ test("a headline that cannot be computed says why and shows no number", () => {
   assert.doesNotMatch(html, /PAPER ACCOUNT<\/small>/);
   assert.doesNotMatch(render(overview), /overview-headline/);
 });
+
+test("learning distinguishes model age, simulated costs and unknown net returns", () => {
+  const html = render({ ...overview, learning: {
+    status: "complete", stage: "validation", attempt: null, research_only: true, reason: "Research evaluated",
+    cutoff: "2026-10-28", trained_days_ago: 1, bound_days_old: null,
+    ledger: { research_ready: true, verified: false, missing_fees: 4 },
+    comparison: {
+      from: "2026-08-01", through: "2026-10-28", model_trades: 2, baseline_trades: 0,
+      model_mean_pct: -1, stress_mean_pct: -1.2, baseline_mean_pct: null, market: null,
+      paper: { closed: 3, known_costs: 1, mean_gross_pct: 1, mean_net_pct: null },
+    },
+  } });
+  assert.match(html, /Last trained yesterday/);
+  assert.match(html, /No model bound/);
+  assert.match(html, /Fills with unknown fees: 4/);
+  assert.match(html, /Average net Unknown/);
+  assert.match(html, /Candidate -1.00%/);
+  assert.match(html, /slippage · -1.20%/);
+});

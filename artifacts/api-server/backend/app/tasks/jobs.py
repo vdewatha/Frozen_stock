@@ -1540,7 +1540,8 @@ def scheduled_stock_challenger_retraining_job() -> dict:
         # symbol/strategy experiments remain on the research-only batch path.
         try:
             cycle, duplicate = create_learning_cycle(
-                db, symbols=symbols, cutoff_at=date.today(), horizon_days=5,
+                db, symbols=symbols, cutoff_at=datetime.now(ZoneInfo("America/New_York")).date(),
+                horizon_days=5, calendar_run=True,
                 provider=settings.stock_learning_default_provider,
                 seed=42, actor="scheduler", trigger="scheduled"
             )

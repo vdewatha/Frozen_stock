@@ -324,6 +324,32 @@ function EquityPanel({ overview }: { overview: PaperOverview }) {
   </section>;
 }
 
+function LearningPanel({ learning }: { learning: PaperOverview["learning"] }) {
+  if (!learning) return null;
+  const { comparison, ledger, trained_days_ago, bound_days_old } = learning;
+  const age = (days: number) => days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+  return <section className="ov-headline" aria-label="Model learning">
+    <h2>Model learning</h2>
+    <p>{trained_days_ago === null ? "No successful training" : `Last trained ${age(trained_days_ago)} · Data cutoff ${learning.cutoff ?? "unknown"}`}
+      {" · "}{bound_days_old === null ? "No model bound to paper trading" : `Bound model created ${age(bound_days_old)}`}</p>
+    <p className="mt-2"><b>Scheduled run · {learning.status.replaceAll("_", " ")}</b>
+      {learning.stage && ` · ${learning.stage}`}{learning.attempt && ` · ${dateTime(learning.attempt)}`}
+      {learning.research_only && " · Research only"}</p>
+    {learning.reason && <p>{learning.reason}</p>}
+    {!ledger.verified && <p className="mt-2 text-amber-800">
+      {ledger.research_ready ? "Accounting or costs unverified. Research uses modeled costs." : "Waiting for a recent, clean reconciliation."}
+      {ledger.missing_fees !== null && ` Fills with unknown fees: ${ledger.missing_fees}.`}</p>}
+    {comparison && <details className="mt-3">
+      <summary className="cursor-pointer font-medium">Last evaluation · {comparison.from} to {comparison.through}</summary>
+      <p>Average modeled return per trade · Candidate {percentage(comparison.model_mean_pct)} ({comparison.model_trades}) · Baseline {percentage(comparison.baseline_mean_pct)} ({comparison.baseline_trades})</p>
+      <p>Same candidate trades at twice the modeled fees and slippage · {percentage(comparison.stress_mean_pct)}</p>
+      <p>Same symbols and period · {comparison.paper.closed} closed paper trades · Average gross {percentage(comparison.paper.mean_gross_pct)} · Average net {percentage(comparison.paper.mean_net_pct)}</p>
+      <p>Execution rules differ. These averages alone cannot establish a winner.</p>
+      {comparison.market && <p>{comparison.market.symbol} · 63-session return {percentage(comparison.market.recent_return_pct)} · Daily volatility {comparison.market.recent_daily_vol_pct.toFixed(2)}% vs {comparison.market.prior_daily_vol_pct.toFixed(2)}% earlier</p>}
+    </details>}
+  </section>;
+}
+
 function DecisionPanel({ overview }: { overview: PaperOverview }) {
   const evidence = overview.decisions;
   if (!evidence) return null;
@@ -372,6 +398,7 @@ export function PaperOverviewPanel() {
     <StatusStrip overview={data} />
     <DecisionPanel overview={data} />
     <HeadlinePanel overview={data} />
+    <LearningPanel learning={data.learning} />
     <PositionsPanel overview={data} />
     <EquityPanel overview={data} />
     <div className="ov-lower-grid">

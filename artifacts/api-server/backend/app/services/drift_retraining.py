@@ -1,7 +1,7 @@
 """Drift-triggered challenger retraining (paper only).
 
-The calendar retrain (``scheduled_stock_challenger_retraining_job``, daily at
-18:30 New York) bounds how stale the paper model can get.  This module makes a
+The calendar retrain (``scheduled_stock_challenger_retraining_job``, weekdays at
+11:15 and 13:15 New York) bounds how stale the paper model can get.  This module makes a
 persistent ``model.*`` monitoring breach (prediction-distribution drift,
 input-feature drift, calibration or realised-performance degradation) start a
 governed learning cycle at once, with trigger ``drift``.  The cycle itself is
