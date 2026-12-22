@@ -403,6 +403,19 @@ def test_read_issues_no_mutating_sql_or_broker_calls(book):
     assert not db.new and not db.dirty and not db.deleted
 
 
+def test_decisions_report_blockers_and_only_todays_outcomes(book):
+    from app.services.stock_paper_autotrader import _record_buy_outcomes
+    from app.models import AuditLog
+    db, _, _ = book
+    _record_buy_outcomes(db, [{"symbol": "SPY", "signal_action": "BUY", "status": "blocked",
+                               "reason": "Daily limit reached", "strategy": "Pullback"}], NOW)
+    db.query(AuditLog).filter_by(action="buy_signal_outcomes").update({"created_at": NOW.replace(tzinfo=None)})
+    evidence = paper_overview(db, now=NOW)["decisions"]
+    assert evidence["buys"][0]["reason"] == "Daily limit reached"
+    assert "No recovery state recorded" in evidence["blockers"]
+    assert paper_overview(db, now=NOW + timedelta(days=1))["decisions"]["buys"] == []
+
+
 def test_early_close_and_holiday_session(book):
     db, _, _ = book
     early = datetime(2026, 11, 27, 17, 59, tzinfo=timezone.utc)

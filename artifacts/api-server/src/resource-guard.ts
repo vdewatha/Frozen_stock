@@ -387,8 +387,8 @@ function readOutside(sample: Sample): string[] {
     const status = read(`/proc/${pid}/status`);
     const rss = status ? parseRss(status) : null;
     if (rss === null) continue;
-    const command = (read(`/proc/${pid}/cmdline`) ?? "").split("\0").filter(Boolean).slice(0, 3).join(" ").slice(0, 60);
-    const name = pid === process.pid ? "gateway" : command || (/^Name:\s+(.+)$/m.exec(status ?? "")?.[1] ?? String(pid));
+    // Never put command arguments in public health responses.
+    const name = pid === process.pid ? "gateway" : (/^Name:\s+(.+)$/m.exec(status ?? "")?.[1] ?? "other");
     processes.set(pid, { name, rssBytes: rss });
   }
   const meminfo = read("/proc/meminfo");

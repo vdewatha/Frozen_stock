@@ -91,6 +91,8 @@ def test_script_is_stdlib_only_and_exit_codes():
 
 def test_guard_is_the_first_deployment_build_step():
     config = tomllib.loads((REPO / ".replit").read_text())
+    for scope in ("shared", "production"):
+        assert config["userenv"][scope].get(guard.OVERRIDE_ENV, "false") == "false"
     build = config["deployment"]["build"]
     assert build.startswith("python3 artifacts/api-server/backend/scripts/deploy_window_guard.py && ")
     assert "pnpm --filter @workspace/api-server build" in build

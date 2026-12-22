@@ -1028,6 +1028,8 @@ def _fresh_monitoring_is_clear(db: Session, now: datetime) -> tuple[bool, str]:
         key = check.get("key")
         status = check.get("status")
         details = check.get("details") or {}
+        if key == "resources.memory" and status == "warning" and check.get("action_scope") == "none":
+            return True
         if transitional_account_checks and key in {"health.broker", "health.reconciliation"}:
             return True
         if check.get("action_scope") == "model" or str(key).startswith("model."):

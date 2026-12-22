@@ -81,6 +81,11 @@ export type PaperOverview = {
   mode: "paper";
   session: { state: "open" | "closed"; opens_at: string | null; closes_at: string | null; entry_start: string | null; entry_end: string | null };
   bot: { state: string; reason: string | null; kill_switch: boolean | null; mandate_status: string | null };
+  decisions?: {
+    blockers: string[];
+    changed_at: string | null;
+    buys: { symbol: string; strategy: string | null; status: string; reason: string | null }[];
+  };
   bounds: { starts_at: string | null; ends_at: string | null; max_positions: number | null; max_gross: string | null; per_symbol: string | null };
   account: { status: string; last_reconciled_at: string | null; stale: boolean; equity: string | null; cash: string | null; exposure: string | null; exposure_pct: number | null; pnl_verified: boolean; broker_unrealized_pl?: string | null };
   headline?: OverviewHeadline;

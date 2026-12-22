@@ -125,7 +125,7 @@ def resolve_successful_job_notifications(db: Session, source: str) -> int:
         .filter(
             Notification.category == "scheduled_job",
             or_(Notification.severity == "critical", Notification.entity_type == LOST_RESEARCH_JOB_ENTITY),
-            Notification.status == "open",
+            Notification.status.in_(("open", "acknowledged")),
             Notification.source == source,
         )
         .all()

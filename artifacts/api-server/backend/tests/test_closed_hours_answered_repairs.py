@@ -109,6 +109,24 @@ def test_an_answered_slice_is_not_asked_for_again_while_the_market_is_closed(fee
     assert by_symbol["GAPPY"]["rows_imported"] == 60  # the final hour is still re-read for every symbol
 
 
+def test_cached_gap_does_not_starve_prior_session_after_timeout(feed, monkeypatch):
+    from app.models import IntradayBar
+
+    engine, asked = feed
+    monkeypatch.setattr(settings, "intraday_backfill_chunks_per_cycle", 8)
+    _runs(engine, asked, AFTER_CLOSE, 6, skip_answered_repairs=True)
+    with Session(engine) as db:
+        db.query(IntradayBar).filter(
+            IntradayBar.symbol == "GAPPY", IntradayBar.opened_at < THURSDAY_OPEN + 60 * MINUTE
+        ).delete()
+        db.commit()
+    with patch.object(intraday_data, "_fetch_bars", side_effect=TimeoutError):
+        _runs(engine, asked, AFTER_CLOSE + 7 * MINUTE, 1, skip_answered_repairs=True)
+    requests, result = _runs(engine, asked, AFTER_CLOSE + 8 * MINUTE, 1, skip_answered_repairs=True)
+    assert requests[0] == [("GAPPY", THURSDAY_OPEN, THURSDAY_OPEN + 60 * MINUTE)]
+    assert len(result["results"][1]["missing_intervals"]) == 80
+
+
 def test_without_the_option_every_run_still_asks(feed):
     engine, asked = feed
     per_run, result = _runs(engine, asked, AFTER_CLOSE, 30)

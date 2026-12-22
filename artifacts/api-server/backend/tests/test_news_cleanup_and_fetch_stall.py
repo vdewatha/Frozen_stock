@@ -163,6 +163,17 @@ def test_failed_multi_request_still_falls_back_symbol_by_symbol(iex):
     assert unavailable == ["S03"]
 
 
+def test_bad_symbols_do_not_skip_the_rest_of_the_universe(iex):
+    def single(symbol, start, end):
+        if symbol in SYMBOLS[5:8]:
+            raise ValueError("Invalid IEX bar list")
+        return [], 0, False
+
+    asked, result = _ingest(iex, _down, single)
+    assert set(asked) == set(SYMBOLS)
+    assert [r["symbol"] for r in result["results"] if r["status"] == "unavailable"] == SYMBOLS[5:8]
+
+
 def test_scattered_failures_do_not_trip_the_breaker(iex):
     def single(symbol, start, end):
         if int(symbol[1:]) % 2 == 0:

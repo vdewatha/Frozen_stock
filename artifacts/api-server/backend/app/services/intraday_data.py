@@ -35,6 +35,19 @@ MULTI_SYMBOL_CHUNK = 50
 # Symbols in a row whose own request must fail, after the multi-symbol request
 # failed, before a run stops asking the provider (see ingest_intraday).
 PROVIDER_DOWN_AFTER_FAILURES = 3
+
+
+def _provider_outage(exc: Exception) -> bool:
+    from requests.exceptions import ConnectionError as NetworkError, Timeout
+
+    status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int):
+        return status == 429 or 500 <= status < 600
+    return isinstance(exc, (TimeoutError, ConnectionError, NetworkError, Timeout)) or (
+        isinstance(exc, RuntimeError) and str(exc).startswith(("502 ", "503 ", "504 "))
+    )
+
+
 # Repair slices the provider already answered with nothing new while the
 # market was closed, kept until the next open: {(symbol, start, end): expiry}.
 # In this process only; after a restart each slice is asked for once more.
@@ -1243,7 +1256,7 @@ def ingest_intraday(
             # fail the whole universe -- except on HTTP 429, where per-symbol
             # retries would only deepen the rate-limit hole.
             prefetched = {}
-            prefetch_failed = True
+            prefetch_failed = _provider_outage(exc)
             if getattr(exc, "status_code", None) == 429:
                 prefetch_rate_limited = exc
     backfill_budget = settings.intraday_backfill_request_budget
@@ -1346,7 +1359,9 @@ def ingest_intraday(
                         windows[window_index] = replacement
                         window_start, window_end = replacement
                     if (symbol, window_start, window_end) in futile:
-                        break  # every open slice of this symbol was answered during this closure
+                        # Other queued windows (e.g. yesterday) are deliberately
+                        # excluded from replacement. Still give them their turn.
+                        continue
                 from_batch = (
                     batched.get(symbol)
                     if window_index == 0 and (window_start, window_end) == latest_window
@@ -1375,7 +1390,7 @@ def ingest_intraday(
                             "fetch", _fetch_bars, symbol, window_start, window_end
                         )
                     except Exception as fetch_error:
-                        consecutive_fetch_failures += 1
+                        consecutive_fetch_failures = consecutive_fetch_failures + 1 if _provider_outage(fetch_error) else 0
                         if prefetch_failed and consecutive_fetch_failures >= PROVIDER_DOWN_AFTER_FAILURES:
                             provider_down = fetch_error
                         raise

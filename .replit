@@ -57,6 +57,7 @@ ALLOW_LIVE_TRADING = "false"
 # (3:45 PM ET; clamped to early closes) so a late resume or feed hiccup does not
 # cost the day's trade. Fills after the open are tracked against the next-open backtest.
 PAPER_DAILY_BAR_ENTRY_WINDOW_END_MINUTES = "375"
+# Local preview only. Production also enforces identity in the API.
 ALLOW_ANONYMOUS_VIEWER = "true"
 VITE_LOCAL_PAPER_AUTH = "true"
 VITE_LOCAL_AUTO_VIEW = "true"
@@ -123,6 +124,7 @@ INTRADAY_BACKFILL_CHUNKS_PER_CYCLE = "8"
 
 [userenv.production]
 ENVIRONMENT = "production"
+ALLOW_ANONYMOUS_VIEWER = "false"
 # Short pilot on its own paper account (SHORT_PAPER_* secrets). It grants and
 # renews its own bounded 29-day policy while flat, trades AAPL/MSFT/SPY/QQQ
 # in the regular session (9:30-4:00 ET), and holds up to five sessions.
@@ -130,7 +132,6 @@ DEV_PAPER_SHORTS_ENABLED = "true"
 DEV_PAPER_SHORTS_AUTOMATION_ENABLED = "true"
 SHORT_PILOT_AUTO_AUTHORIZE = "true"
 CLERK_ROLE_MAPPINGS = "{\"user_3KQ4j0KxYM5iVpPz4Y0pnYC4mIR\":\"admin\",\"user_3KQ9CGy7ikGFcIHnxjKO2Vk89PD\":\"admin\"}"
-PAPER_ALLOW_MARKET_HOURS_DEPLOY = "true"
 # Strategy discovery replays today's execution list on the deployed worker.
 # The point-in-time universe (~485 symbols since 2000) was killed by the
 # memory guard here on 2026-11-10; that research runs locally instead.

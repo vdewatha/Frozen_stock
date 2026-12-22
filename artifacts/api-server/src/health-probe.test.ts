@@ -4,6 +4,29 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 
 import { probeHealth, type HealthProbeResult } from "./health-probe";
+import { superviseRedis } from "./redis-supervisor";
+import { ChildProcess } from "node:child_process";
+import { PassThrough } from "node:stream";
+import { setTimeout as wait } from "node:timers/promises";
+
+test("Redis exit restarts once and waits for listener readiness, shutdown never restarts", async () => {
+  const children: ChildProcess[] = [];
+  let ready = 0;
+  const supervisor = superviseRedis(6380, child => children.push(child), () => ready++,
+    () => Object.assign(new ChildProcess(), { stdout: new PassThrough(), kill: () => true }), 5);
+  children[0].emit("exit", 1);
+  children[0].emit("error", new Error("late error"));
+  await wait(30);
+  assert.equal(children.length, 2);
+  assert.equal(supervisor.ready, false);
+  children[1].stdout?.emit("data", Buffer.from("Ready to accept connections tcp"));
+  assert.equal(ready, 1);
+  assert.equal(supervisor.ready, true);
+  children[1].emit("exit", 1);
+  supervisor.stop("SIGTERM");
+  await wait(20);
+  assert.equal(children.length, 2);
+});
 
 async function withServer(handler: RequestListener, run: (url: string) => Promise<void>): Promise<void> {
   const server: Server = createServer(handler);

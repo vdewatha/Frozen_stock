@@ -90,6 +90,8 @@ def test_high_memory_is_reported_by_monitoring_without_pausing(tmp_path):
             check = next(row for row in result["checks"] if row["key"] == "resources.memory")
             assert check["status"] == "warning" and check["value"]["used_fraction"] == 0.875
             assert result["actions"] == []
+            from app.services.stock_recovery import _fresh_monitoring_is_clear
+            assert _fresh_monitoring_is_clear(db, datetime.now(timezone.utc))[0]
             pause.assert_not_called()
             alert = db.query(Notification).filter_by(category="resources").one()
             assert alert.payload["observations"] == 2

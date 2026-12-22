@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
-import { request as httpRequest } from "node:http";
+import { superviseRedis } from "./redis-supervisor";
 import { fileURLToPath } from "node:url";
 
 import { clerkMiddleware, getAuth } from "@clerk/express";
@@ -85,18 +85,33 @@ function labelChild(child: ChildProcess, label: string): void {
 }
 const resourceStats = startResourceGuard({ children: childLabels });
 
-const redisProcess = useEmbeddedRedis
-  ? spawn("redis-server", [
-      "--bind", "127.0.0.1",
-      "--port", String(embeddedRedisPort),
-      "--save", "",
-      "--appendonly", "no",
-      "--protected-mode", "yes",
-    ], { stdio: ["ignore", "pipe", "pipe"] })
-  : undefined;
-if (redisProcess) {
-  relayChild(redisProcess);
-  labelChild(redisProcess, "redis");
+let queueRecovering = false;
+const redis = useEmbeddedRedis ? superviseRedis(embeddedRedisPort, child => {
+  relayChild(child);
+  labelChild(child, "redis");
+}, () => {
+  if (backendReady && !stopping) startPaperWorkers();
+  if (paperWorkersEnabled && redis && redis.restarts > 0) {
+    queueRecovering = true;
+    verifyQueueRecovery(redis.restarts, Date.now());
+  }
+}) : undefined;
+
+function verifyQueueRecovery(generation: number, started: number): void {
+  if (stopping || !redis?.ready || redis.restarts !== generation) return;
+  probeHealth(`${internalTarget}/api/heartbeat`, 5000, result => {
+    if (stopping || !redis?.ready || redis.restarts !== generation) return;
+    if (result.ok && result.statusCode === 200) {
+      try {
+        const beat = JSON.parse(result.body);
+        if (beat.worker_alive && beat.beat_alive && Date.parse(beat.generated_at) >= started) {
+          queueRecovering = false;
+          return;
+        }
+      } catch { /* Retry partial or malformed heartbeat evidence. */ }
+    }
+    setTimeout(() => verifyQueueRecovery(generation, started), 5000).unref();
+  }, 4096);
 }
 
 // Every child writes to a pipe this gateway reads and relays through the
@@ -246,9 +261,12 @@ app.get(["/", "/api", "/api/health"], (_req, res) => {
 // process while migrations or FastAPI startup are still in progress, but it
 // must not receive a proxy timeout that hides the actual startup state.
 app.get("/api/startup", (_req, res) => {
-  const ready = backendReady && clerkConfigured;
+  const ready = backendReady && clerkConfigured && (!redis || redis.ready) && !queueRecovering;
   res.status(ready ? 200 : 503).json({
-    status: backendReady && !clerkConfigured ? "auth_missing" : startupState,
+    status: backendReady && !clerkConfigured ? "auth_missing" :
+      backendReady && redis && !redis.ready ? "redis_unavailable" :
+      queueRecovering ? "queue_recovering" : startupState,
+    redis_restarts: redis?.restarts,
     build_id: buildId,
     build_commit: buildInfo.commit ?? null,
     built_at: buildInfo.built_at ?? null,
@@ -264,12 +282,7 @@ app.get("/api/startup", (_req, res) => {
     api_liveness: livenessStats,
     // VM memory, pressure and per-process RSS, and any memory-guard stops.
     resources: resourceStats,
-    ...(startupError ? { error: startupError } : {}),
-    // Keep hosted startup failures diagnosable without exposing credentials.
-    // appendBackendDiagnostic redacts secret-shaped assignments before this
-    // bounded output is retained.
-    ...(!ready && lastBackendProbeError ? { backend_probe: lastBackendProbeError } : {}),
-    ...(!ready && backendDiagnostic.trim() ? { backend_output: backendDiagnostic.trim() } : {}),
+    ...(startupError ? { error: "Startup failed. Check deployment logs." } : {}),
   });
 });
 
@@ -369,7 +382,7 @@ function startBackendAfterMigration(): void {
 let paperWorkersStarted = false;
 
 function startPaperWorkers(): void {
-  if (!paperWorkersEnabled) return;
+  if (!paperWorkersEnabled || (redis && !redis.ready)) return;
   // Once per gateway process. The API child can be restarted (exit or the
   // liveness probe below) and passes its health check again; the workers are
   // supervised separately and must not be started a second time.
@@ -692,20 +705,14 @@ function probeBackendLiveness(): void {
   // agent: false gives every probe a fresh connection. Node 24 keeps sockets
   // alive by default and uvicorn closes idle ones after 5s, so a reused socket
   // races that close and reports a false "connection reset".
-  const probe = httpRequest(`${internalTarget}/api/health`, { method: "GET", timeout: livenessTimeoutMs, agent: false }, (response) => {
-    response.resume();
-    response.on("end", () => {
-      livenessInFlight = false;
-      if (response.statusCode === 200) livenessFailures = 0;
-      else recordLivenessFailure(`status=${response.statusCode}`);
-    });
-  });
-  probe.on("timeout", () => probe.destroy(new Error(`no answer in ${livenessTimeoutMs}ms`)));
-  probe.on("error", (error) => {
+  const target = python;
+  probeHealth(`${internalTarget}/api/health`, livenessTimeoutMs, result => {
     livenessInFlight = false;
-    recordLivenessFailure(error.message);
+    if (stopping || target !== python || !backendReady) return;
+    if (!result.ok) recordLivenessFailure(result.error);
+    else if (result.statusCode !== 200) recordLivenessFailure(`status=${result.statusCode}`);
+    else livenessFailures = 0;
   });
-  probe.end();
 }
 
 runMigration();
@@ -713,11 +720,11 @@ runMigration();
 function stop(signal: NodeJS.Signals, exitCode?: number) {
   if (stopping) return;
   stopping = true;
+  redis?.stop(signal);
   server.close(() => {
     for (const worker of workerProcesses) {
       if (!worker.killed) worker.kill(signal);
     }
-    if (redisProcess && !redisProcess.killed) redisProcess.kill(signal);
     if (migrationProcess && !migrationProcess.killed) migrationProcess.kill(signal);
     if (python && !python.killed) python.kill(signal);
     if (exitCode !== undefined) process.exit(exitCode);
@@ -747,7 +754,3 @@ function observePythonExit(child: ChildProcess): void {
     }
   });
 }
-
-redisProcess?.on("error", (error) => {
-  console.error(`Embedded Redis failed to start: ${error.message}`);
-});

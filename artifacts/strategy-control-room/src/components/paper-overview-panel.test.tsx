@@ -43,6 +43,16 @@ const overview: PaperOverview = {
   activity: [{ id: "event-1", kind: "withheld", symbol: "AAPL", strategy: null, at: null, detail: "Entry window closed" }],
 };
 
+test("Overview separates current blockers from the last BUY decisions", () => {
+  const html = render({ ...overview, decisions: {
+    blockers: ["Monitor heartbeat is stale"], changed_at: overview.generated_at,
+    buys: [{symbol: "SPY", strategy: "Pullback", status: "blocked", reason: "Daily limit reached"}],
+  }});
+  assert.match(html, /Monitor heartbeat is stale/);
+  assert.match(html, /Daily limit reached/);
+  assert.match(html, /0 of 1 submitted/);
+});
+
 function render(data: PaperOverview): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["paper-overview"], data);

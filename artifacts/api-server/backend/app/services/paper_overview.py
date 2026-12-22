@@ -361,6 +361,44 @@ def _headline(db: Session, account, now: datetime) -> dict:
                 "paper_only": True}
 
 
+def _decision_evidence(db: Session, recovery, now: datetime) -> dict:
+    """Separate persisted gate state from historical BUY outcomes (logged on change only)."""
+    from app.models import AuditLog, Notification
+    from app.services.notifications import trading_blocking_critical_filter
+    from app.services.stock_recovery import _heartbeat_issue
+
+    alerts = db.scalars(select(Notification).where(trading_blocking_critical_filter())
+                        .order_by(Notification.id.desc()).limit(5)).all()
+    blockers = [f"{alert.title} ({alert.status})" for alert in alerts]
+    if recovery:
+        if recovery.pause_reason and recovery.status not in {"armed", "resumable"}:
+            blockers.insert(0, recovery.pause_reason)
+        if recovery.accounting_review_required:
+            blockers.append("Broker accounting review required")
+        for label, stamp in (("Monitor", recovery.last_monitor_heartbeat_at),
+                             ("Watchdog", recovery.last_watchdog_heartbeat_at)):
+            issue = _heartbeat_issue(stamp, now, f"{label} heartbeat")
+            if issue:
+                blockers.append(issue)
+    else:
+        blockers.append("No recovery state recorded")
+    midnight = now.astimezone(ET).replace(hour=0, minute=0, second=0, microsecond=0)
+    event = db.scalar(select(AuditLog).where(
+        AuditLog.event_type == "stock_paper", AuditLog.action == "buy_signal_outcomes",
+        AuditLog.created_at >= midnight.astimezone(UTC).replace(tzinfo=None),
+        AuditLog.created_at <= now.replace(tzinfo=None),
+    ).order_by(AuditLog.id.desc()).limit(1))
+    payload = (event.payload or {}) if event else {}
+    decisions = []
+    for item in payload.get("outcomes") or []:
+        status = item.get("status") or "unknown"
+        # Failed dispatches can contain raw provider exception text.
+        reason = "Review the failed dispatch in Activity" if status == "failed" else item.get("reason")
+        decisions.append({"symbol": item.get("symbol"), "strategy": item.get("strategy"),
+                          "status": status, "reason": reason or item.get("reason_code")})
+    return {"blockers": blockers, "changed_at": payload.get("observed_at"), "buys": decisions}
+
+
 def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
     now = _utc(now or datetime.now(UTC))
     today = now.astimezone(ET).date()
@@ -531,6 +569,7 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
     equity = account.equity if account else None
     return {
         "generated_at": now.isoformat(), "mode": "paper",
+        "decisions": _decision_evidence(db, recovery, now),
         "session": {
             "state": "open" if session and session[0] <= now < session[1] else "closed",
             "opens_at": _iso(session[0]) if session else None,

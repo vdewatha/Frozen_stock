@@ -164,6 +164,10 @@ def test_local_role_key_cannot_authorize_production():
     assert client.get("/dashboard", headers={"Authorization": f"Bearer {'v' * 32}"}).status_code == 401
 
 
+def test_production_requires_identity_even_with_shared_preview_setting():
+    assert _client(allow_anonymous_viewer=True).get("/dashboard").status_code == 401
+
+
 def test_anonymous_viewer_is_explicitly_read_only():
     config = {
         "environment": "local",
@@ -269,6 +273,7 @@ def test_clerk_gateway_accepts_only_fresh_signed_internal_identity():
         _env_file=None,
         environment="production",
         auth_mode="clerk_gateway",
+        allow_anonymous_viewer=True,
         internal_auth_secret=secret,
         clerk_secret_key="sk_test_clerk",
         clerk_publishable_key="pk_test_clerk",
@@ -284,6 +289,7 @@ def test_clerk_gateway_accepts_only_fresh_signed_internal_identity():
 
     issued_at = str(int(time.time()))
     actor = "user_clerk"
+    assert client.get("/dashboard").status_code == 401
     role = "viewer"
     signature = hmac.new(
         secret.encode(),

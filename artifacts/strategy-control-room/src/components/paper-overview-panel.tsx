@@ -324,6 +324,38 @@ function EquityPanel({ overview }: { overview: PaperOverview }) {
   </section>;
 }
 
+function DecisionPanel({ overview }: { overview: PaperOverview }) {
+  const evidence = overview.decisions;
+  if (!evidence) return null;
+  const submitted = evidence.buys.filter(row => row.status === "submitted").length;
+  const fill = overview.activity.find(row => row.kind === "buy" || row.kind === "sell");
+  const reasons = [...new Set(evidence.blockers)];
+  if (overview.session.state === "closed") reasons.unshift("Market closed for regular-session entries");
+  if (overview.bot.reason && ["Stopped", "Paused", "Blocked", "Unknown", "Not initialized"].includes(overview.bot.state))
+    reasons.unshift(overview.bot.reason);
+  return <section className="ov-headline" aria-label="Paper decisions">
+    <div className="ov-section-head compact">
+      <h2>{reasons.length ? "What’s holding up entries" : "Paper decisions"}</h2>
+      <Link href="/risk/recovery" className="text-link">Recovery details</Link>
+    </div>
+    <div className="px-4 py-3">
+    {reasons.length > 0 && <ul className="list-disc pl-5 text-sm text-amber-900">
+      {[...new Set(reasons)].map(reason => <li key={reason}>{reason}</li>)}
+    </ul>}
+    {fill && <p className="my-2 text-sm">Latest fill in recent activity · {fill.kind.toUpperCase()} {fill.symbol} · {fill.strategy || "Unattributed"} · {dateTime(fill.at)}</p>}
+    {evidence.buys.length ? <div className="mt-2 text-sm">
+      <p className="text-slate-600">Last change to BUY decisions · {dateTime(evidence.changed_at)} · {submitted} of {evidence.buys.length} submitted</p>
+      <ul className="mt-2 max-h-56 overflow-y-auto divide-y divide-slate-100" aria-label="Buy decisions" tabIndex={0}>
+        {evidence.buys.map((row, i) => <li className="py-2 break-words" key={i}>
+          <strong>{row.symbol}</strong> · {row.strategy || "Strategy unknown"} · {row.status}
+          {row.reason ? ` — ${row.reason}` : row.status === "submitted" ? " — see Activity for fills" : " — no reason recorded"}
+        </li>)}
+      </ul>
+    </div> : <p className="mt-2 text-sm text-slate-600">No change to BUY decisions recorded today.</p>}
+    </div>
+  </section>;
+}
+
 export function PaperOverviewPanel() {
   const { data, error, isPending, refetch, isFetching } = useQuery({
     queryKey: ["paper-overview"],
@@ -338,6 +370,7 @@ export function PaperOverviewPanel() {
     <div className="ov-heading"><div><div className="eyebrow">FROZEN STOCK / PAPER BOOK</div><h1>Overview</h1><p>Holdings, ownership and today’s operating state in one view.</p></div><div className="ov-heading-actions"><span className="ov-authority">READ ONLY</span><button className="icon-button refresh-button" aria-label="Refresh overview" title="Refresh overview" disabled={isFetching} onClick={() => void refetch()}><RefreshCw size={18} className={isFetching ? "animate-spin" : ""} /></button></div></div>
     {error && <div className="ov-refresh-warning" role="status">The latest refresh failed. Showing the last successfully loaded snapshot. <button type="button" onClick={() => void refetch()}>Retry</button></div>}
     <StatusStrip overview={data} />
+    <DecisionPanel overview={data} />
     <HeadlinePanel overview={data} />
     <PositionsPanel overview={data} />
     <EquityPanel overview={data} />

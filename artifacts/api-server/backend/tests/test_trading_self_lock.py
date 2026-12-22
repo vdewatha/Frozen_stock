@@ -93,6 +93,18 @@ def test_cycle_that_ran_with_refused_orders_closes_its_own_failure_alert(engine)
     assert _blocking(engine) == 0
 
 
+def test_acknowledged_signal_failure_clears_only_on_recovery(engine):
+    from app.services.notifications import acknowledge_notification
+
+    _open_alert(engine)
+    with Session(engine) as db:
+        acknowledge_notification(db, db.query(Notification).one().id)
+    _run(engine, {"status": "skipped"})
+    assert _blocking(engine) == 1
+    _run(engine, {"status": "partially_complete"})
+    assert _blocking(engine) == 0
+
+
 def test_skipped_cycle_leaves_the_failure_alert_open(engine):
     _open_alert(engine)
     _run(engine, {"status": "skipped", "reason": "regular market session is closed"})

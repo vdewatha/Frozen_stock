@@ -481,6 +481,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
                 actor == "anonymous"
                 and "authorization" not in request.headers
                 and self.configuration.allow_anonymous_viewer
+                and not self.configuration.production_identity_required
                 and request.method == "GET"
                 and required == "viewer"
             ):
