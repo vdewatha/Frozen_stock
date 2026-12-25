@@ -419,9 +419,20 @@ def readiness_snapshot(db: Session) -> dict:
     # (reserve_stock_paper_order checks feed_status per symbol). Only a broad
     # outage blocks the check; research-only failures are warnings.
     intraday_failed = set(intraday_failures) & execution_symbols
+    # Quiet symbols: the only fault is unconfirmed bar-less minutes in the
+    # judged session, with a current authenticated newest bar (the test
+    # stock_monitoring already uses to call a gap historical).
+    intraday_quiet = {
+        symbol for symbol in intraday_failed
+        if (status := intraday_status.get(symbol) or {}).get("status") == "incomplete"
+        and (status.get("execution_status") or status.get("status")) in {"ready", "market_closed"}
+        and status.get("entitlement_state") == "verified"
+        and status.get("exchange_timestamp") is not None
+    }
     intraday_outage = classify_feed_outage(
         intraday_failed,
         execution_universe,
+        quiet=intraday_quiet,
         onboarding=(
             set(missing_execution_symbols)
             | never_ingested_symbols(db, intraday_failed - set(missing_execution_symbols), MARKET_DATA_PROVIDER)
@@ -475,6 +486,7 @@ def readiness_snapshot(db: Session) -> dict:
             "outage_scope": intraday_outage["scope"],
             "blocked_symbols": sorted(intraday_failures),
             "onboarding_symbols": intraday_outage["onboarding_symbols"],
+            "quiet_symbols": intraday_outage["quiet_symbols"],
             "outage_reason": intraday_outage["reason"],
             "broad_outage_fraction": intraday_outage["broad_outage_fraction"],
             "historical_warnings": intraday_historical_warnings,

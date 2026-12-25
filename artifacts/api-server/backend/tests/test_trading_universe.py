@@ -116,6 +116,36 @@ def test_more_than_threshold_or_index_sentinel_is_broad():
     assert classify_feed_outage([], UNIVERSE)["scope"] == "none"
 
 
+def test_quiet_symbols_do_not_make_a_broad_outage_while_the_index_feeds_are_complete():
+    # 2026-12-24 half-day: 11 of 45 symbols had unconfirmed quiet minutes; SPY and QQQ were complete.
+    quiet = [f"S{index:02d}" for index in range(6)]
+    assert classify_feed_outage(quiet, UNIVERSE)["scope"] == "broad"  # unchanged without the evidence
+    result = classify_feed_outage(quiet, UNIVERSE, quiet=quiet)
+    assert result["scope"] == "partial"
+    assert result["blocked_symbols"] == quiet and result["quiet_symbols"] == quiet  # still blocked one by one
+    assert result["failed_fraction"] == 0 and "6 had quiet minutes" in result["reason"]
+    # Real failures are still counted next to the quiet ones.
+    stale = [f"S{index:02d}" for index in range(6, 11)]
+    mixed = classify_feed_outage(quiet + stale, UNIVERSE, quiet=quiet)
+    assert mixed["scope"] == "broad" and mixed["reason"].startswith("5 of ")
+    assert classify_feed_outage(quiet + stale[:4], UNIVERSE, quiet=quiet)["scope"] == "partial"
+
+
+def test_quiet_symbols_count_again_when_no_index_feed_vouches_for_the_market():
+    quiet = [f"S{index:02d}" for index in range(6)]
+    # A sentinel is down: a real outage, and the quiet ones count as before.
+    down = classify_feed_outage(quiet + ["SPY"], UNIVERSE, quiet=quiet)
+    assert down["scope"] == "broad" and down["quiet_symbols"] == [] and down["index_sentinels_failed"] == ["SPY"]
+    # A sentinel that is itself quiet is a failed sentinel.
+    assert classify_feed_outage(quiet + ["QQQ"], UNIVERSE, quiet=quiet + ["QQQ"])["scope"] == "broad"
+    # No sentinel in the universe: nothing vouches for the feed.
+    plain = [symbol for symbol in UNIVERSE if symbol not in {"SPY", "QQQ"}]
+    unvouched = classify_feed_outage(quiet, plain, quiet=quiet)
+    assert unvouched["scope"] == "broad" and unvouched["quiet_symbols"] == []
+    # A symbol named quiet that did not fail changes nothing.
+    assert classify_feed_outage(["S01"], UNIVERSE, quiet=["S02"])["quiet_symbols"] == []
+
+
 def _monitor(failed, symbols=UNIVERSE, ingested=None):
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
