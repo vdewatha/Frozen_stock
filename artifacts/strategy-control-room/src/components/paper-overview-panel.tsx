@@ -337,7 +337,8 @@ function LearningPanel({ learning }: { learning: PaperOverview["learning"] }) {
       {learning.research_only && " · Research only"}</p>
     {learning.reason && <p>{learning.reason}</p>}
     {!ledger.verified && <p className="mt-2 text-amber-800">
-      {ledger.research_ready ? "Accounting or costs unverified. Research uses modeled costs." : "Waiting for a recent, clean reconciliation."}
+      {ledger.paper_eligible ? "Models can qualify for paper trading under the paper commission policy. Profit is still judged on modeled costs and slippage."
+        : ledger.research_ready ? "Accounting or costs unverified. Research uses modeled costs." : "Waiting for a recent, clean reconciliation."}
       {ledger.missing_fees !== null && (ledger.broker_reports_fill_fees === false
         ? ` Fills without a broker-reported fee: ${ledger.missing_fees}. The paper broker reports no per-fill fee, so this count covers every fill and cannot fall.`
         : ` Fills with unknown fees: ${ledger.missing_fees}.`)}</p>}
