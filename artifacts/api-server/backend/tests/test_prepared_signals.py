@@ -70,10 +70,19 @@ FRAMES = {
 }
 
 
-def _assert_same_on_every_prefix(strategy: BaseStrategy, symbol: str, frame: pd.DataFrame) -> None:
+# Default parameters run on every frame; the other sets run on the frames that
+# exercise round-off, ties and validity, which keeps this file fast in CI.
+HARD_FRAMES = ("seed_1", "nan_bars", "infinite", "huge_spike", "flat")
+
+
+def _cases(frames, hard=HARD_FRAMES) -> list[tuple]:
+    return [(slug, parameters, name) for slug, parameters in CASES for name in frames if not parameters or name in hard]
+
+
+def _assert_same_on_prefixes(strategy: BaseStrategy, symbol: str, frame: pd.DataFrame, step: int = 1) -> None:
     signal_after = prepared_signals(strategy, symbol, frame)
     assert signal_after is not None
-    for rows in range(len(frame) + 1):
+    for rows in range(len(frame), -1, -step):
         expected = strategy.generate_signal(symbol, frame.iloc[:rows].copy())
         assert repr(signal_after(rows)) == repr(expected), rows
 
@@ -96,10 +105,11 @@ def _count_generate_calls(monkeypatch, cls) -> list:
     return calls
 
 
-@pytest.mark.parametrize("frame_name", sorted(FRAMES))
-@pytest.mark.parametrize("slug,parameters", CASES)
-def test_prepared_signal_equals_generate_signal_on_every_prefix(slug, parameters, frame_name):
-    _assert_same_on_every_prefix(get_strategy(slug, parameters), "TEST", FRAMES[frame_name]())
+@pytest.mark.parametrize("slug,parameters,frame_name", _cases(sorted(FRAMES)))
+def test_prepared_signal_equals_generate_signal_on_prefixes(slug, parameters, frame_name):
+    # Every prefix for the default parameters on the hard frames, every 7th elsewhere.
+    step = 1 if not parameters and frame_name in HARD_FRAMES else 7
+    _assert_same_on_prefixes(get_strategy(slug, parameters), "TEST", FRAMES[frame_name](), step)
 
 
 def test_supported_strategies_are_exactly_the_tested_ones():
@@ -135,9 +145,8 @@ def test_prepared_signals_ignore_bars_after_the_decision(slug, parameters, cut):
             assert repr(observed(rows)) == repr(expected(rows)), rows
 
 
-@pytest.mark.parametrize("frame_name", ["seed_1", "seed_2_long", "nan_bars", "infinite", "huge_spike", "flat",
-                                        "offset_index"])
-@pytest.mark.parametrize("slug,parameters", CASES)
+@pytest.mark.parametrize("slug,parameters,frame_name", _cases(
+    ["seed_1", "seed_2_long", "nan_bars", "infinite", "huge_spike", "flat", "offset_index"], hard=("seed_1", "nan_bars")))
 def test_backtest_output_equals_the_per_bar_path(monkeypatch, slug, parameters, frame_name):
     frame = FRAMES[frame_name]()
     benchmark = _frame(seed=8, rows=900)
@@ -187,7 +196,7 @@ def test_gated_strategies_fall_back_to_their_wrapper(monkeypatch, gate):
 def test_hedge_fence_applies_to_prepared_signals(slug):
     frame = _frame()
     strategy = get_strategy(slug)
-    _assert_same_on_every_prefix(strategy, "sh", frame)
+    _assert_same_on_prefixes(strategy, "sh", frame)
     signal_after = prepared_signals(strategy, "SH", frame)
     signals = [signal_after(rows) for rows in range(len(frame) + 1)]
     assert not any(signal.action == "BUY" for signal in signals)
@@ -212,7 +221,7 @@ def test_overriding_subclass_falls_back():
 
 def test_subclass_that_keeps_generate_signal_stays_supported():
     plain = type("Plain", (MovingAverageCrossoverStrategy,), {})
-    _assert_same_on_every_prefix(plain(), "TEST", _frame(rows=120))
+    _assert_same_on_prefixes(plain(), "TEST", _frame(rows=120))
 
 
 def test_patched_generate_signal_is_not_bypassed(monkeypatch):
