@@ -141,11 +141,13 @@ def decision_diagnostic(rows: pd.DataFrame, *, horizon_days: int, threshold: flo
     }
 
 
-def diagnostic_for_artifact(artifact_path: str | Path, manifest: dict) -> dict[str, Any]:
+def diagnostic_for_artifact(artifact_path: str | Path, manifest: dict, db=None) -> dict[str, Any]:
     """Run the diagnostic for one stored model. Never raises: a missing file is reported."""
     try:
-        rows = pd.read_csv(Path(artifact_path) / "final_holdout_predictions.csv",
-                           usecols=["date", "symbol", "net_return", "probability", "baseline"])
+        from app.services.prediction_store import prediction_rows
+
+        rows = prediction_rows(db, manifest.get("run_id"), artifact_path,
+                               usecols=["date", "symbol", "net_return", "probability", "baseline"])
         return decision_diagnostic(
             rows, horizon_days=int(manifest["horizon_days"]),
             expected_model=manifest["final_holdout_metrics"]["cost_aware_nonoverlapping_returns"],

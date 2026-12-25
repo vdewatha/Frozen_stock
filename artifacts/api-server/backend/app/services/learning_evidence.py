@@ -164,7 +164,7 @@ def decisions_for_run(db, run_id):
             return None
         if len(_DECISIONS) >= 8:
             _DECISIONS.clear()
-        _DECISIONS[run_id] = diagnostic_for_artifact(model.artifact_path, model.training_metadata)
+        _DECISIONS[run_id] = diagnostic_for_artifact(model.artifact_path, model.training_metadata, db)
     return _DECISIONS[run_id]
 
 
