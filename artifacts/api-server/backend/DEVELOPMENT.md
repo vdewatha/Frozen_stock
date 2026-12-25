@@ -84,7 +84,7 @@ there; a disposable server started with `-c fsync=off` takes seconds.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite as four
 parallel shards plus two separate jobs for the Celery/IEX crash-recovery
-integration tests, which start their own `redis-server` and take minutes each,
+integration tests, which start their own `redis-server` and kill real processes,
 and the PostgreSQL job described above. The required "Backend tests" check is
 a gate job that passes only when every shard, both crash-recovery jobs and the
 PostgreSQL job passed.
