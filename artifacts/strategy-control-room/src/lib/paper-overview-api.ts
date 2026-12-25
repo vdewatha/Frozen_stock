@@ -84,7 +84,7 @@ export type PaperOverview = {
   learning?: {
     status: string; stage: string | null; reason: string | null; attempt: string | null;
     research_only: boolean; cutoff: string | null; trained_days_ago: number | null; bound_days_old: number | null;
-    ledger: { verified: boolean; research_ready: boolean; missing_fees: number | null };
+    ledger: { verified: boolean; research_ready: boolean; missing_fees: number | null; broker_reports_fill_fees?: boolean | null };
     comparison: {
       from: string; through: string; model_trades: number; baseline_trades: number;
       model_mean_pct: number | null; stress_mean_pct: number | null; baseline_mean_pct: number | null;

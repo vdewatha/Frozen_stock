@@ -42,8 +42,17 @@ def calendar_history(db, symbols, cutoff, preferred):
 
 
 def ledger_evidence(db, account, now):
+    """Whether the paper ledger can back research, and how many fills lack a broker-reported fee.
+
+    ``broker_reports_fill_fees`` is False for Alpaca paper: its fill records
+    carry no commission field and the paper simulation charges no regulatory
+    fees (reports/alpaca-paper-cost-evidence-audit-20261007.md), so there
+    ``missing_fees`` equals every fill and cannot fall.  It is a label only:
+    ``verified`` is unchanged and still needs a fee on every fill.
+    """
     if account is None:
-        return {"research_ready": False, "missing_fees": None, "verified": False}
+        return {"research_ready": False, "missing_fees": None, "verified": False,
+                "broker_reports_fill_fees": None}
     missing = db.scalar(select(func.count()).select_from(StockPaperFill).where(
         StockPaperFill.account_id == account.id,
         or_(StockPaperFill.fee.is_(None), StockPaperFill.cost_known.is_(False)),
@@ -55,6 +64,7 @@ def ledger_evidence(db, account, now):
                  and not account.unexplained_residual and not account.halt_reason
                  and stamp and timedelta(0) <= now - stamp <= timedelta(minutes=15))
     return {"account_id": account.id, "research_ready": ready, "missing_fees": missing,
+            "broker_reports_fill_fees": account.broker != "alpaca_paper",
             "verified": bool(ready and account.accounting_verified and account.costs_known and missing == 0)}
 
 

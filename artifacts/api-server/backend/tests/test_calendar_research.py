@@ -127,6 +127,13 @@ def test_unknown_fees_and_trade_revisions(book):
     db.commit()
     ledger = ledger_evidence(db, account, NOW)
     assert ledger["missing_fees"] == 1 and not ledger["verified"]
+    # Alpaca paper never reports a per-fill fee: the count is labelled, and still blocks verification.
+    assert account.broker == "alpaca_paper" and ledger["broker_reports_fill_fees"] is False
+    account.broker = "other_broker"
+    other = ledger_evidence(db, account, NOW)
+    assert other["broker_reports_fill_fees"] is True and not other["verified"]
+    account.broker = "alpaca_paper"
+    assert ledger_evidence(db, None, NOW)["broker_reports_fill_fees"] is None
     result = trade_comparison(db, NOW-timedelta(days=3), NOW, ["SPY"], False, account.id)
     assert result == {"closed": 1, "known_costs": 0, "mean_net_pct": None, "mean_gross_pct": -1}
 
