@@ -104,6 +104,17 @@ def test_research_retry_through_real_training_and_holdout(book):
         assert decisions["model_trades"] == comparison["model_trades"]
         assert decisions["universe_size"] == 1 and decisions["differing"]["count"] == 0
         assert cycle.evidence["comparison"]["decisions"] == decisions
+        # A publish replaces the deployment's disk: the stored copy still answers.
+        from pathlib import Path
+        from app.models import StockModelPredictionFile, StockModelRegistry
+        from app.services import learning_evidence
+        model = db.query(StockModelRegistry).one()
+        kept = {row.name: row for row in db.query(StockModelPredictionFile).filter_by(run_id=model.run_id)}
+        assert set(kept) == {"final_holdout_predictions.csv", "walkforward_predictions.csv"}
+        assert kept["final_holdout_predictions.csv"].sha256 == model.training_metadata["files"]["final_holdout_predictions.csv"]
+        (Path(model.artifact_path) / "final_holdout_predictions.csv").unlink()
+        learning_evidence._DECISIONS.clear()
+        assert learning_evidence.decisions_for_run(db, model.run_id) == decisions
         dates = db.query(StockHoldoutReservation).one()
         assert dates.period_start.date().isoformat() == comparison["from"]
         assert 50 <= (LAST - dates.period_start.date()).days < 100

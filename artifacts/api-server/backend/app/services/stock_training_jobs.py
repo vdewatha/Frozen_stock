@@ -530,6 +530,8 @@ def _register_stock_model(db: Session, dataset: StockDataset, manifest: dict, ou
     )
     db.add(row)
     db.flush()
+    from app.services.prediction_store import store_prediction_files
+    store_prediction_files(db, run_id, location, manifest)
     db.add(StockModelLifecycleState(
         model_run_id=run_id, lifecycle_state="challenger", updated_by="training",
         reason="Model publication creates a challenger only",

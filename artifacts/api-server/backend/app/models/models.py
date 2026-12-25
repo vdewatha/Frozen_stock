@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, func, text
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -686,6 +686,18 @@ class StockModelRegistry(Base):
     artifact_path: Mapped[str] = mapped_column(Text, nullable=False)
     training_metadata: Mapped[dict] = mapped_column(JSON, nullable=False)
     lifecycle_state: Mapped[str] = mapped_column(String(24), nullable=False, default="challenger", server_default="challenger", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class StockModelPredictionFile(Base):
+    """A trained model's scored predictions, kept where a publish cannot remove them."""
+    __tablename__ = "stock_model_prediction_files"
+
+    run_id: Mapped[str] = mapped_column(ForeignKey("stock_model_registry.run_id"), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    row_count: Mapped[int] = mapped_column(nullable=False)
+    content_gzip: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
