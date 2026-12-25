@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
-import { AttributionEvidenceBlock, PaperOverviewPanel } from "./paper-overview-panel";
+import { AttributionEvidenceBlock, DecisionLines, PaperOverviewPanel } from "./paper-overview-panel";
 import type { AttributionEvidence, PaperOverview } from "@/lib/paper-overview-api";
 
 const ownedEvidence: AttributionEvidence = {
@@ -242,4 +242,31 @@ test("says models can qualify under the paper commission policy", () => {
   assert.match(html, /Models can qualify for paper trading under the paper commission policy/);
   assert.match(html, /modeled costs and slippage/);
   assert.doesNotMatch(html, /Accounting or costs unverified/);
+});
+
+test("the fairer comparison names the sample, the likely range and what it cannot yet say", () => {
+  const html = renderToStaticMarkup(<DecisionLines decisions={{
+    status: "ok", scope: "Diagnostic only.", model_trades: 8, universe_size: 45, minimum_pairs_for_verdict: 30,
+    vs_market: { count: 8, mean_pct: -0.41, low_pct: -1.9, high_pct: 1.08, verdict: "too_few" },
+    differing: { same_pick: 2, count: 6, mean_pct: 0.3, low_pct: -1.2, high_pct: 1.8, verdict: "too_few" },
+    timing: { trade_day_market_pct: -0.2, any_day_market_pct: -0.35 },
+  }} />);
+  assert.match(html, /average of all 45 stocks that day · -0\.41% a trade over 8 trades, likely range -1\.90% to \+1\.08% · Too few to judge \(needs 30\)/);
+  assert.match(html, /picked different stocks · \+0\.30% a trade over 6 days/);
+  assert.match(html, /Same stock on 2 more days \(not counted\)/);
+  assert.match(html, /averaged -0\.20% on the days it traded and -0\.35% on any day/);
+  assert.match(html, /No admission or promotion rule reads these figures/);
+});
+
+test("the fairer comparison says when it has a verdict, nothing to compare, or no stored predictions", () => {
+  const settled = renderToStaticMarkup(<DecisionLines decisions={{
+    status: "ok", scope: "Diagnostic only.", universe_size: 45,
+    vs_market: { count: 40, mean_pct: 0.6, low_pct: 0.1, high_pct: 1.1, verdict: "better" },
+    differing: { same_pick: 40, count: 0, mean_pct: null, low_pct: null, high_pct: null, verdict: "none" },
+  }} />);
+  assert.match(settled, /Better than chance alone would explain/);
+  assert.match(settled, /picked different stocks · no days/);
+  const missing = renderToStaticMarkup(<DecisionLines decisions={{ status: "unavailable", scope: "", reason: "Stored holdout predictions could not be read (FileNotFoundError)" }} />);
+  assert.match(missing, /Fairer comparison unavailable · Stored holdout predictions could not be read/);
+  assert.equal(renderToStaticMarkup(<DecisionLines decisions={null} />), "");
 });

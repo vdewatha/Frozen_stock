@@ -98,6 +98,12 @@ def test_research_retry_through_real_training_and_holdout(book):
         comparison = learning_status(db, account, NOW)["comparison"]
         assert comparison["market"]["through"] == LAST.isoformat()
         assert comparison["paper"]["mean_net_pct"] is None
+        # The benchmark diagnostic reproduces the trainer's trades from the stored predictions.
+        decisions = comparison["decisions"]
+        assert decisions["status"] == "ok", decisions
+        assert decisions["model_trades"] == comparison["model_trades"]
+        assert decisions["universe_size"] == 1 and decisions["differing"]["count"] == 0
+        assert cycle.evidence["comparison"]["decisions"] == decisions
         dates = db.query(StockHoldoutReservation).one()
         assert dates.period_start.date().isoformat() == comparison["from"]
         assert 50 <= (LAST - dates.period_start.date()).days < 100

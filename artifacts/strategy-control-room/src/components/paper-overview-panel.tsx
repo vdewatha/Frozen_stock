@@ -7,7 +7,7 @@ import {
   ChevronRight, CircleHelp, Clock3, FlaskConical, RefreshCw, ShieldCheck, Wallet,
 } from "lucide-react";
 import { getErrorMessage } from "@/lib/api";
-import { getPaperOverview, type AttributionIssueCode, type OverviewPosition, type OverviewStrategy, type PaperOverview } from "@/lib/paper-overview-api";
+import { getPaperOverview, type AttributionIssueCode, type OverviewPosition, type OverviewStrategy, type DecisionDiagnostic, type DecisionSummary, type PaperOverview } from "@/lib/paper-overview-api";
 
 const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const moneyFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -324,6 +324,40 @@ function EquityPanel({ overview }: { overview: PaperOverview }) {
   </section>;
 }
 
+const DECISION_VERDICT: Record<DecisionSummary["verdict"], string> = {
+  better: "Better than chance alone would explain",
+  worse: "Worse than chance alone would explain",
+  no_difference: "No difference beyond chance",
+  too_few: "Too few to judge",
+  none: "Nothing to compare",
+};
+
+function decisionText(summary: DecisionSummary, unit: string, minimum: number): string {
+  if (!summary.count) return `no ${unit}`;
+  const range = summary.low_pct !== null && summary.high_pct !== null
+    ? `, likely range ${percentage(summary.low_pct)} to ${percentage(summary.high_pct)}` : "";
+  const verdict = summary.verdict === "too_few"
+    ? `Too few to judge (needs ${minimum})` : DECISION_VERDICT[summary.verdict];
+  return `${percentage(summary.mean_pct)} a trade over ${summary.count} ${unit}${range} · ${verdict}`;
+}
+
+/** Fairer comparisons than the single-stock baseline. Diagnostic only: no rule reads these. */
+export function DecisionLines({ decisions }: { decisions?: DecisionDiagnostic | null }) {
+  if (!decisions) return null;
+  if (decisions.status !== "ok" || !decisions.vs_market || !decisions.differing) {
+    return <p>Fairer comparison unavailable · {decisions.reason ?? "No stored predictions"}</p>;
+  }
+  const minimum = decisions.minimum_pairs_for_verdict ?? 30;
+  const { vs_market, differing, timing } = decisions;
+  return <>
+    <p>Candidate pick against the average of all {decisions.universe_size} stocks that day · {decisionText(vs_market, "trades", minimum)}</p>
+    <p>Days the candidate and the baseline picked different stocks · {decisionText(differing, "days", minimum)}
+      {differing.same_pick > 0 && ` · Same stock on ${differing.same_pick} more days (not counted)`}</p>
+    {timing && timing.trade_day_market_pct !== null && <p>All stocks averaged {percentage(timing.trade_day_market_pct)} on the days it traded and {percentage(timing.any_day_market_pct)} on any day</p>}
+    <p className="text-muted-foreground">Diagnostic only. No admission or promotion rule reads these figures.</p>
+  </>;
+}
+
 function LearningPanel({ learning }: { learning: PaperOverview["learning"] }) {
   if (!learning) return null;
   const { comparison, ledger, trained_days_ago, bound_days_old } = learning;
@@ -348,6 +382,7 @@ function LearningPanel({ learning }: { learning: PaperOverview["learning"] }) {
       <p>Same candidate trades at twice the modeled fees and slippage · {percentage(comparison.stress_mean_pct)}</p>
       <p>Same symbols and period · {comparison.paper.closed} closed paper trades · Average gross {percentage(comparison.paper.mean_gross_pct)} · Average net {percentage(comparison.paper.mean_net_pct)}</p>
       <p>Execution rules differ. These averages alone cannot establish a winner.</p>
+      <DecisionLines decisions={comparison.decisions} />
       {comparison.market && <p>{comparison.market.symbol} · 63-session return {percentage(comparison.market.recent_return_pct)} · Daily volatility {comparison.market.recent_daily_vol_pct.toFixed(2)}% vs {comparison.market.prior_daily_vol_pct.toFixed(2)}% earlier</p>}
     </details>}
   </section>;
