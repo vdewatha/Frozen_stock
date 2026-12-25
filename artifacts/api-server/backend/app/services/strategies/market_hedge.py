@@ -52,10 +52,13 @@ from app.services.market_gate import MARKET_SYMBOL, spy_above_sma
 from app.services.strategies.base import (
     BaseStrategy,
     ExitPolicy,
+    PreparedSignals,
     StrategySignalResult,
     clamp,
     has_valid_history,
     neutral_signal,
+    prepared_signals,
+    prepares,
 )
 
 logger = logging.getLogger(__name__)
@@ -273,7 +276,13 @@ def fenced_class(cls: type[BaseStrategy]) -> type[BaseStrategy]:
         def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
             return fence_signal(cls.generate_signal(self, symbol, data), symbol)
 
-        fenced = type(cls.__name__, (cls,), {"generate_signal": generate_signal, "hedge_fenced": True,
+        @prepares(generate_signal)
+        def prepare_signals(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+            inner = prepared_signals(self, symbol, prices, cls)
+            return None if inner is None else lambda rows: fence_signal(inner(rows), symbol)
+
+        fenced = type(cls.__name__, (cls,), {"generate_signal": generate_signal,
+                                              "prepare_signals": prepare_signals, "hedge_fenced": True,
                                               "__module__": cls.__module__, "__qualname__": cls.__qualname__,
                                               "__doc__": cls.__doc__})
         _FENCED[cls] = fenced

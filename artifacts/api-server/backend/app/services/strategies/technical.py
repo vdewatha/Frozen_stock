@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from typing import Optional
 
 import pandas as pd
 
@@ -8,11 +9,16 @@ from app.services.probabilistic_model import predict_probabilities
 from app.services.strategies.base import (
     BaseStrategy,
     ExitPolicy,
+    PreparedSignals,
     StrategySignalResult,
     clamp,
+    float_closes,
     has_valid_history,
     neutral_signal,
+    prepared_signals,
+    prepares,
     rsi as compute_rsi,
+    valid_history_by_rows,
 )
 
 # The exits every strategy in this module was scored with
@@ -34,19 +40,48 @@ class MovingAverageCrossoverStrategy(BaseStrategy):
         short_window = int(self.parameters.get("short_window", 20))
         long_window = int(self.parameters.get("long_window", 50))
         if not has_valid_history(data, max(short_window, long_window)):
-            return neutral_signal(
-                f"Insufficient history for the {short_window}/{long_window}-day crossover.",
-                {"required_rows": max(short_window, long_window), "rows": len(data)},
-            )
+            return self._insufficient(short_window, long_window, len(data))
         frame = data.copy()
         frame["short_ma"] = frame["close"].rolling(short_window).mean()
         frame["long_ma"] = frame["close"].rolling(long_window).mean()
         latest = frame.iloc[-1]
-        distance = (latest["short_ma"] - latest["long_ma"]) / latest["close"]
+        return self._decide(short_window, long_window, latest["short_ma"], latest["long_ma"], latest["close"])
+
+    @prepares(generate_signal)
+    def prepare_signals(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        short_window = int(self.parameters.get("short_window", 20))
+        long_window = int(self.parameters.get("long_window", 50))
+        close = float_closes(prices)
+        if close is None or min(short_window, long_window) < 1:
+            return None
+        valid = valid_history_by_rows(close, max(short_window, long_window))
+        short_ma = close.rolling(short_window).mean().to_numpy()
+        long_ma = close.rolling(long_window).mean().to_numpy()
+        closes = close.to_numpy()
+
+        def signal_after(rows: int) -> StrategySignalResult:
+            if not valid[rows]:
+                return self._insufficient(short_window, long_window, rows)
+            last = rows - 1
+            return self._decide(short_window, long_window, short_ma[last], long_ma[last], closes[last])
+
+        return signal_after
+
+    @staticmethod
+    def _insufficient(short_window: int, long_window: int, rows: int) -> StrategySignalResult:
+        return neutral_signal(
+            f"Insufficient history for the {short_window}/{long_window}-day crossover.",
+            {"required_rows": max(short_window, long_window), "rows": rows},
+        )
+
+    @staticmethod
+    def _decide(short_window: int, long_window: int, short_ma: float, long_ma: float,
+                close: float) -> StrategySignalResult:
+        distance = (short_ma - long_ma) / close
         confidence = clamp(0.5 + abs(distance) * 6)
-        if latest["short_ma"] > latest["long_ma"]:
+        if short_ma > long_ma:
             action = "BUY"
-        elif latest["short_ma"] < latest["long_ma"]:
+        elif short_ma < long_ma:
             action = "SELL"
         else:
             action = "HOLD"
@@ -57,7 +92,7 @@ class MovingAverageCrossoverStrategy(BaseStrategy):
             probability_down=1 - probability_up,
             confidence=confidence,
             reason=f"{short_window}-day average is {'above' if action == 'BUY' else 'below' if action == 'SELL' else 'equal to'} the {long_window}-day average.",
-            features={"short_ma": float(latest["short_ma"]), "long_ma": float(latest["long_ma"]), "distance": float(distance)},
+            features={"short_ma": float(short_ma), "long_ma": float(long_ma), "distance": float(distance)},
         )
 
 
@@ -70,8 +105,33 @@ class RSIMeanReversionStrategy(BaseStrategy):
         buy_threshold = float(self.parameters.get("buy_threshold", 30))
         sell_threshold = float(self.parameters.get("sell_threshold", 70))
         if not has_valid_history(data, 15):
-            return neutral_signal("Insufficient history for a 14-period RSI.", {"required_rows": 15, "rows": len(data)})
+            return self._insufficient(len(data))
         latest_rsi = float(compute_rsi(data["close"].astype(float), 14).iloc[-1])
+        return self._decide(buy_threshold, sell_threshold, latest_rsi)
+
+    @prepares(generate_signal)
+    def prepare_signals(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        buy_threshold = float(self.parameters.get("buy_threshold", 30))
+        sell_threshold = float(self.parameters.get("sell_threshold", 70))
+        close = float_closes(prices)
+        if close is None:
+            return None
+        valid = valid_history_by_rows(close, 15)
+        rsi = compute_rsi(close, 14).to_numpy()
+
+        def signal_after(rows: int) -> StrategySignalResult:
+            if not valid[rows]:
+                return self._insufficient(rows)
+            return self._decide(buy_threshold, sell_threshold, float(rsi[rows - 1]))
+
+        return signal_after
+
+    @staticmethod
+    def _insufficient(rows: int) -> StrategySignalResult:
+        return neutral_signal("Insufficient history for a 14-period RSI.", {"required_rows": 15, "rows": rows})
+
+    @staticmethod
+    def _decide(buy_threshold: float, sell_threshold: float, latest_rsi: float) -> StrategySignalResult:
         if latest_rsi <= buy_threshold:
             action = "BUY"
             confidence = clamp((buy_threshold - latest_rsi) / buy_threshold + 0.55)
@@ -103,20 +163,55 @@ class MACDMomentumStrategy(BaseStrategy):
         signal_span = int(self.parameters.get("signal_span", 9))
         required_rows = slow_span + signal_span
         if not has_valid_history(data, required_rows):
-            return neutral_signal(
-                f"Insufficient history to warm up MACD {fast_span}/{slow_span}/{signal_span}.",
-                {"required_rows": required_rows, "rows": len(data)},
-            )
+            return self._insufficient(fast_span, slow_span, signal_span, len(data))
         close = data["close"]
+        macd, signal = self._lines(close, fast_span, slow_span, signal_span)
+        return self._decide(fast_span, slow_span, signal_span, float(macd.iloc[-1]), float(signal.iloc[-1]),
+                            float((macd - signal).iloc[-1]), float(close.iloc[-1]))
+
+    @prepares(generate_signal)
+    def prepare_signals(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        fast_span = int(self.parameters.get("fast_span", 12))
+        slow_span = int(self.parameters.get("slow_span", 26))
+        signal_span = int(self.parameters.get("signal_span", 9))
+        close = float_closes(prices)
+        if close is None:
+            return None
+        valid = valid_history_by_rows(close, slow_span + signal_span)
+        macd_line, signal_line = self._lines(close, fast_span, slow_span, signal_span)
+        histogram = (macd_line - signal_line).to_numpy()
+        macd, signal, closes = macd_line.to_numpy(), signal_line.to_numpy(), close.to_numpy()
+
+        def signal_after(rows: int) -> StrategySignalResult:
+            if not valid[rows]:
+                return self._insufficient(fast_span, slow_span, signal_span, rows)
+            last = rows - 1
+            return self._decide(fast_span, slow_span, signal_span, float(macd[last]), float(signal[last]),
+                                float(histogram[last]), float(closes[last]))
+
+        return signal_after
+
+    @staticmethod
+    def _insufficient(fast_span: int, slow_span: int, signal_span: int, rows: int) -> StrategySignalResult:
+        return neutral_signal(
+            f"Insufficient history to warm up MACD {fast_span}/{slow_span}/{signal_span}.",
+            {"required_rows": slow_span + signal_span, "rows": rows},
+        )
+
+    @staticmethod
+    def _lines(close: pd.Series, fast_span: int, slow_span: int, signal_span: int) -> tuple[pd.Series, pd.Series]:
         macd = close.ewm(span=fast_span, adjust=False).mean() - close.ewm(span=slow_span, adjust=False).mean()
-        signal = macd.ewm(span=signal_span, adjust=False).mean()
-        histogram = float((macd - signal).iloc[-1])
+        return macd, macd.ewm(span=signal_span, adjust=False).mean()
+
+    @staticmethod
+    def _decide(fast_span: int, slow_span: int, signal_span: int, macd: float, signal: float,
+                histogram: float, close: float) -> StrategySignalResult:
         action = "BUY" if histogram > 0 else "SELL" if histogram < 0 else "HOLD"
         # Confidence starts at the neutral 0.5 and grows with the histogram's
         # size relative to price.  A 0.55 floor made every non-zero histogram
         # clear the 0.55 entry gate, so confidence carried no information.
-        confidence = clamp(0.5 + abs(histogram) / max(float(close.iloc[-1]), 1) * 20)
-        probability_up = clamp(0.5 + histogram / max(float(close.iloc[-1]), 1) * 15)
+        confidence = clamp(0.5 + abs(histogram) / max(close, 1) * 20)
+        probability_up = clamp(0.5 + histogram / max(close, 1) * 15)
         return StrategySignalResult(
             action=action,
             probability_up=probability_up,
@@ -127,8 +222,8 @@ class MACDMomentumStrategy(BaseStrategy):
                 "fast_span": fast_span,
                 "slow_span": slow_span,
                 "signal_span": signal_span,
-                "macd": float(macd.iloc[-1]),
-                "signal": float(signal.iloc[-1]),
+                "macd": macd,
+                "signal": signal,
                 "histogram": histogram,
             },
         )
@@ -140,12 +235,21 @@ class EnsembleStrategy(BaseStrategy):
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
-        members = [
-            MovingAverageCrossoverStrategy(),
-            RSIMeanReversionStrategy(),
-            MACDMomentumStrategy(),
-        ]
-        signals = [strategy.generate_signal(symbol, data) for strategy in members]
+        return self._decide([strategy.generate_signal(symbol, data) for strategy in self._members()])
+
+    @prepares(generate_signal)
+    def prepare_signals(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        members = [prepared_signals(strategy, symbol, prices) for strategy in self._members()]
+        if any(member is None for member in members):
+            return None
+        return lambda rows: self._decide([member(rows) for member in members])
+
+    @staticmethod
+    def _members() -> list[BaseStrategy]:
+        return [MovingAverageCrossoverStrategy(), RSIMeanReversionStrategy(), MACDMomentumStrategy()]
+
+    @staticmethod
+    def _decide(signals: list[StrategySignalResult]) -> StrategySignalResult:
         weighted_up = sum(signal.probability_up * signal.confidence for signal in signals)
         confidence_sum = sum(signal.confidence for signal in signals) or 1
         probability_up = clamp(weighted_up / confidence_sum)

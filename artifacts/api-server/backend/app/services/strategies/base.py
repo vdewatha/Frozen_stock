@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import logging
 import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
+import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -108,6 +112,74 @@ class BaseStrategy(ABC):
             raw = raw.split(",")
         symbols = frozenset(str(item).strip().upper() for item in raw if str(item).strip())
         return symbols or None
+
+
+# ---------------------------------------------------------- prepared signals
+#
+# ``run_backtest`` asks for a signal on every prefix of one frame.  A strategy
+# may opt in to computing its indicators once for that frame by defining
+#
+#     @prepares(generate_signal)
+#     def prepare_signals(self, symbol, prices) -> Optional[PreparedSignals]
+#
+# whose result, called with ``rows``, must equal
+# ``generate_signal(symbol, prices.iloc[:rows])`` bit for bit.  ``rows`` is the
+# number of completed bars, so row ``rows - 1`` is the last one it may use, and
+# every indicator must be causal (row i computed from rows <= i, the same way
+# whether or not later rows exist).  Returning None means "not for this frame".
+PreparedSignals = Callable[[int], StrategySignalResult]
+
+
+def prepares(generate_signal: Callable) -> Callable[[Callable], Callable]:
+    """Declare which ``generate_signal`` a ``prepare_signals`` method reproduces."""
+    def mark(prepare: Callable) -> Callable:
+        prepare.prepared_for = generate_signal  # type: ignore[attr-defined]
+        return prepare
+    return mark
+
+
+def prepared_signals(strategy: BaseStrategy, symbol: str, prices: pd.DataFrame,
+                     cls: Optional[type] = None) -> Optional[PreparedSignals]:
+    """The strategy's prepared signals for ``prices``, or None to call ``generate_signal`` per bar.
+
+    Used only when the ``generate_signal`` in effect is the very function the
+    method was written for, so a subclass, wrapper or patch that replaces it is
+    never bypassed.  The lookup is on the class because the gate wrappers
+    forward unknown instance attributes to the strategy inside them.  ``cls``
+    asks about a base class of the strategy (see ``market_hedge.fenced_class``).
+    """
+    cls = cls or type(strategy)
+    prepare = getattr(cls, "prepare_signals", None)
+    source = getattr(prepare, "prepared_for", None)
+    if source is None or getattr(cls, "generate_signal", None) is not source:
+        return None
+    if "generate_signal" in getattr(strategy, "__dict__", {}):
+        return None
+    try:
+        return prepare(strategy, symbol, prices)
+    except Exception:  # bad parameters or data: let generate_signal report it on the bar where it matters
+        logger.debug("prepare_signals failed for %s; using generate_signal per bar", cls.__name__, exc_info=True)
+        return None
+
+
+def float_closes(prices: pd.DataFrame) -> Optional[pd.Series]:
+    """The close column when it is plain float64, the only type prepared signals support.
+
+    Other types (strings, Decimal, nullable, integer) can convert differently,
+    or fail, depending on which rows a prefix contains.
+    """
+    close = prices["close"] if "close" in prices else None
+    return close if isinstance(close, pd.Series) and close.dtype == np.float64 else None
+
+
+def valid_history_by_rows(close: pd.Series, required_rows: int) -> np.ndarray:
+    """``has_valid_history(prices.iloc[:rows], required_rows)`` for rows 0..len, from float64 closes."""
+    if required_rows < 1:
+        raise ValueError("required_rows must be at least 1")
+    invalid = np.concatenate([[0], np.cumsum(~(close.to_numpy() > 0))])  # NaN > 0 is False
+    valid = np.zeros(len(invalid), dtype=bool)
+    valid[required_rows:] = invalid[required_rows:] == invalid[:-required_rows]
+    return valid
 
 
 def _float_param(value, valid) -> Optional[float]:

@@ -14,6 +14,7 @@ from app.services.backtest_statistics import (
     realized_drawdown,
     return_moments,
 )
+from app.services.strategies.base import prepared_signals
 from app.services.strategies.registry import get_strategy
 
 
@@ -303,6 +304,10 @@ def run_backtest(
         limit = config.strategy_drawdown_lock_pct * config.starting_cash
         return realized_drawdown(pnl for _bar, pnl in recent) >= limit
 
+    # Indicators computed once for the whole frame, when the strategy offers
+    # that and it equals generate_signal on each prefix; None otherwise.
+    signal_after = prepared_signals(strategy, symbol, prices)
+
     min_history = 60
     # A decision can only use the last completed bar. Execute it at the next
     # bar's open so the backtest cannot use the fill bar's close as input.
@@ -334,7 +339,7 @@ def run_backtest(
 
         # 2. New entry at the open, using only completed prior bars.
         if position is None:
-            signal = strategy.generate_signal(symbol, history)
+            signal = signal_after(idx) if signal_after else strategy.generate_signal(symbol, history)
             if signal.action == "BUY" and signal.confidence >= 0.55 and drawdown_locked(idx):
                 drawdown_locked_entries += 1
             elif signal.action == "BUY" and signal.confidence >= 0.55:
