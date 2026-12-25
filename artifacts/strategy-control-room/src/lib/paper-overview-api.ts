@@ -90,6 +90,30 @@ export type DecisionDiagnostic = {
   timing?: { trade_day_market_pct: number | null; any_day_market_pct: number };
 };
 
+type EvidenceGroup = { group: string; trades: number; net_pct: number | null; excess_pct: number | null };
+
+/** Across every trained model: does the pick keep adding value, and where do results come from? Diagnostic only. */
+export type DecisionEvidence = {
+  status: "ok" | "unavailable"; reason?: string | null; scope: string;
+  models?: number; from?: string | null; through?: string | null;
+  sequential?: {
+    count: number; mean_pct: number | null; low_pct: number | null; high_pct: number | null;
+    evidence_ratio: number | null; evidence_needed: number; minimum_trades: number;
+    verdict: "adds_value" | "loses_value" | "undecided" | "collecting" | "none";
+    models_with_trades: number; models_ahead: number; first_half_pct: number | null; second_half_pct: number | null;
+  };
+  attribution?: {
+    trades: number;
+    split?: { net_pct: number | null; market_pct: number | null; selection_pct: number | null; any_day_market_pct: number | null };
+    confidence?: EvidenceGroup[]; market_days?: EvidenceGroup[];
+    losses?: { trades: number; universe_also_fell: number; pick_trailed_universe: number };
+    best_symbols?: { symbol: string; trades: number; total_net_pct: number }[];
+    worst_symbols?: { symbol: string; trades: number; total_net_pct: number }[];
+    signals?: { signal: string; high_trades: number; low_trades: number; high_excess_pct: number; low_excess_pct: number; gap_pct: number; t: number; verdict: "too_few" | "high_better" | "low_better" | "no_difference" }[];
+    signals_known_for?: number;
+  };
+};
+
 export type PaperOverview = {
   generated_at: string;
   mode: "paper";
@@ -106,6 +130,7 @@ export type PaperOverview = {
       market: { symbol: string; recent_return_pct: number; recent_daily_vol_pct: number; prior_daily_vol_pct: number } | null;
       decisions?: DecisionDiagnostic | null;
     } | null;
+    evidence?: DecisionEvidence | null;
   };
   decisions?: {
     blockers: string[];

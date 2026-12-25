@@ -76,6 +76,22 @@ def _matches(trades, expected) -> bool:
     return count == len(trades) and abs(mean - float(expected.get("mean_return", 0.0))) < 1e-9
 
 
+def prepared_rows(rows: pd.DataFrame, horizon_days: int):
+    """Stored predictions as one row per stock and day with each row's exit date, or (None, why not)."""
+    need = {"date", "symbol", "net_return", "probability", "baseline"}
+    if not need.issubset(rows.columns) or rows.empty or horizon_days < 1:
+        return None, "Stored holdout predictions are incomplete"
+    rows = rows[sorted(need)].copy()
+    rows["date"] = pd.to_datetime(rows.date, utc=True, errors="coerce")
+    if rows.date.isna().any() or rows.duplicated(["date", "symbol"]).any():
+        return None, "Stored holdout predictions are not one row per stock and day"
+    rows = rows.sort_values(["symbol", "date"], kind="mergesort").reset_index(drop=True)
+    # A position opened on a row is held until that stock's row horizon+1 later.
+    # Rows too near the end of the holdout exit after it, so nothing follows them.
+    rows["label_end"] = rows.groupby("symbol").date.shift(-(horizon_days + 1)).fillna(pd.Timestamp.max.tz_localize("UTC"))
+    return rows, None
+
+
 def decision_diagnostic(rows: pd.DataFrame, *, horizon_days: int, threshold: float = 0.5,
                         expected_model: dict | None = None,
                         expected_baseline: dict | None = None) -> dict[str, Any]:
@@ -86,18 +102,9 @@ def decision_diagnostic(rows: pd.DataFrame, *, horizon_days: int, threshold: flo
     exactly, otherwise nothing is reported: a diagnostic that walks a different
     trade sequence from the trainer would mislead.
     """
-    need = {"date", "symbol", "net_return", "probability", "baseline"}
-    if not need.issubset(rows.columns) or rows.empty or horizon_days < 1:
-        return {"status": "unavailable", "reason": "Stored holdout predictions are incomplete", "scope": SCOPE}
-    rows = rows[sorted(need)].copy()
-    rows["date"] = pd.to_datetime(rows.date, utc=True, errors="coerce")
-    if rows.date.isna().any() or rows.duplicated(["date", "symbol"]).any():
-        return {"status": "unavailable", "reason": "Stored holdout predictions are not one row per stock and day",
-                "scope": SCOPE}
-    rows = rows.sort_values(["symbol", "date"], kind="mergesort").reset_index(drop=True)
-    # A position opened on a row is held until that stock's row horizon+1 later.
-    # Rows too near the end of the holdout exit after it, so nothing follows them.
-    rows["label_end"] = rows.groupby("symbol").date.shift(-(horizon_days + 1)).fillna(pd.Timestamp.max.tz_localize("UTC"))
+    rows, reason = prepared_rows(rows, horizon_days)
+    if rows is None:
+        return {"status": "unavailable", "reason": reason, "scope": SCOPE}
 
     model = _sequence(rows, "probability", threshold)
     baseline = _sequence(rows, "baseline", threshold)

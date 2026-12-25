@@ -226,4 +226,11 @@ def learning_status(db, account, now):
         "bound_days_old": age(model.created_at) if model else None,
         "ledger": {k: v for k, v in ledger.items() if k != "account_id"},
         "comparison": comparison,
+        "evidence": _evidence(db),
     }
+
+
+def _evidence(db):
+    from app.services.decision_evidence import decision_evidence
+
+    return decision_evidence(db)

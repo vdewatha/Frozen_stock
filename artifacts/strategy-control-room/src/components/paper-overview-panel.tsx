@@ -7,7 +7,7 @@ import {
   ChevronRight, CircleHelp, Clock3, FlaskConical, RefreshCw, ShieldCheck, Wallet,
 } from "lucide-react";
 import { getErrorMessage } from "@/lib/api";
-import { getPaperOverview, type AttributionIssueCode, type OverviewPosition, type OverviewStrategy, type DecisionDiagnostic, type DecisionSummary, type PaperOverview } from "@/lib/paper-overview-api";
+import { getPaperOverview, type AttributionIssueCode, type OverviewPosition, type OverviewStrategy, type DecisionDiagnostic, type DecisionEvidence, type DecisionSummary, type PaperOverview } from "@/lib/paper-overview-api";
 
 const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const moneyFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -358,6 +358,46 @@ export function DecisionLines({ decisions }: { decisions?: DecisionDiagnostic | 
   </>;
 }
 
+const SEQUENTIAL_VERDICT: Record<NonNullable<DecisionEvidence["sequential"]>["verdict"], string> = {
+  adds_value: "The picks add value beyond what chance would explain",
+  loses_value: "The picks lose value beyond what chance would explain",
+  undecided: "Not decided yet",
+  collecting: "Too few trades to judge",
+  none: "No trades yet",
+};
+const SIGNAL_VERDICT = { too_few: "too few trades to judge", high_better: "high readings did better", low_better: "low readings did better", no_difference: "no difference beyond chance" };
+
+/** Every trained model's untouched-period trades, each day counted once. Diagnostic only. */
+export function EvidenceLines({ evidence }: { evidence?: DecisionEvidence | null }) {
+  if (!evidence) return null;
+  const { sequential, attribution } = evidence;
+  if (evidence.status !== "ok" || !sequential || !attribution) {
+    return <p>Evidence across models unavailable · {evidence.reason ?? "No stored predictions"}</p>;
+  }
+  const groups = (rows?: { group: string; trades: number; excess_pct: number | null }[]) =>
+    (rows ?? []).map(row => `${row.group} ${percentage(row.excess_pct)} (${row.trades})`).join(" · ");
+  const symbols = (rows?: { symbol: string; trades: number; total_net_pct: number }[]) =>
+    (rows ?? []).map(row => `${row.symbol} ${percentage(row.total_net_pct)} (${row.trades})`).join(" · ");
+  const { split, losses, signals } = attribution;
+  return <>
+    <p><b>{SEQUENTIAL_VERDICT[sequential.verdict]}</b>
+      {sequential.verdict === "collecting" && ` (${sequential.count} of ${sequential.minimum_trades})`}
+      {sequential.count > 0 && ` · Pick against the average of all stocks ${percentage(sequential.mean_pct)} a trade over ${sequential.count} trades from ${evidence.models} models`}
+      {sequential.low_pct !== null && sequential.high_pct !== null && `, range ${percentage(sequential.low_pct)} to ${percentage(sequential.high_pct)}`}</p>
+    {sequential.count > 0 && <p>Each day is counted once, from the first model that held it out, {evidence.from} to {evidence.through}. The range stays valid however often it is read.
+      {sequential.models_with_trades > 0 && ` · ${sequential.models_ahead} of ${sequential.models_with_trades} models ahead of the average`}
+      {sequential.second_half_pct !== null && ` · Earlier half ${percentage(sequential.first_half_pct)}, later half ${percentage(sequential.second_half_pct)}`}</p>}
+    {split && <p>Where the result came from · Average trade {percentage(split.net_pct)} = all stocks {percentage(split.market_pct)} + stock choice {percentage(split.selection_pct)}
+      {split.any_day_market_pct !== null && ` · All stocks on any day ${percentage(split.any_day_market_pct)}`}</p>}
+    {!!attribution.confidence?.length && <p>Stock choice by the model's confidence · {groups(attribution.confidence)}</p>}
+    {!!attribution.market_days?.length && <p>Stock choice by market direction · {groups(attribution.market_days)}</p>}
+    {losses && losses.trades > 0 && <p>{losses.trades} losing trades · All stocks also fell on {losses.universe_also_fell} · The pick trailed the average on {losses.pick_trailed_universe}</p>}
+    {!!attribution.best_symbols?.length && <p>Largest gains · {symbols(attribution.best_symbols)}{!!attribution.worst_symbols?.length && ` · Largest losses · ${symbols(attribution.worst_symbols)}`}</p>}
+    {!!signals?.length && <p>Signals, high against low readings · {signals.slice(0, 3).map(row => `${row.signal.replaceAll("_", " ")} ${percentage(row.gap_pct)} (${SIGNAL_VERDICT[row.verdict]})`).join(" · ")}</p>}
+    <p className="text-muted-foreground">Diagnostic only. No admission or promotion rule reads these figures.</p>
+  </>;
+}
+
 function LearningPanel({ learning }: { learning: PaperOverview["learning"] }) {
   if (!learning) return null;
   const { comparison, ledger, trained_days_ago, bound_days_old } = learning;
@@ -384,6 +424,10 @@ function LearningPanel({ learning }: { learning: PaperOverview["learning"] }) {
       <p>Execution rules differ. These averages alone cannot establish a winner.</p>
       <DecisionLines decisions={comparison.decisions} />
       {comparison.market && <p>{comparison.market.symbol} · 63-session return {percentage(comparison.market.recent_return_pct)} · Daily volatility {comparison.market.recent_daily_vol_pct.toFixed(2)}% vs {comparison.market.prior_daily_vol_pct.toFixed(2)}% earlier</p>}
+    </details>}
+    {learning.evidence && <details className="mt-3">
+      <summary className="cursor-pointer font-medium">Evidence across all trained models</summary>
+      <EvidenceLines evidence={learning.evidence} />
     </details>}
   </section>;
 }
