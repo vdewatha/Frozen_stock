@@ -149,6 +149,25 @@ def stressed_mean_pct(stats, fee, slippage):
     return 100 * ((1 + stats["mean_return"]) * scale - 1)
 
 
+_DECISIONS: dict[str, dict] = {}
+
+
+def decisions_for_run(db, run_id):
+    """Benchmark and differing-decisions diagnostic for one stored model, read once per process."""
+    if not run_id:
+        return None
+    if run_id not in _DECISIONS:
+        from app.services.decision_diagnostic import diagnostic_for_artifact
+
+        model = db.get(StockModelRegistry, run_id)
+        if model is None:
+            return None
+        if len(_DECISIONS) >= 8:
+            _DECISIONS.clear()
+        _DECISIONS[run_id] = diagnostic_for_artifact(model.artifact_path, model.training_metadata)
+    return _DECISIONS[run_id]
+
+
 def evaluation(db, cycle, manifest):
     start = date.fromisoformat(manifest["final_holdout_start"][:10])
     cutoff = date.fromisoformat(cycle.evidence["completed_session"])
@@ -167,6 +186,7 @@ def evaluation(db, cycle, manifest):
             "model_mean_pct": 100 * stats["mean_return"] if stats["sample_count"] else None,
             "baseline_mean_pct": 100 * baseline["mean_return"] if baseline["sample_count"] else None,
             "paper": results, "market": market_context(db, cycle.provider, cutoff) if "SPY" in cycle.symbols else None,
+            "decisions": decisions_for_run(db, manifest.get("run_id")),
             "scope": "Diagnostic only. Modeled and realized trades have different entry and exit rules."}
 
 
@@ -188,6 +208,9 @@ def learning_status(db, account, now):
         ).order_by(StockLearningCycle.created_at.desc()).limit(1))
         if cycle and (cycle.evidence or {}).get("ledger", {}).get("account_id") == ledger.get("account_id"):
             comparison = cycle.evidence.get("comparison")
+            if comparison and (comparison.get("decisions") or {}).get("status") != "ok":
+                # Cycles scored before this diagnostic existed: read the stored predictions now.
+                comparison = {**comparison, "decisions": decisions_for_run(db, job.result_run_id)}
 
     def age(t):
         return (now.date() - (t.astimezone(timezone.utc) if t.tzinfo else t).date()).days

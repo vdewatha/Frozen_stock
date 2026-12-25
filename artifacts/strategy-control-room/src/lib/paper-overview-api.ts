@@ -76,6 +76,20 @@ export type OverviewHeadline = {
   versus_benchmark?: { profit: string; return_pct_points: number; ahead: boolean } | null;
   unpaid_distributions?: { amount: string; entries: number; symbols: string[]; profit_with_distributions: string; note: string };
 };
+export type DecisionSummary = {
+  count: number; mean_pct: number | null; low_pct: number | null; high_pct: number | null;
+  verdict: "better" | "worse" | "no_difference" | "too_few" | "none";
+};
+
+/** Did the candidate pick better trades than a fair same-day alternative? Diagnostic only. */
+export type DecisionDiagnostic = {
+  status: "ok" | "unavailable"; reason?: string; scope: string;
+  model_trades?: number; universe_size?: number; minimum_pairs_for_verdict?: number;
+  vs_market?: DecisionSummary;
+  differing?: DecisionSummary & { same_pick: number };
+  timing?: { trade_day_market_pct: number | null; any_day_market_pct: number };
+};
+
 export type PaperOverview = {
   generated_at: string;
   mode: "paper";
@@ -90,6 +104,7 @@ export type PaperOverview = {
       model_mean_pct: number | null; stress_mean_pct: number | null; baseline_mean_pct: number | null;
       paper: { closed: number; known_costs: number; mean_net_pct: number | null; mean_gross_pct: number | null };
       market: { symbol: string; recent_return_pct: number; recent_daily_vol_pct: number; prior_daily_vol_pct: number } | null;
+      decisions?: DecisionDiagnostic | null;
     } | null;
   };
   decisions?: {
