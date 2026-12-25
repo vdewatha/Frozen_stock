@@ -162,3 +162,69 @@ def test_partial_today_bar_cannot_enter_qualified_training(book):
         assert cycle.status == "deferred"
         assert "last completed session" in cycle.last_reason
         assert not cycle.training_job_id
+
+
+def _policy(ready, account):
+    """Stand in for the paper commission policy and the active account lookup."""
+    return (patch("app.services.broker.stock_paper_broker_status",
+                  return_value={"paper_execution": {"ready": ready}}),
+            patch("app.services.stock_paper_ledger.active_paper_account", return_value=account))
+
+
+def test_paper_commission_policy_makes_the_ledger_paper_eligible(book):
+    db, account = book
+    db.add(StockPaperFill(account_id=account.id, broker_activity_id="no-fee", symbol="SPY",
+        side="buy", quantity=1, price=20, cost_known=False, filled_at=NOW, raw_payload={}))
+    db.commit()
+    status, active = _policy(True, account)
+    with status, active:
+        ledger = ledger_evidence(db, account, NOW)
+        # Costs are still not claimed as known: realized net P/L stays unavailable.
+        assert ledger["missing_fees"] == 1 and not ledger["verified"]
+        assert ledger["paper_cost_policy_ready"] and ledger["paper_eligible"]
+        # Every other requirement still applies.
+        assert not ledger_evidence(db, account, NOW + timedelta(minutes=16))["paper_eligible"]
+        for field, value in (("reconciliation_required", True), ("unexplained_residual", True),
+                             ("halt_reason", "halted"), ("status", "halted"), ("broker", "other_broker")):
+            before = getattr(account, field)
+            setattr(account, field, value)
+            assert not ledger_evidence(db, account, NOW)["paper_eligible"], field
+            setattr(account, field, before)
+    status, active = _policy(False, account)
+    with status, active:
+        assert not ledger_evidence(db, account, NOW)["paper_eligible"]
+    status, active = _policy(True, None)
+    with status, active:
+        assert not ledger_evidence(db, account, NOW)["paper_eligible"]
+    with patch("app.services.broker.stock_paper_broker_status", side_effect=RuntimeError("down")), \
+         patch("app.services.stock_paper_ledger.active_paper_account", return_value=account):
+        assert not ledger_evidence(db, account, NOW)["paper_eligible"]
+    assert ledger_evidence(db, None, NOW)["paper_eligible"] is False
+
+
+def test_policy_ready_run_is_qualified_not_research_only(book):
+    db, account = book
+    seed(db)
+    status, active = _policy(True, account)
+    with (status, active,
+          patch.object(cycles, "feed_status", return_value={"status": "ready", "entitlement_state": "verified"}),
+          patch.object(cycles, "_scheduler_health", return_value={"healthy": True}),
+          patch.object(cycles, "_readiness_history_gate", return_value={"status": "pass"}),
+          patch("app.services.stock_training_jobs._now", return_value=NOW)):
+        cycle, _ = request(db)
+        assert cycle.status == "queued", cycle.last_reason
+        assert cycle.evidence["research_only"] is False
+        assert account.accounting_verified is False and account.costs_known is False
+        gate = cycle.gates["paper_ledger"]
+        assert gate["status"] == "pass"
+        assert gate["evidence"]["basis"] == "alpaca_paper_commission_policy"
+        assert gate["evidence"]["all_in_costs_verified"] is False
+        # Today's cutoff ending at the last completed session: a bindable snapshot.
+        assert cycle.cutoff_date == NOW.date()
+        assert db.get(StockDatasetSnapshot, cycle.snapshot_id).metadata_json["binding_eligible"] is True
+        db.commit()
+        # Admission re-checks the ledger now, not at request time.
+        with patch("app.services.broker.stock_paper_broker_status",
+                   return_value={"paper_execution": {"ready": False}}):
+            refused = cycles.start_scheduled_learning_trial(db, cycle.cycle_id)
+            assert refused.binding_id is None and "paper commission policy" in refused.last_reason

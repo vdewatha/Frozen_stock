@@ -47,11 +47,24 @@ def ledger_evidence(db, account, now):
     ``broker_reports_fill_fees`` is False for Alpaca paper: its fill records
     carry no commission field and the paper simulation charges no regulatory
     fees (reports/alpaca-paper-cost-evidence-audit-20261007.md), so there
-    ``missing_fees`` equals every fill and cannot fall.  It is a label only:
-    ``verified`` is unchanged and still needs a fee on every fill.
+    ``missing_fees`` equals every fill and cannot fall.
+
+    Two separate answers come back:
+
+    * ``verified``: all-in costs are known (a fee on every fill).  Only this
+      lets realized net P/L be reported; gross is never substituted for net.
+    * ``paper_eligible``: a scheduled model may be admitted to *paper*
+      trading.  True when ``verified``, or when the reconciliation is fresh
+      and clean and the explicit Alpaca paper commission policy is ready
+      (``alpaca_paper_cost_contract.execution_policy_status``: policy
+      switched on, exact cash and inventory match, no residual, venue
+      activation present).  That is the same policy the paper-order and
+      promotion ledger gates already use.  It never claims costs are known
+      and grants nothing for live trading.
     """
     if account is None:
         return {"research_ready": False, "missing_fees": None, "verified": False,
+                "paper_eligible": False, "paper_cost_policy_ready": False,
                 "broker_reports_fill_fees": None}
     missing = db.scalar(select(func.count()).select_from(StockPaperFill).where(
         StockPaperFill.account_id == account.id,
@@ -63,9 +76,26 @@ def ledger_evidence(db, account, now):
     ready = bool(account.status == "reconciled" and not account.reconciliation_required
                  and not account.unexplained_residual and not account.halt_reason
                  and stamp and timedelta(0) <= now - stamp <= timedelta(minutes=15))
+    verified = bool(ready and account.accounting_verified and account.costs_known and missing == 0)
+    policy = bool(ready and not verified and _paper_cost_policy_ready(db, account))
     return {"account_id": account.id, "research_ready": ready, "missing_fees": missing,
             "broker_reports_fill_fees": account.broker != "alpaca_paper",
-            "verified": bool(ready and account.accounting_verified and account.costs_known and missing == 0)}
+            "verified": verified, "paper_cost_policy_ready": policy,
+            "paper_eligible": verified or policy}
+
+
+def _paper_cost_policy_ready(db, account):
+    """The explicit paper commission policy is ready for this exact account. Fails closed."""
+    from app.services.broker import stock_paper_broker_status
+    from app.services.stock_paper_ledger import active_paper_account
+
+    try:
+        active = active_paper_account(db)
+        if active is None or active.id != account.id or account.broker != "alpaca_paper":
+            return False
+        return stock_paper_broker_status(db).get("paper_execution", {}).get("ready") is True
+    except Exception:
+        return False
 
 
 def market_context(db, provider, cutoff, symbol="SPY"):

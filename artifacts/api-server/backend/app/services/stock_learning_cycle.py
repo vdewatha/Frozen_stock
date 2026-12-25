@@ -1427,10 +1427,10 @@ def create_learning_cycle(
         source, coverage = calendar_history(db, normalized, completed, provider)
         ledger = ledger_evidence(db, active_paper_account(db), now)
         provider = source or provider
-        # Historical artifacts cannot bind, even if costs become known later.
-        if not ledger["verified"]:
+        # Historical artifacts cannot bind, even if the ledger qualifies later.
+        if not ledger["paper_eligible"]:
             cutoff_at = completed
-        extra = {"ledger": ledger, "coverage": coverage, "research_only": not ledger["verified"],
+        extra = {"ledger": ledger, "coverage": coverage, "research_only": not ledger["paper_eligible"],
                  "completed_session": completed.isoformat()}
     request = {
         **({"calendar_session": day.isoformat()} if calendar_run else {}),
@@ -1464,6 +1464,15 @@ def create_learning_cycle(
             reason=None if source else f"Need 756 daily bars per symbol from one verified source through {completed}")
         gates["reconciliation"] = _gate("pass" if ledger["research_ready"] else "fail",
             reason=None if ledger["research_ready"] else "A clean paper reconciliation within 15 minutes is required")
+        if ledger["paper_cost_policy_ready"] and gates["paper_ledger"].get("status") != "pass":
+            # The broker reports no per-fill fee, so "accounting verified" can
+            # never be true here. Admission to paper trading rests instead on
+            # the explicit paper commission policy with an exact, fresh
+            # reconciliation: the same basis the paper-order and promotion
+            # ledger gates use. Profit is still judged on modeled costs.
+            gates["paper_ledger"] = _gate("pass", evidence={
+                **(gates["paper_ledger"].get("evidence") or {}),
+                "basis": "alpaca_paper_commission_policy", "all_in_costs_verified": False})
         required = dict(gates)
         if extra["research_only"]:
             # Keep the failed execution gate visible. Only offline training
@@ -1718,9 +1727,10 @@ def admit_scheduled_learning_cycle(
         from app.services.learning_evidence import ledger_evidence
 
         current = ledger_evidence(db, active_paper_account(db), _now())
-        if not current["verified"] or current.get("account_id") != cycle.evidence["ledger"]["account_id"]:
+        if not current["paper_eligible"] or current.get("account_id") != cycle.evidence["ledger"]["account_id"]:
             return _handoff_failure(db, cycle, stage="admission", status="deferred",
-                                    reason="Verified accounting and complete fill costs required")
+                                    reason="A fresh clean reconciliation with verified costs or the "
+                                           "ready paper commission policy is required")
     if cycle.trigger not in AUTOMATED_TRIGGERS:
         raise StockTrainingError("Automatic paper admission is limited to scheduled and drift cycles")
     pause_reason = _scheduled_learning_pause_reason(db)
