@@ -157,6 +157,7 @@ def classify_feed_outage(
     *,
     max_fraction: float | None = None,
     onboarding: Iterable[str] = (),
+    quiet: Iterable[str] = (),
 ) -> dict:
     """Decide whether failed symbols are isolated or a broad outage.
 
@@ -167,14 +168,28 @@ def classify_feed_outage(
     symbols (never ingested) are blocked but excluded from that share; if every
     symbol is onboarding the universe is empty and the outage is broad.  A broad outage blocks
     all trading exactly as a single stale symbol used to.
+
+    ``quiet`` symbols failed only because the judged session has bar-less
+    minutes the no-trade check cannot confirm (a run longer than its limit, or
+    the minutes before the first trade of the day) while their newest bar is
+    current.  On a partial-venue feed that is thin trading, not an outage: on
+    the 2026-12-24 half-day 11 of 45 symbols had such runs and the check
+    blocked the whole universe with SPY, QQQ and 33 others complete.  They
+    stay blocked individually, but while every index sentinel in the universe
+    is healthy they do not count toward the broad-outage share.  With a
+    sentinel failed, or none in the universe to vouch for the feed, they count
+    as before.
     """
     onboarding_set = set(_normalize(onboarding))
     all_failed = sorted(set(_normalize(failed_symbols)))
     universe_list = [symbol for symbol in _normalize(universe) if symbol not in onboarding_set]
     failed = [symbol for symbol in all_failed if symbol not in onboarding_set]
     fraction = settings.paper_feed_broad_outage_fraction if max_fraction is None else max_fraction
-    failed_fraction = (len(failed) / len(universe_list)) if universe_list else 1.0
     sentinels = sorted(set(failed) & INDEX_SENTINEL_SYMBOLS & set(universe_list))
+    feed_vouched = bool(INDEX_SENTINEL_SYMBOLS & set(universe_list)) and not sentinels
+    quiet_set = (set(_normalize(quiet)) & set(failed)) if feed_vouched else set()
+    counted = [symbol for symbol in failed if symbol not in quiet_set]
+    failed_fraction = (len(counted) / len(universe_list)) if universe_list else 1.0
     if not universe_list:
         scope, reason = "broad", "paper execution universe is empty"
     elif not failed:
@@ -183,19 +198,25 @@ def classify_feed_outage(
         scope, reason = "broad", f"index sentinel feed unavailable: {', '.join(sentinels)}"
     elif failed_fraction > fraction:
         scope, reason = "broad", (
-            f"{len(failed)} of {len(universe_list)} symbols unavailable "
+            f"{len(counted)} of {len(universe_list)} symbols unavailable "
             f"({failed_fraction:.0%} > {fraction:.0%} broad-outage threshold)"
         )
     else:
         scope, reason = "partial", (
             f"{len(failed)} of {len(universe_list)} symbols unavailable; only those symbols are blocked"
         )
+        if quiet_set:
+            reason += (
+                f" ({len(quiet_set)} had quiet minutes the feed cannot confirm while "
+                f"{'/'.join(sorted(INDEX_SENTINEL_SYMBOLS & set(universe_list)))} stayed complete)"
+            )
     if scope == "none" and all_failed:
         scope, reason = "partial", "only onboarding symbols without any ingested data are blocked"
     return {
         "scope": scope,
         "blocked_symbols": all_failed,
         "onboarding_symbols": sorted(onboarding_set & set(all_failed)),
+        "quiet_symbols": sorted(quiet_set),
         "failed_fraction": round(failed_fraction, 4),
         "broad_outage_fraction": fraction,
         "index_sentinels_failed": sentinels,
