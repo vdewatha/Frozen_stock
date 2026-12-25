@@ -1,0 +1,118 @@
+"""Sequential evaluation and attribution over stored holdout predictions."""
+import gzip
+import hashlib
+import random
+from datetime import datetime, timezone
+
+import pandas as pd
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.db.base import Base
+from app.models import StockDatasetSnapshot, StockModelPredictionFile, StockModelRegistry
+from app.services import decision_evidence as evidence
+from app.services.decision_evidence import MIN_TRADES, build_evidence, decision_evidence, sequential_verdict
+from app.services.stock_training import _strategy_metrics
+
+
+def test_sequential_test_rarely_declares_an_edge_that_is_not_there():
+    """Read after every trade, a fixed 5% test errs far more often; this one must not."""
+    rng = random.Random(7)
+    false_alarms = naive = 0
+    for _ in range(400):
+        values, called, naive_called = [], False, False
+        for _ in range(400):
+            values.append(rng.gauss(0, 0.02))
+            if len(values) < MIN_TRADES or len(values) % 5:
+                continue
+            verdict = sequential_verdict(values)
+            called = called or verdict["verdict"] in {"adds_value", "loses_value"}
+            mean, spread = sum(values) / len(values), pd.Series(values).std()
+            naive_called = naive_called or abs(mean) / (spread / len(values) ** 0.5) >= 1.96
+        false_alarms += called
+        naive += naive_called
+    assert false_alarms / 400 <= 0.06
+    assert naive / 400 > 0.20
+
+
+def test_sequential_test_finds_a_real_edge_and_reports_a_range():
+    rng = random.Random(3)
+    values = [rng.gauss(0.01, 0.02) for _ in range(200)]
+    verdict = sequential_verdict(values)
+    assert verdict["verdict"] == "adds_value" and verdict["evidence_ratio"] >= 20
+    assert verdict["low_pct"] > 0 and verdict["low_pct"] < 1.0 < verdict["high_pct"]
+    assert sequential_verdict([-v for v in values])["verdict"] == "loses_value"
+    assert sequential_verdict(values[:10])["verdict"] == "collecting"
+    assert sequential_verdict([])["verdict"] == "none"
+
+
+@pytest.fixture
+def db():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        evidence._CACHE.clear()
+        yield session
+
+
+def add_model(db, run_id, start, days, created, pick="CCC"):
+    returns = {"AAA": -0.01, "BBB": 0.00, "CCC": 0.02}
+    dates = pd.bdate_range(start, periods=days, tz="UTC")
+    rows = pd.DataFrame([
+        {"date": day, "symbol": symbol, "target": int(value > 0), "net_return": value + (0.001 if i % 2 else -0.001),
+         "probability": 0.9 if symbol == pick else 0.2, "baseline": 0.55}
+        for i, day in enumerate(dates) for symbol, value in returns.items()])
+    full = rows.copy()
+    full["label_end"] = full.groupby("symbol").date.shift(-2)
+    scored = full.dropna(subset=["label_end"])
+    stored = scored.drop(columns="label_end")
+    features = stored[["date", "symbol"]].copy()
+    features["rsi_14"] = [float(i % 7) for i in range(len(features))]
+    if db.get(StockDatasetSnapshot, "snap") is None:
+        from datetime import date
+        db.add(StockDatasetSnapshot(
+            snapshot_id="snap", dataset_sha256="0" * 64, cutoff_date=date(2026, 6, 1), universe=["AAA", "BBB", "CCC"],
+            provider="test", feature_config_id="test", horizon_days=1, artifact_path="/nowhere",
+            artifact_sha256="0" * 64, metadata_json={}))
+        db.flush()
+    manifest = {"run_id": run_id, "horizon_days": 1, "final_holdout_metrics": {
+        "cost_aware_nonoverlapping_returns": _strategy_metrics(scored, scored.probability.to_numpy())}}
+    db.add(StockModelRegistry(run_id=run_id, snapshot_id="snap", manifest_sha256=hashlib.sha256(run_id.encode()).hexdigest(),
+                              artifact_path="/nowhere", training_metadata=manifest, created_at=created))
+    db.flush()
+    for name, frame in (("final_holdout_predictions.csv", stored), ("final_holdout_features.csv", features)):
+        raw = frame.to_csv(index=False).encode()
+        db.add(StockModelPredictionFile(run_id=run_id, name=name, sha256=hashlib.sha256(raw).hexdigest(),
+                                        row_count=len(frame), content_gzip=gzip.compress(raw)))
+    db.flush()
+    return stored
+
+
+def test_each_day_is_counted_once_from_the_first_model_that_held_it_out(db):
+    first = add_model(db, "a" * 64, "2026-01-05", 60, datetime(2026, 4, 1, tzinfo=timezone.utc))
+    # The second model's holdout repeats most of the first one's days and adds 20 new ones.
+    second = add_model(db, "b" * 64, "2026-02-02", 60, datetime(2026, 5, 1, tzinfo=timezone.utc), pick="AAA")
+    result = build_evidence(db)
+    assert result["status"] == "ok" and result["models"] == 2
+    new_days = second.loc[second.date > first.date.max()].date.nunique()
+    assert result["attribution"]["trades"] == result["sequential"]["count"]
+    # One position at a time, free again two sessions after entry: a trade every third day.
+    assert new_days == 20
+    assert result["sequential"]["count"] == pytest.approx(first.date.nunique() / 3 + new_days / 3, abs=1)
+    split = result["attribution"]["split"]
+    assert split["net_pct"] == pytest.approx(split["market_pct"] + split["selection_pct"])
+    assert result["sequential"]["models_with_trades"] == 2 and result["sequential"]["models_ahead"] == 1
+    # The first model picked the best stock, the second the worst: the halves disagree.
+    assert result["sequential"]["first_half_pct"] > 0
+    assert {row["symbol"] for row in result["attribution"]["best_symbols"]} == {"CCC", "AAA"}
+    assert result["attribution"]["signals"][0]["signal"] == "rsi_14"
+    assert result["attribution"]["signals_known_for"] == result["attribution"]["trades"]
+    losses = result["attribution"]["losses"]
+    assert losses["trades"] == losses["pick_trailed_universe"] > 0
+
+
+def test_no_stored_predictions_is_reported_not_raised(db):
+    result = decision_evidence(db)
+    assert result["status"] == "unavailable" and "next training run" in result["reason"]
+    assert result["sequential"]["verdict"] == "none" and result["attribution"] == {"trades": 0}

@@ -110,7 +110,12 @@ def test_research_retry_through_real_training_and_holdout(book):
         from app.services import learning_evidence
         model = db.query(StockModelRegistry).one()
         kept = {row.name: row for row in db.query(StockModelPredictionFile).filter_by(run_id=model.run_id)}
-        assert set(kept) == {"final_holdout_predictions.csv", "walkforward_predictions.csv"}
+        assert set(kept) == {"final_holdout_predictions.csv", "walkforward_predictions.csv", "final_holdout_features.csv"}
+        # The evidence report counts this model's holdout trades and knows the signals behind them.
+        evidence = learning_status(db, account, NOW)["evidence"]
+        assert evidence["status"] == "ok" and evidence["models"] == 1
+        assert evidence["sequential"]["count"] == comparison["model_trades"]
+        assert evidence["attribution"]["signals_known_for"] == comparison["model_trades"]
         assert kept["final_holdout_predictions.csv"].sha256 == model.training_metadata["files"]["final_holdout_predictions.csv"]
         (Path(model.artifact_path) / "final_holdout_predictions.csv").unlink()
         learning_evidence._DECISIONS.clear()

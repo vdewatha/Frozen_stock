@@ -530,8 +530,14 @@ def _register_stock_model(db: Session, dataset: StockDataset, manifest: dict, ou
     )
     db.add(row)
     db.flush()
-    from app.services.prediction_store import store_prediction_files
-    store_prediction_files(db, run_id, location, manifest)
+    from app.services.prediction_store import store_holdout_features, store_prediction_files
+    try:
+        # Best effort inside a savepoint: the durable copy must never stop a registration.
+        with db.begin_nested():
+            store_prediction_files(db, run_id, location, manifest)
+            store_holdout_features(db, run_id, dataset, manifest)
+    except Exception:
+        logger.warning("Stored predictions for %s could not be kept", run_id, exc_info=True)
     db.add(StockModelLifecycleState(
         model_run_id=run_id, lifecycle_state="challenger", updated_by="training",
         reason="Model publication creates a challenger only",
