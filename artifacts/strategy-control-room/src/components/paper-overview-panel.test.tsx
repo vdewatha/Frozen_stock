@@ -217,3 +217,15 @@ test("learning distinguishes model age, simulated costs and unknown net returns"
   assert.match(html, /Candidate -1.00%/);
   assert.match(html, /slippage · -1.20%/);
 });
+
+test("a paper broker that reports no per-fill fee is named instead of calling the fees unknown", () => {
+  const html = render({ ...overview, learning: {
+    status: "deferred", stage: "training", attempt: null, research_only: true, reason: null,
+    cutoff: "2026-12-22", trained_days_ago: 2, bound_days_old: null,
+    ledger: { research_ready: true, verified: false, missing_fees: 279, broker_reports_fill_fees: false },
+    comparison: null,
+  } });
+  assert.match(html, /Fills without a broker-reported fee: 279\./);
+  assert.match(html, /covers every fill and cannot fall/);
+  assert.doesNotMatch(html, /Fills with unknown fees/);
+});
