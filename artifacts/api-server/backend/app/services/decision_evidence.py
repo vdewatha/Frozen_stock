@@ -224,14 +224,13 @@ _CACHE: dict[tuple, dict] = {}
 def decision_evidence(db) -> dict[str, Any]:
     """Cached per process until another model's predictions are stored. Never raises."""
     try:
-        # A savepoint: if the table is missing, the caller's transaction must stay usable.
-        with db.begin_nested():
-            key = db.execute(select(func.count(), func.max(StockModelPredictionFile.created_at)).where(
-                StockModelPredictionFile.name == PREDICTION_FILES[0])).one()
-            key = (key[0], str(key[1]))
-            if key not in _CACHE:
-                _CACHE.clear()
-                _CACHE[key] = build_evidence(db)
+        # Reads only: the Overview that shows this must never issue anything but SELECT.
+        key = db.execute(select(func.count(), func.max(StockModelPredictionFile.created_at)).where(
+            StockModelPredictionFile.name == PREDICTION_FILES[0])).one()
+        key = (key[0], str(key[1]))
+        if key not in _CACHE:
+            _CACHE.clear()
+            _CACHE[key] = build_evidence(db)
         return _CACHE[key]
     except Exception as error:  # diagnostic only: never break the caller
         return {"status": "unavailable", "scope": SCOPE,

@@ -49,14 +49,7 @@ def store_prediction_files(db, run_id: str, location: Path, manifest: dict) -> i
 
 def prediction_rows(db, run_id: str, artifact_path, name: str = PREDICTION_FILES[0], **read_csv) -> pd.DataFrame:
     """Stored predictions for one model: the database copy first, the disk file second."""
-    row = None
-    if db is not None and run_id:
-        try:
-            # A savepoint: if the table is missing, the caller's transaction must stay usable.
-            with db.begin_nested():
-                row = db.get(StockModelPredictionFile, (run_id, name))
-        except Exception:
-            row = None
+    row = db.get(StockModelPredictionFile, (run_id, name)) if db is not None and run_id else None
     if row is not None:
         raw = gzip.decompress(row.content_gzip)
         if hashlib.sha256(raw).hexdigest() != row.sha256:
