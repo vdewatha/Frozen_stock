@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import json
+import logging
 from typing import Any
 
 from sqlalchemy import select
@@ -33,6 +34,8 @@ from app.services.intraday_data import feed_status
 from app.services.notifications import create_notification
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
+    UNCERTAIN_ORDER_HALT_REASONS,
+    UNSUBMITTED_ORDER_GRACE,
     AlpacaPaperGateway,
     StockPaperError,
     StockPaperUnavailable,
@@ -41,14 +44,18 @@ from app.services.stock_paper_ledger import (
     _event as ledger_event,
     _halt,
     _utc,
+    broker_limit_price,
     dispatch_reserved_order,
     exit_cancel_targets,
     reconcile_stock_paper_account,
+    release_unsubmitted_reservation,
 )
 from app.services.stock_training_jobs import (
     StockTrainingError,
     transition_stock_model_lifecycle,
 )
+
+logger = logging.getLogger(__name__)
 
 UTC = timezone.utc
 RECOVERY_COOLDOWN = timedelta(minutes=15)
@@ -802,35 +809,199 @@ def record_stock_watchdog_heartbeat(db: Session, *, status: str, details: dict |
     _event(db, action="watchdog_heartbeat", status=status, actor="stock_watchdog", reason="Independent watchdog evaluation", payload=details or {})
 
 
+FLATTEN_INCOMPLETE_REASON = "Recovery flattening did not complete for every position"
+
+
 def _recovery_order(
     db: Session,
     account: StockPaperAccount,
     position: StockPaperPosition,
 ) -> StockPaperOrder:
-    key = f"recovery-flatten:{account.id}:{position.symbol}:{position.quantity}"
-    client_order_id = "sp-" + hashlib.sha256(key.encode()).hexdigest()[:45]
-    existing = db.query(StockPaperOrder).filter_by(client_order_id=client_order_id).one_or_none()
-    if existing:
-        return existing
+    """Reserve one new sell of the whole position. The caller holds the account row.
+
+    Every attempt gets its own client order id. The id used to be the symbol
+    and quantity only, so a second click found the first click's cancelled or
+    rejected order, sent nothing and reported it as flattened.
+    """
     if not position.current_price or position.current_price <= 0:
-        raise StockPaperError(f"Cannot flatten {position.symbol} without a broker-observed current price")
+        raise StockPaperError("no current broker price")
+    attempt = db.query(StockPaperOrder).filter_by(
+        account_id=account.id, symbol=position.symbol, source="recovery_flatten",
+    ).count() + 1
+    key = f"recovery-flatten:{account.id}:{position.symbol}:attempt-{attempt}"
     order = StockPaperOrder(
         account_id=account.id,
-        client_order_id=client_order_id,
+        client_order_id="sp-" + hashlib.sha256(key.encode()).hexdigest()[:45],
         symbol=position.symbol,
         side="sell",
         quantity=position.quantity,
         order_type="limit",
         time_in_force="day",
-        limit_price=position.current_price,
+        # The row must equal the order the broker holds: dispatch rounds to a
+        # valid tick, and reconciliation halts on a limit that differs.
+        limit_price=broker_limit_price("sell", position.current_price),
         reserved_cash=Decimal("0"),
         status="reserved",
         source="recovery_flatten",
     )
     db.add(order)
     db.flush()
-    _event(db, account, "recovery_flatten_reservation", "reserved", "Recovery flatten reservation", {"order_id": order.id, "symbol": order.symbol, "quantity": str(order.quantity)})
+    ledger_event(db, account, "recovery_flatten_reservation", "reserved", "Recovery flatten reservation", {"order_id": order.id, "symbol": order.symbol, "quantity": str(order.quantity)})
     return order
+
+
+def _flatten_account_blocker(account: StockPaperAccount) -> str | None:
+    """Why nothing in this account can be sold right now, or None."""
+    if account.unexplained_residual:
+        return "the account has an unexplained cash or position difference"
+    if account.reconciliation_required and account.halt_reason not in UNCERTAIN_ORDER_HALT_REASONS:
+        return f"the broker account could not be reconciled: {account.halt_reason}"
+    return None
+
+
+def _flatten_blocker(db: Session, account: StockPaperAccount, symbol: str, now: datetime) -> str | None:
+    """Why ``symbol`` must not be sold right now, or None."""
+    blocked = _flatten_account_blocker(account)
+    if blocked:
+        return blocked
+    rows = db.query(StockPaperOrder).filter_by(account_id=account.id, symbol=symbol).order_by(StockPaperOrder.id).all()
+    live = [row for row in rows if row.status in NONTERMINAL_ORDER_STATUSES]
+    if live:
+        return f"an earlier order is not confirmed closed at the broker: {describe_orders(live)}"
+    for row in rows:
+        # A repeated click marks an order without a broker id cancelled here,
+        # but its POST may have arrived and not be listed yet.
+        if (
+            row.side == "sell" and row.status == "cancelled" and not row.broker_order_id
+            and row.submission_attempted_at is not None
+            and now - _utc(row.submission_attempted_at) < UNSUBMITTED_ORDER_GRACE
+        ):
+            return (f"the outcome of sell order #{row.id} is still unknown, and selling again could sell the same "
+                    f"shares twice; retry after {int(UNSUBMITTED_ORDER_GRACE.total_seconds() // 60)} minutes")
+    return None
+
+
+def _flatten_position(db: Session, account_id: int, symbol: str, gateway: AlpacaPaperGateway) -> dict | None:
+    """Reserve and send one sell. Never raises: a failure is this position's own result."""
+    order_id, quantity, reason = None, None, None
+    try:
+        account = db.query(StockPaperAccount).filter_by(id=account_id).with_for_update().one()
+        position = db.query(StockPaperPosition).filter_by(account_id=account_id, symbol=symbol).with_for_update().one_or_none()
+        if position is None or position.quantity <= 0:
+            db.commit()
+            return None
+        quantity = position.quantity
+        reason = _flatten_blocker(db, account, symbol, _now())
+        if reason is None:
+            order_id = _recovery_order(db, account, position).id
+        db.commit()
+        if order_id is not None:
+            dispatch_reserved_order(db, order_id, gateway=gateway)
+    except Exception as exc:  # the other positions must still be sold
+        db.rollback()
+        reason = str(exc) if isinstance(exc, StockPaperError) else f"unexpected error ({exc.__class__.__name__})"
+        if not isinstance(exc, StockPaperError):
+            logger.exception("recovery flatten of %s failed", symbol)
+    order = None
+    try:
+        order = db.get(StockPaperOrder, order_id, populate_existing=True) if order_id is not None else None
+        if order is not None and order.status == "reserved":
+            # Refused before the broker saw it. Left reserved it would block
+            # every resume, and could be dispatched later at an old price.
+            order = release_unsubmitted_reservation(db, order_id, f"Recovery flatten was not sent: {reason}")
+    except Exception:
+        db.rollback()
+        logger.exception("recovery flatten of %s could not read back its order", symbol)
+        reason = reason or "the order could not be read back"
+    return {
+        "symbol": symbol,
+        "quantity": quantity,
+        "order_id": order.id if order is not None else None,
+        "client_order_id": order.client_order_id if order is not None else None,
+        "sent": bool(order is not None and order.submission_attempted_at is not None),
+        "order_status": order.status if order is not None else None,
+        "reason": reason,
+    }
+
+
+def _flatten_outcome(row: dict, gateway: AlpacaPaperGateway) -> None:
+    """Add what the broker now says about one position's sell. Read-only."""
+    sold = Decimal("0")
+    if row["sent"] and row["order_status"] != "rejected":
+        try:
+            raw = gateway.order_by_client_id(row["client_order_id"])
+            if raw:
+                row["order_status"] = str(raw.get("status") or row["order_status"])
+                sold = Decimal(str(raw.get("filled_qty") or 0))
+        except Exception as exc:  # reported as sent; the next reconciliation reads the fill
+            logger.warning("recovery flatten status of %s unavailable: %s", row["symbol"], exc.__class__.__name__)
+    quantity, status = row["quantity"], row["order_status"]
+    working = status in NONTERMINAL_ORDER_STATUSES and status != "unknown"
+    if quantity is not None and sold >= quantity:
+        outcome = "sold"
+    elif sold > 0:
+        outcome = "partly_sold"
+    elif status in {"unknown", "submitting"}:
+        outcome = "unknown"
+        row["reason"] = row["reason"] or "the broker did not confirm the order"
+    elif row["sent"] and (working or status == "filled"):
+        outcome = "submitted"
+    else:
+        outcome = "not_sold"
+        row["reason"] = row["reason"] or f"the broker order ended as {status}"
+    row["outcome"] = outcome
+    row["quantity_sold"] = sold
+    row["order_open"] = bool(row["sent"] and working)
+
+
+def _number(value: Decimal | None) -> str:
+    return "?" if value is None else format(value.normalize(), "f")
+
+
+def _flatten_summary(rows: list[dict]) -> str:
+    """One plain sentence per outcome: what was sold and what was not."""
+    if not rows:
+        return "No open positions to sell."
+    parts = []
+
+    def add(label: str, outcome: str, text) -> None:
+        chosen = [text(row) for row in rows if row["outcome"] == outcome]
+        if chosen:
+            parts.append(f"{label}: {', '.join(chosen)}.")
+
+    def held(row: dict) -> str:
+        return f"{row['symbol']} {_number(row['quantity'])}"
+
+    add("Sold", "sold", held)
+    add("Partly sold", "partly_sold", lambda row: (
+        f"{row['symbol']} {_number(row['quantity_sold'])} of {_number(row['quantity'])} "
+        f"({'the rest is still for sale' if row['order_open'] else 'the rest is no longer for sale'})"))
+    add("Sell order at the broker, not filled yet", "submitted", held)
+    add("Outcome unknown", "unknown", lambda row: f"{held(row)} ({row['reason']})")
+    add("NOT sold", "not_sold", lambda row: f"{held(row)} ({row['reason']})")
+    bare = [row["symbol"] for row in rows if row["outcome"] != "sold" and not row["stop_active"]]
+    if bare:
+        parts.append(f"No stop at the broker protects: {', '.join(bare)}.")
+    if any(row["outcome"] != "sold" for row in rows):
+        parts.append("Cancel and flatten can be pressed again: it replaces open sells and retries the rest.")
+    return " ".join(parts)
+
+
+def _flatten_positions(db: Session, account_id: int, gateway: AlpacaPaperGateway) -> list[dict]:
+    """Sell every long position, each on its own, and report every one of them."""
+    symbols = [row.symbol for row in db.query(StockPaperPosition.symbol).filter(
+        StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0,
+    ).order_by(StockPaperPosition.symbol).all()]
+    rows = [row for row in (_flatten_position(db, account_id, symbol, gateway) for symbol in symbols) if row]
+    for row in rows:
+        _flatten_outcome(row, gateway)
+        # A stop whose cancel was only requested is not protection to rely on.
+        row["stop_active"] = db.query(StockPaperOrder).filter(
+            StockPaperOrder.account_id == account_id, StockPaperOrder.symbol == row["symbol"],
+            StockPaperOrder.leg_role == "stop_loss",
+            StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES - {"pending_cancel"}),
+        ).count() > 0
+    return rows
 
 
 def cancel_open_stock_orders(
@@ -845,7 +1016,13 @@ def cancel_open_stock_orders(
     The database state is committed before broker calls. A cancellation batch is
     never reported complete until a later reconciliation confirms terminal order
     states. Any broker ambiguity keeps the account halted.
+
+    With ``flatten_policy="positions"`` each position is sold on its own. One
+    that cannot be (no price, a cancel the broker refused, a rejected or
+    unconfirmed sell) is reported in ``positions`` and ``summary`` and never
+    stops the others: by then the protective stops are already cancelled.
     """
+    flatten = flatten_policy == "positions"
     state = enter_stock_recovery(
         db,
         reason=f"Recovery cancellation requested by {actor}",
@@ -887,61 +1064,89 @@ def cancel_open_stock_orders(
             cancelled.append(order.id)
         except (StockPaperError, StockPaperUnavailable) as exc:
             failures.append({"order_id": order.id, "error": str(exc)})
+    account_id = account.id
     db.expire_all()
-    account = db.query(StockPaperAccount).filter_by(id=account.id).with_for_update().one()
+    state = _state(db)  # before the account: the lock order of every recovery path
+    account = db.query(StockPaperAccount).filter_by(id=account_id).with_for_update().one()
     if failures:
         _halt(account, "Atomic recovery cancellation did not complete for every broker order")
-        state = _state(db)
         state.status = "paused"
         state.pause_reason = account.halt_reason
         _event(db, action="cancel_batch", status="failed", actor=actor, reason=account.halt_reason, payload={"cancelled_order_ids": cancelled, "failures": failures})
         db.commit()
-        return {"status": "failed", "cancelled_order_ids": cancelled, "failures": failures, "flattened_order_ids": []}
-
-    _event(db, action="cancel_batch", status="requested", actor=actor, reason="All broker cancellation requests returned successfully", payload={"cancelled_order_ids": cancelled, "local_order_ids": [order.id for order in local_only]})
-    db.commit()
+        if not flatten:
+            return {"status": "failed", "cancelled_order_ids": cancelled, "failures": failures, "flattened_order_ids": []}
+        # The reconciliation below shows which of these orders are still open;
+        # only their symbols stay blocked.
+    else:
+        _event(db, action="cancel_batch", status="requested", actor=actor, reason="All broker cancellation requests returned successfully", payload={"cancelled_order_ids": cancelled, "local_order_ids": [order.id for order in local_only]})
+        db.commit()
     try:
         reconcile_stock_paper_account(db, gateway=gateway)
     except StockPaperError as exc:
-        return {"status": "reconciliation_required", "cancelled_order_ids": cancelled, "failures": [{"error": str(exc)}], "flattened_order_ids": []}
+        if not flatten:
+            return {"status": "reconciliation_required", "cancelled_order_ids": cancelled, "failures": [{"error": str(exc)}], "flattened_order_ids": []}
+        db.rollback()  # the account still requires reconciliation, so every position reports that
 
     db.expire_all()
-    account = db.query(StockPaperAccount).filter_by(id=account.id).one()
-    outstanding = db.query(StockPaperOrder).filter(
-        StockPaperOrder.account_id == account.id,
+    open_orders = db.query(StockPaperOrder).filter(
+        StockPaperOrder.account_id == account_id,
         StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
-    ).count()
+    ).order_by(StockPaperOrder.id).all()
+    outstanding = len(open_orders)
+    # Orders in symbols that are not held (a buy can still fill) belong to no
+    # position's result, so they are reported on their own.
+    open_by_symbol: dict[str, list[StockPaperOrder]] = {}
+    for order in open_orders:
+        open_by_symbol.setdefault(order.symbol, []).append(order)
+    still_open = {symbol: describe_orders(rows) for symbol, rows in open_by_symbol.items()}
+    # Sell first: the halt below blocks every dispatch, and an order still open
+    # in one symbol is no reason to keep the others.
+    unread = _flatten_account_blocker(db.get(StockPaperAccount, account_id)) if flatten else None
+    positions = _flatten_positions(db, account_id, gateway) if flatten else []
+    db.expire_all()
+    state = _state(db)
+    account = db.query(StockPaperAccount).filter_by(id=account_id).with_for_update().one()
+    result: dict[str, Any] = {"cancelled_order_ids": cancelled, "failures": [], "flattened_order_ids": []}
+    if flatten:
+        result["failures"] = [
+            {"order_id": row["order_id"], "symbol": row["symbol"], "error": row["reason"] or "only part of the position was sold"}
+            for row in positions
+            if row["outcome"] in {"not_sold", "unknown"} or (row["outcome"] == "partly_sold" and not row["order_open"])
+        ]
+        result["summary"] = _flatten_summary(positions)
+        if unread and not positions:
+            # An empty ledger proves nothing when the broker could not be read.
+            result["summary"] = f"Nothing was sold, and the broker's positions could not be confirmed: {unread}."
+            result["failures"] = [{"order_id": None, "symbol": None, "error": unread}]
+        unlisted = {symbol: text for symbol, text in still_open.items() if symbol not in {row["symbol"] for row in positions}}
+        if unlisted:
+            result["summary"] += f" Not confirmed cancelled at the broker: {', '.join(unlisted.values())}."
+            result["failures"] += [
+                {"order_id": None, "symbol": symbol, "error": f"not confirmed cancelled at the broker: {text}"}
+                for symbol, text in unlisted.items()
+            ]
+        result["flattened_order_ids"] = [
+            row["order_id"] for row in positions if row["outcome"] in {"sold", "partly_sold", "submitted"}
+        ]
+        result["positions"] = [
+            {key: str(value) if isinstance(value, Decimal) else value for key, value in row.items() if key != "sent"}
+            for row in positions
+        ]
+        _event(db, action="flatten", status="incomplete" if result["failures"] else "complete", actor=actor,
+               reason=result["summary"], payload={"positions": result["positions"]})
+    failures = result["failures"]
     if outstanding:
         _halt(account, "Cancellation requests require reconciliation before recovery can continue")
         _event(db, action="cancel_batch", status="pending_reconciliation", actor=actor, reason=account.halt_reason, payload={"outstanding_orders": outstanding})
+        if failures:
+            state.status, state.pause_reason = "paused", FLATTEN_INCOMPLETE_REASON
         db.commit()
-        return {"status": "reconciliation_required", "cancelled_order_ids": cancelled, "failures": [], "flattened_order_ids": []}
-
-    flattened = []
-    if flatten_policy == "positions":
-        positions = db.query(StockPaperPosition).filter(
-            StockPaperPosition.account_id == account.id,
-            StockPaperPosition.quantity > 0,
-        ).with_for_update().all()
-        for position in positions:
-            flattened.append(_recovery_order(db, account, position))
-        db.commit()
-        dispatched = []
-        for order in flattened:
-            try:
-                dispatch_reserved_order(db, order.id, gateway=gateway)
-                dispatched.append(order.id)
-            except StockPaperError as exc:
-                failures.append({"order_id": order.id, "error": str(exc)})
-        flattened_ids = dispatched
-    else:
-        flattened_ids = []
-    db.expire_all()
-    state = _state(db)
+        return {"status": "failed" if failures else "reconciliation_required", **result}
     state.status = "revalidation_required" if not failures else "paused"
-    state.pause_reason = "Recovery actions completed; fresh evidence and cooldown are required before resuming" if not failures else "Recovery flattening did not complete for every position"
+    state.pause_reason = "Recovery actions completed; fresh evidence and cooldown are required before resuming" if not failures else FLATTEN_INCOMPLETE_REASON
     db.commit()
-    return {"status": "revalidation_required" if not failures else "failed", "cancelled_order_ids": cancelled, "failures": failures, "flattened_order_ids": flattened_ids}
+    return {"status": "revalidation_required" if not failures else "failed", **result}
 
 
 RESTART_RECONCILE_REUSE = timedelta(seconds=120)

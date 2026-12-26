@@ -4050,9 +4050,14 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
         return order
     account = db.query(StockPaperAccount).filter_by(id=order.account_id).with_for_update().one()
     recovery_flatten = order.source == "recovery_flatten" and order.side == "sell"
+    # A recovery flatten sells position after position with the stops already
+    # cancelled, so one sell without an answer must not keep the rest. The
+    # unanswered order still counts as committed in the inventory check below:
+    # its own shares cannot be sold twice.
+    uncertain_order_only = recovery_flatten and account.halt_reason in UNCERTAIN_ORDER_HALT_REASONS
     if (
         (not recovery_flatten and account.status != "reconciled")
-        or account.reconciliation_required
+        or (account.reconciliation_required and not uncertain_order_only)
         or account.unexplained_residual
     ):
         raise StockPaperError("Reserved order cannot dispatch until stock paper account is reconciled")

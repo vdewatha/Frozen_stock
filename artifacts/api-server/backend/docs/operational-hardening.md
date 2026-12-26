@@ -23,6 +23,11 @@ operator review and must not be treated as healthy.
 5. Run the backup/restore probe against a disposable restore target.
 6. If model state is implicated, cancel/flatten through the recovery endpoint
    and roll back to the recorded last-known-good binding.
+   Cancel and flatten cancels every order first, protective stops included,
+   then sells each position on its own. Read its result: it lists what was
+   sold, what is only waiting at the broker, and what was not sold and has no
+   stop. Outside the regular session it can sell nothing, but the stops are
+   still cancelled. Pressing it again replaces open sells and retries the rest.
 7. Revalidate monitoring, broker, feed, worker, and scheduler evidence.
 8. Wait for the recovery cooldown, then resume only with operator approval.
    Explained technical halts (stale heartbeat, transient broker error that
