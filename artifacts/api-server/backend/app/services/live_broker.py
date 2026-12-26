@@ -150,6 +150,9 @@ class AlpacaLiveClient:
                     status_code=response.status_code, broker_code=code,
                     broker_message=str(body.get("message") or "") or None,
                 )
+            if method == "DELETE" and response.status_code == 204:
+                # Alpaca's documented answer to an accepted cancellation has no body.
+                return None, dict(response.headers)
             return response.json(), dict(response.headers)
         except LiveBrokerUnavailable:
             raise

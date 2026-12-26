@@ -12,6 +12,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import time
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
@@ -129,9 +130,11 @@ class BrokerEvidenceChanged(StockPaperError):
 
 
 class StockPaperUnavailable(StockPaperError):
-    def __init__(self, message: str, *, status_code: int | None = None):
+    def __init__(self, message: str, *, status_code: int | None = None, names_client_order_id: bool = False):
         super().__init__(message)
         self.status_code = status_code
+        # The broker's error is about the client order id itself.
+        self.names_client_order_id = names_client_order_id
 
 
 # Session-scoped reuse of launch-admission gates within one signal cycle.
@@ -143,6 +146,11 @@ LAUNCH_GATES_REUSE = timedelta(seconds=30)
 # order (e.g. 422 wash-trade or invalid bracket). Timeouts, 429 and 5xx stay
 # uncertain: the order may have been accepted.
 DEFINITE_REJECT_STATUSES = frozenset({400, 401, 403, 404, 422})
+# Except when the answer is about the client order id: an id already in use is,
+# as far as we know, a 422 too, and then an order with that id exists. Alpaca
+# does not document its exact words, so any mention of the id counts. The
+# outcome stays uncertain and reconciliation looks the order up.
+CLIENT_ORDER_ID_WORDS = re.compile(r"client.?order.?id", re.IGNORECASE)
 
 
 class _BrokerRejected(Exception):
@@ -212,13 +220,15 @@ class AlpacaPaperClient:
                 # (e.g. 40310000 for a wash trade) is enough to diagnose.
                 try:
                     body = response.json()
-                    code = body.get("code") if isinstance(body, dict) else None
                 except ValueError:
-                    code = None
+                    body = None
+                body = body if isinstance(body, dict) else {}
+                code = body.get("code")
                 raise StockPaperUnavailable(
                     f"Alpaca paper request failed with HTTP {response.status_code}"
                     + (f" (broker code {code})" if isinstance(code, int) and not isinstance(code, bool) else ""),
                     status_code=response.status_code,
+                    names_client_order_id=bool(CLIENT_ORDER_ID_WORDS.search(str(body.get("message") or ""))),
                 )
             if method == "DELETE" and response.status_code == 204:
                 return None, dict(response.headers)
@@ -4197,7 +4207,7 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
         try:
             raw = (gateway or active_paper_gateway()).submit_order(payload)
         except StockPaperUnavailable as exc:
-            if exc.status_code in DEFINITE_REJECT_STATUSES:
+            if exc.status_code in DEFINITE_REJECT_STATUSES and not exc.names_client_order_id:
                 raise _BrokerRejected(exc) from exc
             raise
         broker_id = str(raw.get("id") or "").strip()
