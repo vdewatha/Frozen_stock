@@ -37,6 +37,7 @@ import { HypothesisRegisterPanel } from "@/components/hypothesis-register-panel"
 import { LearningTracePanel } from "@/components/learning-trace-panel";
 import { LossAlternativesPanel } from "@/components/loss-alternatives-panel";
 import { DecisionReviewPanel } from "@/components/decision-review-panel";
+import { TrainingForecastPanel } from "@/components/training-forecast-panel";
 import { LossFeedbackPanel } from "@/components/loss-feedback-panel";
 import { StockTrainingLab } from "@/components/stock-training-lab";
 import { StockMonitoringPanel } from "@/components/stock-monitoring-panel";
@@ -127,7 +128,7 @@ function PageContent({ page, section, dashboard, session }: { page: string; sect
   const views: Record<string, ReactNode> = {
     "markets/iex": <IexResearchPanel />, "markets/consolidated": <DelayedSipPanel />, "markets/history": <MarketLab />, "markets/context": <><RegimeMonitorLab /><EconomicContextLab /><NewsSentimentLab /></>,
     "portfolio/ledger": <StockPaperLedgerPanel />, "portfolio/shorts": <ShortPilotMonitor />, "portfolio/scorecard": <PaperScorecardPanel />, "portfolio/weekly": <WeeklyReportPanel />, "portfolio/equity": <EquitySection dashboard={dashboard} />,
-    "learning/scoreboard": <div className="space-y-8"><LearningScoreboardPanel /><LearningTracePanel /></div>, "learning/cycles": <StockLearningCyclePanel />, "learning/training": <StockTrainingLab />, "learning/evaluation": <ForwardPaperEvaluationPanel />, "learning/performance": <ModelPerformanceLab />, "learning/losses": <div className="space-y-8"><DecisionReviewPanel /><LossAlternativesPanel /><LossFeedbackPanel /></div>,
+    "learning/scoreboard": <div className="space-y-8"><LearningScoreboardPanel /><LearningTracePanel /></div>, "learning/cycles": <StockLearningCyclePanel />, "learning/training": <div className="space-y-8"><TrainingForecastPanel /><StockTrainingLab /></div>, "learning/evaluation": <ForwardPaperEvaluationPanel />, "learning/performance": <ModelPerformanceLab />, "learning/losses": <div className="space-y-8"><DecisionReviewPanel /><LossAlternativesPanel /><LossFeedbackPanel /></div>,
     "research/runs": <ResearchControlRoom />, "research/scalp": <ResearchOnly><ScalpResearchPanel /></ResearchOnly>, "research/register": <HypothesisRegisterPanel />, "research/experiments": <ExperimentManagerLab />, "research/library": <StrategyLibrary dashboard={dashboard} />, "research/models": <ResearchOnly><ModelLab /></ResearchOnly>, "research/signals": <ResearchOnly><PredictionScanner /><OpportunityRadar /></ResearchOnly>, "research/memory": <ResearchOnly><MemoryReplayPanel /></ResearchOnly>,
     "risk/readiness": <ReadinessChecklist />, "risk/limits": <RiskSettingsPanel initialRule={dashboard.risk_rules[0] ?? null} onSafetyAction={refreshWorkspace} />, "risk/broker": <><PaperVenueGovernancePanel /><BrokerSafetyLab /></>, "risk/recovery": <StockRecoveryPanel onKillSwitchChange={refreshWorkspace} />,
     "activity/notifications": <NotificationCenter />, "activity/audit": <AuditHistoryPanel />,

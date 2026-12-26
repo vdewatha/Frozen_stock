@@ -82,6 +82,14 @@ def start_job(body: StartJobBody, request: Request, db: Session = Depends(get_db
         raise HTTPException(409, str(exc)) from None
 
 
+@router.get("/forecast")
+def forecast(db: Session = Depends(get_db)) -> dict:
+    """When the next scheduled model can train under the holdout rule, and what blocks it (read-only)."""
+    from app.services.training_forecast import training_forecast
+
+    return training_forecast(db)
+
+
 @router.get("/jobs")
 def list_jobs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), db: Session = Depends(get_db)) -> dict:
     rows = db.scalars(select(StockTrainingJob).order_by(StockTrainingJob.created_at.desc()).offset(offset).limit(limit)).all()
