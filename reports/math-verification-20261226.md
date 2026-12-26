@@ -2,6 +2,15 @@
 
 Paper only. Nothing was traded, no stored result was changed, no holdout data was read. Code reviewed at `f4a4848`.
 
+## Update, later on 26 December
+
+* **M3 and M4 are fixed on `main`** by [vdewatha/Frozen_stock#151](https://github.com/vdewatha/Frozen_stock/pull/151), so their two tests now pass. I checked
+  that fix against my own replay of the 1,739 withheld trades: every trade enters on the right day, and all 1,596 finished trades
+  have the same exit day and return. With both fixed, all seven gates with enough trades read "earning its keep", including the
+  stop-loss guard (−155 bps). Trades withheld by an outage are now counted apart. The next daily report recomputes its whole window.
+* **M1 is approved and fixed** in [vdewatha/Frozen_stock#156](https://github.com/vdewatha/Frozen_stock/pull/156).
+* **15 bugs still need approval.** I would take M17 next. The rest of this report describes the code as reviewed.
+
 ## Summary
 
 **The core arithmetic is right. The mistakes are in how some reports line up dates, exits and samples.** Profit and loss,
@@ -183,4 +192,5 @@ Sortino ratio (only backtests have them).
 
 * `tests/math_reference.py`: independent formulas, never imported by the app.
 * `tests/test_math_audit_reference.py`: 24 passing tests, app against reference.
-* `tests/test_math_audit_findings.py`: 29 expected failures covering the 27 bugs. The fixes pull request turns 10 of them into passing tests.
+* `tests/test_math_audit_findings.py`: 29 tests for the 27 bugs. The two for M3 and M4 pass now; the other 27 are expected failures. The
+  fixes pull request turns 10 of those into passing tests, and the M1 pull request 2.
