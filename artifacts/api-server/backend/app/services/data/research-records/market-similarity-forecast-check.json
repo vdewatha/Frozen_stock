@@ -1,0 +1,107 @@
+{
+ "id": "market-similarity-forecast-check",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_timing_gates",
+ "title": "Market similarity: comparable past sessions as a forecast of SPY",
+ "hypothesis": "Past sessions that looked like the current one (trend, momentum, volatility, breadth, drawdown, volume) predict SPY's next 5 or 20 sessions better than the plain average of all earlier sessions.",
+ "data": "SPY and 30 single stocks, Alpaca SIP daily bars 2016-01-04 to 2026-11-12; 2,281 described sessions from 2017-10-17; no sector ETFs",
+ "status": "failed",
+ "result": "No method beats the plain average. Nearest sessions is worse: -6.0% (t -2.81) at 5 sessions over 403 forecasts, -17.8% (t -3.84) at 20 sessions over 100.",
+ "why": "Comparable sessions carry no forecast of SPY's next weeks beyond the long-run average; a small comparison set only adds noise.",
+ "decided_on": "2026-12-26",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Numbers of a different kind than price, breadth and volume (for example dated macro releases), tested walk-forward against the plain average.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "research_notes/Market similarity check 20261226/README.md"
+  ],
+  "notes": "research_notes/Market similarity check 20261226",
+  "pr": null
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Before showing comparable past sessions on a screen, to know whether they forecast anything.",
+   "source": "research_notes/Market similarity check 20261226/README.md",
+   "quote": "Do past sessions that looked like the current one predict SPY's next 5 or 20 sessions better than the plain\naverage of all earlier sessions?"
+  },
+  "signal": {
+   "tags": [
+    "market_regime",
+    "market_timing",
+    "nearest_neighbour",
+    "clustering"
+   ],
+   "text": "Mean SPY outcome after comparable earlier sessions, by distance, by k-means group or by a trend-by-volatility grid."
+  },
+  "parameters": {
+   "horizons_sessions": [
+    5,
+    20
+   ],
+   "nearest": 60,
+   "groups": 4,
+   "refit_sessions": 21,
+   "numbers_used": 7,
+   "t_required": 2.6
+  },
+  "searches": [
+   {
+    "id": "market-similarity-check-20261226",
+    "configurations": 6,
+    "unit": "one method at one horizon",
+    "basis": "enumerated",
+    "derivation": "3 methods x 2 horizons = 6",
+    "reuses": [],
+    "source": "research_notes/Market similarity check 20261226/README.md",
+    "quote": "Three methods (nearest 60 sessions, k-means groups refitted every 21 sessions, a trend-by-volatility grid) and\n  two horizons (5 and 20 sessions), each against the plain average of all earlier sessions."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "spy_and_app_stocks",
+    "symbols": null,
+    "symbol_count": 31,
+    "start": "2016-01-04",
+    "end": "2026-11-12",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "research_notes/Market similarity check 20261226/README.md",
+    "quote": "SPY and the 30 single stocks of the app's list found in the whole-market daily bar cache, Alpaca SIP daily bars,\n2016-01-04 to 2026-11-12."
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Shown on a research screen as a description; feeds no decision.",
+   "source": "research_notes/Market similarity check 20261226/README.md",
+   "quote": "Market similarity is not to be used as a gate, a size or a signal on this evidence."
+  },
+  "uncertain": [
+   {
+    "text": "The two sector numbers were not tested on this data.",
+    "source": "research_notes/Market similarity check 20261226/README.md",
+    "quote": "Sector spread and sector co-movement were not tested here; production stores the sector ETFs, so the live\n  screen's own walk-forward table covers them on the stored five years."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Market similarity check 20261226/README.md",
+    "quote": "No method beats the plain average. The nearest-sessions method is measurably worse than it at both horizons."
+   },
+   "why": {
+    "source": "research_notes/Market similarity check 20261226/README.md",
+    "quote": "No method beats the plain average."
+   },
+   "revisit_if": {
+    "source": "research_notes/Market similarity check 20261226/README.md",
+    "quote": "Market similarity is not to be used as a gate, a size or a signal on this evidence."
+   }
+  }
+ }
+}

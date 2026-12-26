@@ -290,6 +290,14 @@ def trade_lifecycle(db: Session = Depends(get_db)) -> dict:
     return lifecycle_view(db)
 
 
+@router.get("/market-similarity")
+def market_similarity(db: Session = Depends(get_db)) -> dict:
+    """Past sessions that looked like today and what followed, checked against the plain average (research only)."""
+    from app.services.market_similarity import similarity_view
+
+    return similarity_view(db)
+
+
 @router.get("/setup-shadow")
 def setup_shadow(db: Session = Depends(get_db)) -> dict:
     """Every candidate gate value's forward record from the live BUY decisions (read-only)."""
