@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone, timedelta
-from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_DOWN, ROUND_FLOOR
+from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_DOWN
 import hashlib
 import json
 import logging
@@ -33,6 +33,7 @@ from app.models.stock_paper import (
     StockPaperTrialLot,
 )
 from app.services.intraday_data import MARKET_DATA_PROVIDER, feed_status, session_bounds
+from app.services.price_ticks import broker_limit_price, price_tick as _price_tick
 from app.services.risk import DEFAULT_RISK_RULES, PortfolioState, StrategyState, approve_trade
 from app.services.strategies.registry import get_strategy
 from app.services.trusted_data import (
@@ -902,24 +903,6 @@ def _activity_classification(raw: dict) -> str:
     if activity_type in {"JNL", "JNLC", "JNLS", "MISC", "NC", "PTC", "MA", "SUB", "SSO"}:
         return "broker_adjustment"
     return "unsupported"
-
-
-def _price_tick(price: Decimal) -> Decimal:
-    # Alpaca accepts at most two decimals at or above $1 and four below.
-    return Decimal("0.01") if price >= 1 else Decimal("0.0001")
-
-
-def broker_limit_price(side: str, price: Decimal) -> Decimal:
-    """``price`` on a tick Alpaca accepts, rounded toward the marketable side.
-
-    Alpaca rejects a limit with more than two decimals at or above $1 (four
-    below) as HTTP 422, code 42210000. A decision price on a half cent
-    (a quote midpoint such as 656.335) used to go out unrounded, so 11 of 200
-    orders were rejected (a QQQ protective stop on 2026-11-17 among them).
-    A buy rounds up and a sell down, so rounding never makes an order less
-    likely to fill; it moves the price by less than one tick.
-    """
-    return price.quantize(_price_tick(price), rounding=ROUND_CEILING if side == "buy" else ROUND_FLOOR)
 
 
 def build_exit_plan(reference_price: Decimal, *, stop_loss_pct: Any, take_profit_pct: Any) -> dict | None:

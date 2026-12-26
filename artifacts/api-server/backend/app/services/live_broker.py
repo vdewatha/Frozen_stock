@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import logging
+import re
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
@@ -37,6 +38,7 @@ from app.services.audit import write_audit_log
 from app.services.intraday_data import feed_status
 from app.services.live_safety import live_order_decision
 from app.services.live_pilot import pilot_order_decision
+from app.services.price_ticks import broker_limit_price, price_tick
 from app.services.risk import DEFAULT_RISK_RULES
 from app.services.intraday_data import session_bounds
 
@@ -66,7 +68,40 @@ class LiveBrokerError(RuntimeError):
 
 
 class LiveBrokerUnavailable(LiveBrokerError):
-    pass
+    """A live request without a usable answer; on its own it proves nothing about an order."""
+
+    def __init__(self, message: str, *, status_code: int | None = None, broker_code: int | None = None,
+                 broker_message: str | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+        self.broker_code = broker_code
+        # Never written to the ledger, a log or a response.
+        self.broker_message = broker_message
+
+
+class LiveOrderRefused(LiveBrokerUnavailable):
+    """The broker answered the order submission itself: this order was not accepted."""
+
+
+# Alpaca answers a client order id it already holds with HTTP 422 as well. That
+# order exists, so it is not a refusal. Alpaca uses this code for it and for
+# other malformed requests.
+MALFORMED_REQUEST_CODE = 40010001
+EXISTING_ORDER_WORDS = re.compile(r"client.?order.?id|duplicate|already exist|must be unique", re.IGNORECASE)
+
+
+def _definite_refusal(error: LiveBrokerUnavailable) -> bool:
+    """Whether the answer to an order submission proves that no order exists.
+
+    When in doubt it does not: an order wrongly called refused could be sent
+    twice, one wrongly called unknown only stays blocked.
+    """
+    if EXISTING_ORDER_WORDS.search(error.broker_message or ""):
+        return False
+    if error.status_code in {401, 403, 404}:
+        return True
+    # These two also cover a client order id in use, so the reason must be readable.
+    return error.status_code in {400, 422} and error.broker_code not in {None, MALFORMED_REQUEST_CODE}
 
 
 class LiveBrokerGateway(Protocol):
@@ -96,7 +131,19 @@ class AlpacaLiveClient:
             with httpx.Client(base_url=self.base_url, timeout=20.0, headers=self._headers()) as client:
                 response = client.request(method, path, params=params, json=payload)
             if response.status_code >= 400:
-                raise LiveBrokerUnavailable(f"Live Alpaca request failed with HTTP {response.status_code}")
+                try:
+                    body = response.json()
+                except ValueError:
+                    body = None
+                body = body if isinstance(body, dict) else {}
+                code = body.get("code")
+                code = code if isinstance(code, int) and not isinstance(code, bool) else None
+                raise LiveBrokerUnavailable(
+                    f"Live Alpaca request failed with HTTP {response.status_code}"
+                    + (f" (broker code {code})" if code is not None else ""),
+                    status_code=response.status_code, broker_code=code,
+                    broker_message=str(body.get("message") or "") or None,
+                )
             return response.json(), dict(response.headers)
         except LiveBrokerUnavailable:
             raise
@@ -189,7 +236,12 @@ class AlpacaLiveClient:
             raise LiveBrokerUnavailable("Live market-data entitlement probe was unavailable") from exc
 
     def submit_order(self, payload: dict) -> dict:
-        result = self._request("POST", "/v2/orders", payload=payload)
+        try:
+            result = self._request("POST", "/v2/orders", payload=payload)
+        except LiveBrokerUnavailable as exc:
+            if _definite_refusal(exc):
+                raise LiveOrderRefused(str(exc), status_code=exc.status_code, broker_code=exc.broker_code) from exc
+            raise
         if not isinstance(result, dict):
             raise LiveBrokerUnavailable("Live Alpaca submission response is invalid")
         return result
@@ -198,15 +250,20 @@ class AlpacaLiveClient:
         try:
             self._request("DELETE", f"/v2/orders/{broker_order_id}")
         except LiveBrokerUnavailable as exc:
-            if "HTTP 404" not in str(exc):
+            if exc.status_code != 404:
                 raise
 
     def order_by_client_id(self, client_order_id: str) -> dict | None:
+        """The broker's order, or None only when the broker says it has none."""
         try:
             result = self._request("GET", "/v2/orders:by_client_order_id", params={"client_order_id": client_order_id})
-            return result if isinstance(result, dict) else None
-        except LiveBrokerUnavailable:
-            return None
+        except LiveBrokerUnavailable as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        if not isinstance(result, dict) or not result.get("id"):
+            raise LiveBrokerUnavailable("Live Alpaca order response is invalid")
+        return result
 
 
 def _utc(value: datetime) -> datetime:
@@ -903,6 +960,10 @@ def reserve_live_order(
         if _order_shape(existing) != candidate:
             raise LiveBrokerError("Idempotency key was reused with changed immutable order fields")
         return existing
+    # Not rounded here: the caller chose this limit, and a buy rounded to a
+    # valid tick could go out above it.
+    if limit_price is not None and limit_price % price_tick(limit_price) != 0:
+        raise LiveBrokerError("Live limit price allows at most two decimals at or above $1 and four below")
     safety = live_order_decision(db)
     if not safety.get("live_orders_allowed"):
         raise LiveBrokerError(safety.get("reason", "Live order execution is blocked by the live safety contract"))
@@ -1019,7 +1080,9 @@ def dispatch_live_order(db: Session, order_id: int, gateway: LiveBrokerGateway |
     payload = {"symbol": order.symbol, "qty": str(order.quantity), "side": order.side, "type": order.order_type,
                "time_in_force": order.time_in_force, "client_order_id": order.client_order_id}
     if order.limit_price is not None:
-        payload["limit_price"] = str(order.limit_price)
+        # Exactly the stored price, without the column's trailing zeros
+        # ("656.33", not "656.33000000"): reconciliation halts on any other.
+        payload["limit_price"] = format(order.limit_price.normalize(), "f")
     try:
         raw = gateway.submit_order(payload)
         broker_id = str(raw.get("id") or "").strip()
@@ -1031,6 +1094,17 @@ def dispatch_live_order(db: Session, order_id: int, gateway: LiveBrokerGateway |
         _event(db, account, "order_submission", status, "Live broker reported one order submission", {"order_id": order.id, "broker_order_id": broker_id})
         write_audit_log(db, event_type="live_broker", entity_type="live_order", entity_id=order.id, action="submit", status=status,
                         message="Live broker reported order submission", payload={"broker_order_id": broker_id, "request_id": order.request_id})
+        db.commit()
+    except LiveOrderRefused as exc:
+        db.rollback()
+        order, account = db.get(LiveBrokerOrder, order_id), db.get(LiveBrokerAccount, order.account_id)
+        order.status, order.reserved_cash, order.uncertain_submission = "rejected", Decimal("0"), False
+        message = "Live broker refused the order; nothing was accepted"
+        refusal = {"http_status": exc.status_code, "broker_code": exc.broker_code}
+        _event(db, account, "order_submission", "rejected", message, {
+            "order_id": order.id, "client_order_id": order.client_order_id, **refusal})
+        write_audit_log(db, event_type="live_broker", entity_type="live_order", entity_id=order.id, action="submit", status="rejected",
+                        message=message, payload={"request_id": order.request_id, **refusal})
         db.commit()
     except Exception as exc:
         db.rollback()
@@ -1094,6 +1168,9 @@ def _reserve_flatten(db: Session, account: LiveBrokerAccount, position: LiveBrok
     """
     if position.current_price is None or position.current_price <= 0:
         raise LiveBrokerError("no current broker price")
+    limit_price = broker_limit_price("sell", position.current_price)
+    if limit_price <= 0:
+        raise LiveBrokerError("the current broker price is below the smallest price an order can have")
     attempt = db.query(LiveBrokerOrder).filter_by(
         account_id=account.id, symbol=position.symbol, source=FLATTEN_SOURCE,
     ).count() + 1
@@ -1115,7 +1192,7 @@ def _reserve_flatten(db: Session, account: LiveBrokerAccount, position: LiveBrok
         time_in_force="day",
         reference_price=position.current_price,
         reference_observed_at=datetime.now(UTC),
-        limit_price=position.current_price,
+        limit_price=limit_price,
         reserved_cash=Decimal("0"),
         status="reserved",
         source=FLATTEN_SOURCE,
