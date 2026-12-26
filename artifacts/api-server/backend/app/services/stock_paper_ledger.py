@@ -3263,7 +3263,8 @@ def _validate_probe_buy(db: Session, account: StockPaperAccount, symbol: str, qu
 
 def _validate_target_weight_buy(db: Session, account: StockPaperAccount, symbol: str, strategy_id: int | None,
                                 quantity: Decimal, reference_price: Decimal, rules: dict, *,
-                                exclude_order_id: int | None = None) -> Strategy:
+                                exclude_order_id: int | None = None,
+                                exposure_changes: dict[str, Decimal] | None = None) -> Strategy:
     """Admit a target-weight rebalance BUY (``TARGET_WEIGHT_SOURCE`` only).
 
     The order must name an active sleeve row and one of the book's own
@@ -3271,7 +3272,8 @@ def _validate_target_weight_buy(db: Session, account: StockPaperAccount, symbol:
     exemption from the 1%-per-BUY and 10%-per-symbol caps (only while the
     ``target_weight_risk_exemption`` governance action is in force) and keeps
     the kill switch, daily drawdown and the 100% gross-exposure cap, counting
-    every pending buy reservation.
+    every pending buy reservation.  ``exposure_changes`` (value per symbol) is
+    for ``target_weight_buy_refusals`` only, which asks before the sells fill.
     """
     from app.services.risk import TARGET_WEIGHT_TAG, approve_target_weight_order
     from app.services.target_weight_book import SLEEVE_ACTIVE, book_symbols, exemption_active, is_sleeve
@@ -3295,6 +3297,8 @@ def _validate_target_weight_buy(db: Session, account: StockPaperAccount, symbol:
         if exclude_order_id is not None and row.id == exclude_order_id:
             continue
         exposure[row.symbol] = exposure.get(row.symbol, Decimal("0")) + (row.reserved_cash or Decimal("0"))
+    for changed, value in (exposure_changes or {}).items():
+        exposure[changed] = max(Decimal("0"), exposure.get(changed, Decimal("0")) + value)
     daily_drawdown = float(max(Decimal("0"), (account.last_equity or account.equity) - account.equity)
                            / (account.last_equity or account.equity))
     approved, reason = approve_target_weight_order(
@@ -3308,6 +3312,43 @@ def _validate_target_weight_buy(db: Session, account: StockPaperAccount, symbol:
     if not approved:
         raise StockPaperError(f"Target-weight risk policy blocked buy: {reason}")
     return strategy
+
+
+def target_weight_buy_refusals(db: Session, account: StockPaperAccount, buys: list[dict], *,
+                               sells: list[dict] = ()) -> dict[str, str]:
+    """Why the ledger would refuse each of a rebalance's buys once its sells have filled (read only).
+
+    Asked before the sells go out: a sale whose buy is then refused leaves the
+    book in cash.  These are the checks ``reserve_stock_paper_order`` makes of
+    a buy but not of a sell (price of the bought symbol, sleeve, daily
+    drawdown, the governed caps, gross exposure); the launch checks, the
+    account and the session stop both sides alike.  It only answers: the
+    reservation and the dispatch still check every order themselves.
+    ``buys`` and ``sells`` hold ``symbol``, ``quantity``, ``price`` and, for a
+    buy, ``strategy_id``.
+    """
+    now = datetime.now(UTC)
+    rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
+    rules = DEFAULT_RISK_RULES | ((rule.value if rule else {}) or {})
+    changes: dict[str, Decimal] = {}
+    for sell in sells:
+        position = db.query(StockPaperPosition).filter_by(account_id=account.id, symbol=sell["symbol"]).one_or_none()
+        if position is not None and position.quantity:
+            sold = min(Decimal("1"), sell["quantity"] / position.quantity) * (position.market_value or Decimal("0"))
+            changes[sell["symbol"]] = changes.get(sell["symbol"], Decimal("0")) - sold
+    refusals: dict[str, str] = {}
+    for buy in buys:
+        symbol, price = buy["symbol"], broker_limit_price("buy", buy["price"])
+        try:
+            _require_order_market_data(db, account, source=TARGET_WEIGHT_SOURCE, side="buy", symbol=symbol,
+                                       price=price, signal_id=None, now=now, label="Stock paper order")
+            _validate_target_weight_buy(db, account, symbol, buy["strategy_id"], buy["quantity"], price, rules,
+                                        exposure_changes=changes)
+        except StockPaperError as exc:
+            refusals[symbol] = str(exc)
+            continue
+        changes[symbol] = changes.get(symbol, Decimal("0")) + buy["quantity"] * price
+    return refusals
 
 
 def _book_symbols_or_empty(db: Session) -> set[str]:

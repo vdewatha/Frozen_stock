@@ -472,6 +472,228 @@ def test_ledger_keeps_the_gross_cap_for_target_weight_orders(db):
                                       idempotency_key="tw-b", source=twb.SOURCE, strategy_id=arm.id)
 
 
+# ------------------------------------- a rebalance held whole, and visible
+
+class Broker(FakeAlpaca):
+    """Accepts every order; ``before_submit`` runs just before the first one is accepted."""
+
+    def __init__(self, before_submit=None):
+        super().__init__()
+        self.sent, self.before_submit = [], before_submit
+
+    def asset(self, symbol):
+        return {"symbol": symbol, "tradable": True, "fractionable": True, "status": "active"}
+
+    def submit_order(self, payload):
+        hook, self.before_submit = self.before_submit, None
+        if hook:
+            hook()
+        self.sent.append((payload["symbol"], payload["side"]))
+        return {"id": f"broker-{len(self.sent)}", "status": "accepted"}
+
+
+def _voo_to_sgov(db, *, cash="85000", equity="100000"):
+    """Tranche 2 holds 30 VOO and is due: it must sell most of them and buy SGOV."""
+    account = _account(db, cash=cash, equity=equity)
+    arm = _arm(db)
+    twb.set_exemption(db, active=True, reason="test grant")
+    _bar(db, "VOO", "500")
+    _bar(db, "SGOV", "100")
+    db.add(StockPaperPosition(account_id=account.id, symbol="VOO", quantity=D("30"), average_entry_price=D("500"),
+                              current_price=D("500"), market_value=D("15000"), observed_at=datetime.now(UTC),
+                              raw_payload={}))
+    _rebalance_row(db, cycle="2026-10", tranche=2, executed_on="2026-10-13", sleeves={str(arm.id): {"VOO": "30"}},
+                   prices={"VOO": "500"})
+    return account, arm
+
+
+def _through_the_ledger(db, broker, *, at=REBALANCE_NOW, unpriced=(), launch=None):
+    """One rebalance run through the real reservation and dispatch, against a fake broker."""
+    def feed(_db, symbol, now=None):
+        return {"status": "unavailable" if symbol in unpriced else "ready"}
+
+    with ExitStack() as stack:
+        _ledger_gates(stack, datetime.now(UTC))
+        stack.enter_context(patch("app.services.stock_paper_ledger.feed_status", side_effect=feed))
+        stack.enter_context(patch("app.services.stock_paper_ledger.active_paper_gateway", return_value=broker))
+        if launch:
+            stack.enter_context(patch("app.services.stock_learning_cycle.evaluate_launch_admission_prerequisites",
+                                      side_effect=launch))
+        return twb.run_rebalance(db, now=at)
+
+
+def _set_rule(db, **values):
+    rule = db.query(RiskRule).one()
+    rule.value = {**rule.value, **values}
+    db.commit()
+
+
+def _refuse_buys(db, account, why):
+    """Make the ledger refuse the SGOV buy; returns the symbols without a usable price."""
+    if why == "daily drawdown":
+        account.last_equity = D("125000")
+    elif why == "exemption":
+        twb.set_exemption(db, active=False, reason="owner revoked")
+    elif why == "gross exposure":
+        _set_rule(db, max_total_exposure=0.10)
+        _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10",   # planned before the cap fell
+                       sleeves={str(db.query(Strategy).one().id): {"VOO": "9", "SGOV": "180"}},
+                       prices={"VOO": "500", "SGOV": "100"})
+    db.commit()
+    return ("SGOV",) if why == "market data" else ()
+
+
+@pytest.mark.parametrize("cash", ["85000", "5"])   # the buy can be paid now, or only from the sale
+@pytest.mark.parametrize("why", ["daily drawdown", "exemption", "market data", "gross exposure"])
+def test_a_rebalance_holds_its_sells_while_a_buy_would_be_refused(db, why, cash):
+    from app.services.held_back_alarm import target_weight_held_back
+
+    account, _arm_row = _voo_to_sgov(db, cash=cash)
+    unpriced = _refuse_buys(db, account, why)
+    broker = Broker()
+    result = _through_the_ledger(db, broker, unpriced=unpriced)
+    assert broker.sent == [] and db.query(StockPaperOrder).count() == 0
+    orders = {(o["symbol"], o["side"]): o for o in result["orders"]}
+    assert orders[("VOO", "sell")]["status"] == "held" and orders[("SGOV", "buy")]["status"] == "blocked"
+    assert why in orders[("SGOV", "buy")]["reason"].lower() and "SGOV" in orders[("VOO", "sell")]["reason"]
+    assert result["status"] == "blocked" and why in target_weight_held_back(result).lower()
+
+
+def test_a_rebalance_whose_buys_pass_sends_the_sale_first_and_then_the_buy(db):
+    from app.services.held_back_alarm import target_weight_held_back
+
+    _voo_to_sgov(db)
+    broker = Broker()
+    result = _through_the_ledger(db, broker)
+    assert broker.sent == [("VOO", "sell"), ("SGOV", "buy")]
+    assert result["status"] == "complete" and target_weight_held_back(result) is None
+
+
+def test_the_check_before_a_sale_counts_the_sale_as_filled(db):
+    """The gross cap has room for the SGOV buy only once the VOO is sold: that is no reason to hold the sale."""
+    account, arm = _voo_to_sgov(db)
+    _set_rule(db, max_total_exposure=0.23)
+    _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10",
+                   sleeves={str(arm.id): {"VOO": "9", "SGOV": "180"}}, prices={"VOO": "500", "SGOV": "100"})
+    broker = Broker()
+    result = _through_the_ledger(db, broker)
+    assert broker.sent == [("VOO", "sell")]
+    # The buy waits for the sale to fill; it is not refused, so nothing raises an alarm.
+    assert {o["symbol"]: o["status"] for o in result["orders"]} == {"VOO": "submitted", "SGOV": "waiting"}
+    assert result["status"] == "complete" and "held_back" not in result
+
+
+def test_sells_that_fund_no_buy_go_out_whatever_would_stop_a_buy(db):
+    account, arm = _voo_to_sgov(db)
+    account.last_equity = D("125000")
+    db.commit()
+    _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10",
+                   sleeves={str(arm.id): {"VOO": "9"}}, prices={"VOO": "500"})
+    broker = Broker()
+    assert _through_the_ledger(db, broker)["status"] == "complete"
+    assert broker.sent == [("VOO", "sell")]
+
+
+def test_a_buy_refused_after_its_sale_filled_is_reported_and_sent_once_it_passes(db):
+    from app.services.held_back_alarm import target_weight_held_back
+
+    account, _arm_row = _voo_to_sgov(db, cash="5")
+    broker = Broker()
+    first = _through_the_ledger(db, broker)
+    assert broker.sent == [("VOO", "sell")] and first["status"] == "complete"
+    # The sale fills and settles, then the day's loss passes the limit.
+    sale = db.query(StockPaperOrder).one()
+    sale.status = "filled"
+    position = db.query(StockPaperPosition).one()
+    position.quantity, position.market_value = D("30") - sale.quantity, (D("30") - sale.quantity) * 500
+    account.cash, account.last_equity = D("5") + sale.quantity * 500, D("125000")
+    db.commit()
+    later = REBALANCE_NOW + timedelta(minutes=30)
+    refused = _through_the_ledger(db, broker, at=later)
+    assert broker.sent == [("VOO", "sell")]        # neither the buy nor a purchase of the VOO back
+    assert refused["status"] == "blocked" and "Daily drawdown" in target_weight_held_back(refused)
+    # The next session the loss is no longer today's: the same plan's buy goes out.
+    account.last_equity = D("100000")
+    db.commit()
+    day_two = REBALANCE_NOW + timedelta(days=1)
+    _bar(db, "VOO", "500", at=day_two)
+    _bar(db, "SGOV", "100", at=day_two)
+    _through_the_ledger(db, broker, at=day_two)
+    assert broker.sent == [("VOO", "sell"), ("SGOV", "buy")]
+
+
+@pytest.mark.parametrize("side", ["sell", "buy"])
+def test_an_order_refused_at_dispatch_releases_its_shares_and_cash(db, side):
+    account, arm = _voo_to_sgov(db)
+    symbol = "VOO" if side == "sell" else "SGOV"
+    with ExitStack() as stack:
+        _ledger_gates(stack, datetime.now(UTC))
+
+        def reserve_then_kill(*args, **kwargs):
+            order = reserve_stock_paper_order(*args, **kwargs)
+            _set_rule(db, kill_switch_enabled=True)
+            return order
+
+        broker = Broker()
+        stack.enter_context(patch("app.services.stock_paper_ledger.reserve_stock_paper_order", reserve_then_kill))
+        stack.enter_context(patch("app.services.stock_paper_ledger.active_paper_gateway", return_value=broker))
+        with pytest.raises(StockPaperError, match="kill switch"):
+            twb._ledger_executor(db, symbol=symbol, side=side, quantity=D("20"), limit=D("100"), key="tw-x",
+                                 strategy_id=arm.id)
+        order = db.query(StockPaperOrder).one()
+        assert broker.sent == [] and order.status == "cancelled" and order.reserved_cash == 0
+        # The kill switch is still on; the owner can close the whole holding at once.
+        close = reserve_stock_paper_order(db, symbol="VOO", side="sell", quantity=D("30"), reference_price=D("500"),
+                                          idempotency_key="close", source="manual_close")
+        assert close.status == "reserved"
+
+
+def test_a_reservation_left_by_a_crash_is_released_even_while_the_kill_switch_is_on(db):
+    account, arm = _voo_to_sgov(db)
+
+    def reserved(key, minutes, **values):
+        row = StockPaperOrder(account_id=account.id, client_order_id=key, symbol="VOO", side="sell", quantity=D("5"),
+                              order_type="limit", limit_price=D("500"), reserved_cash=D("0"), strategy_id=arm.id,
+                              **{"status": "reserved", "source": twb.SOURCE} | values)
+        db.add(row)
+        db.flush()
+        row.created_at = REBALANCE_NOW - timedelta(minutes=minutes)
+        db.commit()
+        return row
+
+    left = reserved("sp-left", 60)
+    fresh = reserved("sp-fresh", 1)                                       # may be about to be sent
+    posted = reserved("sp-posted", 60, submission_attempted_at=REBALANCE_NOW, status="submitting")
+    exit_order = reserved("sp-exit", 60, source="scheduled_paper_signal")  # the signal cycle resumes its own
+    _set_rule(db, kill_switch_enabled=True)
+    result = _through_the_ledger(db, Broker())
+    assert result["status"] == "skipped" and result["released_reservations"] == [left.id]
+    assert [row.status for row in (left, fresh, posted, exit_order)] == \
+        ["cancelled", "reserved", "submitting", "reserved"]
+
+
+def test_a_rebalance_whose_every_order_is_refused_is_reported_as_held_back(db):
+    from app.services.held_back_alarm import target_weight_held_back
+
+    _voo_to_sgov(db)
+    broker = Broker()
+    result = _through_the_ledger(db, broker, launch=lambda *_a, **_k: {
+        "notifications": {"status": "fail", "reason": "an alert is open"}})
+    assert broker.sent == [] and {o["status"] for o in result["orders"]} == {"blocked"}
+    assert result["status"] == "blocked" and "launch admission" in target_weight_held_back(result)
+
+
+def test_a_sale_sent_before_its_buy_was_refused_is_reported_as_held_back(db):
+    """Nothing foresaw the refusal: the sale is at the broker when the buy fails."""
+    from app.services.held_back_alarm import target_weight_held_back
+
+    _voo_to_sgov(db)
+    broker = Broker(before_submit=lambda: _set_rule(db, kill_switch_enabled=True))
+    result = _through_the_ledger(db, broker)
+    assert broker.sent == [("VOO", "sell")] and result["status"] == "complete"
+    assert "kill switch" in target_weight_held_back(result)
+
+
 # ---------------------------------------------------------------- turnover
 
 def test_turnover_widens_bands_above_soft_and_refuses_buys_at_hard_cap(db):
