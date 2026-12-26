@@ -19,3 +19,13 @@ def test_job_lock_connection_stays_outside_a_transaction():
 
     source = Path(__file__).resolve().parents[1].joinpath("app/tasks/jobs.py").read_text()
     assert 'connect().execution_options(isolation_level="AUTOCOMMIT")' in source
+
+
+def test_a_silent_network_loss_ends_within_about_a_minute():
+    # libpq gives up after idle + interval * count seconds without an answer.
+    limits = session.NETWORK_LOSS_ARGS
+    assert limits["keepalives"] == 1
+    assert limits["keepalives_idle"] + limits["keepalives_interval"] * limits["keepalives_count"] <= 60
+    assert limits["tcp_user_timeout"] <= 60_000
+    # They end a dead connection, never a long query on a live one.
+    assert not {"options", "statement_timeout"} & set(limits)
