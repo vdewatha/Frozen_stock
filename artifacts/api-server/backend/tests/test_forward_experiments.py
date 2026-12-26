@@ -376,6 +376,31 @@ def test_the_stop_rule_needs_sixty_trades_for_the_t_test_but_not_for_the_drawdow
     assert not fx.stop_rule(fewer, {"max_drawdown": 0.15})["triggered"]
 
 
+def test_the_stop_rule_asks_for_more_when_there_are_few_months():
+    thresholds = [fx.stop_t_threshold(months) for months in (2, 3, 4, 6, 12, 24, 600)]
+    assert thresholds == sorted(thresholds) and thresholds[-1] == pytest.approx(fx.STOP_T, abs=0.01)
+    assert all(value < fx.STOP_T for value in thresholds)  # the amendment can only hold a closure back
+    assert fx.stop_t_threshold(1) is None and fx.stop_t_threshold(None) is None
+    stats = {"trades": 60, "clustered_t": -3.0}
+    early, late = (fx.stop_rule(stats | {"months": months}, {"max_drawdown": 0.0}) for months in (3, 12))
+    assert not early["triggered"] and late["triggered"]
+    assert early["rule"] == fx.TERMS["stop_rule"] and early["frozen_t_threshold"] == -2.0
+    assert early["amendment"]["amended_on"] == "2026-12-26"
+    # The drawdown limit still closes a candidate however few months there are.
+    assert fx.stop_rule(stats | {"months": 1, "clustered_t": None}, {"max_drawdown": 0.16})["triggered"]
+
+
+@pytest.mark.parametrize("months", [2, 4])
+def test_the_stop_rule_rarely_closes_a_candidate_with_no_edge(months):
+    rng = np.random.default_rng(11)
+    closed = 0
+    for _ in range(400):
+        trades = [{"decision_date": f"2027-{1 + i % months:02d}-{1 + i % 28:02d}", "gross_return": float(value),
+                   "hold_sessions": 2, "symbol": "SPY"} for i, value in enumerate(rng.normal(0, 0.015, 60))]
+        closed += fx.stop_rule(fx.bucket_stats(trades, cost_bps=0.0), {"max_drawdown": 0.0})["triggered"]
+    assert closed / 400 < 0.05  # t <= -2 alone closed about 20% at two months and 9% at four
+
+
 def test_the_acting_cost_rises_only_when_the_measured_class_cost_is_higher():
     assert fx.acting_cost({}, ["sector_etf"]) == {"cost_bps": 25.0, "source": "frozen_25bps", "measured_class_bps": {},
                                                    "changed_by_measurement": False}
