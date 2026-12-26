@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
+import logging
 import math
 from pathlib import Path
 from uuid import uuid4
@@ -49,6 +50,8 @@ STOCK_MODEL_LIFECYCLE_ACTIONS = {
     "rollback": {"demoted": "champion", "eligible": "champion", "paper_canary": "champion"},
     "retire": {"challenger": "retired", "eligible": "retired", "paper_canary": "retired", "demoted": "retired"},
 }
+
+logger = logging.getLogger(__name__)
 
 
 class StockTrainingError(ValueError):
@@ -558,6 +561,7 @@ def _keep_trial_files(db: Session, model: StockModelRegistry, snapshot_metadata:
         with db.begin_nested():
             keep_model_files(db, Path(model.artifact_path), model.manifest_sha256, model.training_metadata)
             keep_snapshot_files(db, snapshot_metadata)
+            db.flush()
         return True
     except Exception:
         logger.warning("Model files for %s could not be kept; a publish would remove them", model.run_id, exc_info=True)
@@ -918,7 +922,7 @@ def create_stock_paper_binding(
     dataset = _dataset_from_record(snapshot)
     manifest = validate_registered_stock_model(model, dataset)
     # Covers models registered before their files were kept: both directories just verified.
-    _keep_trial_files(db, model, dataset.metadata)
+    _keep_trial_files(db, model, snapshot.metadata_json)
     evidence = manifest.get("final_holdout_consumption", {})
     consumed_job = db.get(StockTrainingJob, evidence.get("job_id")) if isinstance(evidence, dict) else None
     if consumed_job is None or consumed_job.snapshot_id != snapshot_id:

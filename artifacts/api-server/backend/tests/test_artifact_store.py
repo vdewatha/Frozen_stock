@@ -71,3 +71,14 @@ def test_nothing_is_kept_or_rebuilt_from_an_incomplete_or_mismatched_set(db, tmp
     model.training_metadata["files"] = {"../escape": model.manifest_sha256}
     assert artifact_store.restore_model_files(db, model) is False
     assert not (tmp_path / "models" / "escape").exists()
+
+
+def test_a_failed_copy_is_logged_and_never_stops_the_caller(db, tmp_path, caplog):
+    """Registration and binding call this best effort: a missing directory must not raise."""
+    from app.services import stock_training_jobs as jobs
+
+    model = SimpleNamespace(run_id="run-9", artifact_path=str(tmp_path / "gone"), manifest_sha256="0" * 64,
+                            training_metadata={"files": {}})
+    with caplog.at_level("WARNING"):
+        assert jobs._keep_trial_files(db, model, {}) is False
+    assert "could not be kept" in caplog.text and db.query(StockArtifactBlob).count() == 0
