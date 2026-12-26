@@ -297,13 +297,32 @@ TRADE_COLUMNS = ["symbol", "t0", "entry_idx", "exit_idx", "entry_date", "exit_da
                  "gross_return", "net_return", "excess", "entry_price", "exit_price"]
 
 
+def last_bar(frames: Mapping[str, pd.DataFrame]) -> pd.Timestamp:
+    return max(pd.Timestamp(str(frame["date"].iloc[-1])[:10]) for frame in frames.values())
+
+
+def discovery_drift(close: pd.Series, dates: np.ndarray, holdout_start: pd.Timestamp) -> float:
+    """Mean daily return of a symbol before the holdout; NaN when it has no return there.
+
+    The holdout must stay out of it: this is subtracted from the discovery
+    trades, so an average over every bar lets the holdout's prices decide which
+    rules pass the discovery check.
+    """
+    return float(close.pct_change().loc[pd.to_datetime(dates) < holdout_start].mean())
+
+
 def evaluate_candidate(candidate: Mapping, frames: Mapping[str, pd.DataFrame],
-                       caches: Optional[dict] = None, universe=None) -> dict:
+                       caches: Optional[dict] = None, universe=None,
+                       holdout_start: Optional[pd.Timestamp] = None) -> dict:
     """Executable trades and the equal-weight daily portfolio series for one candidate.
 
     ``universe(symbol, dates)`` is the optional point-in-time membership mask
-    ANDed into the entry signals (``point_in_time_universe``).
+    ANDed into the entry signals (``point_in_time_universe``).  ``excess`` is
+    measured against each symbol's drift before ``holdout_start`` (default:
+    ``HOLDOUT_YEARS`` before the newest bar), for holdout trades as well.
     """
+    if holdout_start is None and frames:
+        holdout_start = last_bar(frames) - pd.DateOffset(years=HOLDOUT_YEARS)
     barrier = BarrierConfig(take_profit_pct=float(candidate["take_profit_pct"]),
                             stop_loss_pct=float(candidate["stop_loss_pct"]),
                             max_holding_days=int(candidate["max_holding_sessions"]))
@@ -329,8 +348,8 @@ def evaluate_candidate(candidate: Mapping, frames: Mapping[str, pd.DataFrame],
             continue
         labels = _executable(labels)
         close = pd.to_numeric(frame["close"], errors="coerce").astype(float)
-        drift = float(close.pct_change().mean())
         dates = pd.to_datetime(frame["date"].astype(str).str[:10]).to_numpy()
+        drift = discovery_drift(close, dates, holdout_start)
         labels = labels.assign(symbol=symbol, t0=dates[labels["event_idx"].to_numpy()],
                                excess=labels["net_return"] - labels["holding_days"].clip(lower=1) * drift)
         trades.append(labels[TRADE_COLUMNS])
@@ -471,10 +490,11 @@ def run_discovery(frames: Mapping[str, pd.DataFrame], symbols: Iterable[str], *,
     each family's trials outside the library to its deflated Sharpe.
     """
     library = library if library is not None else candidate_library(symbols)
-    end = pd.Timestamp(data_end) if data_end else max(pd.Timestamp(str(f["date"].iloc[-1])[:10]) for f in frames.values())
+    end = pd.Timestamp(data_end) if data_end else last_bar(frames)
     holdout_start = end - pd.DateOffset(years=HOLDOUT_YEARS)
     caches = caches if caches is not None else {}
-    summaries = [summarize_candidate(candidate, evaluate_candidate(candidate, frames, caches, universe=universe),
+    summaries = [summarize_candidate(candidate, evaluate_candidate(candidate, frames, caches, universe=universe,
+                                                                   holdout_start=holdout_start),
                                      holdout_start, context) for candidate in library]
     result = {"data_end": str(end.date()), "holdout_start": str(holdout_start.date()), "gate": GATE.__dict__,
               "candidates": summaries}
@@ -545,8 +565,8 @@ def evolve_library(result: dict, frames: Mapping[str, pd.DataFrame], *, seen_has
         if clock() - started > budget_seconds:
             budget_exhausted = True
             break
-        row = summarize_candidate(child, evaluate_candidate(child, frames, caches, universe=universe), holdout_start,
-                                  context)
+        row = summarize_candidate(child, evaluate_candidate(child, frames, caches, universe=universe,
+                                                            holdout_start=holdout_start), holdout_start, context)
         row["gate"] = gate(row, trials=result["trials"] + len(offspring), trial_sharpes=sharpes,
                            family_trials=int((result.get("family_extra") or {}).get(row["family"], 0)))
         row["lineage"] = dict(child["lineage"], improved_on_parent=improves_on(row, by_id[child["lineage"]["parent_id"]]))

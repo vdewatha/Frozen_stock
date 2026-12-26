@@ -1,9 +1,8 @@
-"""Calculation audit (reports/math-verification-20261226.md): one strict expected failure per confirmed bug.
+"""Calculation audit (reports/math-verification-20261226.md): one regression test per confirmed bug.
 
-Each test states what the code's own docstring, comment or label promises,
-computes the answer independently, and fails today.  ``strict=True`` turns an
-unnoticed fix into a red build, so a fix must delete the marker in the same
-commit.  Finding numbers are the ones in the report.
+Each test states what the code's own docstring, comment or label promises and
+computes the answer independently.  Each failed before its fix.  Finding
+numbers are the ones in the report.
 """
 from __future__ import annotations
 
@@ -24,10 +23,6 @@ from app.db.base import Base
 from app.models import MarketPrice, StockPaperAccount, StockPaperEquitySnapshot, Strategy
 
 UTC = timezone.utc
-
-
-def bug(number: str, reason: str):
-    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"math audit finding {number}: {reason}")
 
 
 @pytest.fixture
@@ -212,7 +207,6 @@ def test_the_scorecard_benchmark_starts_no_earlier_than_the_account(db):
 
 # --------------------------------------------------------------------- M8
 
-@bug("M8", "a $1-a-share floor makes backtest size and every dollar metric depend on the price level")
 def test_a_backtest_does_not_change_when_a_split_rescales_the_prices():
     from app.services.backtester import BacktestConfig, run_backtest
 
@@ -227,7 +221,6 @@ def test_a_backtest_does_not_change_when_a_split_rescales_the_prices():
 
 # --------------------------------------------------------------------- M9
 
-@bug("M9", "the drift a discovery check subtracts is averaged over the untouched holdout too")
 def test_holdout_prices_do_not_change_a_discovery_check():
     from app.services import strategy_discovery as sd
 
@@ -270,7 +263,6 @@ def accuracy():
 LATER = datetime(2027, 1, 6, tzinfo=UTC)
 
 
-@bug("M10", "a decision looked at before its horizon ends is stored as unknown and never looked at again")
 def test_an_unfinished_label_is_resolved_once_its_horizon_passes(accuracy):
     from app.services.stock_accuracy import resolve_trial_outcomes
 
@@ -281,7 +273,6 @@ def test_an_unfinished_label_is_resolved_once_its_horizon_passes(accuracy):
     assert outcome.label_status == "resolved"
 
 
-@bug("M11", "importing the same prices again moves imported_at past the decision")
 def test_importing_identical_prices_does_not_invalidate_a_decision(accuracy):
     from app.services.market_data import upsert_prices
     from app.services.stock_accuracy import resolve_trial_outcomes
@@ -294,17 +285,16 @@ def test_importing_identical_prices_does_not_invalidate_a_decision(accuracy):
     assert outcome.label_status == "resolved"
 
 
-@bug("M12", "a trial copies manifest['cost_assumptions'], a key the trainer never writes")
 def test_the_trainers_costs_reach_the_accuracy_ledger():
     from collections import defaultdict
 
     from app.services import stock_training
-    from app.services.stock_accuracy import _cost_rate
+    from app.services.stock_accuracy import _cost_rate, manifest_cost_assumptions
 
     dataset = SimpleNamespace(snapshot_id="s", dataset_sha256="d", identity_sha256="i",
                               metadata=defaultdict(lambda: "x"))
     manifest = trainer_manifest(stock_training, dataset, fee_rate=0.0001, slippage_rate=0.0005)
-    lineage = {"cost_assumptions": manifest.get("cost_assumptions")}   # stock_forward_trial.approve, verbatim
+    lineage = {"cost_assumptions": manifest_cost_assumptions(manifest)}   # stock_forward_trial.create_trial, verbatim
     assert _cost_rate(SimpleNamespace(lineage=lineage)) == Decimal("0.0006")
 
 
@@ -318,7 +308,6 @@ def trainer_manifest(module, dataset, **rates):
     return build(**{name: known[name] for name in inspect.signature(build).parameters})
 
 
-@bug("M13", "dividing by the spread of both halves together caps the score at about 2, and the alarm needs more than 2")
 def test_a_total_shift_in_every_feature_is_called_drift():
     from app.services.stock_accuracy import _drift
 
@@ -328,7 +317,6 @@ def test_a_total_shift_in_every_feature_is_called_drift():
     assert _drift(decisions, [0.55] * 100)["status"] == "degraded"
 
 
-@bug("M14", "two providers' rows for one day are counted as two sessions")
 def test_a_two_session_label_spans_two_sessions(accuracy):
     from app.services.stock_accuracy import resolve_trial_outcomes
 
@@ -360,7 +348,6 @@ def test_the_accuracy_reports_total_return_compounds(accuracy):
 
 # ------------------------------------------------- M16 to M20: gauges, labels, monitoring
 
-@bug("M16", "one missing row voids a 200-row average, and an average from before it is used instead")
 def test_one_extra_row_in_one_stock_does_not_change_market_breadth():
     from app.services.market_gauges import breadth_from_closes
 
@@ -402,7 +389,6 @@ class Rows:
         return self.rows
 
 
-@bug("M18", "a feature that was constant in the baseline has no spread, so any change is millions of deviations")
 def test_one_slightly_different_rsi_reading_is_not_a_drift_breach():
     from app.services.stock_monitoring import _distribution_drift
 
@@ -412,7 +398,6 @@ def test_one_slightly_different_rsi_reading_is_not_a_drift_breach():
     assert check["status"] == "clear"
 
 
-@bug("M19", "with ten fills the value reported as the 95th percentile is the ninth, so the worst fill is ignored")
 def test_the_95th_percentile_of_ten_fills_is_the_worst_one():
     from app.services.stock_monitoring import _execution_divergence
 
@@ -422,7 +407,6 @@ def test_the_95th_percentile_of_ten_fills_is_the_worst_one():
     assert out["value"]["p95_adverse_slippage"] == pytest.approx(0.05)
 
 
-@bug("M20", "RSI is undefined after 14 gains in a row, so an older bar is predicted and called the latest")
 def test_the_latest_prediction_is_for_the_latest_bar():
     from app.services.probabilistic_model import predict_probabilities
 
@@ -464,7 +448,6 @@ def test_an_allocation_plan_without_candidates_is_empty(db, monkeypatch):
     assert plan["status"] == "empty" and plan["memory_replay_gate"]["allowed"] and plan["memory_replay_gate"]["scope"] == "global"
 
 
-@bug("M23", "each open trade overwrites the last instead of adding to it")
 def test_current_exposure_adds_up_open_trades(db, monkeypatch):
     from app.models import PaperTrade
 
@@ -499,7 +482,6 @@ def sgov(db):
     return SimpleNamespace(db=db, account=account, twb=twb, price=price, paid=[(date(2026, 11, 13), Decimal("0.35"))])
 
 
-@bug("M24", "a session is recorded once, so a dividend published a day late never reaches the book's return")
 def test_a_late_dividend_still_counts(sgov):
     for day, close in ((12, "100.50"), (13, "100.16"), (16, "100.17")):
         sgov.price(day, close)
@@ -512,7 +494,6 @@ def test_a_late_dividend_still_counts(sgov):
     assert total == pytest.approx((100.17 + 0.35) / 100.50 - 1, abs=2e-5)
 
 
-@bug("M25", "Alpaca's bars already include the dividend, and it is then added again")
 def test_a_dividend_is_counted_once_whichever_provider_supplied_the_close(sgov):
     sgov.twb.accrue_distributions(sgov.db, sgov.account, date(2026, 11, 13), fetcher=lambda symbol: list(sgov.paid))
     sgov.price(12, "100.15", "alpaca_sip_daily")     # 100.50 less the payment: adjustment=all

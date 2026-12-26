@@ -27,7 +27,7 @@ from app.models import (
 )
 from app.models.stock_paper import StockPaperOrder, StockPaperPosition, StockPaperStrategyEvidence, StockPaperAccount, StockPaperTrialLot, StockPaperFill
 from app.services.feature_pipeline import feature_config_id, generate_features
-from app.services.stock_accuracy import market_price_vintage, persist_accuracy_evidence
+from app.services.stock_accuracy import manifest_cost_assumptions, market_price_vintage, persist_accuracy_evidence
 from app.services.stock_training import FEATURES, _calibrated_probability
 from app.services.stock_training_jobs import StockTrainingError, _dataset_from_record, validate_registered_stock_model
 from app.services.stock_paper_ledger import (
@@ -1058,7 +1058,7 @@ def create_trial(
     lineage = {"model_run_id": model.run_id, "model_hash": model.manifest_sha256,
                "snapshot_id": snapshot.snapshot_id, "dataset_sha256": snapshot.dataset_sha256,
                "cutoff_date": snapshot.cutoff_date.isoformat(), "universe": snapshot.universe,
-               "cost_assumptions": manifest.get("cost_assumptions"),
+               "cost_assumptions": manifest_cost_assumptions(manifest),
                "binding_hash": binding.binding_sha256}
     trial_policy = dict(POLICY)
     if source_cycle_id:
@@ -1644,7 +1644,8 @@ def observe_trial(db: Session, trial_id: str) -> dict:
                    "feature_row_count": len(daily),
                    "feed_status": feed_checks.get(symbol, {}).get("status"),
                    "feed_checked_at": now.isoformat(),
-                   "feature_hash": _hash(features) if features else None, "probability": probability,
+                   "feature_hash": _hash(features) if features else None, "features": features,
+                   "probability": probability,
                    "threshold": 0.5, "model_artifact": str(model_path)}
         action = "reject" if reason else "buy"
         decision = StockPaperTrialDecision(

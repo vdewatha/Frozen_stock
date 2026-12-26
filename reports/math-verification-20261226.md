@@ -11,7 +11,61 @@ Paper only. Nothing was traded, no stored result was changed, no holdout data wa
 * **M1 is approved and fixed** in [vdewatha/Frozen_stock#156](https://github.com/vdewatha/Frozen_stock/pull/156).
 * **M17 is approved and fixed** in the pull request that adds this line. On 2026 prices, 15.8% of 19,790 technical labels were wrong,
   close to the simulated 14.8%. The filter picks up the corrected labels at its next weekly retrain.
-* **14 bugs still need approval.** The rest of this report describes the code as reviewed.
+* **The last 14 are fixed** in the pull request that adds this line: M8 to M14, M16, M18 to M20 and M23 to M25. See the next section.
+  The rest of this report describes the code as reviewed.
+
+## The last 14 fixes: past evidence and how to correct it
+
+No stored row was changed and no pass mark was loosened. All 29 audit tests pass without a marker, and
+`tests/test_math_audit_fixes.py` adds the edge cases.
+
+**M24 has probably already happened to the real book.** In the saved book record (10 November to 24 December), all 64 rows show a
+dividend of 0. SGOV went ex-dividend on 1 and 18 December: its price fell $0.31 and $0.29 with 528 and 740 shares held. The
+profitability investigation puts the dividends missing from this book at $474.62 ($417.76 SGOV, $56.86 VOO), so the passive arm
+looks about 0.5% worse than it was. I could not see why they are missing. If the database has `distribution_accrual` rows for those dates, they came
+late: this fix then books later ones, and the 18 December one too if it is deployed in time for the 5 January session (10 sessions). If it has none, the
+dividend download itself needs a look.
+
+| # | What changes from now on | Past evidence affected | Reversible correction |
+|---|---|---|---|
+| M8 | Backtest size no longer depends on the share price. | Strategy experiments and candidate backtests on shares under about $33 at a 3% stop, $50 at 2%, $20 at 5%. In the 66-symbol file: BCS, NIQ, ONON. | Rerun those symbols and store new results beside the old ones. |
+| M9 | A rule's discovery check no longer sees the holdout. | Every saved discovery grade. The two explore rules have thin margins (lower bounds +4.5 and +2.4 bps), so either could change. Nothing was ever "proven", and M9 does not touch the check that all 264 failed. | The next Sunday run grades them again. Compare it with the last run before acting on a change of tier. |
+| M10, M14 | A prediction whose horizon has not ended is looked at again. A label uses one provider. | Outcomes stored as "unknown", and labels ending on a day two providers share. | Old "unknown" rows stay; reports work out the label beside them. Old "resolved" rows with rule version v1 can be compared with a fresh calculation. |
+| M11 | Importing the same prices again keeps their first import time. | Predictions already marked as using later data. **Lost for good:** the original import times were overwritten. | None. They stay "unknown". |
+| M12 | New trials record the model's costs. | Every trial so far has unknown costs. Their records are sealed with a hash, so they are left alone. | Start a new trial. |
+| M13 | The drift alarm can go off, and feature values are recorded. | Every "stable" verdict so far compared nothing. Such decisions now read "unknown". | None possible: only a hash was kept. |
+| M16 | A stray row no longer distorts breadth. | Stored daily breadth values and the breadth history file. | The file rebuilds itself within 7 days. Stored values can be recalculated into a separate series. |
+| M18, M19 | A constant feature no longer raises a false alarm. The worst fill counts. | Old monitoring checks, and any demotion they caused. | Look for input-drift breaches above 1,000 deviations: those are false. |
+| M20 | An older bar is never scored as the latest. | `model_predictive_long` signals after 14 straight gains. Rare. | None needed. |
+| M23 | Several open trades in one stock add up. | Advice from the old simulator, which can no longer trade. | None needed. |
+| M24 | A late dividend is booked in the next session, if it is at most 10 sessions old. | The book's daily rows, as above. | See below. |
+| M25 | A dividend already in Alpaca's price is not added again. | None found: the saved closes are Yahoo's, unadjusted. | None needed. |
+
+**Correcting the book's old dividends (M24), not done here.** Skip any dividend already listed under `late_distributions`. For each other
+affected session, add a second `sleeve_daily_pnl` row with the
+dividend included and a note naming the row it replaces. The scorecard, the sleeve guardrail and the defensive sleeve already use the
+last row of a session. `evaluate_cycle` does not: it would count that day twice, so change it first. To undo, add the
+original row again.
+
+**What to expect after deployment**
+
+* Fewer than 20 fills in a week: one bad fill now decides the execution check, which can pause the bot at 1% slippage. That is what
+  the check says it does. It compares with the limit price, which a limit order cannot normally exceed.
+* The drift alarm compares two halves in time order. On simulated data without drift it was wrong 0.8% of the time with 30
+  decisions over 2 symbols and never with 3 or more symbols, but 19% of the time with 1 symbol. A one-symbol trial needs more decisions.
+* While a trial is running, its newest predictions are always unfinished, so data health reads "unknown". Judge a trial
+  after its last horizon has ended.
+* A dividend during the horizon changes Yahoo's adjusted history, so the prediction reads "restated" and gets no credit. This is
+  the existing rule, not a bug I fixed.
+* A stop tighter than about 1% now gives no trades at any price in a backtest, because the position would cost more than the account. No
+  current strategy uses one.
+
+**Found on the way, not changed**
+
+* Version 1 of the model features limits every value to between −5 and 5, and RSI runs from 0 to 100. So the RSI feature is
+  exactly 5 on 99.9% of simulated days and tells the model nothing. Version 2 fixes this but is not what the forward trial uses.
+* `scripts/run_sector_reversal_backtest.py` (`with_excess`) has the same mistake as M9. Its study is closed, so I left it reproducible.
+* `paper_trading.py:101` has the same $1 floor as M8. That simulator is switched off.
 
 ## Summary
 
