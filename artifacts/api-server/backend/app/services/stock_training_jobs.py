@@ -11,13 +11,16 @@ from uuid import uuid4
 import pandas as pd
 from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.core.config import settings
 from app.models import (
     StockDatasetSnapshot, StockHoldoutConsumption, StockHoldoutReservation,
     StockModelLifecycleEvent, StockModelLifecycleState, StockModelRegistry, StockPaperBindingState,
     StockPaperModelBinding, StockPaperRecoveryState, StockTrainingJob,
+)
+from app.services.artifact_store import (
+    keep_model_files, keep_snapshot_files, restore_model_files, restore_snapshot_files,
 )
 from app.services.stock_dataset import (
     StockDataset,
@@ -316,6 +319,8 @@ def _dataset_from_record(row: StockDatasetSnapshot) -> StockDataset:
     }
     if any(metadata.get(key) != value for key, value in required.items()):
         raise StockTrainingError("Durable dataset snapshot metadata does not match its immutable registry row")
+    # A publish replaces the disk the snapshot was written to; rebuild it from the stored copy.
+    restore_snapshot_files(object_session(row), row)
     try:
         dataset_path = verify_stock_dataset_artifact(
             StockDataset(row.snapshot_id, row.dataset_sha256, metadata["identity_sha256"], pd.DataFrame(), metadata)
@@ -538,6 +543,8 @@ def _register_stock_model(db: Session, dataset: StockDataset, manifest: dict, ou
             store_holdout_features(db, run_id, dataset, manifest)
     except Exception:
         logger.warning("Stored predictions for %s could not be kept", run_id, exc_info=True)
+    if dataset.metadata.get("binding_eligible") is True:
+        _keep_trial_files(db, row, dataset.metadata)
     db.add(StockModelLifecycleState(
         model_run_id=run_id, lifecycle_state="challenger", updated_by="training",
         reason="Model publication creates a challenger only",
@@ -545,9 +552,23 @@ def _register_stock_model(db: Session, dataset: StockDataset, manifest: dict, ou
     return row
 
 
+def _keep_trial_files(db: Session, model: StockModelRegistry, snapshot_metadata: dict) -> bool:
+    """Store the model and snapshot directories. Best effort: never stops the caller."""
+    try:
+        with db.begin_nested():
+            keep_model_files(db, Path(model.artifact_path), model.manifest_sha256, model.training_metadata)
+            keep_snapshot_files(db, snapshot_metadata)
+        return True
+    except Exception:
+        logger.warning("Model files for %s could not be kept; a publish would remove them", model.run_id, exc_info=True)
+        return False
+
+
 def validate_registered_stock_model(model: StockModelRegistry, dataset: StockDataset) -> dict:
     """Revalidate immutable registry evidence before it is reported or bound."""
     location = Path(model.artifact_path)
+    # A publish replaces the disk the model was written to; rebuild it from the stored copy.
+    restore_model_files(object_session(model), model)
     models_root = (_root() / "models").resolve()
     try:
         resolved = location.resolve(strict=True)
@@ -896,6 +917,8 @@ def create_stock_paper_binding(
     # snapshot and exact registered model inventory at binding time.
     dataset = _dataset_from_record(snapshot)
     manifest = validate_registered_stock_model(model, dataset)
+    # Covers models registered before their files were kept: both directories just verified.
+    _keep_trial_files(db, model, dataset.metadata)
     evidence = manifest.get("final_holdout_consumption", {})
     consumed_job = db.get(StockTrainingJob, evidence.get("job_id")) if isinstance(evidence, dict) else None
     if consumed_job is None or consumed_job.snapshot_id != snapshot_id:

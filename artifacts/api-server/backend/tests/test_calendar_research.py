@@ -1,3 +1,4 @@
+import gzip
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -120,6 +121,38 @@ def test_research_retry_through_real_training_and_holdout(book):
         (Path(model.artifact_path) / "final_holdout_predictions.csv").unlink()
         learning_evidence._DECISIONS.clear()
         assert learning_evidence.decisions_for_run(db, model.run_id) == decisions
+        # A research-only model can never be bound, so its model files are not kept ...
+        import shutil
+        from app.models import StockArtifactBlob
+        from app.services import artifact_store
+        from app.services import stock_training_jobs as jobs
+        snapshot = db.get(StockDatasetSnapshot, model.snapshot_id)
+        assert db.query(StockArtifactBlob).count() == 0 and not artifact_store.files_kept(db, model, snapshot)
+        # ... but once kept, the whole artifact survives a publish that replaces the disk.
+        (Path(model.artifact_path) / "final_holdout_predictions.csv").write_bytes(
+            gzip.decompress(kept["final_holdout_predictions.csv"].content_gzip))
+        assert jobs._keep_trial_files(db, model, snapshot.metadata_json)
+        assert artifact_store.files_kept(db, model, snapshot)
+        stored = db.query(StockArtifactBlob).count()
+        assert stored == len(set(model.training_metadata["files"].values()) | {
+            model.manifest_sha256, snapshot.artifact_sha256, snapshot.metadata_json["snapshot_manifest_sha256"]})
+        assert jobs._keep_trial_files(db, model, snapshot.metadata_json) and db.query(StockArtifactBlob).count() == stored
+        shutil.rmtree(Path(model.artifact_path).parent)
+        shutil.rmtree(Path(snapshot.artifact_path).parent)
+        verified = jobs.validate_registered_stock_model(model, jobs._dataset_from_record(snapshot))
+        assert verified == model.training_metadata
+        import joblib
+        assert hasattr(joblib.load(Path(model.artifact_path) / "selected_model.joblib"), "predict_proba")
+        # A stored file that no longer matches its digest is refused, not written.
+        shutil.rmtree(model.artifact_path)
+        blob = db.get(StockArtifactBlob, model.training_metadata["files"]["selected_model.joblib"])
+        blob.content_gzip = gzip.compress(b"not the model")
+        db.flush()
+        with pytest.raises(StockTrainingError, match="Registered model artifact is missing"):
+            jobs.validate_registered_stock_model(model, jobs._dataset_from_record(snapshot))
+        assert not Path(model.artifact_path).exists()
+        assert not [p for p in Path(model.artifact_path).parent.iterdir() if p.name.startswith(".restore-")]
+        db.rollback()
         dates = db.query(StockHoldoutReservation).one()
         assert dates.period_start.date().isoformat() == comparison["from"]
         assert 50 <= (LAST - dates.period_start.date()).days < 100
