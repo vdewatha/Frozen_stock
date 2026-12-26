@@ -313,6 +313,7 @@ def run_strategy_experiments(
             promoted_candidates[-1] = promoted_candidates[-1][:3] + (experiment,)
     db.add_all(experiments)
     db.flush()
+    experiment_ids = [experiment.id for experiment in experiments]
     promoted_candidates = [(*row[:3], row[3].id) for row in promoted_candidates]
     if audits:
         write_audit_logs(db, [audit | {"entity_id": experiment.id} for audit, experiment in zip(audits, experiments)])
@@ -353,7 +354,12 @@ def run_strategy_experiments(
         "promoted_candidate": promoted_candidate,
         "governed": governed,
         "loss_focus": list(loss_focus) if loss_focus is not None else None,
-        "experiments": list_strategy_experiments(db, symbol=symbol, strategy_slug=strategy_slug, limit=len(experiments)),
+        # The rows just stored, newest first (a search by symbol reads the
+        # whole table, which grows by about 1,700 rows a day).
+        "experiments": (
+            db.query(StrategyExperiment).filter(StrategyExperiment.id.in_(experiment_ids))
+            .order_by(StrategyExperiment.id.desc()).all()
+        ) if experiment_ids else [],
     }
 
 

@@ -409,6 +409,43 @@ def _signal(db, strategy, symbol, bar, action="BUY", vix=True, when=None):
     return row
 
 
+def test_shadow_trades_read_only_buy_decisions_and_the_first_of_each_day(db):  # noqa: F811
+    from sqlalchemy import event
+
+    strategy = Strategy(name="Shadow", strategy_type="ibs_mean_reversion", parameters={})
+    db.add(strategy)
+    db.flush()
+    bar, early = "2026-10-01", datetime(2026, 10, 1, 21, 0)
+    first = _signal(db, strategy, "AAA", bar, when=early)
+    withheld = _signal(db, strategy, "BBB", bar, action="HOLD", when=early)
+    withheld.features = {**withheld.features, "entry_timing": {"withheld_action": "BUY"}}
+    for minute in range(1, 30):  # the same decision again every minute, and holds that are no decision
+        _signal(db, strategy, "AAA", bar, when=early + timedelta(minutes=minute))
+        _signal(db, strategy, "CCC", bar, action="HOLD", when=early + timedelta(minutes=minute))
+    odd = _signal(db, strategy, "DDD", bar, action="HOLD", when=early)
+    odd.features = {"entry_timing": "BUY"}
+    empty = _signal(db, strategy, "EEE", bar, action="HOLD", when=early)
+    empty.features = None
+    db.commit()
+    db.expire_all()
+
+    fetched = []
+
+    def loaded(context, *_):
+        fetched.append(context)
+
+    event.listen(StrategySignal, "load", loaded)
+    prices = _frame(rows=120, start="2026-07-01")
+    try:
+        trades, meta = fx._split_meta(fx.shadow_signal_trades(
+            db, strategy, since=datetime(2026, 9, 1, tzinfo=UTC), now=NOW, loader=lambda *_a, **_k: prices))
+    finally:
+        event.remove(StrategySignal, "load", loaded)
+    assert meta["decisions"] == 2
+    assert {trade["signal_id"] for trade in trades} <= {first.id, withheld.id}
+    assert fetched == []  # plain columns, streamed: no signal object is held
+
+
 _counter = {"n": 0}
 
 

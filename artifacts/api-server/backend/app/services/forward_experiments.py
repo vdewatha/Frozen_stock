@@ -107,7 +107,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import AuditLog, Strategy, StrategySignal
@@ -816,13 +816,20 @@ def shadow_signal_trades(db: Session, row: Strategy, *, since: datetime, now: da
     from app.services.strategies import rules as rule_language
     from app.services.strategy_execution_policy import exit_policy_for
 
-    query = select(StrategySignal).where(StrategySignal.strategy_id == row.id,
-                                         StrategySignal.signal_time >= since.replace(tzinfo=None))
+    # The table gains a row per symbol and strategy every minute, so a row's
+    # history is hundreds of thousands of signals. Ask only for the BUY
+    # decisions (``_is_buy_decision``) and keep only the first of each day:
+    # holding them all took 5 KB of memory a signal.
+    query = select(StrategySignal.id, StrategySignal.symbol, StrategySignal.signal_time, StrategySignal.action,
+                   StrategySignal.features).where(
+        StrategySignal.strategy_id == row.id, StrategySignal.signal_time >= since.replace(tzinfo=None),
+        or_(StrategySignal.action == "BUY",
+            StrategySignal.features["entry_timing"]["withheld_action"].as_string() == "BUY"))
     if until is not None:  # a closed candidate's sample ends at its closure
         query = query.where(StrategySignal.signal_time < until.astimezone(UTC).replace(tzinfo=None))
-    signals = db.scalars(query.order_by(StrategySignal.signal_time, StrategySignal.id)).all()
-    decisions: dict[tuple[str, str], StrategySignal] = {}
-    for signal in signals:
+    decisions: dict[tuple[str, str], Any] = {}
+    for signal in db.execute(query.order_by(StrategySignal.signal_time, StrategySignal.id)
+                             .execution_options(yield_per=1000)):
         if not _is_buy_decision(signal):
             continue
         reading = readings_of(signal.features) or {}
