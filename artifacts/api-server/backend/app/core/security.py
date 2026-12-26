@@ -40,7 +40,7 @@ READ_PATHS = {
     "/audit-logs", "/notifications", "/notifications/delivery-status", "/risk-rules",
     "/broker/status", "/models/performance", "/experiments", "/dashboard",
     "/economic/indicators", "/system/readiness", "/system/live-safety", "/system/live-operations", "/system/live-operations/evidence", "/system/live-pilot", "/system/live-pilot/mandate", "/system/deployment-monitor", "/system/operational-hardening", "/system/stock-monitoring", "/research/runs", "/research/agent-runs", "/research/scalp/runs",
-    "/stock/training/jobs", "/stock/training/binding", "/stock/learning-cycles",
+    "/stock/training/jobs", "/stock/training/binding", "/stock/training/forecast", "/stock/learning-cycles",
     "/research/agent-comparison-reports",
     "/stock/learning-cycles/launch-prerequisites",
     "/stock-paper/status",
