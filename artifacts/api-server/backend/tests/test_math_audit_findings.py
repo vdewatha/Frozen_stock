@@ -73,7 +73,6 @@ def test_the_forward_stop_rule_does_not_fire_on_one_month_of_noise():
 
 # --------------------------------------------------------------------- M2
 
-@bug("M2", "the forward sample's daily series starts years before the experiment")
 def test_the_forward_daily_series_covers_only_the_forward_sample():
     from app.services import forward_experiments as fx
 
