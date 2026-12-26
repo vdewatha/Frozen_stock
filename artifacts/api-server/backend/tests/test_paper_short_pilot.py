@@ -584,7 +584,8 @@ def test_short_migration_roundtrip_preserves_existing_tables(tmp_path):
         command.upgrade(config, "head")
         assert_schema_current(engine)
         assert set(inspect(engine).get_table_names()) - before == {
-            "paper_short_pilot", "paper_short_orders", "stock_model_prediction_files"}
+            "paper_short_pilot", "paper_short_orders", "stock_model_prediction_files",
+            "stock_artifact_blobs"}
         command.downgrade(config, "0066_live_mandate")
         assert set(inspect(engine).get_table_names()) == before
         command.upgrade(config, "head")

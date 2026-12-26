@@ -701,6 +701,16 @@ class StockModelPredictionFile(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class StockArtifactBlob(Base):
+    """One file of a model or dataset snapshot, by content, so a publish cannot remove it."""
+    __tablename__ = "stock_artifact_blobs"
+
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    byte_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    content_gzip: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class StockTrainingJob(Base):
     __tablename__ = "stock_training_jobs"
     __table_args__ = (
