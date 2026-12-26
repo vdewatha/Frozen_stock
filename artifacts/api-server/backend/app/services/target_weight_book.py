@@ -54,6 +54,22 @@ Orders
     delayed SIP tape after the close: the minute bar containing it and the
     session's SIP close.
 
+    A sell is half of a rebalance.  Before any goes out, the ledger is asked
+    whether it would refuse one of the buys once the sells have filled; if so
+    every sell is held and the next run asks again.  Sells that go with no buy
+    (a smaller book, the hard turnover cap) are never held for this.  When a
+    buy is refused only after its sale went out (the day's loss passed the
+    limit in between), the sale stands: the shares are not bought back, the
+    proceeds stay in cash and every later run of the tranche's week sends the
+    buy as soon as the checks pass.  The next tranche picks up what is still
+    missing.
+
+    An order refused between its reservation and the broker is released at
+    once, and one left by a crash on the next run, so it never ties up shares
+    or cash.  A run in which an order was refused or held names the reason in
+    ``held_back`` (``reason`` with status ``blocked`` when nothing was sent),
+    which the held-back alarm reads.
+
 Governed risk-rule change
     Target-weight BUYs are exempt from the 1%-per-BUY and 10%-per-symbol caps
     while the ``target_weight_risk_exemption`` ``strategy_governance`` action is
@@ -711,10 +727,45 @@ def _ledger_executor(db: Session, *, symbol: str, side: str, quantity: Decimal, 
                      strategy_id: int) -> dict:
     from app.services.stock_paper_ledger import dispatch_reserved_order, reserve_stock_paper_order
 
-    order = reserve_stock_paper_order(db, symbol=symbol, side=side, quantity=quantity, reference_price=limit,
-                                      idempotency_key=key, source=SOURCE, strategy_id=strategy_id)
-    submitted = dispatch_reserved_order(db, order.id)
+    order_id = reserve_stock_paper_order(db, symbol=symbol, side=side, quantity=quantity, reference_price=limit,
+                                         idempotency_key=key, source=SOURCE, strategy_id=strategy_id).id
+    try:
+        submitted = dispatch_reserved_order(db, order_id)
+    except Exception as exc:
+        # Refused before the broker heard of it. Left reserved, a sell commits
+        # its shares (a manual close is then refused as a short position) and a
+        # buy its cash, until a recovery or a resume releases it.
+        db.rollback()
+        _release_unsent(db, [order_id], f"Refused before it reached the broker: {exc}")
+        raise
     return {"order_id": submitted.id, "order_status": str(submitted.status)}
+
+
+def _release_unsent(db: Session, order_ids: Iterable[int], reason: str) -> list[int]:
+    """Release reservations the broker never saw; the ledger refuses any other order."""
+    from app.services.stock_paper_ledger import release_unsubmitted_reservation
+
+    released = []
+    for order_id in order_ids:
+        try:
+            release_unsubmitted_reservation(db, order_id, reason[:500])
+            released.append(order_id)
+        except Exception as exc:  # the next run tries again
+            db.rollback()
+            logger.warning("slow-book reservation %s not released: %s", order_id, exc.__class__.__name__)
+    return released
+
+
+def release_abandoned_orders(db: Session, account: Any, now: datetime) -> list[int]:
+    """Release the book's own reservations a crash left between reserving and sending."""
+    from app.services.stock_recovery import ORPHAN_RESERVATION_AGE
+
+    rows = db.query(StockPaperOrder.id).filter(
+        StockPaperOrder.account_id == account.id, StockPaperOrder.source == SOURCE,
+        StockPaperOrder.status == "reserved", StockPaperOrder.submission_attempted_at.is_(None),
+        StockPaperOrder.broker_order_id.is_(None), StockPaperOrder.created_at <= now - ORPHAN_RESERVATION_AGE,
+    ).order_by(StockPaperOrder.id).all()
+    return _release_unsent(db, [row.id for row in rows], "Slow-book order was reserved and never sent")
 
 
 def _attempt(db: Session, account_id: int, symbol: str, side: str, day_start: datetime) -> tuple[int, bool]:
@@ -731,19 +782,31 @@ def _owner(states: Mapping[int, Mapping], symbol: str, fallback: int) -> int:
     return int(best[1]) if best[1] is not None and best[0] > 0 else fallback
 
 
+def _held_back_reason(results: Iterable[Mapping]) -> Optional[str]:
+    """Which orders of a run were refused and why; None when none was."""
+    refused = [f"{row['symbol']} {row['side']}: {row.get('reason') or 'refused'}" for row in results
+               if row["status"] in {"blocked", "failed"}]
+    return "; ".join(refused) or None
+
+
 def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Optional[Executor] = None,
                   gateway: Any = None) -> dict:
     """Plan the due tranche (first run of its day) and send the netted orders still missing."""
-    from app.services.stock_paper_ledger import StockPaperError, active_paper_account
+    from app.services.stock_paper_ledger import StockPaperError, active_paper_account, target_weight_buy_refusals
 
     now = _utc(now or datetime.now(UTC))
     base = {"job": "target_weight_rebalance_job", "paper_only": True, "live_trading": False}
     if not settings.target_weight_book_enabled:
         return base | {"status": "skipped", "reason": "target-weight book is disabled"}
+    account = active_paper_account(db)
+    # Before any reason to skip: a manual close needs the shares back even
+    # while the engine is paused or the kill switch is on.
+    abandoned = release_abandoned_orders(db, account, now) if account is not None else []
+    if abandoned:
+        base["released_reservations"] = abandoned
     state = engine_state(db)
     if state["paused"]:
         return base | {"status": "skipped", "reason": f"engine is paused: {state['reason']}"}
-    account = active_paper_account(db)
     if account is None:
         return base | {"status": "skipped", "reason": "stock paper account is not initialized"}
     if account.status != "reconciled" or account.reconciliation_required or account.unexplained_residual:
@@ -851,6 +914,33 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
         StockPaperOrder.account_id == account.id, StockPaperOrder.side == "buy",
         StockPaperOrder.status.in_(NONTERMINAL)).all()), ZERO) - _d(account.equity) * _d(settings.target_weight_cash_buffer)
     run = executor or (lambda **kwargs: _ledger_executor(db, **kwargs))
+    minimum = _d(settings.target_weight_min_order_notional)
+
+    def payable(symbol: str, quantity: Decimal, limit: Decimal, free: Decimal) -> Decimal:
+        """The part of a buy that ``free`` cash covers; zero when that is under the order minimum."""
+        step = increments.get(symbol, WHOLE_SHARE)
+        affordable = (max(free, ZERO) / limit).quantize(step, rounding=ROUND_DOWN) if limit > 0 else ZERO
+        part = min(quantity, affordable)
+        return part if part > 0 and part * limit >= minimum else ZERO
+
+    sells = [{"symbol": order["symbol"], "quantity": order["quantity"],
+              "price": limit_price(order["reference_price"], "sell")} for order in orders if order["side"] == "sell"]
+    refusals: dict[str, str] = {}
+    if sells:
+        # What each buy will be once the sells have filled and paid for it.
+        free, buys = cash + sum((sell["quantity"] * sell["price"] for sell in sells), ZERO), []
+        for order in orders:
+            symbol = order["symbol"]
+            if order["side"] != "buy" or _attempt(db, account.id, symbol, "buy", day_start)[1]:
+                continue
+            limit = limit_price(order["reference_price"], "buy")
+            quantity = payable(symbol, order["quantity"], limit, free)
+            if quantity > 0:
+                free -= quantity * limit
+                buys.append({"symbol": symbol, "quantity": quantity, "price": limit,
+                             "strategy_id": _owner(states, symbol, arm.id)})
+        refusals = target_weight_buy_refusals(db, account, buys, sells=sells)
+    selling = False      # a sale of this rebalance is at the broker and has not settled
     results = []
     for order in orders:
         symbol, side = order["symbol"], order["side"]
@@ -858,15 +948,21 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
                   "reference_price": _s(order["reference_price"])}
         attempts, in_flight = _attempt(db, account.id, symbol, side, day_start)
         if in_flight:
+            selling = selling or side == "sell"
             results.append(result | {"status": "waiting", "reason": "an order for this symbol is still in flight"})
+            continue
+        if side == "sell" and refusals:
+            results.append(result | {"status": "held", "reason": "the rebalance's buys would be refused: " + "; ".join(
+                f"{name}: {why}" for name, why in refusals.items())})
+            continue
+        if symbol in refusals:
+            results.append(result | {"status": "blocked", "reason": refusals[symbol]})
             continue
         limit = limit_price(order["reference_price"], side)
         quantity = order["quantity"]
         if side == "buy":
-            step = increments.get(symbol, WHOLE_SHARE)
-            affordable = (max(cash, ZERO) / limit).quantize(step, rounding=ROUND_DOWN) if limit > 0 else ZERO
-            quantity = min(quantity, affordable)
-            if quantity <= 0 or quantity * limit < _d(settings.target_weight_min_order_notional):
+            quantity = payable(symbol, quantity, limit, cash)
+            if quantity <= 0:
                 results.append(result | {"status": "waiting", "reason": "free cash does not cover the buy yet"})
                 continue
         # Attempts are counted per day, so a catch-up day names itself in the key.
@@ -875,7 +971,13 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
             outcome = run(symbol=symbol, side=side, quantity=quantity, limit=limit, key=key,
                           strategy_id=_owner(states, symbol, arm.id))
         except StockPaperError as exc:
-            results.append(result | {"status": "blocked", "reason": str(exc), "idempotency_key": key})
+            status, reason = "blocked", str(exc)
+            if side == "buy" and selling:
+                buy = {"symbol": symbol, "quantity": quantity, "price": limit, "strategy_id": _owner(states, symbol, arm.id)}
+                if target_weight_buy_refusals(db, account, [buy]) and not target_weight_buy_refusals(
+                        db, account, [buy], sells=sells):
+                    status, reason = "waiting", f"waits for the sales to fill: {exc}"
+            results.append(result | {"status": status, "reason": reason, "idempotency_key": key})
             continue
         except Exception as exc:  # one symbol must not stop the others
             db.rollback()
@@ -884,19 +986,27 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
         sent = str(outcome.get("order_status")) not in {"unknown", "cancelled", "rejected"}
         if side == "buy" and sent:
             cash -= quantity * limit
+        selling = selling or (side == "sell" and sent)
+        if not sent:
+            result["reason"] = f"the order came back {outcome.get('order_status')}"
         results.append(result | {"status": "submitted" if sent else "blocked", "quantity": _s(quantity),
                                  "limit_price": _s(limit), "idempotency_key": key, **outcome})
+    sent_any = any(r["status"] == "submitted" for r in results)
+    held_back = _held_back_reason(results)
     if results:
         write_audit_log(db, event_type=EVENT, entity_type="target_weight_tranche", entity_id=tranche,
-                        action=ORDERS_ACTION, status="sent" if any(r["status"] == "submitted" for r in results) else "held",
+                        action=ORDERS_ACTION, status="sent" if sent_any else "held",
                         message=f"Tranche {tranche} of {cycle}: {sum(r['status'] == 'submitted' for r in results)} of "
                                 f"{len(results)} netted orders sent",
                         payload={"cycle": cycle, "tranche": tranche, "orders": results, "turnover": usage,
-                                 "hard_cap": hard_cap, "paper_only": True})
+                                 "hard_cap": hard_cap, "held_back": held_back, "paper_only": True})
     db.commit()
     if catch_up and not results:
         return done
-    return base | {"status": "complete", "orders": results, "turnover": usage,
+    summary = {"status": "complete"}
+    if held_back:
+        summary = {"status": "complete", "held_back": held_back} if sent_any else {"status": "blocked", "reason": held_back}
+    return base | summary | {"orders": results, "turnover": usage,
                    "target": {sym: _s(qty) for sym, qty in target.items()}}
 
 

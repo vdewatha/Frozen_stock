@@ -202,7 +202,7 @@ def order(db, *, source, submitted_at):
 def test_held_back_session_opens_one_warning_then_resolves_when_an_order_is_sent(db):
     redis = FakeRedis()
     alarm.record_held_back("target_weight", "no fresh reference price for SGOV, VOO",
-                           now=datetime(2026, 11, 10, 18, 0, tzinfo=UTC), client=redis)
+                           now=datetime(2026, 11, 10, 15, 30, tzinfo=UTC), client=redis)
     alarm.record_held_back("cost_probe", "launch admission: notifications", now=NOON_ET, client=redis)
     alarm.record_held_back("cost_probe", "launch admission: notifications", now=NOON_ET, client=redis)
     # A manual order does not count as the bot trading.
@@ -240,6 +240,22 @@ def test_held_back_session_opens_one_warning_then_resolves_when_an_order_is_sent
     assert done["resolved_alarm"] is True
     db.refresh(warning)
     assert warning.status == "resolved"
+
+
+def test_a_sale_sent_before_the_slow_book_was_held_back_does_not_silence_the_alarm(db):
+    """The VOO sale went out at 10:30 and its SGOV buy was refused at 11:30: half a rebalance is no trade."""
+    redis = FakeRedis()
+    order(db, source="target_weight_book", submitted_at=datetime(2026, 11, 10, 15, 30, tzinfo=UTC))
+    db.commit()
+    alarm.record_held_back("target_weight", "SGOV buy: Daily drawdown limit exceeded.",
+                           now=datetime(2026, 11, 10, 16, 30, tzinfo=UTC), client=redis)
+    opened = alarm.check_held_back_session(db, now=NOON_ET, client=redis)
+    db.commit()
+    assert opened["alarm"] == "opened" and set(opened["held_back"]) == {"target_weight"}
+    order(db, source="target_weight_book", submitted_at=datetime(2026, 11, 10, 17, 30, tzinfo=UTC))
+    db.commit()
+    done = alarm.check_held_back_session(db, now=datetime(2026, 11, 10, 18, 0, tzinfo=UTC), client=redis)
+    assert done["resolved_alarm"] is True
 
 
 def test_no_alarm_when_nothing_was_held_back_or_outside_the_session(db):

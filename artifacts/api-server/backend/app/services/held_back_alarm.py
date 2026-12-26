@@ -14,7 +14,9 @@ session ``check_held_back_session`` opens one warning per day while any source
 was held back and none of *its own* orders reached the broker, and resolves it
 once each held-back source has sent one. (2026-11-10: the first cost probe
 went out at 10:30 while the slow book stayed stuck on SGOV; judging all
-sources together would have hidden that.) A warning, not critical: a critical alert would
+sources together would have hidden that.) The slow book sends in two halves, a sale and
+the buy it pays for, so only an order sent after its last refusal clears it: a sale at 10:30
+does not hide a buy refused at 11:30. A warning, not critical: a critical alert would
 itself fail the launch-admission notifications gate.
 """
 from __future__ import annotations
@@ -50,6 +52,8 @@ SOURCE_ORDER_SOURCES = {
     "target_weight": ("target_weight_book",),
     "cost_probe": ("cost_probe",),
 }
+# Sources that clear only with an order sent after they were last held back.
+CLEARED_BY_A_LATER_ORDER = frozenset({"target_weight"})
 # Signal results refused by a system gate rather than by a strategy rule.
 SIGNAL_GATE_PREFIXES = (
     "Scheduled paper execution blocked by launch admission",
@@ -107,6 +111,8 @@ def target_weight_held_back(result: Mapping) -> Optional[str]:
     reason = str(result.get("reason") or "")
     if status == "blocked":
         return reason or "blocked"
+    if status == "complete" and result.get("held_back"):
+        return str(result["held_back"])      # some orders went out, others were refused
     if status == "skipped" and reason.startswith(TARGET_WEIGHT_HELD_PREFIXES):
         return reason
     return None
@@ -196,6 +202,18 @@ def still_held_back(held: Mapping[str, Mapping], sent: Mapping[str, int]) -> dic
     }
 
 
+def _sent_since_held(db: Session, held: Mapping[str, Mapping], sent: Mapping[str, int]) -> dict[str, int]:
+    """``sent`` without the orders of a two-sided source that left before it was last held back."""
+    out = dict(sent)
+    for source in CLEARED_BY_A_LATER_ORDER & set(held):
+        last = held[source].get("last_at")
+        if last:
+            later = orders_sent_by_source(db, _utc(datetime.fromisoformat(str(last))))
+            for order_source in SOURCE_ORDER_SOURCES[source]:
+                out[order_source] = later.get(order_source, 0)
+    return out
+
+
 def _open_alarm(db: Session, day: date):
     from app.models import Notification
 
@@ -239,7 +257,8 @@ def check_held_back_session(db: Session, *, now: Optional[datetime] = None, clie
     by_source = orders_sent_by_source(db, opened)
     sent = sum(by_source.values())
     existing = _open_alarm(db, today)
-    held = still_held_back(held_back_on(today, client=client), by_source)
+    attempts = held_back_on(today, client=client)
+    held = still_held_back(attempts, _sent_since_held(db, attempts, by_source))
     if not held:
         if existing is not None:
             existing.status = "resolved"
@@ -249,12 +268,12 @@ def check_held_back_session(db: Session, *, now: Optional[datetime] = None, clie
                        "resolved_alarm": existing is not None}
     labels = ", ".join(SOURCE_LABELS.get(s, s) for s in held)
     message = (
-        f"These wanted to trade this session but were held back and have sent no order: {describe(held)}."
+        f"These wanted to trade this session but were held back and have sent no order since: {describe(held)}."
         + (f" ({sent} other autonomous or probe order(s) did reach the broker.)" if sent else "")
     )
     payload = {"session": today.isoformat(), "held_back": held, "orders_sent": by_source,
                "checked_at": now.isoformat()}
-    title = f"Held back all session: {labels}"
+    title = f"Held back this session: {labels}"
     if existing is not None:
         existing.title = title
         existing.message = message
