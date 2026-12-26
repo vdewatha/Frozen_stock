@@ -50,7 +50,6 @@ def walk(count: int, seed: int, *, drift=0.0004, vol=0.012, start="2023-06-01") 
 
 # --------------------------------------------------------------------- M1
 
-@bug("M1", "one cluster gives a rounding-noise t of about 1e15 instead of no t")
 def test_a_clustered_t_needs_more_than_one_cluster():
     from app.services.yardstick import clustered_t
 
@@ -58,7 +57,6 @@ def test_a_clustered_t_needs_more_than_one_cluster():
     assert clustered_t(values, ["2027-01"] * 60)["t_stat"] is None
 
 
-@bug("M1", "the stop rule closes a zero-edge candidate on that noise")
 def test_the_forward_stop_rule_does_not_fire_on_one_month_of_noise():
     from app.services import forward_experiments as fx
 

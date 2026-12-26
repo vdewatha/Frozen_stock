@@ -237,6 +237,15 @@ def test_hurdle_passes_on_t_at_least_3_on_the_paired_gain():
     assert not vs.multiplicity_hurdle(weak, trials=40, trial_sharpes=[0.08, 0.0, 0.05, -0.03])["passed"]
 
 
+def test_trades_from_one_date_have_no_t_and_cannot_pass_the_hurdle_on_it():
+    values = np.random.default_rng(3).normal(5, 150, 20)
+    one = vs.paired_stats(pd.DataFrame({"value_bps": values, "entry_date": ["2027-01-04"] * 20}))
+    assert (one["clusters"], one["t_stat"]) == (1, None)
+    assert vs.multiplicity_hurdle(one, trials=100, trial_sharpes=[0.1, -0.1, 0.05])["passed"] is False
+    two = vs.paired_stats(pd.DataFrame({"value_bps": values, "entry_date": ["2027-01-04"] * 10 + ["2027-01-05"] * 10}))
+    assert two["t_stat"] is not None
+
+
 def test_same_date_trades_count_once_in_the_t_stat():
     rng = np.random.default_rng(8)
     per_day = rng.normal(0.0, 100.0, size=40)
