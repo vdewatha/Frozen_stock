@@ -15,3 +15,5 @@ The findings are in [docs/learning-architecture-design-20261226.md](../../docs/l
 | `make_tables.py`, `show.py` | Print the document's tables; print everything | 1 s |
 
 Needs Python 3.12 with numpy, pandas, scipy, scikit-learn and the backend's requirements. Set `OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1`. With 45 stocks, `run_history.py` runs half the requested histories.
+
+**Gate results and the code version.** `results/gate-*.json` were produced at `f4a4848`, before the promotion gate fix in [vdewatha/Frozen_stock#150](https://github.com/vdewatha/Frozen_stock/pull/150). Once that is merged, `run_gate.py` gives lower pass rates: 15% in the flat market and 9% in the rising one, which match `pass_if_drawdown_corrected` in the saved files.

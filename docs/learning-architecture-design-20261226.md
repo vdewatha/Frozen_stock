@@ -1,6 +1,6 @@
 # Learning architecture: learn weekly without weakening the evidence
 
-Date: 2026-12-26. Research and design only. No application code, holdout rule or promotion rule was changed, no holdout was reserved or used, and production was not read (it asked for a sign-in, so the work stopped there). Code read at `f4a4848`. Simulation code and results: [reports/learning-architecture-20261226](../reports/learning-architecture-20261226/README.md).
+Date: 2026-12-26. Research and design only. No application code, holdout rule or promotion rule was changed, no holdout was reserved or used, and production was not read (it asked for a sign-in, so the work stopped there). Code read at `f4a4848`, before the promotion gate fix in [vdewatha/Frozen_stock#150](https://github.com/vdewatha/Frozen_stock/pull/150); sections 7 and 10 were then checked against `c373a89`. Simulation code and results: [reports/learning-architecture-20261226](../reports/learning-architecture-20261226/README.md).
 
 ## 1. Recommendation
 
@@ -22,7 +22,7 @@ With four stocks, the recommended design keeps false promotions within 5% (0.5% 
 | 2 | Build the recipe record (phases 1 to 3), with no power over trades or promotions? | Yes | The evidence can only be collected going forward, so each month of waiting is lost |
 | 3 | Later, may a passed recipe record replace the one-use holdout as promotion evidence? | Decide after phase 3 | This changes a promotion rule. All other gates would stay |
 | 4 | If the one-use holdout stays, should it be shortened to 126 or 60 sessions? | No | Shorter means earlier (9 July or 5 April 2027) but weaker: with a shared error budget it finds a strong edge 75% or 70% of the time against 90%, and streaks push false promotions to 10% or 19% against 6% |
-| 5 | Should the model comparison need statistical proof, not just "better than the baseline"? | Yes | A model with no skill passes today's comparison in 11% to 22% of runs |
+| 5 | Should the model comparison need statistical proof, not just "better than the baseline"? | Yes | A model with no skill passes the comparison in 11% to 22% of runs, and still in 9% to 15% with the fix described in section 10 |
 | 6 | Should prospective evidence cover all 45 active stocks instead of four? | Yes, future sessions only | The biggest gain in detection. It scores no past date again, so it is not a way round the holdout rule |
 
 ## 2. What the code does today
@@ -236,7 +236,11 @@ nightly   labels finished ──► append outcome ──► weekly look: verdic
 
 ## 7. Database changes and migration
 
-Five new tables and one new nullable column. Nothing existing is altered, renamed or backfilled. The names are proposals: **if `feat/research-shadow-book` already stores frozen prospective forecasts, extend its tables instead of adding `stock_recipe_forecasts` and `stock_recipe_outcomes`.** That branch was not in the repository when this was written, so its schema could not be checked.
+Five new tables and one new nullable column. Nothing existing is altered, renamed or backfilled. The names are proposals.
+
+**Why not reuse the research shadow book's tables?** It landed in `0071_research_shadow_book` while this was being written, and already freezes daily picks for 100 stocks before the next open. Its tables do not fit this record: they hold one row per stock and session, not one per recipe; outcomes are written back onto the prediction row; and no trigger blocks later edits. The new lane should reuse its other parts: the after-close run, the memory guard, and the daily prices, if the recipe's stocks are on its list.
+
+One caution: the shadow book also shows results for AAPL and MSFT on new dates. If those results shape a recipe, its evidence must start later, which the registration rule in section 5 already ensures.
 
 | Table | Key columns | Rules |
 |---|---|---|
@@ -249,10 +253,10 @@ Five new tables and one new nullable column. Nothing existing is altered, rename
 
 Size: 45 stocks × 252 sessions × 4 recipes is about 45,000 forecast rows a year, a few tens of megabytes with indexes.
 
-**Migrations** (current head is `0070_artifact_blobs`; renumber if another branch lands first):
+**Migrations** (current head is `0071_research_shadow_book`; renumber if another branch lands first):
 
-1. `0071_recipe_evidence`: the five tables, their unique *indexes* (declared as `Index(unique=True)` so the startup schema check matches) and insert-only triggers for PostgreSQL and SQLite, following `0010`. Foreign keys to shared tables only where those tables exist.
-2. `0072_holdout_lane`: the nullable column. Ship it only if the owner keeps the one-use holdout route and separates its lanes.
+1. `0072_recipe_evidence`: the five tables, their unique *indexes* (declared as `Index(unique=True)` so the startup schema check matches) and insert-only triggers for PostgreSQL and SQLite, following `0010`. Foreign keys to shared tables only where those tables exist.
+2. `0073_holdout_lane`: the nullable column. Ship it only if the owner keeps the one-use holdout route and separates its lanes.
 
 **Rollback.** The first step is always a settings flag, `recipe_evidence_enabled` (default off): turning it off stops writes and leaves the data readable. The old code ignores the new tables, so the previous release runs unchanged on the new schema. `downgrade()` drops the tables only when they are empty and otherwise refuses, because dropping them would destroy evidence that cannot be recreated. Apply through the usual development migration and publish flow, never at start-up.
 
@@ -263,7 +267,7 @@ Each phase is a separate pull request and is useful on its own. Nothing before p
 | Phase | What ships | Done when | Rule change? |
 |---|---|---|---|
 | 0. Protect the lane | Scheduled research-only runs neither reserve nor score fresh dates: they validate on already-scored history, or do not run. **Before 19 March 2027**, when the next research run would fit | A test shows a research run leaves the qualified forecast date unchanged and scores no date after the latest reservation | Yes, tightening only: decision 1 |
-| 1. Record | Migration 0071, recipe registration, nightly forecasts, outcomes. One recipe: today's trainer, unchanged | 20 sessions in a row with at least 90% coverage and no late forecast accepted | No |
+| 1. Record | Migration 0072, recipe registration, nightly forecasts, outcomes. One recipe: today's trainer, unchanged | 20 sessions in a row with at least 90% coverage and no late forecast accepted | No |
 | 2. Read | Weekly looks, error budget, read-only panel beside the training forecast | Looks match an offline recalculation exactly, and the slow-drift simulation stays within 5% | No |
 | 3. Develop | Up to four recipes, six-monthly registration, paired champion/challenger looks, compute budget | Two quarters without a memory or coverage breach | No |
 | 4. Qualify | A passed recipe may stand in for the one-use holdout; the comparison gate uses the paired test | Owner's written decision, plus phases 1 to 3 finished | **Yes: decisions 3 and 5** |
@@ -279,10 +283,12 @@ Each phase is a separate pull request and is useful on its own. Nothing before p
 * **Missing data:** a missed session lowers coverage and is never backfilled; a late price leaves the outcome open; a split or restated price is flagged.
 * **Lane isolation:** no code path in the new lane writes `stock_holdout_reservations`; the existing holdout tests pass unchanged.
 * **No authority:** through phase 3, nothing that binds, promotes or places orders imports the recipe tables (an import test, like the existing boundary tests).
-* **Migration:** upgrade from `0070` with real-shaped data, `alembic check` clean, previous release starts on the new schema, downgrade refuses when rows exist.
+* **Migration:** upgrade from `0071` with real-shaped data, `alembic check` clean, previous release starts on the new schema, downgrade refuses when rows exist.
 * **Concurrency (PostgreSQL):** two workers forecasting the same session leave one row; two registrations get different ordinals.
 
-## 10. Problems found on the way (not fixed here)
+## 10. Problems found on the way
+
+This document changes no code. Problems 1 to 3 are addressed in a separate pull request, [vdewatha/Frozen_stock#150](https://github.com/vdewatha/Frozen_stock/pull/150). They are described here as they were when the simulations ran. Problem 4 is open.
 
 1. **The drawdown comparison is reversed.** `_strategy_metrics` stores drawdown as a negative number, and `_model_comparison_gate` passes the model when its value is *lower*, which means a deeper loss. In 57% to 60% of the production-code runs the model had a deeper drawdown than the baseline and passed; in 13% to 39% it had a shallower one and was rejected.
 2. **The calibration comparison cannot fail in practice.** It scores the calibrator on the same rows it was fitted to. It passed in all 300 no-skill runs.
@@ -290,3 +296,9 @@ Each phase is a separate pull request and is useful on its own. Nothing before p
 4. **An unscored reservation is kept for good** when a run is cancelled or fails before scoring (section 6).
 
 Items 1 to 3 change promotion rules, so they need your approval.
+
+**With that fix**, the same 300 no-skill runs pass in 15% of flat markets (10% to 22%) and 9% of rising ones (6% to 15%), instead of 22% and 11%. Three things stay open:
+
+* A better score than the current model's now counts only on the same dates, so replacing an existing model waits for a same-dates comparison. The paired test in phase 4 would supply it.
+* The simple baseline often never trades (81% of flat markets, 37% of rising ones). Its drawdown is then zero, so any model with a losing trade fails.
+* In flat markets most of the remaining passes were models that never traded. A minimum number of trades would close that gap.
