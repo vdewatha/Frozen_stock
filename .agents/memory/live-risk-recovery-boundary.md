@@ -11,8 +11,12 @@ Normal live entries require explicit current evidence for liquidity participatio
 
 A repeated flatten sends a new order with its own key, but only once the earlier
 sell is closed and positions were read again after it. A sell with an unknown
-outcome is never repeated; it also never blocks the other positions.
+outcome is never repeated; it also never blocks the other positions. Ordinary
+live sells follow the same rule, at reservation and again at dispatch: the next
+sell of a symbol needs a reconciliation after the earlier one, even for a
+different part of the position.
 
 **Why:** A key built from symbol and quantity found the earlier rejected order
 and reported success; a new key without these checks could sell the same shares
-twice.
+twice. The position is only as new as the last reconciliation, so comparing a
+sell with it does not notice an earlier sell that filled since.

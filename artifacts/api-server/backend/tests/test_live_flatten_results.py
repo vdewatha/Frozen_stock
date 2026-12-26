@@ -15,14 +15,23 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
-from app.models import LiveBrokerAccount, LiveBrokerLedgerEvent, LiveBrokerOrder, LiveSafetyState
+from app.models import (
+    LiveBrokerAccount,
+    LiveBrokerLedgerEvent,
+    LiveBrokerOrder,
+    LiveSafetyState,
+    StockModelRegistry,
+    StrategySignal,
+)
 from app.services import live_broker
 from app.services.live_broker import (
     LiveBrokerError,
     LiveBrokerUnavailable,
+    cancel_live_order,
     dispatch_live_order,
     flatten_live_positions,
     reconcile_live_broker_account,
+    reserve_live_order,
 )
 
 UNCERTAIN = "Live order submission outcome is uncertain; broker lookup and reconciliation are required"
@@ -44,7 +53,9 @@ class FakeGateway:
     def account(self) -> dict:
         return {"id": "live-account", "currency": "USD", "status": "ACTIVE", "cash": str(self.cash),
                 "buying_power": "10000", "equity": "10000", "trading_blocked": False,
-                "account_blocked": False, "trade_suspended_by_user": False}
+                "account_blocked": False, "trade_suspended_by_user": False,
+                "risk_metrics": {"daily_drawdown": "0", "strategy_drawdown": "0", "daily_turnover": "0",
+                                 "average_daily_volume": "1000"}}
 
     def positions(self) -> list[dict]:
         return [{"symbol": symbol, "qty": str(qty), "current_price": price, "market_value": str(qty * 100)}
@@ -455,3 +466,95 @@ def test_flatten_still_refuses_an_unreconciled_account(db):
     with pytest.raises(LiveBrokerError, match="must be reconciled"):
         _flatten(db, gateway)
     assert gateway.payloads == []
+
+
+# --- ordinary sells -------------------------------------------------------
+@pytest.fixture
+def ordinary(db):
+    """Reserve and send ordinary orders, each under its own key, while live safety allows them."""
+    db.add(StockModelRegistry(run_id="model", snapshot_id="snapshot", manifest_sha256="m" * 64,
+                              artifact_path="model", training_metadata={}))
+    signals = {}
+    for symbol, side in (("SPY", "sell"), ("SPY", "buy"), ("QQQ", "sell")):
+        signals[symbol, side] = StrategySignal(
+            symbol=symbol, signal_time=datetime(2026, 9, 15), action=side, probability_up=Decimal("0.5"),
+            probability_down=Decimal("0.5"), confidence=Decimal("0.5"), reason="test", features={})
+    db.add_all(signals.values())
+    db.commit()
+
+    def reserve(key: str, *, symbol: str = "SPY", side: str = "sell", qty: str = "2") -> LiveBrokerOrder:
+        return reserve_live_order(
+            db, symbol=symbol, side=side, quantity=Decimal(qty), reference_price=Decimal("100"), order_type="limit",
+            time_in_force="day", limit_price=Decimal("100"), idempotency_key=key, model_run_id="model",
+            signal_id=signals[symbol, side].id, risk_decision_id="risk", actor="operator")
+
+    with patch.object(live_broker, "live_order_decision",
+                      return_value={"live_orders_allowed": True, "mode": "approved-live"}):
+        yield reserve
+
+
+SELLS_TWICE = "could sell the same shares twice"
+
+
+@pytest.mark.parametrize("earlier", ["fill", "rest", "reject", "cancel"])
+def test_an_ordinary_sell_waits_until_an_earlier_sell_is_reconciled(db, ordinary, earlier):
+    gateway = _reconciled(db, {"SPY": ("2", "100")})
+    gateway.on_submit["SPY"] = earlier
+    dispatch_live_order(db, ordinary("first").id, gateway=gateway)
+    with pytest.raises(LiveBrokerError, match=SELLS_TWICE):
+        ordinary("second")
+    assert gateway.sent("SPY") == [Decimal("2")]
+
+
+def test_a_sell_that_fills_while_it_is_cancelled_is_not_repeated(db, ordinary):
+    gateway = _reconciled(db, {"SPY": ("2", "100")})
+    gateway.on_submit["SPY"] = "rest"
+    first = dispatch_live_order(db, ordinary("first").id, gateway=gateway)
+    # The broker accepts the cancellation, but the sell fills before it takes effect.
+    gateway.cancel_order = lambda broker_id: gateway.fill(broker_id, "2")
+    cancel_live_order(db, first.id, actor="operator", reason="changed plan", gateway=gateway)
+    assert _account(db).status == "reconciled"
+    with pytest.raises(LiveBrokerError, match=SELLS_TWICE):
+        ordinary("second")
+    _reconcile(db, gateway)
+    with pytest.raises(LiveBrokerError, match="exceeds reconciled long inventory"):
+        ordinary("third")
+    assert gateway.sent("SPY") == [Decimal("2")]
+
+
+@pytest.mark.parametrize("ending, first, second", [("fill", "1", "1"), ("reject", "2", "2"), ("cancel", "2", "2")])
+def test_an_ordinary_sell_goes_out_again_after_reconciliation(db, ordinary, ending, first, second):
+    gateway = _reconciled(db, {"SPY": ("2", "100")})
+    gateway.on_submit["SPY"] = ending
+    dispatch_live_order(db, ordinary("first", qty=first).id, gateway=gateway)
+    _reconcile(db, gateway)
+    gateway.on_submit["SPY"] = "fill"
+    assert dispatch_live_order(db, ordinary("second", qty=second).id, gateway=gateway).status == "filled"
+    assert gateway.sent("SPY") == [Decimal(first), Decimal(second)]
+
+
+def test_two_sells_reserved_before_either_was_sent_do_not_both_go_out(db, ordinary):
+    gateway = _reconciled(db, {"SPY": ("2", "100")})
+    first, second = ordinary("first").id, ordinary("second").id
+    dispatch_live_order(db, first, gateway=gateway)
+    with pytest.raises(LiveBrokerError, match=SELLS_TWICE):
+        dispatch_live_order(db, second, gateway=gateway)
+    assert gateway.sent("SPY") == [Decimal("2")]
+
+
+def test_an_ordinary_sell_does_not_repeat_a_flatten_sell(db, ordinary):
+    gateway = _reconciled(db, {"SPY": ("2", "100")})
+    _flatten(db, gateway)
+    with pytest.raises(LiveBrokerError, match=SELLS_TWICE):
+        ordinary("after-flatten")
+    assert gateway.sent("SPY") == [Decimal("2")]
+
+
+def test_an_earlier_sell_blocks_neither_its_own_key_nor_buys_nor_other_symbols(db, ordinary):
+    gateway = _reconciled(db, {"SPY": ("2", "100"), "QQQ": ("1", "100")})
+    gateway.on_submit["SPY"] = "rest"
+    first = dispatch_live_order(db, ordinary("first").id, gateway=gateway)
+    assert ordinary("first").id == first.id
+    dispatch_live_order(db, ordinary("buy", side="buy", qty="1").id, gateway=gateway)
+    dispatch_live_order(db, ordinary("other", symbol="QQQ", qty="1").id, gateway=gateway)
+    assert [(row["symbol"], row["side"]) for row in gateway.payloads] == [("SPY", "sell"), ("SPY", "buy"), ("QQQ", "sell")]
