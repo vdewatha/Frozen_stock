@@ -61,6 +61,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.services.stock_paper_ledger import EXPLORATION_SOURCE, EXPLORATION_STRATEGY_STATUSES
+from app.services.tie_break import tie_break
 
 logger = logging.getLogger(__name__)
 
@@ -623,8 +624,13 @@ class ExplorationPlan:
 
 
 def rank_entries(entries: list[dict], items: Iterable[Mapping], *, in_flight: Optional[Mapping[str, int]] = None,
-                 equity: Decimal, budget: Decimal, spent: Decimal, max_lift: Optional[float] = None) -> dict[tuple[str, str], dict]:
-    """Allot ``budget - spent`` to ``entries`` greedily by priority (pure; the cycle's decisions keyed by symbol, strategy)."""
+                 equity: Decimal, budget: Decimal, spent: Decimal, max_lift: Optional[float] = None,
+                 session: str = "") -> dict[tuple[str, str], dict]:
+    """Allot ``budget - spent`` to ``entries`` greedily by priority (pure; the cycle's decisions keyed by symbol, strategy).
+
+    Equal priorities are settled by ``session``'s shuffle, in the same symbol
+    order the cycle uses for its daily limits (``tie_break``).
+    """
     items = list(items)
     in_flight = dict(in_flight or {})
     remaining = max(Decimal(str(budget)) - Decimal(str(spent)), Decimal("0"))
@@ -641,7 +647,9 @@ def rank_entries(entries: list[dict], items: Iterable[Mapping], *, in_flight: Op
                 expectancy = strategy_item.get("expectancy_bps")
             score = priority(linked, expectancy_bps=expectancy, in_flight=in_flight.get(entry["strategy_type"], 0))
             scored.append((score, strategy_item, entry))
-        scored.sort(key=lambda row: (-row[0]["score"], -row[0]["trades_needed"], row[2]["symbol"], row[2]["strategy_type"]))
+        scored.sort(key=lambda row: (
+            -row[0]["score"], -row[0]["trades_needed"], tie_break(session, row[2]["symbol"]),
+            tie_break(session, row[2]["strategy_type"]), row[2]["symbol"], row[2]["strategy_type"]))
         score, strategy_item, entry = scored[0]
         pending.remove(entry)
         rank += 1
@@ -765,7 +773,8 @@ def _plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies
         degraded.append("lots in flight unreadable; no discount")
         in_flight = {}
     items = [dict(item) for item in evidence.get("items") or []]
-    decisions = rank_entries(entries, items, in_flight=in_flight, equity=equity, budget=budget, spent=spent)
+    decisions = rank_entries(entries, items, in_flight=in_flight, equity=equity, budget=budget, spent=spent,
+                             session=session)
     if weekly and weekly["binding"]:
         for decision in decisions.values():
             if decision["status"] == "skipped":

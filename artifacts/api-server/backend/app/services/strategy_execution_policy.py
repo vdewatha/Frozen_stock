@@ -225,6 +225,11 @@ def evaluate_policy_exit(strategy: Any, symbol: str, prices: Any, opened_at: dat
     ``prices`` is the trusted daily frame (completed bars).  The time stop is
     checked first, as in the backtester.  The indicator exit needs the entry
     session's bar to be complete, so it never fires in the entry session.
+
+    The exit is due from the first completed bar since entry that signalled
+    it, as in the backtester, not only while the newest bar still does.  A
+    sell held back by a halt, a refused order or an outage used to be
+    forgotten once the condition passed (AAPL, due 2026-12-08, sold 12-21).
     """
     instance = strategy_instance(strategy)
     policy = instance.exit_policy() if instance is not None else None
@@ -251,11 +256,15 @@ def evaluate_policy_exit(strategy: Any, symbol: str, prices: Any, opened_at: dat
     on_or_after_entry = [index for index, value in enumerate(dates) if value >= entry_session]
     if not on_or_after_entry:
         return None  # entry session's bar is not complete yet
-    try:
-        reason = instance.exit_signal(symbol, frame, on_or_after_entry[0])
-    except Exception as exc:  # a broken indicator must not stop the cycle
-        logger.warning("exit policy: %s exit_signal failed for %s: %s", instance.slug, symbol, exc)
-        return None
-    if isinstance(reason, str) and reason:
-        return {"reason": f"indicator_exit:{reason}", **details}
+    entry_index = on_or_after_entry[0]
+    for last in reversed(on_or_after_entry):  # the newest bar first: the usual case
+        try:
+            reason = instance.exit_signal(symbol, frame.iloc[:last + 1], entry_index)
+        except Exception as exc:  # a broken indicator must not stop the cycle
+            logger.warning("exit policy: %s exit_signal failed for %s: %s", instance.slug, symbol, exc)
+            return None
+        if isinstance(reason, str) and reason:
+            if last != len(frame) - 1:
+                details["overdue_since_bar"] = dates.iloc[last].isoformat()
+            return {"reason": f"indicator_exit:{reason}", **details}
     return None

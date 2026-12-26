@@ -1,0 +1,15 @@
+library via candidate_library 362
+367 rules 27 features
+feature checks 1581 prefix mismatches 0 260-bar mismatches 0 {}
+rule decisions 18717 prefix mismatches 0 260-bar mismatches 0
+live class on the 260-bar frame vs replica on full history [checks, BUY diff, conf diff>1e-3, exit diff, err]
+   moving_average_crossover [81, 0, np.int64(0), 0, 0]
+   rsi_mean_reversion [81, 0, np.int64(0), 0, 0]
+   macd_momentum [81, 0, np.int64(0), 0, 0]
+   ensemble [81, 0, np.int64(0), 0, 0]
+   bollinger_mean_reversion [81, 0, np.int64(0), 0, 0]
+   channel_breakout [81, 0, np.int64(0), 0, 0]
+   trend_pullback [81, 0, np.int64(5), 0, 0]
+   rsi2_pullback [81, 0, np.int64(0), 0, 0]
+   ibs_mean_reversion [81, 0, np.int64(0), 0, 0]
+   sector_reversal [81, 0, np.int64(0), 0, 0]

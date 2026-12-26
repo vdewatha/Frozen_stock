@@ -406,7 +406,8 @@ SCORE_KEYS = ("status", "why", "entry_date", "exit_date", "entry_price", "exit_p
 
 def score_decisions(db: Session, decisions: list[dict], **kwargs) -> list[dict]:
     """Score each decision's hypothetical trade once (``gate_cost.score_trades``) and attach the result."""
-    trades = [{"symbol": d["symbol"], "strategy": d["strategy"], "session": d["session"]} for d in decisions]
+    # A decision's ``session`` is the last completed one: the bar it was made on.
+    trades = [{"symbol": d["symbol"], "strategy": d["strategy"], "decision_bar": d["session"]} for d in decisions]
     scored = gate_cost.score_trades(db, trades, **kwargs) if trades else []
     out = []
     for decision, trade in zip(decisions, scored):
