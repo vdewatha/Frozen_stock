@@ -1,0 +1,155 @@
+{
+ "id": "insider-cluster-buys-corrected-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": "insider-cluster-buys",
+ "counts_toward_closure": true,
+ "family": "insider_trades",
+ "title": "Insider cluster buys",
+ "hypothesis": "Stocks that three or more insiders buy within 30 days beat a small-cap index over the next three months.",
+ "data": "SEC insider data sets 2006-2026 (12,262 events). The deciding check used the 5,799 events since 2016 and Alpaca prices, delisted stocks included; 3,444 trades",
+ "status": "failed",
+ "result": "+0.20% excess over IWM per three-month hold after costs (t 0.31); negative against SPY.",
+ "why": "A first pass on yfinance prices passed only because delisted stocks were missing.",
+ "decided_on": "2026-11-11",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "A sub-population defined in advance (for example first-time buyers) with its own pre-registration.",
+ "sources": {
+  "reports": [
+   "reports/insider-cluster-buys-20261111.md"
+  ],
+  "notes": "research_notes/Insider cluster buys 20261111",
+  "pr": 88
+ },
+ "new_evidence": null,
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The report opens the question by noting that insider purchases must be reported and that the filings are free and dated. It gives no further reason.",
+   "source": "reports/insider-cluster-buys-20261111.md",
+   "quote": "Company insiders must report their own share purchases to the SEC, and the filings are free and dated."
+  },
+  "signal": {
+   "tags": [
+    "insider",
+    "filings"
+   ],
+   "text": "At least 3 different officers or directors of one company each report an open-market purchase of $10,000 or more within 30 days; buy the next session's open, sell the close 63 sessions later"
+  },
+  "parameters": {
+   "min_insiders": 3,
+   "window_days": 30,
+   "min_purchase_usd": 10000,
+   "max_filing_delay_days": 10,
+   "one_event_per_issuer_days": 90,
+   "hold_sessions": 63,
+   "min_close_usd": 2,
+   "min_median_dollar_volume_usd": 500000,
+   "cost_bps_round_trip": 50,
+   "benchmark": "IWM",
+   "newey_west_lags": 3
+  },
+  "searches": [
+   {
+    "id": "insider-cluster-buys-alpaca-check",
+    "configurations": 1,
+    "unit": "one pre-registered event and trade definition",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "insider-cluster-buys-yfinance-check",
+      "all": true
+     }
+    ],
+    "overlap_note": "Repeats the definition of the first yfinance check (record insider-cluster-buys-yfinance-first-check) on delisted-inclusive prices; same rule, not a new one.",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "**One definition was tested.**"
+   },
+   {
+    "id": "insider-cluster-buys-alpaca-126-session-hold",
+    "configurations": 1,
+    "unit": "the same rule held 126 sessions",
+    "basis": "enumerated",
+    "derivation": "one alternative hold reported",
+    "reuses": [
+     {
+      "search": "insider-cluster-buys-yfinance-126-session-hold",
+      "all": true
+     }
+    ],
+    "overlap_note": "Reported, not decisive.",
+    "source": "research_notes/Insider cluster buys 20261111/alpaca_check.out.txt",
+    "quote": "\"net_50_iwm_126\": { \"events\": 3371, \"months\": 123, \"monthly_mean\": 0.00417, \"t\": 0.33,"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "US stocks with an insider cluster event, delisted included (5,799 events from 2016; 3,444 trades in the decisive window)",
+    "symbols": null,
+    "start": "2016-03-01",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "research_notes/Insider cluster buys 20261111/ADDENDUM.md",
+    "quote": "Entry months from 2016-03 (the first month with 20 sessions of history) and from 2020-01."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SEC Insider Transactions Data Sets: 190,414 qualifying purchase filings, 12,262 events in 5,321 tickers",
+    "symbols": null,
+    "symbol_count": 5321,
+    "start": "2006-01-01",
+    "end": "2026-09-30",
+    "kind": "filings",
+    "role": "all",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "83 quarterly files, 2006 Q1 to 2026 Q3, 891 MB."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Closed. No forward paper test was built.",
+   "source": "reports/insider-cluster-buys-20261111.md",
+   "quote": "The idea is closed, and no forward paper test is built."
+  },
+  "uncertain": [
+   {
+    "text": "Other definitions (two insiders, larger purchases, chief executives only) were not tested and would need their own pre-registration and a forward test.",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "Other definitions (two insiders, larger purchases, chief executives only, \"opportunistic\" insiders) were not."
+   },
+   {
+    "text": "13% of events since 2016 have no price on Alpaca, mostly over-the-counter stocks.",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "**13% of events since 2016 are unpriced on Alpaca**"
+   },
+   {
+    "text": "The average rests on a few big winners: without the top 1% of trades the excess is -1.09% a hold (t -1.85).",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "Without the top 1% of trades the excess is −1.09% a hold (t = −1.85)."
+   },
+   {
+    "text": "Alpaca has nothing before 2016 and no delisting returns.",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "nothing before 2016, and no delisting returns"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "the excess over IWM is +0.20% per three-month hold after costs (t = 0.31), and it is negative against SPY"
+   },
+   "why": {
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "A first check on yfinance prices passed its rule. That pass was survivorship bias."
+   },
+   "revisit_if": {
+    "source": "artifacts/api-server/backend/app/services/data/hypothesis-register.json",
+    "quote": "A sub-population defined in advance (for example first-time buyers) with its own pre-registration."
+   }
+  }
+ }
+}

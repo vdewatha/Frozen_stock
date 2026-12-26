@@ -1,0 +1,114 @@
+{
+ "id": "fixed-20-trade-verdict-error-rates",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "learning_loop",
+ "title": "Error rates of the 20-trade revert rule",
+ "hypothesis": "Twenty forward trades are enough to tell a good change from a bad one.",
+ "data": "point-in-time S&P 500 replay's raw per-trade returns, bootstrapped, daily bars, 2000-01-01 to end not recorded",
+ "status": "failed",
+ "result": "It reverts 48% of changes that do nothing and 34-43% of changes truly 10-50 bps better, and keeps 40-46% of changes 10-50 bps worse.",
+ "why": "At the assumed 2% spread the standard error of a 20-trade mean is already 44.7 bps.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Raise the evidence rate: more trades and one trade per date.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/verdict-replay-20261107.md",
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": null,
+  "pr": 43
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "The research report estimated that the rule reverts about 41% of changes that do nothing.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "reverts about **41% of changes that do nothing** and about **9% of changes that are truly 50 bps better**"
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Revert a change if expectancy is at least 10 bps worse over 20 trades than over the 20 before."
+  },
+  "parameters": {
+   "trades": 20,
+   "revert_if_worse_by_bps": 10
+  },
+  "searches": [
+   {
+    "id": "fixed-20-rule",
+    "configurations": 1,
+    "unit": "one judging rule",
+    "basis": "stated",
+    "derivation": null,
+    "tally": "method",
+    "reuses": [],
+    "overlap_note": "One of the four judges compared in the same replay (always-valid-e-process-judge); not an extra configuration.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "The 20-trade rule is a coin flip, now measured."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 replay's raw per-trade returns, bootstrapped",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "on the point-in-time S&P 500 universe (707 symbols, membership mask), 2000-01-01 onward"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 replay's raw per-trade returns, bootstrapped",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "on the point-in-time S&P 500 universe (707 symbols, membership mask), 2000-01-01 onward"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "It keeps acting by default despite its error rates, because reverting a null change costs nothing.",
+   "source": "reports/verdict-replay-20261107.md",
+   "quote": "Its verdicts are a coin flip, but a revert of a null change costs nothing and the shadow record accumulates."
+  },
+  "uncertain": [
+   {
+    "text": "The bot's ledger could not be reached, so no real adoption was re-judged.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "so there is nothing to re-judge yet; streams B and C stand in. Rerun with `--database-url` on the host."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "it reverts **48% of changes that do nothing, 34-43% of changes that are truly 10-50 bps better, and keeps 40-46% of changes 10-50 bps worse**"
+   },
+   "why": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "the standard error of a 20-trade mean is 200/√20 ≈ **44.7 bps**"
+   },
+   "revisit_if": {
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "**Raise the evidence rate** (ranked experiments 4 and 7)"
+   }
+  }
+ }
+}

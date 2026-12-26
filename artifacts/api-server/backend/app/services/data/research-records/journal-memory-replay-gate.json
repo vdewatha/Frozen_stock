@@ -1,0 +1,98 @@
+{
+ "id": "journal-memory-replay-gate",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "learning_loop",
+ "title": "Does journal feedback improve scanner picks?",
+ "hypothesis": "Adjusting candidate ranks by past decision outcomes picks better trades than the plain score.",
+ "data": "Stored scanner snapshots and decision-journal rows, other, start not recorded to end not recorded",
+ "status": "inconclusive",
+ "result": "Undecided: only 1 of 70 rows was complete (META, +8.45%), and both policies had the same result. The gate needs 10 complete samples.",
+ "why": "Too few completed samples.",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "At least 10 complete samples with no loss against the baseline.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/README.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "It should show whether the learning loop helps before any larger paper allocation.",
+   "source": ".migration-backup/README.md",
+   "quote": "so the app can quantify whether the learning loop improves hit rate, expected return, and drawdown before increasing paper allocation."
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "allocation"
+   ],
+   "text": "Scanner score plus a small bonus or penalty from scored past decisions, against the score without it."
+  },
+  "parameters": {
+   "score_adjustment_cap": 0.08,
+   "required_complete_samples": 10,
+   "max_requested_size_multiplier_seen": 1.1035
+  },
+  "searches": [
+   {
+    "id": "journal-memory-adjustment",
+    "configurations": 1,
+    "unit": "memory-adjusted ranking rule compared with the plain score",
+    "basis": "enumerated",
+    "derivation": "1 adjusted policy against 1 baseline = 1 tested rule",
+    "reuses": [],
+    "source": ".migration-backup/README.md",
+    "quote": "compare baseline scanner selection against memory-adjusted selection on stored candidate evidence."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "Stored scanner snapshots and decision-journal rows",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "not recorded",
+    "source": ".migration-backup/README.md",
+    "quote": "The replay evaluator uses stored scanner snapshots when future market data exists and also includes decision-journal evidence snapshots"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "Size increases from memory were held back while the gate was closed. Rank changes did apply.",
+   "source": ".migration-backup/README.md",
+   "quote": "increases are held flat when the replay gate is closed."
+  },
+  "uncertain": [
+   {
+    "text": "The single complete sample came from a journal row backdated on purpose for a check.",
+    "source": ".migration-backup/README.md",
+    "quote": "after a controlled backdated META journal row became scoreable from existing market prices."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/README.md",
+    "quote": "returned 70 evaluated rows, 1 complete row, 69 pending rows, baseline and memory-adjusted selected counts of 42, and equal completed average return of 8.45% while more market data is pending."
+   },
+   "why": {
+    "source": ".migration-backup/README.md",
+    "quote": "Only 1 completed replay sample(s); requires 10."
+   },
+   "revisit_if": {
+    "source": ".migration-backup/README.md",
+    "quote": "shows enough complete samples and non-negative memory delta versus baseline."
+   }
+  }
+ }
+}

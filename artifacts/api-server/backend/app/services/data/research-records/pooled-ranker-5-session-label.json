@@ -1,0 +1,108 @@
+{
+ "id": "pooled-ranker-5-session-label",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "cross_sectional_ranker",
+ "title": "Pooled ranker read on a 5-session label",
+ "hypothesis": "The pooled ranker's scores predict 5-session returns, not only the registered 20-session ones.",
+ "data": "same names; 2015-2017 veto window, daily bars, 2015-01-01 to 2017-12-31; same names; primary window 2018-2026, daily bars, 2018-01-01 to 2026-11-06",
+ "status": "inconclusive",
+ "result": "Ranker IC is +0.0177 with t 3.08 in 2018-2026, but only +0.0032 (t 0.39) in 2015-2017.",
+ "why": "It is a short-horizon reversal and volatility signal that the 20-session book cannot harvest at 20 times turnover.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/pooled-ranker-20261107.md",
+   "reports/pooled-ranker-20261107.json"
+  ],
+  "notes": null,
+  "pr": 47
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The ML note specified it as a secondary label to report, not to gate on.",
+   "source": "reports/pooled-ranker-20261107.md",
+   "quote": "The secondary 5-session label was reported, not gated, and not used for selection, as the ML note specified."
+  },
+  "signal": {
+   "tags": [
+    "ml_model",
+    "cross_sectional",
+    "mean_reversion"
+   ],
+   "text": "Rank correlation of the same ranker scores with the 5-session return."
+  },
+  "parameters": {
+   "label_sessions": 5,
+   "trained_label_sessions": 20
+  },
+  "searches": [
+   {
+    "id": "pooled-ranker-5-session-models",
+    "configurations": 4,
+    "unit": "one of the same four models read against the 5-session label",
+    "basis": "enumerated",
+    "derivation": "ranker, ridge, momentum, composite = 4 (each has an ic_5session block in the JSON)",
+    "reuses": [
+     {
+      "search": "pooled-ranker-models",
+      "all": true
+     }
+    ],
+    "overlap_note": "The same 4 models as search pooled-ranker-models, read on a second label.",
+    "source": "reports/pooled-ranker-20261107.json",
+    "quote": "\"ic_5session\""
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "same names; 2015-2017 veto window",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2015-01-01",
+    "end": "2017-12-31",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Retrained each January on an expanding window from 2000."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "same names; primary window 2018-2026",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2018-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "yfinance adjusted daily OHLCV, $0 cost, through 2026-11-06 (the cache used for the yardstick, 704 past and present members with history)"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Not a result: it was not the pre-registered label and does not reopen the branch.",
+   "source": "reports/pooled-ranker-20261107.md",
+   "quote": "It is not a result: it was not the pre-registered label. Under the plan it does not reopen the branch."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "ranker's 2018-2026 IC is +0.0177 with t 3.08 (3.61 at 8 lags), but +0.0032 (t 0.39) in 2015-2017."
+   },
+   "why": {
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "That is the short-horizon reversal and volatility signal that the 20-session book cannot harvest at 20 times turnover."
+   }
+  }
+ }
+}

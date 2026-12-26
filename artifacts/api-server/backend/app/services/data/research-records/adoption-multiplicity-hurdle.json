@@ -1,0 +1,118 @@
+{
+ "id": "adoption-multiplicity-hurdle",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "learning_loop",
+ "title": "Multiple-testing hurdle on engine adoptions",
+ "hypothesis": "Adoptions made by the engine's rule also clear a hurdle that counts every candidate tried for the strategy (paired t at least 3, or deflated Sharpe above 0.95).",
+ "data": "point-in-time S&P 500 replay, daily bars, 2000-01-01 to end not recorded",
+ "status": "passed",
+ "result": "13 of the 15 adoptions the engine's rule makes on the full-history replay fail the hurdle. Of the 13 blocked, 4 were confirmed improvements by the paired test.",
+ "why": "The pre-registered rule kept it on unless more than half of the blocked adoptions were confirmed improvements; 4 of 13 were.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/verdict-replay-20261107.md",
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": null,
+  "pr": 43
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "The engine's 'every window not lower' rule corrects nothing for the number of candidates tried.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "The current \"every window not lower\" rule has no such correction, and Frozen_stock runs 342-trial libraries."
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "stops_and_exits",
+    "regime_gate"
+   ],
+   "text": "Entry-date clustered t of the candidate-minus-live paired gain, or its deflated Sharpe, with 18 trials per strategy."
+  },
+  "parameters": {
+   "paired_t_min": 3,
+   "deflated_sharpe_min": 0.95,
+   "trials_per_strategy": 18
+  },
+  "searches": [
+   {
+    "id": "multiplicity-hurdle",
+    "configurations": 1,
+    "unit": "one pre-registered hurdle rule",
+    "basis": "stated",
+    "derivation": null,
+    "tally": "method",
+    "reuses": [],
+    "overlap_note": "Applied to the 18 candidates per strategy already counted in the verdict-inputs replay.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "**Pre-registered default:** on unless more than half of the adoptions the hurdle blocks on today's replay are confirmed improvements"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 replay",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "Every adoption the engine's rule makes on today's full-history point-in-time replay (gate and exit templates, live setups)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 replay",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "Every adoption the engine's rule makes on today's full-history point-in-time replay (gate and exit templates, live setups)"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The hurdle is on by default.",
+   "source": "reports/verdict-replay-20261107.md",
+   "quote": "Result: `experiment_multiplicity_hurdle = True`."
+  },
+  "uncertain": [
+   {
+    "text": "Three of the blocked adoptions are no-ops: on IBS the candidate trades are identical.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "three are no-ops (IBS: identical trades)"
+   },
+   {
+    "text": "The replay still contains trades on corrupt bars.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "The engine's replay rows (and the decisions in `reports/verdict-replay-20261107.md`, experiment 3) still contain them"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "Blocked by the hurdle: 13 of 15; of those, confirmed improvements by the paired test: 4."
+   },
+   "why": {
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "By the pre-registered rule (on unless more than half of the blocked adoptions are confirmed)"
+   }
+  }
+ }
+}

@@ -1,0 +1,122 @@
+{
+ "id": "forward-experiment-6-ibs-by-vix20-regime",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "short_horizon_reversion",
+ "title": "Frozen forward experiment 6: IBS entries decided with VIX at 20 or more against those with VIX below 20",
+ "hypothesis": "IBS entries decided with VIX at 20 or more earn more after costs than those with VIX below 20, on decisions made after 2026-11-10.",
+ "data": "the 45 paper symbols, daily bars, 2026-11-10 to end not recorded",
+ "status": "collecting",
+ "result": "No verdict yet. It needs 800 trades; the spec puts that at ~2 years.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Closed early if, after at least 60 trades, the clustered t at the acting cost is -2 or lower, or drawdown exceeds 15%. No verdict before the verdict sample.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/local-sweep-20261110/forward-experiments.md",
+   "reports/local-sweep-20261110/forward-experiments.json"
+  ],
+  "notes": null,
+  "pr": 77
+ },
+ "live_id": "forward-experiment-6",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Named by the 2026-11-10 local sweep and fixed before any forward sample was collected.",
+   "source": "reports/local-sweep-20261110/forward-experiments.md",
+   "quote": "Pre-registration for the six candidates named in `reports/local-sweep-20261110.md`, section 7."
+  },
+  "signal": {
+   "tags": [
+    "oscillator",
+    "mean_reversion",
+    "vix_gate"
+   ],
+   "text": "The bot's internal-bar-strength rule (enter IBS below 0.1, exit IBS above 0.8), each decision tagged by whether the VIX close was 20 or more."
+  },
+  "parameters": {
+   "ibs_entry_below": 0.1,
+   "ibs_exit_above": 0.8,
+   "vix_split": 20,
+   "verdict_clock_years": 2,
+   "gated_minus_ungated_required_bps": 20,
+   "stop_loss_pct": 0.1,
+   "take_profit_pct": 0,
+   "max_holding_sessions": 10,
+   "acting_cost_bps_round_trip": 25,
+   "verdict_sample_trades": 800,
+   "checkpoint_trades": 100
+  },
+  "searches": [
+   {
+    "id": "forward-experiment-6",
+    "configurations": 1,
+    "unit": "one frozen rule",
+    "basis": "enumerated",
+    "derivation": "one frozen rule = 1",
+    "reuses": [
+     {
+      "search": "local-sweep-20261110",
+      "all": true
+     }
+    ],
+    "overlap_note": "The rule itself was picked from the 2026-11-10 sweep; the spec says it carries that search's trial count (3,104 configured).",
+    "source": "PR 77",
+    "quote": "Nothing is re-tuned and nothing new is tested on history."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2026-11-10",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "out-of-sample",
+    "source": "reports/local-sweep-20261110/forward-experiments.json",
+    "quote": "\"frozen_at\": \"2026-11-10\""
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Tag-and-compare on the bot's IBS strategy, which is in shadow; its BUY decisions are scored as hypothetical trades.",
+   "source": "PR 77",
+   "quote": "Candidate 6: a tag-and-compare on `ibs_mean_reversion`, unchanged. IBS is in `shadow` status, so its sample is its BUY decisions scored as the paper path would have traded them"
+  },
+  "uncertain": [
+   {
+    "text": "The sweep's own record (2015-2026, 25 bps a side) was +42.9 bps net a trade over 4368 trades. That is history the rule was chosen on, not forward evidence.",
+    "source": "reports/local-sweep-20261110/forward-experiments.json",
+    "quote": "\"net_bps\": 42.9,\n     \"oos_trades\": 4368"
+   },
+   {
+    "text": "No sample was collected until PR 85 (2026-11-11): shadow strategies could not record signals.",
+    "source": "PR 85",
+    "quote": "IBS's frozen forward experiment (#6), which is scored from shadow signals, collected nothing."
+   },
+   {
+    "text": "The gated subset lost 7.5 bps a trade in 2000-2014, so the prior is against it.",
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "in 2000–2014 the gated subset made **−7.5 bps**, so the hypothesis is\n  that the post-2015 reading is a regime, and the prior is against it."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "| 6 | IBS < 0.1, exit IBS > 0.8 (the bot's rule), tagged by VIX ≥ 20 at the decision close | all 45 | ~370 gated (~900 ungated) | 2.5 | 800 gated | 100 | ~2 |"
+   },
+   "revisit_if": {
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "A candidate is closed early if, after at least 60 trades, its clustered t of net return at the acting cost is ≤ −2, or the equal-weight series draws down more than 15%"
+   }
+  }
+ }
+}

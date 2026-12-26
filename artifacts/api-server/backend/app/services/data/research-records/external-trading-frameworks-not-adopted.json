@@ -1,0 +1,88 @@
+{
+ "id": "external-trading-frameworks-not-adopted",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Outside trading frameworks reviewed and not adopted",
+ "hypothesis": "Replacing parts of the bot with Qlib, LEAN, NautilusTrader, Freqtrade, FinRL, TradingAgents, vectorbt or backtesting.py would improve research or trading.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "The review said not to install Qlib or LEAN and did not adopt the others for the stock bot. Freqtrade stays only as the existing separate crypto integration. Some design ideas were recommended for reuse.",
+ "why": "Each would add licence, data-format or engine burdens, and repository claims are not evidence of profit.",
+ "decided_on": "2026-10-16",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Qlib was named the best next candidate, if a benchmark keeps the frozen snapshots, purging, one-use holdout and baselines.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "deploy/paper/OPEN_SOURCE_REVIEW.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Desk review of open-source frameworks. Nothing was run on data."
+  },
+  "parameters": {
+   "reviewed": [
+    "Qlib",
+    "LEAN",
+    "NautilusTrader",
+    "Freqtrade/FreqAI",
+    "FinRL",
+    "R&D-Agent",
+    "TradingAgents",
+    "vectorbt",
+    "backtesting.py"
+   ]
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The review recommends against copying strategy code from GitHub.",
+   "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+   "quote": "It also does not recommend copying strategy code from GitHub."
+  },
+  "uncertain": [
+   {
+    "text": "This was a targeted survey of repositories and documents, with no test of our own.",
+    "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+    "quote": "This is a targeted repository/documentation survey"
+   },
+   {
+    "text": "LLM agents may only propose hypotheses and must stay outside order authority.",
+    "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+    "quote": "it must never toggle a\n   kill switch or submit an order."
+   },
+   {
+    "text": "Large parameter sweeps are not proof that a rule generalises.",
+    "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+    "quote": "Avoid using large sweeps as proof of generalization."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+    "quote": "Do not install Qlib or LEAN as part of this follow-up."
+   },
+   "why": {
+    "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+    "quote": "Stars, README backtests, and agent debates are not evidence of profit."
+   },
+   "revisit_if": {
+    "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+    "quote": "A benchmark must preserve our immutable snapshots, horizon purge, one-use holdout and baseline comparisons."
+   }
+  }
+ }
+}

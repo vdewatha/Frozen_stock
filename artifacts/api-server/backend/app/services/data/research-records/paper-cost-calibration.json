@@ -1,0 +1,89 @@
+{
+ "id": "paper-cost-calibration",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "execution_costs",
+ "title": "Real paper fill costs against the cost model",
+ "hypothesis": "The published cost guess (5 bps floor, 5% of daily volatility, impact, 1 bp fee a side) matches what the paper account actually pays.",
+ "data": "own paper fills of the last 60 sessions, own paper trades, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "No numbers yet: the local database had no fills. Until a fit exists the replays keep the published cost model.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/cost-calibration-20261106.md"
+  ],
+  "notes": null,
+  "pr": 24
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Every backtest prices execution with a guess, while the bot has real paper fills with a recorded decision price.",
+   "source": "reports/cost-calibration-20261106.md",
+   "quote": "every backtest, gate replay and experiment prices execution with a guess"
+  },
+  "signal": {
+   "tags": [
+    "costs",
+    "execution"
+   ],
+   "text": "Fill price against the order's decision price, per side in bps, compared with the modelled cost of the same session."
+  },
+  "parameters": {
+   "lookback_sessions": 60,
+   "min_fills_per_cell": 20,
+   "shrinkage_pseudo_fills": 20,
+   "multiplier_range": [
+    0.5,
+    3.0
+   ],
+   "cells": "symbol class x time of day"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "own paper fills of the last 60 sessions",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "not recorded",
+    "source": "reports/cost-calibration-20261106.md",
+    "quote": "Every `StockPaperFill` of the last 60 sessions (`paper_cost_calibration_lookback_sessions`)\n   is joined to its order."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Replays by the experiment engine and the gate-cost audit use the fitted multipliers by default once a cell has 20 fills.",
+   "source": "reports/cost-calibration-20261106.md",
+   "quote": "`gate_replay.simulate` reads the latest\n   calibration by default"
+  },
+  "uncertain": [
+   {
+    "text": "Paper fills carry no market impact, so the fit describes the paper venue, not a live one.",
+    "source": "reports/cost-calibration-20261106.md",
+    "quote": "the multiplier is honest about the paper venue, not about a live one."
+   },
+   {
+    "text": "The measured slippage includes the delay between decision and submission.",
+    "source": "reports/cost-calibration-20261106.md",
+    "quote": "latency between the decision and the submission is inside the measured slippage"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/cost-calibration-20261106.md",
+    "quote": "None yet. The local SQLite database has no paper fills, orders or daily bars"
+   }
+  }
+ }
+}

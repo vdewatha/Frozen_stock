@@ -1,0 +1,119 @@
+{
+ "id": "iex-direction-long-cash-shadow",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Five 10-minute predictors traded as long-or-cash in shadow",
+ "hypothesis": "Buying when a predictor gives more than a 0.55 chance of a rise earns money after costs over a 10-minute window on AAPL, MSFT, QQQ or SPY.",
+ "data": "Paired forward shadow outcomes stored by 2026-10-01, IEX feed, minute bars, 2026-09-30 to end not recorded",
+ "status": "collecting",
+ "result": "On 496 paired outcomes by 2026-10-01, the momentum and reversal rules had a negative mean on all four symbols at an assumed 5 bps per side. The online learner never went long.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "deploy/paper/VALIDATION.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "intraday",
+    "momentum",
+    "mean_reversion",
+    "ml_model",
+    "costs"
+   ],
+   "text": "Long if the predicted probability exceeds 0.55, else cash, for five predictors: online SGD, five-minute momentum, five-minute reversal, historical frequency and neutral 50/50."
+  },
+  "parameters": {
+   "probability_threshold": 0.55,
+   "momentum_reversal_trigger_pct": 0.05,
+   "momentum_reversal_probabilities": [
+    0.6,
+    0.4
+   ],
+   "cost_bps_per_side": [
+    0,
+    1,
+    5,
+    10
+   ],
+   "versions": [
+    "iex-direction-comparison-v1",
+    "iex-long-cash-shadow-v1"
+   ]
+  },
+  "searches": [
+   {
+    "id": "iex-long-cash-predictors",
+    "configurations": 5,
+    "unit": "predictor under one fixed long-or-cash rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "iex-sgd-v1",
+      "configurations": 1
+     }
+    ],
+    "overlap_note": "Includes the iex-sgd-v1 learner, already counted once in its own search.",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "The declaration freezes a strict probability >0.55 long-or-cash decision for\nthe existing five predictors, plus an always-long price baseline."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "Paired forward shadow outcomes stored by 2026-10-01, IEX feed",
+    "symbols": [
+     "AAPL",
+     "MSFT",
+     "QQQ",
+     "SPY"
+    ],
+    "symbol_count": 4,
+    "start": "2026-09-30",
+    "end": null,
+    "kind": "minute_bars",
+    "role": "out-of-sample",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "## Forward shadow economics (2026-09-30 UTC)"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "Shadow comparison only. No profit claim, promotion or execution eligibility.",
+   "source": "deploy/paper/VALIDATION.md",
+   "quote": "No claim of profitability, model promotion or execution eligibility is made."
+  },
+  "uncertain": [
+   {
+    "text": "Windows overlap and prices are IEX bar proxies, not fills.",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "These remain overlapping price-proxy experiments, not broker or portfolio P&L."
+   },
+   {
+    "text": "The momentum and reversal probabilities are fixed weak guesses, not calibrated.",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "Benchmark probabilities are deliberately fixed\nweak forecasts (0.6/0.4 beyond +/-0.05 percent, otherwise 0.5), not calibrated\nprobabilities or executable trading strategies."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "All four momentum and reversal means were negative at hypothetical 5 bps per\nside. The online learner took zero long shadow actions under the predeclared\n0.55 threshold"
+   }
+  }
+ }
+}

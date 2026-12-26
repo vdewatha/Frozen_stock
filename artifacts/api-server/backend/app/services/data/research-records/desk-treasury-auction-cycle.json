@@ -1,0 +1,52 @@
+{
+ "id": "desk-treasury-auction-cycle",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "calendar_flow",
+ "title": "Treasury auction cycle",
+ "hypothesis": "Treasury prices dip before auctions and recover, which an ETF trade can capture.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: a bond effect of a few bps, marginal after spreads, with no documented equity spillover.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar"
+   ],
+   "text": "Buy IEF or TLT at the auction-day close for one to three days."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped with the other calendar and event trades.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Index-addition, option-expiry, pre-holiday, Treasury-auction, FOMC even-week, leveraged-ETF-flow and ex-day dividend trades are dropped as well."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/event_calendar_trades.md",
+    "quote": "Treasury auction cycles are a bond-market effect of a few bps, with no documented equity spillover."
+   }
+  }
+ }
+}

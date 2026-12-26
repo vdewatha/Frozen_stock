@@ -1,0 +1,87 @@
+{
+ "id": "rsi2-short-bounce-simulator",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "short_selling",
+ "title": "Short after an RSI(2) bounce in a downtrend (historical simulator)",
+ "hypothesis": "Shorting a stock whose RSI(2) is above 90 while it trades below its 200-session average makes money.",
+ "data": "not recorded",
+ "status": "inconclusive",
+ "result": "No result is recorded. The document says the rules are experimental and not evidence of profit.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "artifacts/api-server/backend/docs/paper-short-simulation.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "short_selling",
+    "oscillator",
+    "mean_reversion",
+    "stops_and_exits"
+   ],
+   "text": "Short at the next open when RSI(2) > 90 and close < 200-session SMA; cover at RSI <= 50, after five sessions, or on a 3% stop."
+  },
+  "parameters": {
+   "rsi_length": 2,
+   "entry_rsi_above": 90,
+   "sma_sessions": 200,
+   "cover_rsi": 50,
+   "max_hold_sessions": 5,
+   "stop_pct": 3,
+   "max_equity_pct": 5,
+   "version": "rsi2_short_bounce_v1"
+  },
+  "searches": [
+   {
+    "id": "rsi2-short-bounce-v1",
+    "configurations": null,
+    "unit": "rule configuration",
+    "basis": "not recorded",
+    "derivation": null,
+    "reuses": [],
+    "source": "artifacts/api-server/backend/docs/paper-short-simulation.md",
+    "quote": "Optional `config` overrides the validated simulation settings."
+   }
+  ],
+  "data_used": [],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "A stand-alone historical simulator, on purpose not registered for promotion.",
+   "source": "artifacts/api-server/backend/docs/paper-short-simulation.md",
+   "quote": "It is deliberately\nnot registered for automatic strategy promotion."
+  },
+  "uncertain": [
+   {
+    "text": "Fees, slippage and borrow charges are assumptions.",
+    "source": "artifacts/api-server/backend/docs/paper-short-simulation.md",
+    "quote": "Fees, slippage\nand calendar-day borrow charges are assumptions."
+   },
+   {
+    "text": "Dividends owed, recalls, borrow availability and corporate actions are not modeled.",
+    "source": "artifacts/api-server/backend/docs/paper-short-simulation.md",
+    "quote": "Dividends owed, recalls,\nborrow availability and corporate actions are not modeled."
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "artifacts/api-server/backend/docs/paper-short-simulation.md",
+    "quote": "These are experimental rules, not evidence of profitability."
+   }
+  }
+ }
+}

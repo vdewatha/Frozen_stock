@@ -1,0 +1,114 @@
+{
+ "id": "discovery-eight-percent-weekly-drop-uptrend",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "dip_buying",
+ "title": "5-day drop over 8% in an uptrend",
+ "hypothesis": "A stock or ETF that loses more than 8% in five days while in an uptrend rebounds. It was the closest rule to the 80% win-rate goal.",
+ "data": "universe for these figures not stated - discovery window (everything before the last 2 years), daily bars, 2000-01-01 to 2024-10-30; universe for these figures not stated - 2-year holdout, re-read every week, daily bars, 2024-10-30 to 2026-10-30",
+ "status": "failed",
+ "result": "It won 87% to 93% of the time at +149 to +175 bps a trade, but fired only 11 to 47 times in 22 years and had no holdout trades.",
+ "why": "Too few trades: the gate needs at least 100 trades and 20 holdout trades.",
+ "decided_on": "2026-11-02",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-discovery-20261102.md"
+  ],
+  "notes": null,
+  "pr": 2
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The rule came from a library built from the published anomaly literature.",
+   "source": "reports/strategy-discovery-20261102.md",
+   "quote": "It has 88 hypotheses from the published anomaly\n   literature, each tested on 3 universes, for **264 trials**."
+  },
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "mean_reversion"
+   ],
+   "text": "Buy when close > 200-day average and the 5-day return is below -8%."
+  },
+  "parameters": {
+   "trend_sma": 200,
+   "five_day_return_max_pct": -8,
+   "stop_loss_pct": 10,
+   "max_holding_sessions": 10
+  },
+  "searches": [
+   {
+    "id": "discovery-weekly-drop-8pct",
+    "configurations": null,
+    "unit": "one rule on one universe",
+    "basis": "not recorded",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "discovery-library-264",
+      "all": true
+     }
+    ],
+    "overlap_note": "Part of discovery-library-264, so already counted there. The report does not say how many of the rules this covers.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "\"5-day drop > 8% in an uptrend\" wins 87–93% of the time at\n  +149 to +175 bps per trade."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "universe for these figures not stated - discovery window (everything before the last 2 years)",
+    "symbols": null,
+    "start": "2000-01-01",
+    "end": "2024-10-30",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "universe for these figures not stated - 2-year holdout, re-read every week",
+    "symbols": null,
+    "start": "2024-10-30",
+    "end": "2026-10-30",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "It was rejected as too rare to trust.",
+   "source": "reports/strategy-discovery-20261102.md",
+   "quote": "so it is rejected:\n  too rare to trust."
+  },
+  "uncertain": [
+   {
+    "text": "The 2-year holdout (it started 2024-10-30 in the runs of 2026-11-02) is re-read by the weekly Sunday run, so over time it is a sanity check and not a clean test set.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "The holdout is re-read every week, so over time it becomes a sanity check, not a clean test set."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "It fires only 11–47 times in 22 years and has no holdout trades, so it is rejected:\n  too rare to trust."
+   },
+   "why": {
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "too rare to trust."
+   }
+  }
+ }
+}

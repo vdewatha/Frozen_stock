@@ -1,0 +1,82 @@
+{
+ "details_of": "win-rate-80",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "The owner wanted to win 8 trades out of 10 while still making money after costs.",
+   "source": "reports/strategy-scorecard-20261028.md",
+   "quote": "owner's goal of **winning 8 trades out of 10 while still making money after costs**"
+  },
+  "signal": {
+   "tags": [
+    "mean_reversion",
+    "trend_following",
+    "evaluation_method"
+   ],
+   "text": "Net win rate and expectancy of 28 daily strategy variants against an 80% win-rate gate."
+  },
+  "parameters": {
+   "goal_net_win_rate_pct": 80,
+   "min_pooled_trades": 100,
+   "min_single_symbol_trades": 20,
+   "windows": [
+    "all history",
+    "post-2015",
+    "post-2020"
+   ]
+  },
+  "searches": [
+   {
+    "id": "scorecard-28-variants",
+    "configurations": 28,
+    "unit": "strategy variant",
+    "basis": "stated",
+    "derivation": "7 hand-written + 12 RSI(2) + 8 IBS + 1 model = 28 (27 in the all and post-2015 windows)",
+    "by_family": {
+     "hand_written_strategies": 8,
+     "short_horizon_reversion": 20
+    },
+    "by_family_note": "7 hand-written strategies + 1 model strategy + 12 RSI(2) + 8 IBS settings = 28.",
+    "reuses": [],
+    "overlap_note": "The per-symbol split of the same variants (1,215+ cells) is in record per-symbol-rsi2-winners-selection. The parts are also listed in the hand-written, model and RSI(2)/IBS scorecard records.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "Across 28 variants, 45 symbols and three windows, **no pooled strategy reaches an 80% net\nwin rate.**"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "1993-01-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "from each symbol's first bar\n(1993 for SPY and most megacaps; XLRE 2015, XLC 2018) to 2026-10-27"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No strategy was to be promoted on the 80% claim.",
+   "source": "reports/strategy-scorecard-20261028.md",
+   "quote": "**Do not promote any strategy on the 80% claim.** Nothing reaches it honestly."
+  },
+  "uncertain": [
+   {
+    "text": "The universe is today's 45 megacaps and ETFs, which flatters the full-history numbers.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "the universe is today's 45 megacaps and ETFs."
+   },
+   {
+    "text": "The model strategy was scored on only 4 symbols, after 2020.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "It was scored on SPY, QQQ, AAPL and MSFT, with data from 2018 and trades from 2020 on,"
+   }
+  ]
+ }
+}

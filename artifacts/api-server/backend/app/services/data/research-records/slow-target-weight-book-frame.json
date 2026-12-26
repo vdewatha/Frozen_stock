@@ -1,0 +1,82 @@
+{
+ "id": "slow-target-weight-book-frame",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "book_allocation",
+ "title": "Move slower: one netted target-weight book with a turnover budget",
+ "hypothesis": "A slower book with a turnover budget of 4-8 times equity a year loses less to costs than 1-20 session trading.",
+ "data": "not recorded",
+ "status": "passed",
+ "result": "At 10 bps a round trip an always-invested book loses 25.2% a year at a 1-day hold, 5.0% at 5 days, 1.26% at 20 days and 0.42% at 60 days (arithmetic, not a backtest).",
+ "why": "The saving follows from arithmetic and needs no test; a signal inside the frame does.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "The bot's 1-20 session signals earned about what holding the same stocks would have earned.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Before any cost, its 1-20 session signals earn about what holding the same stocks, or SPY, over the same days would have earned"
+  },
+  "signal": {
+   "tags": [
+    "allocation",
+    "costs",
+    "passive"
+   ],
+   "text": "Monthly rebalancing with buy/hold bands, netted trades and a hard turnover cap of 10 times equity a year."
+  },
+  "parameters": {
+   "turnover_budget_x_equity": [
+    4,
+    8
+   ],
+   "turnover_hard_cap_x_equity": 10,
+   "rebalance": "monthly",
+   "tranches": 4
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted",
+   "text": "Chosen as the frame and the live change.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Direction 1 is chosen as the frame and the live change"
+  },
+  "uncertain": [
+   {
+    "text": "The true cost level is unknown.",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "The true cost level is unknown, and it decides more than the short-horizon verdicts."
+   },
+   {
+    "text": "Moving slower makes costs small but does not guarantee profit.",
+    "source": "research_notes/Retail bot edge feasibility/horizon_cost_feasibility.md",
+    "quote": "Moving slower makes costs irrelevant but does not guarantee profit."
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "**25.2% a year at a 1-day hold, 5.0% at 5 days, 1.26% at 20 days and 0.42% at 60 days**"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "The cost saving needs no test; what needs a test is any signal claiming to beat the passive arm inside the frame."
+   }
+  }
+ }
+}

@@ -1,0 +1,96 @@
+{
+ "id": "gapped-stop-fill-rule",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "exits_and_stops",
+ "title": "How much a wrong fill price on gapped stops would flatter backtests",
+ "hypothesis": "Filling a stop at its level when the price opens below it overstates replay returns.",
+ "data": "45 paper-universe symbols, daily bars, 2000-01-01 to 2026-11-06",
+ "status": "passed",
+ "result": "Filling at the stop would add 7.4 bps to every trade's expectancy, turning the pooled book from −2.4 to +5.0 bps. 11.6% of 41,704 stop exits gapped.",
+ "why": "About one stop exit in nine opens through the stop, at a median of 60 bps below it.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/feed-hygiene-20261107.md"
+  ],
+  "notes": null,
+  "pr": 40
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "To size what the existing rule protects against.",
+   "source": "reports/feed-hygiene-20261107.md",
+   "quote": "To size what the rule protects against, every paper strategy was replayed as the experiment engine replays it"
+  },
+  "signal": {
+   "tags": [
+    "stops_and_exits",
+    "gap",
+    "evaluation_method"
+   ],
+   "text": "When a bar opens below the stop, exit at the open: min(stop, open)."
+  },
+  "parameters": {
+   "rule": "min(stop, open)",
+   "counterfactual": "fill at the stop level"
+  },
+  "searches": [
+   {
+    "id": "gapped-stop-replays",
+    "configurations": 9,
+    "unit": "one existing paper strategy, priced with both fill rules",
+    "basis": "enumerated",
+    "derivation": "9 strategy rows in the table = 9",
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "These are the bot's existing paper strategies, not new rules; the replay re-uses their settings.",
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "every paper strategy was replayed as the experiment engine replays it (`gate_replay.simulate`, published cost model, 45 symbols, 2000-01-01 to 2026-11-06)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper-universe symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "published cost model, 45 symbols, 2000-01-01 to 2026-11-06"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The backtester already used this rule; it is now an explicit, tested helper that new backtests should reuse.",
+   "source": "reports/feed-hygiene-20261107.md",
+   "quote": "The current replays already charge this cost, so their verdicts stand. Any new backtest path should reuse `gapped_stop_fill` and not price stops at the level."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "A replay that filled those trades at the stop would add 7.4 bps to every trade's expectancy. That would turn the pooled book from -2.4 to +5.0 bps"
+   },
+   "why": {
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "About one stop exit in nine is a gap through the stop, at a median of 60 bps below it."
+   }
+  }
+ }
+}

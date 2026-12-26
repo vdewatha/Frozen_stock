@@ -1,0 +1,98 @@
+{
+ "id": "close-to-open-after-down-day",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "short_horizon_reversion",
+ "title": "Buy the close after a sharp down day, sell the next open (index ETFs)",
+ "hypothesis": "Buying an index ETF at the close of a day that fell at least 1.5 standard deviations and selling at the next open passes the sleeve rule.",
+ "data": "four index ETFs, daily bars, 2015-01-01 to 2026-11-06",
+ "status": "failed",
+ "result": "Fails every check. Gross is +8.2 bps over 881 trades since 2015, against a floor of 30 bps; +12.7 bps before 2021 and +3.9 bps after.",
+ "why": "The gross edge is below cost and has decayed since 2021.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/short-horizon-reverdict-20261107.md"
+  ],
+  "notes": null,
+  "pr": 50
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "mean_reversion",
+    "volatility"
+   ],
+   "text": "Close-to-close return at or below −1.5 times the standard deviation of the previous 20 daily returns; hold overnight."
+  },
+  "parameters": {
+   "threshold_sd": -1.5,
+   "sd_window_sessions": 20,
+   "hold": "close to next open",
+   "cost_bps_round_trip": [
+    "10",
+    "25",
+    "model"
+   ]
+  },
+  "searches": [
+   {
+    "id": "close-to-open-variant",
+    "configurations": 1,
+    "unit": "one fixed rule on four index ETFs",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "The −1.5 threshold was fixed before the run and not tuned; it is the only free parameter."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "index_etfs",
+    "described_as": "four index ETFs",
+    "symbols": null,
+    "symbol_count": 4,
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "On each of the four ETFs: buy the close of a session whose close-to-close return is at or below −1.5 times the standard deviation of the previous 20 daily returns"
+   }
+  ],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped for good; no strategy row is created.",
+   "source": "reports/short-horizon-reverdict-20261107.md",
+   "quote": "The close-to-open variant fails every check and is dropped for good, with no strategy row."
+  },
+  "uncertain": [
+   {
+    "text": "It decides and fills on the official close, 15 minutes of look-ahead that most likely flatters it.",
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "That is 15 minutes of look-ahead, and it assumes a closing-auction fill that Alpaca's 15:50 cutoff would allow."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "| Close-to-open variant | 881 | 74.4 | 1.0 | 60.2% | +8.2 [−4, +20] | +12.7 (431) | +3.9 (450) |"
+   },
+   "why": {
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "The variant's gross fell from +12.7 bps before 2021 to +3.9 bps after, the same decay the NY Fed reports for the overnight drift."
+   }
+  }
+ }
+}

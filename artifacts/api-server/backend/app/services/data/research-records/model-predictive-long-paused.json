@@ -1,0 +1,78 @@
+{
+ "id": "model-predictive-long-paused",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "model_training",
+ "title": "Model Predictive Long paused on paper evidence",
+ "hypothesis": "The per-symbol prediction model earns on paper what its backtest promised (+26.8 bps a trade).",
+ "data": "own paper trades of model_predictive_long in the 2026-W45 weekly report, own paper trades, start not recorded to end not recorded",
+ "status": "failed",
+ "result": "11 closed paper trades, 2 wins, −184.3 bps a trade on average, against +26.8 bps in its backtest.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Governed re-admission can bring it back.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/market-gate-20261106.md"
+  ],
+  "notes": null,
+  "pr": 19
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "Its realised-performance check was in breach and its paper results were far below its backtest.",
+   "source": "PR 19",
+   "quote": "Its `model.realized_performance` check is in breach."
+  },
+  "signal": {
+   "tags": [
+    "ml_model"
+   ],
+   "text": "The model_predictive_long strategy, which trades the bot's probabilistic model and retrains it per symbol."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "own paper trades of model_predictive_long in the 2026-W45 weekly report",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "not recorded",
+    "source": "PR 19",
+    "quote": "In the 2026-W45 weekly report it had 11 closed paper trades and 2 wins"
+   }
+  ],
+  "disposition": {
+   "state": "paused",
+   "text": "A one-time seed step moves it to paused. Open lots keep their exits.",
+   "source": "PR 19",
+   "quote": "A one-time seed step (`pause_paper_evidence_losers`, audit action `paper_evidence_pause`) moves it to `paused`."
+  },
+  "uncertain": [
+   {
+    "text": "It was never replayed over 26 years, because it refits a model on every bar.",
+    "source": "reports/market-gate-20261106.md",
+    "quote": "Refits a random forest on every bar, so it can't be replayed over 26 years"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 19",
+    "quote": "averaging −184.3 bps per trade against +26.8 bps in its backtest (about a 3% chance at a 50% win rate)."
+   },
+   "revisit_if": {
+    "source": "PR 19",
+    "quote": "governed re-admission can bring it back, and a later operator choice is kept."
+   }
+  }
+ }
+}

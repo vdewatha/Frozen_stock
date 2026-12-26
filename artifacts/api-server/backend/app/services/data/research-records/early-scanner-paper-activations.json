@@ -1,0 +1,120 @@
+{
+ "id": "early-scanner-paper-activations",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "hand_written_strategies",
+ "title": "Model Predictive Long and MACD Momentum activated from scanner evidence",
+ "hypothesis": "Strategies ranked positive by the candidate scanner deserve paper trading.",
+ "data": "Universe of the later phase 37 scan: AAPL, AMZN, META, MSFT, NVDA, QQQ, SPY, daily bars, start not recorded to end not recorded",
+ "status": "inconclusive",
+ "result": "Both were activated and each opened a SPY paper trade. No profit or loss of these trades is recorded.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/README.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model",
+    "momentum"
+   ],
+   "text": "Scanner score that combines model expected return, strategy agreement, backtest score, news, macro and regime."
+  },
+  "parameters": {
+   "activated": [
+    "model_predictive_long on SPY",
+    "macd_momentum on SPY"
+   ],
+   "activation_scan_universe": "not recorded"
+  },
+  "searches": [
+   {
+    "id": "scanner-scans-before-activation",
+    "configurations": null,
+    "unit": "symbol x strategy check",
+    "basis": "not recorded",
+    "derivation": null,
+    "tally": "symbol_cells",
+    "reuses": [],
+    "source": ".migration-backup/README.md",
+    "quote": "after scanner evidence"
+   },
+   {
+    "id": "early-scanner-strategy-checks",
+    "configurations": 56,
+    "unit": "symbol x strategy check",
+    "basis": "stated",
+    "derivation": null,
+    "tally": "symbol_cells",
+    "reuses": [],
+    "overlap_note": "This is a later scan (README phase 37). The activations came from earlier scans (phases 24 and 30) of unstated size.",
+    "source": ".migration-backup/README.md",
+    "quote": "refreshed the seven-symbol active universe into 56 strategy checks and 5 positive candidates"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "Universe of the later phase 37 scan: AAPL, AMZN, META, MSFT, NVDA, QQQ, SPY",
+    "symbols": [
+     "AAPL",
+     "AMZN",
+     "META",
+     "MSFT",
+     "NVDA",
+     "QQQ",
+     "SPY"
+    ],
+    "symbol_count": 7,
+    "start": null,
+    "end": null,
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": ".migration-backup/README.md",
+    "quote": "Local verification imported NVDA, AMZN, and META with price history and news context, expanding the radar to seven active symbols."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Model Predictive Long was activated for paper-only validation.",
+   "source": ".migration-backup/README.md",
+   "quote": "activated `Model Predictive Long` for paper-only validation after scanner evidence"
+  },
+  "uncertain": [
+   {
+    "text": "Until phase 66 a failed market import wrote generated sample prices as if they were real rows.",
+    "source": ".migration-backup/README.md",
+    "quote": "Removed the dangerous behavior where market import wrote generated sample prices as current market rows."
+   },
+   {
+    "text": "Price rows stored before phase 67 had no known source.",
+    "source": ".migration-backup/README.md",
+    "quote": "Existing migrated rows without provenance are marked `unknown`"
+   },
+   {
+    "text": "News in this period could be made-up fallback headlines.",
+    "source": ".migration-backup/README.md",
+    "quote": "stores mocked fallback headlines for a symbol with deterministic sentiment and relevance scores."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/README.md",
+    "quote": "SPY/MACD Momentum was activated from scanner-positive evidence and opened paper trade 8"
+   }
+  }
+ }
+}

@@ -1,0 +1,112 @@
+{
+ "id": "btc-five-account-paper-comparison",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "crypto_models",
+ "title": "Forward paper comparison of trend, mean reversion and ML on BTC/USD",
+ "hypothesis": "Among five separate $10,000 simulated accounts, a trend, mean-reversion or cost-aware ML rule beats cash and buy-and-hold on hourly BTC/USD.",
+ "data": "Kraken BTC/USD completed hourly candles, forward, hourly bars, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "No performance is recorded. At first inspection on 2026-09-06 no step or fill had happened. The ML comparison recorded its first on-time observation later that day, and both ML profiles decided to hold.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/docs/PAPER_COMPARISON.md",
+   ".migration-backup/docs/RESEARCH_V3.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "trend_following",
+    "mean_reversion",
+    "oscillator",
+    "ml_model",
+    "crypto"
+   ],
+   "text": "20/50-hour trend, 14-hour RSI mean reversion and a cost-aware ML rule, next to cash and fixed-$100 buy-and-hold."
+  },
+  "parameters": {
+   "trend_hours": [
+    20,
+    50
+   ],
+   "rsi_hours": 14,
+   "starting_cash_usd": 10000,
+   "order_budget_usd": 100,
+   "costs_per_side": [
+    "0.8% fee + 0.1% slippage",
+    "1% fee + 0.2% slippage"
+   ]
+  },
+  "searches": [
+   {
+    "id": "btc-paper-comparison-policies",
+    "configurations": 3,
+    "unit": "trading policy (run at two cost profiles)",
+    "basis": "enumerated",
+    "derivation": "5 accounts - cash - buy-and-hold = 3 trading policies; two cost profiles count once",
+    "reuses": [
+     {
+      "search": "btc-v3-family-choice",
+      "configurations": 1
+     }
+    ],
+    "overlap_note": "The ML policy uses the v3 models from the September 6 run.",
+    "source": ".migration-backup/docs/PAPER_COMPARISON.md",
+    "quote": "Five independent virtual accounts each start with $10,000: 20/50-hour trend, 14-hour RSI mean reversion, cost-aware ML, cash, and fixed-$100 buy-and-hold."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "crypto",
+    "universe": "Kraken BTC/USD completed hourly candles, forward",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": null,
+    "kind": "hourly_bars",
+    "role": "out-of-sample",
+    "source": ".migration-backup/docs/PAPER_COMPARISON.md",
+    "quote": "Inputs must be verified, contiguous, completed Kraken BTC/USD hourly candles observed within five minutes of the latest close."
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "The comparison is research only: simulated outcomes that promote nothing.",
+   "source": ".migration-backup/docs/PAPER_COMPARISON.md",
+   "quote": "Reports explicitly remain nonqualifying simulated outcomes, not realized brokerage P&L, model promotion or live authorization."
+  },
+  "uncertain": [
+   {
+    "text": "Fills use the next observed hourly close, not an executable quote.",
+    "source": ".migration-backup/docs/PAPER_COMPARISON.md",
+    "quote": "This is not a historical next-open fill and not a verified executable quote."
+   },
+   {
+    "text": "The first worker ran without an ML model.",
+    "source": ".migration-backup/docs/RESEARCH_V3.md",
+    "quote": "The current worker deliberately supplies no\nML model"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/docs/RESEARCH_V3.md",
+    "quote": "Initial inspection at 04:51 UTC correctly rejected a late observation; no\ncomparison step or fill had yet occurred."
+   }
+  }
+ }
+}

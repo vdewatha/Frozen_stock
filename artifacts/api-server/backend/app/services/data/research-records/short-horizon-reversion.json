@@ -1,0 +1,111 @@
+{
+ "details_of": "short-horizon-reversion",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "It was step 4 of the edge-feasibility build plan.",
+   "source": "reports/short-horizon-reverdict-20261107.md",
+   "quote": "Step 4 of the build plan in [Retail bot edge feasibility](Retail%20bot%20edge%20feasibility.md)."
+  },
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "mean_reversion",
+    "oscillator"
+   ],
+   "text": "IBS (enter below 0.1, exit above 0.8) and RSI(2) (enter below 10 with close above SMA200 and SPY above its 50-day average, exit above SMA5) on SPY, QQQ, IWM and DIA."
+  },
+  "parameters": {
+   "ibs_entry_below": 0.1,
+   "ibs_exit_above": 0.8,
+   "rsi2_entry_below": 10,
+   "rsi2_trend_filter": "close > SMA200",
+   "rsi2_spy_gate_sma": 50,
+   "rsi2_exit": "close > SMA5",
+   "time_stop_sessions": 10,
+   "stop_pct": 10,
+   "cost_bps_round_trip": [
+    "10",
+    "25",
+    "model"
+   ],
+   "required_net_sharpe_after_50pct_haircut": 0.5
+  },
+  "searches": [
+   {
+    "id": "short-horizon-etf-rules",
+    "configurations": 2,
+    "unit": "one live rule on the four index ETFs",
+    "basis": "enumerated",
+    "derivation": "IBS + RSI(2) = 2; three cost levels are not counted",
+    "reuses": [
+     {
+      "search": "survivorship-two-arm-replay",
+      "all": true
+     }
+    ],
+    "overlap_note": "The report says every post-2015 replay of these two rules had been looked at before, in the survivorship, sector-reversal and yardstick reports.",
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "IBS and RSI(2) on the four index ETFs fail the sleeve rule at 10 bps a round trip, at 25 bps and at the published model."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "index_etfs",
+    "described_as": "four index ETFs, decision window",
+    "symbols": null,
+    "symbol_count": 4,
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "The window is 2015-01-01 to 2026-11-06."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "index_etfs",
+    "described_as": "four index ETFs, longer window for the marginal rule",
+    "symbols": null,
+    "symbol_count": 4,
+    "start": "2008-07-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "Windows run from 2008-07-01 and from 2015-01-01 to the latest bar."
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "Both rows move to shadow: they keep recording signals and place no orders.",
+   "source": "reports/short-horizon-reverdict-20261107.md",
+   "quote": "A one-time seed step moves both rows to `shadow`, so they keep recording signals but place no orders."
+  },
+  "uncertain": [
+   {
+    "text": "Every number is in-sample.",
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "**Every number here is in-sample.**"
+   },
+   {
+    "text": "RSI(2)'s record rests on the last five years: −9 bps gross in 2015-2020 and +59 bps since 2021.",
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "earned −9 bps gross a trade over 2015-2020 and +59 bps since 2021, so its record rests on the last five years"
+   },
+   {
+    "text": "The report says re-admission should come from a new forward test.",
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "Re-admission should come from a new forward test, not from this in-sample record."
+   },
+   {
+    "text": "The bot's own measured trading cost was not available locally.",
+    "source": "reports/short-horizon-reverdict-20261107.md",
+    "quote": "The step 1 cost table is empty locally (no paper fills in this ledger)."
+   }
+  ]
+ }
+}

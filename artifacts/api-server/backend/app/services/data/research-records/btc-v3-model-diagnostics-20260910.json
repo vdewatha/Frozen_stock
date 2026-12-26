@@ -1,0 +1,112 @@
+{
+ "id": "btc-v3-model-diagnostics-20260910",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "crypto_models",
+ "title": "Diagnostics and development walk-forward of the 2025 BTC/USD models",
+ "hypothesis": "The two pinned BTC/USD models add skill over a constant forecast, and one model family is clearly better in development walk-forward folds.",
+ "data": "Kraken BTC/USD hourly, original development period of the 2025 set, hourly bars, start not recorded to end not recorded",
+ "status": "inconclusive",
+ "result": "Both pinned models score slightly worse than the constant forecast in the final period, and neither produces a single entry through the frozen gates. Random forest had the best pooled development Brier score: 0.123927 at base costs and 0.080693 at stress costs (in-sample exploration).",
+ "why": "not recorded",
+ "decided_on": "2026-09-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "A prospectively frozen future evaluation window.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/docs/MODEL_DIAGNOSTICS.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model",
+    "crypto",
+    "evaluation_method"
+   ],
+   "text": "Brier score, calibration and frozen entry-gate counts of the pinned models, plus walk-forward folds inside the development period."
+  },
+  "parameters": {
+   "default_folds": 3,
+   "model_families": [
+    "logistic_regression",
+    "random_forest"
+   ],
+   "cost_profiles": [
+    "baseline",
+    "stress"
+   ],
+   "replay": "non-overlapping fixed-$100 label replays"
+  },
+  "searches": [
+   {
+    "id": "btc-v3-diagnostic-families",
+    "configurations": 2,
+    "unit": "model family (evaluated once per cost profile)",
+    "basis": "enumerated",
+    "derivation": "2 model families = 2 (two prevalence baselines not counted; two cost profiles count once)",
+    "reuses": [
+     {
+      "search": "btc-v3-family-choice",
+      "all": true
+     }
+    ],
+    "overlap_note": "Re-evaluates the same 2 families on the same 2025 data as the v3 training run.",
+    "source": ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+    "quote": "Logistic regression and random forest are evaluated alongside two past-prevalence baselines without selecting a winner."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "crypto",
+    "universe": "Kraken BTC/USD hourly, original development period of the 2025 set",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": null,
+    "kind": "hourly_bars",
+    "role": "walk-forward",
+    "source": ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+    "quote": "Walk-forward evaluation uses only the original development period."
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "The report does not promote models or change thresholds.",
+   "source": ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+   "quote": "does not promote models or change trading thresholds."
+  },
+  "uncertain": [
+   {
+    "text": "The history was already examined, so this is exploratory only.",
+    "source": ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+    "quote": "this is exploratory evidence, not authorization to replace the pinned models."
+   },
+   {
+    "text": "A lower probability loss does not prove profitable trading.",
+    "source": ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+    "quote": "Lower probability loss does not establish profitable execution."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+    "quote": "Both pinned final-period models slightly underperform the constant training-prevalence forecast by Brier score; neither produces an entry passing the frozen gates. Random forest has the lowest pooled development walk-forward Brier score in both cost profiles (0.123927 baseline, 0.080693 stress)"
+   },
+   "revisit_if": {
+    "source": ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+    "quote": "Future improvements need a prospectively frozen future evaluation window."
+   }
+  }
+ }
+}

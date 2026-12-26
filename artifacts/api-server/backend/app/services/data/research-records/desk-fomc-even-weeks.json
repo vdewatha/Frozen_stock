@@ -1,0 +1,52 @@
+{
+ "id": "desk-fomc-even-weeks",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "calendar_flow",
+ "title": "FOMC even-week cycle",
+ "hypothesis": "Stocks earn their premium in even weeks of the FOMC cycle.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: it failed out of sample in 2017-2023.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar"
+   ],
+   "text": "Hold stocks only in even weeks after an FOMC meeting."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped with the other calendar and event trades.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Index-addition, option-expiry, pre-holiday, Treasury-auction, FOMC even-week, leveraged-ETF-flow and ex-day dividend trades are dropped as well."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "the FOMC even-week cycle failed out of sample in 2017-2023"
+   }
+  }
+ }
+}

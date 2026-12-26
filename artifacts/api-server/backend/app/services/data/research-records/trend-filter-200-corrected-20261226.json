@@ -1,0 +1,132 @@
+{
+ "id": "trend-filter-200-corrected-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": "trend-filter-200",
+ "counts_toward_closure": true,
+ "family": "market_timing_gates",
+ "title": "200-day trend filter for RSI(2) and IBS",
+ "hypothesis": "RSI(2) and IBS should buy only when the last close is above its 200-day average.",
+ "data": "yfinance adjusted daily bars for SPY, QQQ, IWM and DIA (4 index ETFs)",
+ "status": "passed",
+ "result": "On for RSI(2) (drawdown 3.7% to 1.7%, expectancy not worse); off for IBS, where it lowers expectancy.",
+ "why": "Decided by a rule set in advance.",
+ "decided_on": "2026-10-29",
+ "next_decision": null,
+ "strategy_types": [
+  "rsi2_pullback"
+ ],
+ "revisit_if": "Both rows are in shadow since 2026-11-07, so the filter decides no order today.",
+ "sources": {
+  "reports": [
+   "reports/regime-filter-20261029.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "caveat": "In-sample. The report calls none of the differences statistically significant.",
+ "new_evidence": null,
+ "research": {
+  "kind": "feature_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "regime_gate",
+    "trend_following",
+    "mean_reversion"
+   ],
+   "text": "Buy only when the last completed close is above its own 200-day average, for RSI(2) and IBS dips."
+  },
+  "parameters": {
+   "trend_filter_sma": [
+    200,
+    0
+   ],
+   "rsi2_entry_threshold": [
+    5,
+    10
+   ],
+   "ibs_entry_threshold": [
+    0.1,
+    0.2
+   ],
+   "catastrophe_stop_pct": 10,
+   "time_stop_sessions": 10,
+   "windows": [
+    "2001-06-01+",
+    "2015+",
+    "2020+"
+   ]
+  },
+  "searches": [
+   {
+    "id": "trend-filter-on-off",
+    "configurations": 8,
+    "unit": "entry threshold x filter on or off",
+    "basis": "enumerated",
+    "derivation": "4 variants (RSI(2) < 10, RSI(2) < 5, IBS < 0.1, IBS < 0.2) x filter on/off = 8",
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "configurations": null
+     }
+    ],
+    "overlap_note": "The report uses the same source, engine and index-ETF scope as the 28-variant scorecard. It does not say how many of the 8 were already counted there.",
+    "source": "reports/regime-filter-20261029.md",
+    "quote": "It calls `StrategyVariant(...,\n  {\"trend_filter_sma\": 200 | 0, ...})` once per variant."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "index_etfs",
+    "described_as": "4 index ETFs; windows start 2001-06-01",
+    "symbols": null,
+    "symbol_count": 4,
+    "start": "2001-06-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/regime-filter-20261029.md",
+    "quote": "2001-06-01+, 2015+ and 2020+. Every symbol has at least 200 bars before 2001-06"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The filter is on for RSI(2) and off for IBS on new rows. An existing IBS row keeps the filter until an operator changes it.",
+   "source": "reports/regime-filter-20261029.md",
+   "quote": "**RSI(2) Pullback: ON (`trend_filter_sma = 200`).**"
+  },
+  "uncertain": [
+   {
+    "text": "All confidence intervals overlap. None of the differences are statistically significant.",
+    "source": "reports/regime-filter-20261029.md",
+    "quote": "All confidence intervals overlap. None of these differences are statistically significant."
+   },
+   {
+    "text": "Four symbols, three overlapping windows and no correction for multiple tests. The report calls the defaults \"no evidence against\", not a proven edge.",
+    "source": "reports/regime-filter-20261029.md",
+    "quote": "this is 4 symbols and 3 overlapping windows, with no multiple-testing correction."
+   },
+   {
+    "text": "RSI(2) < 5 did better without the filter: +35.7 against +18.8 bps from 2001. The report calls it a candidate to revisit with forward paper data.",
+    "source": "reports/regime-filter-20261029.md",
+    "quote": "RSI(2) < 5 does better without the filter (+35.7 vs +18.8 bps on 2001+, with similar drawdown)."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/regime-filter-20261029.md",
+    "quote": "Portfolio max drawdown falls from 3.7% to 1.7%"
+   },
+   "why": {
+    "source": "reports/regime-filter-20261029.md",
+    "quote": "**Decision rule (set in advance):** default ON only if net expectancy per trade is not worse AND max drawdown"
+   },
+   "revisit_if": {
+    "source": "artifacts/api-server/backend/app/services/data/hypothesis-register.json",
+    "quote": "Both rows are in shadow since 2026-11-07, so the filter decides no order today."
+   }
+  }
+ }
+}

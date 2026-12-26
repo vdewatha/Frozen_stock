@@ -1,0 +1,103 @@
+{
+ "details_of": "inverse-etf-hedge",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "While the SPY gate is closed the book sits mostly in cash and learns nothing from a falling market.",
+   "source": "reports/hedge-20261106.md",
+   "quote": "While the gate is closed the book sits mostly in cash and learns nothing from a\nfalling market."
+  },
+  "signal": {
+   "tags": [
+    "hedge",
+    "market_gate",
+    "trend_following"
+   ],
+   "text": "Buy SH when SPY closes below its 50-day average and its 10-day average is below the 50-day; sell when SPY closes back above the 50-day."
+  },
+  "parameters": {
+   "hedge_size_pct_of_equity": [
+    2,
+    5,
+    10
+   ],
+   "entry": "SPY close < SMA50 and SMA10 < SMA50",
+   "exit": "SPY close > SMA50",
+   "stop_pct": 10,
+   "target": null,
+   "synthetic_short_borrow_bps_per_year": 50,
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ]
+  },
+  "searches": [
+   {
+    "id": "sh-hedge-sizes",
+    "configurations": 4,
+    "unit": "one hedge size, or no hedge, with one fixed entry and exit rule",
+    "basis": "enumerated",
+    "derivation": "3 hedge sizes + no hedge = 4",
+    "baseline_arms": 1,
+    "reuses": [],
+    "source": "reports/hedge-20261106.md",
+    "quote": "Sizes 2%, 5% and 10% of\nequity, marked to market daily."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-03",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/hedge-20261106.md",
+    "quote": "45 paper symbols, 2000-01-03 to 2026-11-05, the same cache as the gate, slot and regime reports"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SH (inverse S&P 500 ETF); a synthetic SPY short before its listing",
+    "symbols": [
+     "SH"
+    ],
+    "symbol_count": 1,
+    "start": "2006-06-21",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/hedge-20261106.md",
+    "quote": "45 paper symbols, 2000-01-03 to 2026-11-05"
+   }
+  ],
+  "disposition": {
+   "state": "paused",
+   "text": "No size adopted. The Market Hedge strategy row is created once, paused, and SH is not in the trading universe.",
+   "source": "reports/hedge-20261106.md",
+   "quote": "None eligible = no hedge; the strategy\nrow is created paused."
+  },
+  "uncertain": [
+   {
+    "text": "A slower exit, a later entry or a hedge sized on open exposure was not tested.",
+    "source": "reports/hedge-20261106.md",
+    "quote": "None of those were in the pre-registered rule, so none is\nadopted here; each is a separate experiment"
+   },
+   {
+    "text": "35 of the 134 hedge trades use a synthetic SPY short instead of real SH prices.",
+    "source": "reports/hedge-20261106.md",
+    "quote": "35 of the 134\nhedge trades fall in the synthetic segment."
+   },
+   {
+    "text": "The live fill would be a limit order in the daily-bar entry window, not the next open.",
+    "source": "reports/hedge-20261106.md",
+    "quote": "The live fill would be the daily-bar entry window's limit order, not the next open."
+   }
+  ]
+ }
+}

@@ -1,0 +1,82 @@
+{
+ "id": "alpaca-delisted-daily-bars-coverage",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Alpaca free history covers delisted stocks from 2016",
+ "hypothesis": "Alpaca's free delayed SIP history has usable daily bars for delisted US stocks.",
+ "data": "5,799 insider cluster events filed since 2016, daily bars, 2016-01-01 to 2026-11-11",
+ "status": "inconclusive",
+ "result": "87% of events since 2016 had usable prices, delisted stocks included. On the 2,283 events both sources price, returns correlate 0.998 with yfinance.",
+ "why": "not recorded",
+ "decided_on": "2026-11-11",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/insider-cluster-buys-20261111.md"
+  ],
+  "notes": "research_notes/Insider cluster buys 20261111",
+  "pr": 88
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "yfinance serves no delisted ticker, so the first insider check had no price for 6,935 of 12,262 events.",
+   "source": "research_notes/Insider cluster buys 20261111/ADDENDUM.md",
+   "quote": "6,935 of 12,262 events had no price history. yfinance serves no delisted ticker."
+  },
+  "signal": {
+   "tags": [
+    "universe",
+    "evaluation_method"
+   ],
+   "text": "Share of insider events since 2016 with usable, identity-checked daily bars"
+  },
+  "parameters": {
+   "feed": "sip",
+   "adjustment": [
+    "raw",
+    "all"
+   ],
+   "asof": "inside the filing month"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "5,799 insider cluster events filed since 2016",
+    "symbols": null,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "Alpaca's delayed SIP history answers that for 2016 onward, on the free plan the bot already uses"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Named as the way to re-run tests that were blocked by missing delisted prices.",
+   "source": "reports/insider-cluster-buys-20261111.md",
+   "quote": "Earlier reports said honest tests of some ideas needed paid data on delisted stocks:"
+  },
+  "uncertain": [
+   {
+    "text": "Nothing before 2016 and no delisting returns; a stock's last bar is its last trade.",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "nothing before 2016, and no delisting returns. A stock's last bar is its last trade."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "**Coverage here was 87% of events since 2016.**"
+   }
+  }
+ }
+}

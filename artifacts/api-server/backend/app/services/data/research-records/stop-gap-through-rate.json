@@ -1,0 +1,98 @@
+{
+ "id": "stop-gap-through-rate",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "exits_and_stops",
+ "title": "How often stops are gapped through",
+ "hypothesis": "How far past the stop do real exits land when price gaps through it?",
+ "data": "point-in-time S&P 500 members (yfinance bars), daily bars, 2000-01-01 to end not recorded",
+ "status": "inconclusive",
+ "result": "About 10% of technical stop exits gap through the stop, 15-27% for the 10% reversion stop, by 130-160 bps on average.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/verdict-inputs-20261107.md"
+  ],
+  "notes": null,
+  "pr": 43
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "stops_and_exits",
+    "gap"
+   ],
+   "text": "Stop exits that open beyond the stop price, for the 3% stop (technical) and the 10% stop (reversion)."
+  },
+  "parameters": {
+   "technical_stop_bps": 300,
+   "reversion_stop_bps": 1000
+  },
+  "searches": [
+   {
+    "id": "live-stops-nine-strategies",
+    "configurations": 9,
+    "unit": "one live strategy setup",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "The nine live baselines of the same verdict-inputs replay; not a new search.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "`gate_replay.simulate` of the 9 live replayable strategies under their live setups"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 members (yfinance bars)",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "on the point-in-time S&P 500 universe (707 symbols, membership mask), 2000-01-01 onward, published cost model"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Used to set the worst-case loss bound per trade: 1600 bps technical, 1100 bps reversion.",
+   "source": "reports/verdict-inputs-20261107.md",
+   "quote": "the bounds the betting e-process reads are **1600 bps (technical) and 1100 bps (reversion)**, breached by 0.07-0.18% of trades."
+  },
+  "uncertain": [
+   {
+    "text": "18 past members were priced on another company's bars because their tickers were reused. The figures were not rerun.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "passed the cost filter and stayed in every figure. `point_in_time_universe.coverage()` now rejects those histories before a replay; this report's numbers were not rerun."
+   },
+   {
+    "text": "The reversion rates rest on very few stop exits (74 for RSI(2), 44 for IBS).",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "| ibs_mean_reversion | 1000 | 44 | 12 | 27.3% | 0.55% |"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "**Stops gap through about 10% of the time** (15-27% for the 10% reversion stop, on few stops), on average 130-160 bps past the stop"
+   }
+  }
+ }
+}

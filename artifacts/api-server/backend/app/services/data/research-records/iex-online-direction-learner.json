@@ -1,0 +1,117 @@
+{
+ "id": "iex-online-direction-learner",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Online 10-minute direction learner on IEX minute bars (iex-sgd-v1)",
+ "hypothesis": "An online linear classifier that learns from each finished forecast predicts the 10-minute price direction of AAPL, MSFT, QQQ and SPY better than a 50/50 guess.",
+ "data": "Forward forecasts scored by the 2026-10-03 review, IEX feed, minute bars, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "By 2026-10-03, 1,264 forward forecasts were scored. Brier scores were AAPL 0.2500, MSFT 0.2515, QQQ 0.2512 and SPY 0.2512, all slightly worse than the neutral 0.25.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "More forward sessions, not repeated tuning on this small sample.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "deploy/paper/OPEN_SOURCE_REVIEW.md",
+   "deploy/paper/VALIDATION.md",
+   "deploy/paper/UNFINISHED_TASK_SOLUTIONS.md",
+   "reports/research-worker-audit-20261007.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": {
+   "text": "The predict-first, learn-later pattern of the River project was adopted.",
+   "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+   "quote": "provide a useful evaluation pattern: predict before the target is revealed,\nevaluate that frozen prediction, then learn. We adopt the pattern"
+  },
+  "signal": {
+   "tags": [
+    "ml_model",
+    "intraday",
+    "retraining"
+   ],
+   "text": "SGD classifier per symbol on three lagged returns from six contiguous one-minute bars; the target is the close ten minutes after the source minute."
+  },
+  "parameters": {
+   "model": "scikit-learn SGDClassifier with partial_fit",
+   "version": "iex-sgd-v1",
+   "horizon_minutes": 10,
+   "lagged_returns": 3,
+   "history_records_per_symbol": 1000,
+   "separate_model_per_symbol": true
+  },
+  "searches": [
+   {
+    "id": "iex-sgd-v1",
+    "configurations": 1,
+    "unit": "model configuration (applied to four symbols)",
+    "basis": "enumerated",
+    "derivation": "1 versioned configuration x 4 symbols, counted as 1 configuration",
+    "reuses": [],
+    "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+    "quote": "The `iex-sgd-v1` research lane now keeps separate AAPL/MSFT/QQQ/SPY models."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "Forward forecasts scored by the 2026-10-03 review, IEX feed",
+    "symbols": [
+     "AAPL",
+     "MSFT",
+     "QQQ",
+     "SPY"
+    ],
+    "symbol_count": 4,
+    "start": null,
+    "end": null,
+    "kind": "minute_bars",
+    "role": "out-of-sample",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "All **1,264** existing scored forecasts passed validation: AAPL 334, MSFT 318,\nQQQ 281, SPY 331."
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Research only: it cannot promote a model or place orders.",
+   "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+   "quote": "They do not promote a model, authorize a broker, place orders, or change risk\ngates."
+  },
+  "uncertain": [
+   {
+    "text": "Forecast windows overlap, so they are not independent trades or cost-adjusted returns.",
+    "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+    "quote": "These overlapping ten-minute price-direction predictions are not independent\ntrades, cost-adjusted returns, an untouched holdout, or proof of profitability."
+   },
+   {
+    "text": "IEX is a single exchange with missing minutes, so some forecasts are skipped.",
+    "source": "deploy/paper/OPEN_SOURCE_REVIEW.md",
+    "quote": "Missing/stale inputs and targets across the closing bell produce no forecast."
+   },
+   {
+    "text": "By 2026-10-07 the total had grown to 1,552 scored forecasts, but no new Brier scores were given.",
+    "source": "reports/research-worker-audit-20261007.md",
+    "quote": "All 1,552 scored\nforecasts have comparator and shadow payloads."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "Respective Brier scores were 0.2500072602, 0.2515023458,\n0.2511926395 and 0.2511610123, all above the neutral benchmark of 0.25."
+   },
+   "revisit_if": {
+    "source": "deploy/paper/UNFINISHED_TASK_SOLUTIONS.md",
+    "quote": "Next decision point is new prospective market evidence and the outstanding\naccount-specific qualification contract, not repeated optimization of this small\nsample until a profitable-looking result appears."
+   }
+  }
+ }
+}

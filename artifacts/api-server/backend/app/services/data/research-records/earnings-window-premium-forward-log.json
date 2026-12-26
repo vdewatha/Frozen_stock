@@ -1,0 +1,91 @@
+{
+ "id": "earnings-window-premium-forward-log",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "earnings_announcement_premium",
+ "title": "Return around earnings reports, forward log",
+ "hypothesis": "S&P 500 stocks earn a premium over SPY from two sessions before an earnings report to one session after it.",
+ "data": "point-in-time S&P 500 members, collected forward, earnings, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "Not tested yet. The test runs once the log holds about 6,900 effective events known in advance.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "When the log reaches about 6,900 effective events.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/event-logs-20261107.md"
+  ],
+  "notes": null,
+  "pr": 48
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Step 8 of the build plan: log events at no cost.",
+   "source": "reports/event-logs-20261107.md",
+   "quote": "step 8 of the build plan in [Retail bot edge feasibility](Retail%20bot%20edge%20feasibility.md) (\"log events at no cost\")"
+  },
+  "signal": {
+   "tags": [
+    "earnings",
+    "calendar"
+   ],
+   "text": "Stock minus SPY from the close two sessions before a confirmed report to the close one session after it."
+  },
+  "parameters": {
+   "window": "close t-2 to close t+1",
+   "target_effective_events": 6900,
+   "premium_assumed_bps": 15,
+   "event_volatility_pct": 5,
+   "target_t": 2.5
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 members, collected forward",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "earnings",
+    "role": "not recorded",
+    "source": "reports/event-logs-20261107.md",
+    "quote": "It covers today's point-in-time S&P 500 members, at most **120 fetches a run**"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "A daily forward log; it does not place, block or size any trade.",
+   "source": "reports/event-logs-20261107.md",
+   "quote": "None of this places, blocks or sizes a trade."
+  },
+  "uncertain": [
+   {
+    "text": "At the assumed same-day correlation of 0.077 the wait is roughly 8-9 years. The source calls this arithmetic, not a measurement.",
+    "source": "reports/event-logs-20261107.md",
+    "quote": "but only about **790 effective events a year**: roughly 8-9 years to 6,900."
+   },
+   {
+    "text": "The correlation used so far is borrowed from the ex-dividend backfill.",
+    "source": "reports/event-logs-20261107.md",
+    "quote": "Before that it is the ex-dividend backfill's ρ = **0.077**."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/event-logs-20261107.md",
+    "quote": "It runs once the log holds about **6,900 effective events**: t = 2.5 for a 15 bps premium at a 5% event volatility, from the event note."
+   },
+   "revisit_if": {
+    "source": "reports/event-logs-20261107.md",
+    "quote": "**The test waits.** It runs once the log holds about **6,900 effective events**"
+   }
+  }
+ }
+}

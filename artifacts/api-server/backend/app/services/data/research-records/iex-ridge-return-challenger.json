@@ -1,0 +1,109 @@
+{
+ "id": "iex-ridge-return-challenger",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Cost-aware 10-minute return forecast (iex-ridge-return-v1)",
+ "hypothesis": "A ridge regression that forecasts the 10-minute return, and buys only above a 10 bps cost hurdle, beats staying long or in cash.",
+ "data": "24 non-overlapping forward outcomes, six per symbol, IEX feed, minute bars, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "By 2026-10-03 there were 24 non-overlapping outcomes and the model chose cash every time. Always being long lost money on all four after an assumed 5 bps per side: AAPL -8.87, MSFT -1.55, QQQ -8.18 and SPY -8.96 bps.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "More forward outcomes that include actual long decisions, with defensible costs.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "deploy/paper/VALIDATION.md",
+   "deploy/paper/UNFINISHED_TASK_SOLUTIONS.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model",
+    "intraday",
+    "costs"
+   ],
+   "text": "Ridge forecast of the 10-minute gross return per symbol; long only if it exceeds 10.005 bps, otherwise cash."
+  },
+  "parameters": {
+   "model": "Ridge",
+   "alpha": 10,
+   "solver": "svd",
+   "min_observations": 50,
+   "max_history_rows": 1000,
+   "target_clip_bps": 500,
+   "long_hurdle_bps_gross": 10.0050025,
+   "cost_bps_per_side": 5,
+   "evaluation_cohort": "one forecast per ten-minute UTC slot"
+  },
+  "searches": [
+   {
+    "id": "iex-ridge-return-v1",
+    "configurations": 1,
+    "unit": "model configuration (applied to four symbols)",
+    "basis": "enumerated",
+    "derivation": "1 declared configuration x 4 symbols, counted as 1 configuration",
+    "reuses": [],
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "It reuses\nthe installed scikit-learn Ridge estimator (alpha 10, SVD solver)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "24 non-overlapping forward outcomes, six per symbol, IEX feed",
+    "symbols": [
+     "AAPL",
+     "MSFT",
+     "QQQ",
+     "SPY"
+    ],
+    "symbol_count": 4,
+    "start": null,
+    "end": null,
+    "kind": "minute_bars",
+    "role": "out-of-sample",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "real fixed-slot research reached **24 paired outcomes**, six\nper symbol"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Research only. The sample justifies no trading allocation.",
+   "source": "deploy/paper/VALIDATION.md",
+   "quote": "no trading allocation is justified\nby this small sample."
+  },
+  "uncertain": [
+   {
+    "text": "A cash-only result is not trading profit.",
+    "source": "deploy/paper/UNFINISHED_TASK_SOLUTIONS.md",
+    "quote": "cash-only zero returns are not trading profit"
+   },
+   {
+    "text": "The settings are declared choices, not tuned or proven.",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "These parameters are declared experimental choices, not\noptimized or proven profitable settings."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "All\nchallenger decisions were cash. Always-long means after hypothetical 5 bps per\nside were AAPL -8.8723, MSFT -1.5538, QQQ -8.1760 and SPY -8.9602 bps."
+   },
+   "revisit_if": {
+    "source": "deploy/paper/UNFINISHED_TASK_SOLUTIONS.md",
+    "quote": "Traded prospective observations, defensible costs and portfolio-level evidence"
+   }
+  }
+ }
+}

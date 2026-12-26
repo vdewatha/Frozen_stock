@@ -1,0 +1,89 @@
+{
+ "id": "earnings-blackout-setup-shadow",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "entry_filters",
+ "title": "Earnings blackout of 0, 10 or 20 sessions, decided in shadow",
+ "hypothesis": "One of a 0-, 10- or 20-session earnings blackout before entry works best.",
+ "data": "the bot's own BUY signals, forward, earnings, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "No verdict. The 10- and 20-session candidates had been recorded as unknown for many BUYs; a fallback to stored calendars fixes that.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/event-logs-20261107.md"
+  ],
+  "notes": null,
+  "pr": 48
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "earnings",
+    "evaluation_method"
+   ],
+   "text": "For each BUY, record whether a 0-, 10- or 20-session pre-earnings blackout would have blocked it."
+  },
+  "parameters": {
+   "blackout_sessions": [
+    0,
+    10,
+    20
+   ]
+  },
+  "searches": [
+   {
+    "id": "earnings-blackout-shadow",
+    "configurations": 3,
+    "unit": "one blackout length",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "overlap_note": "The candidates come from the setup shadow of PR 28; this report keeps them unchanged.",
+    "source": "reports/event-logs-20261107.md",
+    "quote": "The setup shadow (PR #28) still decides the earnings blackout at **0, 10 and 20 sessions**"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "the bot's own BUY signals, forward",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "not recorded",
+    "source": "reports/event-logs-20261107.md",
+    "quote": "Each `setup_shadow` row now records `earnings_sources` (cache, snapshot, unknown lookups)"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Kept at 0 / 10 / 20 with the coverage gap fixed.",
+   "source": "reports/event-logs-20261107.md",
+   "quote": "## 1. Earnings-blackout setup shadow: kept at 0 / 10 / 20, with a coverage gap fixed"
+  },
+  "uncertain": [
+   {
+    "text": "A symbol with no recent calendar snapshot still counts as unknown.",
+    "source": "reports/event-logs-20261107.md",
+    "quote": "A symbol with no recent snapshot stays `unknown`, as before."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/event-logs-20261107.md",
+    "quote": "So the shadow had no 10/20 record exactly where it mattered: for strategies whose live blackout is off, and for BUYs a market gate stopped."
+   }
+  }
+ }
+}

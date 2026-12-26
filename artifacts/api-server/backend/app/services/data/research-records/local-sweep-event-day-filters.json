@@ -1,0 +1,109 @@
+{
+ "id": "local-sweep-event-day-filters",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "entry_filters",
+ "title": "Skipping or targeting earnings and macro days",
+ "hypothesis": "Skipping entries with an earnings report or a macro release (FOMC, CPI, jobs) ahead, or taking only those, improves the rules.",
+ "data": "the 45 paper symbols; test windows only (24 half-years, all used), daily bars, 2015-01-01 to 2026-11-09; US macro release dates: FOMC statement days, CPI and jobs reports, other, 2000-01-01 to 2027-12-31",
+ "status": "failed",
+ "result": "No filter changed any verdict. Skipping earnings removed 10-20% of trades and moved returns by a few bps either way.",
+ "why": "Macro releases come three times a month, so avoiding them for 10-20 sessions removes 80-100% of trades, and the trades kept are not better.",
+ "decided_on": "2026-11-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/local-sweep-20261110.md",
+   "reports/local-sweep-20261110/tables.md"
+  ],
+  "notes": null,
+  "pr": 75
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar",
+    "earnings"
+   ],
+   "text": "Whether an earnings report, or an FOMC statement, CPI or jobs release, falls in the next H sessions (H = the rule's time stop)"
+  },
+  "parameters": {
+   "filters": [
+    "skip if earnings ahead",
+    "skip if macro ahead",
+    "only if macro ahead"
+   ],
+   "horizon": "the rule's time stop in sessions",
+   "cost_bps_per_side": 11
+  },
+  "searches": [
+   {
+    "id": "event-day-filters",
+    "configurations": 51,
+    "unit": "one rule or strategy with one event filter",
+    "basis": "enumerated",
+    "derivation": "17 rules in the table x 3 filters = 51",
+    "reuses": [],
+    "overlap_note": "The 17 base rules are already counted in the local sweep; the three filters are extra looks at them.",
+    "source": "reports/local-sweep-20261110/tables.md",
+    "quote": "| Trial | Trades | Net bps | t | Skip-earnings trades | bps | t | Skip-macro trades | bps | t | Only-macro trades | bps |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the 45 paper symbols; test windows only (24 half-years, all used)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-09",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "Everything before 2015-01-01 is the fit window (anchored, expanding); the test period is 24\n  six-month windows 2015H1 → 2026H2 (the last one is 2026-07-01 → 2026-11-09)"
+   },
+   {
+    "asset": "other",
+    "universe": "US macro release dates: FOMC statement days, CPI and jobs reports",
+    "symbols": null,
+    "start": "2000-01-01",
+    "end": "2027-12-31",
+    "kind": "other",
+    "role": "all",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "FOMC statement days from the Fed's historical pages\n  (2000–2027, 225 dates incl. the two unscheduled March 2020 cuts); CPI and jobs-report release dates from the BLS\n  archive filenames (2000–2026, 322 each)"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Not a usable filter.",
+   "source": "reports/local-sweep-20261110.md",
+   "quote": "so it is not\na usable filter"
+  },
+  "uncertain": [
+   {
+    "text": "The earnings calendar covers only today's names, so it is survivor-biased.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "The earnings history\n  is survivor-biased (only today's names) and shorter for the newer ones"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "**Neither excluding nor targeting event days\nchanges any verdict.**"
+   },
+   "why": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "\"no macro day in the next 10–20 sessions\" removes 80–100% of trades, so it is not\na usable filter, and the few trades it keeps are not better."
+   }
+  }
+ }
+}

@@ -1,0 +1,87 @@
+{
+ "id": "learning-lot-halved-weekly-cap-20261210",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "position_sizing",
+ "title": "Learning lot halved to 0.5% of equity, with a weekly cap of 7.5%",
+ "hypothesis": "Smaller learning lots and a weekly cap limit the damage when lots bought on neighbouring days fall together.",
+ "data": "the bot's own closed paper trades, own paper trades, start not recorded to end not recorded",
+ "status": "passed",
+ "result": "35 closed trades hit their 3% stop for -$826; 13 hit their target for +$415.",
+ "why": "Lots bought on neighbouring days fell together: sixteen closed on 2026-11-05 and ten more on 11-18 to 11-20.",
+ "decided_on": "2026-12-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 127
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "A trace of the paper account's loss: down $779.70, of which $456.43 realized on closed test trades and probes.",
+   "source": "PR 127",
+   "quote": "The account was down $779.70: $456.43 realized on closed test trades and probes, $322.45 open (mostly VOO in the passive book)."
+  },
+  "signal": {
+   "tags": [
+    "position_sizing",
+    "stops_and_exits"
+   ],
+   "text": "Size of one learning lot and the most that may be spent on lots in seven days."
+  },
+  "parameters": {
+   "lot_fraction_of_equity": {
+    "before": 0.01,
+    "after": 0.005
+   },
+   "session_budget_fraction": {
+    "before": 0.05,
+    "after": 0.025
+   },
+   "weekly_budget_fraction": 0.075
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "the bot's own closed paper trades",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "PR 127",
+    "quote": "Of the closed trades, 35 hit their 3% stop for -$826 and 13 hit their target for +$415."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Set in production configuration. No strategy status, stop or exit changed.",
+   "source": "PR 127",
+   "quote": "No strategy statuses, stops or exits."
+  },
+  "uncertain": [
+   {
+    "text": "The strategies behind those losses had already been moved to shadow or paused on 2026-11-06/07.",
+    "source": "PR 127",
+    "quote": "The strategies behind those losses were already moved to shadow or paused on 2026-11-06/07 and have not entered since"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 127",
+    "quote": "Of the closed trades, 35 hit their 3% stop for -$826 and 13 hit their target for +$415."
+   },
+   "why": {
+    "source": "PR 127",
+    "quote": "Sixteen closed on 2026-11-05 and ten more on 11-18 to 11-20: lots bought on neighbouring days fell together in one market drop."
+   }
+  }
+ }
+}

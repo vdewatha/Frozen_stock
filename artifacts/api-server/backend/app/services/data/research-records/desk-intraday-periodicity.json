@@ -1,0 +1,57 @@
+{
+ "id": "desk-intraday-periodicity",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Half-hour return periodicity across stocks",
+ "hypothesis": "The same half-hour's past returns predict returns well enough to trade.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: the effect is real but the note judges it infeasible for this bot.",
+ "why": "Half-hour long-short trading costs more than the edge.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "intraday",
+    "cross_sectional"
+   ],
+   "text": "Long-short half-hour trades on returns at exact daily lags."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "The whole intraday direction is dropped.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Direction 2 is dropped entirely"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/intraday_effects.md",
+    "quote": "Verdict: **infeasible**, because cross-sectional half-hour long-short costs exceed the edge."
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/intraday_effects.md",
+    "quote": "because cross-sectional half-hour long-short costs exceed the edge."
+   }
+  }
+ }
+}

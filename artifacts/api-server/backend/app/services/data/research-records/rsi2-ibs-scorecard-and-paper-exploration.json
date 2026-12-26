@@ -1,0 +1,164 @@
+{
+ "id": "rsi2-ibs-scorecard-and-paper-exploration",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "short_horizon_reversion",
+ "title": "RSI(2) and IBS dips: scorecard expectancy and move into paper exploration",
+ "hypothesis": "RSI(2) pullback and IBS mean reversion have a positive net expectancy after costs, enough to trade them as small paper exploration orders.",
+ "data": "45 paper symbols (today's megacaps and ETFs; survivorship-biased), daily bars, 1993-01-01 to 2026-10-27; index ETFs, also pooled on their own, daily bars, 1993-01-01 to 2026-10-27",
+ "status": "inconclusive",
+ "result": "Full history, 45 symbols: RSI(2)<5 made +32.8 bps a trade [13.3, 51.6] and 64.3% wins; IBS<0.1 made +13.2 bps [3.5, 23.8]. After 2015 no RSI(2) or IBS variant keeps a lower bound above zero. In-sample.",
+ "why": "The average loss is larger than the average win, and the edge weakens after 2015.",
+ "decided_on": "2026-10-28",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-scorecard-20261028.md",
+   "reports/phase3-rsi2-paper.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "They were the two published high-hit-rate candidates for the owner's 80% goal.",
+   "source": "reports/strategy-scorecard-20261028.md",
+   "quote": "or either of the two published high-hit-rate candidates, reach the\nowner's goal"
+  },
+  "signal": {
+   "tags": [
+    "mean_reversion",
+    "dip_buying",
+    "oscillator",
+    "time_stop"
+   ],
+   "text": "RSI(2): buy when the 2-day RSI is below a threshold, exit on a close above the 5-day average. IBS: buy when the close is near the day's low, exit when IBS is above 0.8."
+  },
+  "parameters": {
+   "rsi2_entry_threshold": [
+    5,
+    10,
+    15
+   ],
+   "ibs_entry_threshold": [
+    0.1,
+    0.2
+   ],
+   "time_stop_sessions": [
+    5,
+    10
+   ],
+   "catastrophe_stop_pct": 10,
+   "seeded_rsi2_threshold": 10,
+   "seeded_ibs_threshold": 0.1,
+   "seeded_time_stop_sessions": 10,
+   "seeded_symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA"
+   ]
+  },
+  "searches": [
+   {
+    "id": "scorecard-rsi2-grid-12",
+    "configurations": 12,
+    "unit": "RSI threshold x exit rule x time stop",
+    "basis": "enumerated",
+    "derivation": "3 thresholds x 2 exits x 2 time stops = 12",
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "All 12 are part of the 28-variant scorecard (register entry win-rate-80).",
+    "source": "artifacts/api-server/backend/app/services/strategy_scorecard.py",
+    "quote": "for threshold in (5, 10, 15):\n        for exit_rule in (\"sma\", \"up_close\"):\n            for time_stop in (5, 10):"
+   },
+   {
+    "id": "scorecard-ibs-grid-8",
+    "configurations": 8,
+    "unit": "IBS threshold x exit rule x time stop",
+    "basis": "enumerated",
+    "derivation": "2 thresholds x 2 exits x 2 time stops = 8",
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "All 8 are part of the 28-variant scorecard (register entry win-rate-80).",
+    "source": "artifacts/api-server/backend/app/services/strategy_scorecard.py",
+    "quote": "for threshold in (0.1, 0.2):\n        for exit_rule in (\"ibs\", \"up_close\"):\n            for time_stop in (5, 10):"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "1993-01-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "from each symbol's first bar\n(1993 for SPY and most megacaps; XLRE 2015, XLC 2018) to 2026-10-27"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "index_etfs",
+    "described_as": "index ETFs, also pooled on their own",
+    "symbols": null,
+    "symbol_count": 4,
+    "start": "1993-01-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "Index ETFs (SPY/QQQ/IWM/DIA pooled, RSI(2) rsi<10 SMA-exit t=10): 67% win, +23 bps on 906 trades (all),"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Both were seeded as paper candidates on SPY, QQQ, IWM and DIA. They trade only small tagged exploration orders that never count toward promotion.",
+   "source": "reports/phase3-rsi2-paper.md",
+   "quote": "small tagged `paper_exploration` orders with no evidence id, so they **never count toward promotion**."
+  },
+  "uncertain": [
+   {
+    "text": "IBS is cost-sensitive because it holds 1 to 3 days. The report asks for a re-check against observed paper fill costs.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "It is cost-sensitive (1–3 day holds), so\n   re-check it against the observed paper fill costs."
+   },
+   {
+    "text": "The books fill at the signal-day close. The bot fills at the next open, and part of the published edge lives in that gap.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "Part of the published edge lives in that close-to-open\n  gap, so these numbers are lower than the books by design."
+   },
+   {
+    "text": "Paper exits fill near the next open, not exactly at it as in the backtest.",
+    "source": "reports/phase3-rsi2-paper.md",
+    "quote": "so fills\nland near the open but not exactly at it."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "No RSI(2)/IBS variant keeps a CI lower bound > 0, which fits the documented decay\n  after the 2008–09 publications."
+   },
+   "why": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "RSI(2) pullback is the only family whose expectancy\nCI is above zero on the full history, and that edge weakens after 2015."
+   }
+  }
+ }
+}

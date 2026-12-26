@@ -1,0 +1,110 @@
+{
+ "id": "spy-intraday-momentum-iex-feed-feasibility",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Would the free IEX feed give the same SPY intraday signals?",
+ "hypothesis": "Signals computed from free single-exchange (IEX) minute bars match those from the consolidated feed.",
+ "data": "SPY, sessions with an IEX 14-session band (1,568 sessions), minute bars, 2020-08-14 to 2026-11-11; SPY held-out part (635 sessions), minute bars, 2024-05-01 to 2026-11-11",
+ "status": "inconclusive",
+ "result": "On about 9 of 10 consolidated trade days IEX gives the same trade (same day, direction and entry time). For the long-only rule the match is 90.3%, daily returns correlate 0.980, and the net return is -7.6% against -6.6%.",
+ "why": "not recorded",
+ "decided_on": "2026-11-12",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/spy-intraday-momentum-20261112.md"
+  ],
+  "notes": "research_notes/SPY intraday momentum 20261112",
+  "pr": 96
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The bot's real-time feed is IEX, so a live run would act on IEX signals.",
+   "source": "research_notes/SPY intraday momentum 20261112/PREREGISTRATION.md",
+   "quote": "**Free live data is one exchange.** The bot's real-time feed is IEX"
+  },
+  "signal": {
+   "tags": [
+    "intraday",
+    "execution"
+   ],
+   "text": "SPY noise-band signals recomputed from IEX bars only and compared with consolidated signals"
+  },
+  "parameters": {
+   "variants_compared": [
+    "c",
+    "b",
+    "a"
+   ],
+   "cost_bps_per_side": 1
+  },
+  "searches": [
+   {
+    "id": "spy-intraday-iex-comparison",
+    "configurations": 3,
+    "unit": "one variant recomputed on IEX bars",
+    "basis": "enumerated",
+    "derivation": "variants (c), (b), (a) = 3",
+    "reuses": [
+     {
+      "search": "spy-intraday-replication-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "Same variants as the main test; only the data feed differs.",
+    "source": "reports/spy-intraday-momentum-20261112.md",
+    "quote": "| Held-out period, 635 sessions | (c) | (b) | (a) |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "SPY, sessions with an IEX 14-session band (1,568 sessions)",
+    "symbols": [
+     "SPY"
+    ],
+    "symbol_count": 1,
+    "start": "2020-08-14",
+    "end": "2026-11-11",
+    "kind": "minute_bars",
+    "role": "all",
+    "source": "research_notes/SPY intraday momentum 20261112/iex_feasibility.md",
+    "quote": "## Every session with IEX signals: from 2020-08-14, 1568 sessions"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SPY held-out part (635 sessions)",
+    "symbols": [
+     "SPY"
+    ],
+    "symbol_count": 1,
+    "start": "2024-05-01",
+    "end": "2026-11-11",
+    "kind": "minute_bars",
+    "role": "holdout",
+    "source": "research_notes/SPY intraday momentum 20261112/iex_feasibility.md",
+    "quote": "## Held-out period: from 2024-05-01, 635 sessions"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Not part of the verdict.",
+   "source": "reports/spy-intraday-momentum-20261112.md",
+   "quote": "Data is not what stops this strategy. The missing edge is."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/spy-intraday-momentum-20261112.md",
+    "quote": "the free feed would have produced the same trade on about 9 trading days in 10, and nearly the\n  same return."
+   }
+  }
+ }
+}

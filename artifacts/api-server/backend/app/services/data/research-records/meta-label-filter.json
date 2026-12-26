@@ -1,0 +1,134 @@
+{
+ "details_of": "meta-label-filter",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": {
+   "text": "A literature review ranked meta-labeling first as the most direct way to raise the win rate.",
+   "source": "reports/open-source-research-20261028.md",
+   "quote": "It is the most direct way to raise precision (win rate) while keeping the primary model's recall."
+  },
+  "signal": {
+   "tags": [
+    "meta_label",
+    "ml_model",
+    "evaluation_method",
+    "retraining"
+   ],
+   "text": "Gradient-boosted classifier with calibrated probabilities that decides whether to take each BUY of the primary strategies."
+  },
+  "parameters": {
+   "model": "HistGradientBoostingClassifier, isotonic calibration",
+   "take_profit_pct": 3,
+   "stop_loss_pct": 3,
+   "max_holding_bars": 10,
+   "win_rate_floor_first_run_pct": 80,
+   "win_rate_floor_retrained_pct": 60,
+   "min_validation_trades": 30,
+   "embargo_days": 10,
+   "paper_outcome_weight": 3
+  },
+  "searches": [
+   {
+    "id": "meta-label-win-rate-floors-october",
+    "configurations": 6,
+    "unit": "validation win-rate floor",
+    "basis": "enumerated",
+    "derivation": "6 floors computed by the training script; the report prints 80, 70, 65 and 55",
+    "reuses": [],
+    "source": "artifacts/api-server/backend/scripts/train_meta_label.py",
+    "quote": "for target in (0.55, 0.60, 0.65, 0.70, 0.75, 0.80):"
+   },
+   {
+    "id": "meta-label-fixed-cutoffs-october",
+    "configurations": 9,
+    "unit": "fixed probability cut-off",
+    "basis": "enumerated",
+    "derivation": "9 cut-offs computed by the training script; the report prints 5 (0.50 to 0.90)",
+    "reuses": [],
+    "overlap_note": "Same model and folds as meta-label-win-rate-floors-october; only the decision cut-off differs.",
+    "source": "artifacts/api-server/backend/scripts/train_meta_label.py",
+    "quote": "period[\"fixed_thresholds\"] = meta_label.frontier(subset, [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9])"
+   },
+   {
+    "id": "meta-label-sensitivity-setups",
+    "configurations": 3,
+    "unit": "alternative model or barrier setup",
+    "basis": "enumerated",
+    "derivation": "logistic regression + Platt calibration + volatility-scaled barriers = 3. The report does not list every floor looked at under each, so this is a minimum.",
+    "reuses": [],
+    "overlap_note": "The barrier setup is also record volatility-scaled-symmetric-barriers.",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "All runs used the same 13 folds and are reported here, so nothing was selected from these sensitivity\n  runs."
+   },
+   {
+    "id": "meta-label-win-rate-floors-november",
+    "configurations": 6,
+    "unit": "validation win-rate floor",
+    "basis": "enumerated",
+    "derivation": "6 floors computed by the training script; the report prints 0.55, 0.60, 0.65 and a joint 0.70-0.80 row",
+    "reuses": [],
+    "overlap_note": "Same floor grid as meta-label-win-rate-floors-october, but a model retrained with RSI(2) and IBS signals added.",
+    "source": "artifacts/api-server/backend/scripts/train_meta_label.py",
+    "quote": "for target in (0.55, 0.60, 0.65, 0.70, 0.75, 0.80):"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2008-06-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "with yfinance adjusted daily bars from 2008-06 to 2026-10-27"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2009-01-01",
+    "end": "2026-10-30",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/meta-label-learning-20261102.md",
+    "quote": "## Out-of-sample results (real data, 45 symbols, 2009–2026, yearly purged walk-forward)"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "It records decisions in shadow mode. Enforcement is decided per strategy from live shadow evidence.",
+   "source": "reports/meta-label-learning-20261102.md",
+   "quote": "enforcement is still decided per strategy by `meta_label_modes` from live shadow evidence"
+  },
+  "uncertain": [
+   {
+    "text": "The 60% floor was chosen after seeing the test years, so its row is optimistic.",
+    "source": "reports/meta-label-learning-20261102.md",
+    "quote": "**That\nchoice was read off these test years.** Treat the 60% row as optimistic."
+   },
+   {
+    "text": "Helps IBS and index-ETF reversion since 2020, hurts RSI(2) since 2014. Every interval includes zero.",
+    "source": "reports/meta-label-learning-20261102.md",
+    "quote": "It hurts RSI(2)\nover the full window. Every CI includes zero."
+   },
+   {
+    "text": "The calibrated probability overstates the realised win rate by about 20 points in the tail.",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "the calibrated probability\noverstates the realised win rate by about 20 points in the tail"
+   },
+   {
+    "text": "Results at a 0.70 or higher floor come from one fold with 135 trades.",
+    "source": "reports/meta-label-learning-20261102.md",
+    "quote": "The 0.70+ rows come from a single fold\n(2026) with 135 trades. That is not evidence."
+   }
+  ]
+ }
+}

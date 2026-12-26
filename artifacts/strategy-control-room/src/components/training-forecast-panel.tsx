@@ -66,7 +66,7 @@ export function TrainingForecastView({ report }: { report: TrainingForecast }) {
         <span className="section-meta">a new holdout must start after every earlier one ends</span></div>
       <div className="short-monitor-table"><table>
         <thead><tr><th>Kind of model</th><th>Could train today</th><th>Earliest run</th><th>What that run holds out</th><th>The run after</th></tr></thead>
-        <tbody><LaneRow name="Can be bound to a paper trial" lane={qualified} /><LaneRow name="Research only" lane={research} /></tbody>
+        <tbody><LaneRow name="Can be bound to a paper trial" lane={qualified} /><LaneRow name="Research only, started by hand" lane={research} /></tbody>
       </table></div>
     </section>}
 
