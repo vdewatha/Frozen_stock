@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup as render } from "react-dom/server";
+import { Router } from "wouter";
+import { MorningBriefingView, type MorningBriefing } from "./morning-briefing-panel";
+
+const renderToStaticMarkup = (node: ReactElement) => render(<Router ssrPath="/">{node}</Router>);
+
+const briefing: MorningBriefing = {
+  status: "ok", scope: "Research only.", enabled: true, session: "2026-12-10", written_at: "2026-12-11T00:12:00+00:00", stale: false,
+  last_cycle: { session: "2026-12-10", status: "completed", stage: "experiments" },
+  items: [
+    { key: "regime", label: "Market regime", value: "Rising, elevated volatility", state: "ok", detail: "SPY +4.2% against its 200-day average", screen: "research/similar-markets" },
+    { key: "accounting", label: "Unresolved accounting discrepancies", value: "1", state: "problem", detail: "first on 2026-12-08", screen: "portfolio/rebuild" },
+    { key: "independent", label: "Independent strategy exposure", value: "about 3.2 of 8 strategies", state: "watch", detail: "4 groups by behaviour", screen: "research/independence" }],
+  sections: { changed: ["Independent strategies: 3.2 → 2.6."], learned: ["Comparable past sessions still do not forecast better than the plain average."],
+    wrong: ["NVDA (RSI(2), closed 2026-12-09, stop) lost 3.1%; it was up +2.4% first and gave it back."], unusual: [], investigate: [],
+    uncertain: ["Counts of hypothetical trades are not independent samples."], operations: ["No operational problem found by the cycle."] },
+};
+
+test("the briefing lists each reading with its screen and the seven questions", () => {
+  const html = renderToStaticMarkup(<MorningBriefingView briefing={briefing} />);
+  assert.match(html, /Morning briefing<\/h2><span class="section-meta">after the close of 2026-12-10 · research only/);
+  assert.match(html, /<a href="\/research\/similar-markets">Market regime<\/a><\/th><td><b>Rising, elevated volatility<\/b><\/td>/);
+  assert.match(html, /<a href="\/portfolio\/rebuild">Unresolved accounting discrepancies<\/a><\/th><td><b>1<\/b><small class="ml-2">Problem<\/small>/);
+  assert.match(html, /about 3\.2 of 8 strategies<\/b><small class="ml-2">Watch<\/small>/);
+  assert.match(html, /What changed overnight<\/h3><ul[^>]*><li>Independent strategies: 3\.2 → 2\.6\.<\/li>/);
+  assert.match(html, /Which predictions were wrong, and why<\/h3><ul[^>]*><li>NVDA/);
+  assert.doesNotMatch(html, /Strategies behaving unusually/);          // an empty section is left out
+  assert.doesNotMatch(html, /role="alert"/);
+});
+
+test("a missing, stale or interrupted briefing says so", () => {
+  const none: MorningBriefing = { status: "none yet", scope: "Research only.", enabled: true, last_cycle: null, items: [], sections: {} };
+  assert.match(renderToStaticMarkup(<MorningBriefingView briefing={none} />), /No briefing yet\. The overnight research cycle writes the first one after the next market close\./);
+  assert.match(renderToStaticMarkup(<MorningBriefingView briefing={{ ...none, enabled: false }} />), /switched off/);
+  const stopped = { ...briefing, stale: true, last_cycle: { session: "2026-12-15", status: "suspended", stage: "market", reason: "run time over 900 s" } };
+  const html = renderToStaticMarkup(<MorningBriefingView briefing={stopped} />);
+  assert.match(html, /more than four days old/);
+  assert.match(html, /The latest cycle \(2026-12-15\) ended suspended: run time over 900 s\. The briefing below is the last completed one\./);
+});

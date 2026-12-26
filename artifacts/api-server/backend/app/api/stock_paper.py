@@ -306,6 +306,14 @@ def accounting_reconstruction(db: Session = Depends(get_db)) -> dict:
     return reconstruction_view(db)
 
 
+@router.get("/morning-briefing")
+def morning_briefing(db: Session = Depends(get_db)) -> dict:
+    """The briefing the overnight research cycle wrote (research only)."""
+    from app.services.research_lab import briefing_view
+
+    return briefing_view(db)
+
+
 @router.get("/setup-shadow")
 def setup_shadow(db: Session = Depends(get_db)) -> dict:
     """Every candidate gate value's forward record from the live BUY decisions (read-only)."""

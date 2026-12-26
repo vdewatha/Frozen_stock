@@ -782,6 +782,21 @@ class ResearchShadowRun(Base):
     detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
 
+class ResearchLabReport(Base):
+    """One overnight research cycle: the morning briefing it wrote and how the cycle went."""
+    __tablename__ = "research_lab_reports"
+    __table_args__ = (UniqueConstraint("session", name="uq_research_lab_report_session"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session: Mapped[date] = mapped_column(Date, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    briefing: Mapped[Optional[dict]] = mapped_column(JSON)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+
 class StockTrainingJob(Base):
     __tablename__ = "stock_training_jobs"
     __table_args__ = (

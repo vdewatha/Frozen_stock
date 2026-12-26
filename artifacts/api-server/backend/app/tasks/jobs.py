@@ -2059,6 +2059,18 @@ def research_shadow_book_job() -> dict:
 
 
 @celery_app.task
+def research_lab_job() -> dict:
+    """After the shadow book, on the research worker: read what the day added and write the morning briefing (research only)."""
+    def work(db):
+        from app.services.research_lab import run_cycle
+
+        result = run_cycle(db)
+        return {"job": "research_lab_job", **result, "live_authorized": False}
+
+    return _run_job("research_lab_job", work)
+
+
+@celery_app.task
 def setup_shadow_job() -> dict:
     """Daily after the close: score every candidate gate value's hypothetical trades from the recorded BUY decisions (paper only)."""
     def work(db):

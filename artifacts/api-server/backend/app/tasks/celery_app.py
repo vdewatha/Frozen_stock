@@ -232,6 +232,7 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.gate_cost_job": {"queue": "learning"},
     "app.tasks.jobs.setup_shadow_job": {"queue": LEARNING_FAST_QUEUE},
     "app.tasks.jobs.research_shadow_book_job": {"queue": "learning"},
+    "app.tasks.jobs.research_lab_job": {"queue": "learning"},
     "app.tasks.jobs.signal_autopsy_job": {"queue": "learning"},
     "app.tasks.jobs.paper_cost_calibration_job": {"queue": "learning"},
     "app.tasks.jobs.feed_hygiene_job": {"queue": "market_data"},
@@ -490,6 +491,14 @@ celery_app.conf.beat_schedule = {
     "research-shadow-book": {
         "task": "app.tasks.jobs.research_shadow_book_job",
         "schedule": crontab(minute=20, hour=18, day_of_week="mon-fri"),
+        "options": {"expires": 6 * 60 * 60},
+    },
+    # Weekdays 19:10 ET, after the shadow book: the overnight research cycle
+    # reads what the day added and writes the morning briefing
+    # (research_lab.py).  One row a session; no order, no strategy change.
+    "research-lab": {
+        "task": "app.tasks.jobs.research_lab_job",
+        "schedule": crontab(minute=10, hour=19, day_of_week="mon-fri"),
         "options": {"expires": 6 * 60 * 60},
     },
     # Sunday before the experiment engine (noon): contrast the entry features
