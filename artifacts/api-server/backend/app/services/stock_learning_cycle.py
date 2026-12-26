@@ -84,6 +84,15 @@ VALID_TRIGGERS = {"manual", "scheduled", "drift"}
 AUTOMATED_TRIGGERS = frozenset({"scheduled", "drift"})
 ONE_SESSION_SYMBOLS = ["AAPL", "MSFT", "QQQ", "SPY"]
 MIN_COMPARISON_SAMPLES = 30
+# Two models' holdout scores are like for like only when all of these match.
+SAME_HOLDOUT_FIELDS = (
+    "final_holdout_start", "final_holdout_end", "universe_sha256",
+    "horizon_days", "fee_rate_per_side", "slippage_rate_per_side",
+)
+CALIBRATION_LIMITATION = (
+    "Scored on the same rows the calibrator was fitted to, so a pass is not evidence of skill; "
+    "the holdout Brier score and log loss are the independent checks of the probabilities"
+)
 
 
 def _now() -> datetime:
@@ -1078,6 +1087,11 @@ def _metric_gate(
     """Compare one immutable metric; every metric remains independently visible."""
     challenger_value = _number(challenger.get(name))
     comparison_value = _number(comparison.get(name)) if comparison else None
+    if name == "max_drawdown":
+        # The trainer stores drawdown as zero or a negative number, so the
+        # higher value is the smaller loss. A positive one is malformed.
+        challenger_value = challenger_value if challenger_value is not None and challenger_value <= 0 else None
+        comparison_value = comparison_value if comparison_value is not None and comparison_value <= 0 else None
     challenger_samples = _number(
         challenger.get("sample_count") if challenger_sample_count is None else challenger_sample_count
     )
@@ -1119,6 +1133,25 @@ def _metric_gate(
     )
 
 
+def _calibration_gate(**comparison: Any) -> dict:
+    """A check that can still fail, labelled so a pass is not read as evidence."""
+    gate = _metric_gate(direction="lower", minimum_samples=MIN_COMPARISON_SAMPLES, **comparison)
+    gate["evidence"] |= {"independent_evidence": False, "limitation": CALIBRATION_LIMITATION}
+    return gate
+
+
+def _same_holdout_gate(challenger: dict, incumbent: dict) -> dict:
+    """Beating a score from other dates may only mean those dates were harder."""
+    tests = [{field: manifest.get(field) for field in SAME_HOLDOUT_FIELDS} for manifest in (challenger, incumbent)]
+    matched = tests[0] == tests[1] and None not in tests[0].values()
+    return _gate(
+        "pass" if matched else "unknown",
+        reason=None if matched
+        else "challenger and incumbent were not scored on the same dates, stocks, horizon and costs",
+        evidence={"challenger": tests[0], "incumbent": tests[1]},
+    )
+
+
 def _model_comparison_gate(
     db: Session,
     cycle: StockLearningCycle,
@@ -1127,12 +1160,15 @@ def _model_comparison_gate(
     before_model_run_id: str | None,
     readiness_report: dict | None,
 ) -> dict:
-    """Require independent accuracy, calibration, cost, and risk comparisons.
+    """Require separate accuracy, cost, and risk comparisons.
 
     A single aggregate score is deliberately not used.  A challenger must
     clear each dimension against the simple training baseline and, when one is
-    available, the incumbent model.  The comparison uses only immutable model
-    manifests; forward-trial readiness and operational gates remain separate.
+    available, the incumbent model.  The calibration comparison can fail a
+    model but is not evidence for one.  Incumbent scores from another holdout
+    can also fail a model, never pass it.  The comparison uses only immutable
+    model manifests; forward-trial readiness and operational gates remain
+    separate.
     """
     if target_model is None:
         return _gate("unknown", reason="challenger model evidence is unavailable")
@@ -1215,15 +1251,13 @@ def _model_comparison_gate(
             comparison=baseline_accuracy, direction="lower",
             minimum_samples=MIN_COMPARISON_SAMPLES,
         ),
-        "baseline_calibration_brier_score": _metric_gate(
+        "baseline_calibration_brier_score": _calibration_gate(
             name="brier_score", challenger=selected_calibration_values,
-            comparison=baseline_calibration_values, direction="lower",
-            minimum_samples=MIN_COMPARISON_SAMPLES,
+            comparison=baseline_calibration_values,
         ),
-        "baseline_calibration_log_loss": _metric_gate(
+        "baseline_calibration_log_loss": _calibration_gate(
             name="log_loss", challenger=selected_calibration_values,
-            comparison=baseline_calibration_values, direction="lower",
-            minimum_samples=MIN_COMPARISON_SAMPLES,
+            comparison=baseline_calibration_values,
         ),
         "baseline_total_return": _metric_gate(
             name="total_return", challenger=challenger_return,
@@ -1234,7 +1268,7 @@ def _model_comparison_gate(
         ),
         "baseline_max_drawdown": _metric_gate(
             name="max_drawdown", challenger=challenger_return,
-            comparison=baseline_return, direction="lower",
+            comparison=baseline_return, direction="higher",
             minimum_samples=MIN_COMPARISON_SAMPLES,
             challenger_sample_count=challenger.get("sample_count"),
             comparison_sample_count=baseline.get("sample_count"),
@@ -1259,15 +1293,13 @@ def _model_comparison_gate(
                 comparison=incumbent_metrics, direction="lower",
                 minimum_samples=MIN_COMPARISON_SAMPLES,
             ),
-            "calibration_brier_score": _metric_gate(
+            "calibration_brier_score": _calibration_gate(
                 name="brier_score", challenger=selected_calibration_values,
-                comparison=incumbent_calibration, direction="lower",
-                minimum_samples=MIN_COMPARISON_SAMPLES,
+                comparison=incumbent_calibration,
             ),
-            "calibration_log_loss": _metric_gate(
+            "calibration_log_loss": _calibration_gate(
                 name="log_loss", challenger=selected_calibration_values,
-                comparison=incumbent_calibration, direction="lower",
-                minimum_samples=MIN_COMPARISON_SAMPLES,
+                comparison=incumbent_calibration,
             ),
             "total_return": _metric_gate(
                 name="total_return", challenger=challenger_return,
@@ -1278,11 +1310,13 @@ def _model_comparison_gate(
             ),
             "max_drawdown": _metric_gate(
                 name="max_drawdown", challenger=challenger_return,
-                comparison=incumbent_return, direction="lower",
+                comparison=incumbent_return, direction="higher",
                 minimum_samples=MIN_COMPARISON_SAMPLES,
                 challenger_sample_count=challenger.get("sample_count"),
                 comparison_sample_count=incumbent_metrics.get("sample_count"),
             ),
+            # Last, so a measured weakness is still the reason given first.
+            "same_holdout": _same_holdout_gate(manifest, incumbent_manifest),
         }
         incumbent_gate = _gate(
             "fail" if any(item["status"] == "fail" for item in incumbent_subgates.values())
