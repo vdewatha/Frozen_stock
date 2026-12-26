@@ -55,6 +55,8 @@ ALLOWED_ACTIVITIES = frozenset({
     "TAF", "TAX", "ROC", "MA", "SPIN",
 })
 
+POSITION_MISMATCH = "Live broker position quantity does not reconcile for"
+
 
 class LiveBrokerError(RuntimeError):
     pass
@@ -458,6 +460,32 @@ def _upsert_activities(
     return fill_ids, unsupported, enriched_fill_ids
 
 
+def _reported_quantities(db: Session, account: LiveBrokerAccount) -> dict[str, Decimal]:
+    """Stored positions with the quantity the broker reported.
+
+    The column keeps eight decimals and the broker reports up to nine, so the
+    column alone would show a difference where nothing changed.
+    """
+    return {
+        row.symbol: _decimal((row.raw_payload or {}).get("qty", row.quantity), "position quantity")
+        for row in db.query(LiveBrokerPosition).filter_by(account_id=account.id).all()
+    }
+
+
+def _open_position_mismatch(db: Session, account: LiveBrokerAccount) -> bool:
+    """Whether a run since the last clear state or review found a position mismatch."""
+    events = db.query(LiveBrokerLedgerEvent).filter(
+        LiveBrokerLedgerEvent.account_id == account.id,
+        LiveBrokerLedgerEvent.event_type.in_(("reconcile", "accounting_review")),
+    ).order_by(LiveBrokerLedgerEvent.id.desc())
+    for event in events:
+        if event.status != "halted":
+            return False
+        if POSITION_MISMATCH in event.reason:
+            return True
+    return False
+
+
 def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None = None) -> dict:
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
     gateway = gateway or AlpacaLiveClient()
@@ -465,10 +493,7 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
     prior_cash = account.cash if account else None
     prior_unexplained = bool(account.unexplained_residual) if account else False
     prior_review_required = bool(account.accounting_review_required) if account else False
-    prior_positions = {
-        row.symbol: row.quantity
-        for row in db.query(LiveBrokerPosition).filter_by(account_id=account.id).all()
-    } if account else {}
+    prior_positions = _reported_quantities(db, account) if account else {}
     prior_activity_ids = {
         row.broker_activity_id
         for row in db.query(LiveBrokerActivity.broker_activity_id).filter_by(account_id=account.id).all()
@@ -552,12 +577,11 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             row for row in new_activity_rows
             if str(row.get("activity_type") or "FILL").upper() == "FILL"
         ]
-        residual_payload: dict[str, str | list[str]] = {}
+        residual_payload: dict[str, str | list[str] | dict[str, str]] = {}
         if prior_cash is not None and not new_activity_rows and prior_cash != account.cash:
             issues.append("Live broker cash changed without a reported fill or activity")
         elif prior_cash is not None and new_fill_rows and len(new_fill_rows) == len(new_activity_rows):
             cash_delta = Decimal("0")
-            quantity_delta: dict[str, Decimal] = {}
             missing_fee = False
             for row in new_fill_rows:
                 qty = _decimal(row.get("qty"), "fill quantity")
@@ -567,14 +591,8 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
                     fee = Decimal("0")
                 else:
                     fee = _decimal(row.get("commission"), "commission")
-                symbol = str(row.get("symbol") or "").upper()
                 sign = Decimal("1") if str(row.get("side") or "").lower() == "buy" else Decimal("-1")
                 cash_delta += (-sign * qty * price) - fee
-                quantity_delta[symbol] = quantity_delta.get(symbol, Decimal("0")) + sign * qty
-            current_positions = {
-                row.symbol: row.quantity
-                for row in db.query(LiveBrokerPosition).filter_by(account_id=account.id).all()
-            }
             if missing_fee:
                 issues.append("Live fill commission is incomplete; accounting residual remains unknown")
             elif prior_cash + cash_delta != account.cash:
@@ -591,9 +609,25 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
                         for row in new_fill_rows
                     ))),
                 }
-            for symbol in set(prior_positions) | set(current_positions) | set(quantity_delta):
-                if current_positions.get(symbol, Decimal("0")) - prior_positions.get(symbol, Decimal("0")) != quantity_delta.get(symbol, Decimal("0")):
-                    issues.append(f"Live broker position quantity does not reconcile for {symbol}")
+        # Only reported fills explain a changed quantity, whatever else was or
+        # was not reported. Splits, transfers and other share movements halt for
+        # review, and so do holdings found by the first import: there is no
+        # earlier state that could confirm them.
+        unexplained_quantity = _reported_quantities(db, account)
+        for symbol, quantity in prior_positions.items():
+            unexplained_quantity[symbol] = unexplained_quantity.get(symbol, Decimal("0")) - quantity
+        for row in new_fill_rows:
+            symbol = str(row.get("symbol") or "").upper()
+            quantity = _decimal(row.get("qty"), "fill quantity")
+            bought = quantity if str(row.get("side") or "").lower() == "buy" else -quantity
+            unexplained_quantity[symbol] = unexplained_quantity.get(symbol, Decimal("0")) - bought
+        unexplained_quantity = {symbol: value for symbol, value in sorted(unexplained_quantity.items()) if value}
+        first_import = " (first import, no earlier reconciliation)" if prior_reconciled is None else ""
+        issues.extend(f"{POSITION_MISMATCH} {symbol}{first_import}" for symbol in unexplained_quantity)
+        if unexplained_quantity:
+            residual_payload["quantity_residual"] = {
+                symbol: str(value) for symbol, value in unexplained_quantity.items()
+            }
         if prior_unexplained and not enriched_fill_ids:
             issues.append("Prior unexplained live accounting residual remains unresolved")
         if prior_review_required and not enriched_fill_ids:
@@ -620,7 +654,6 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
                 Decimal("0"),
             )
             if prior_ids == enriched_fill_ids and Decimal(str(prior_payload.get("cash_residual", "0"))) + late_fees == Decimal("0"):
-                residual_resolved = True
                 issues = [
                     issue for issue in issues
                     if "Prior unexplained" not in issue
@@ -628,6 +661,11 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
                     and "commission is incomplete" not in issue
                     and "fees are incomplete" not in issue
                 ]
+                # A fee explains cash, never a position. Without this the next
+                # run would find nothing new and clear the account.
+                if not issues and _open_position_mismatch(db, account):
+                    issues.append("An earlier live position difference still requires an accounting review")
+                residual_resolved = not issues
         account.last_reconciled_at = observed
         account.status = "halted" if issues else "reconciled"
         account.reconciliation_required = bool(issues)

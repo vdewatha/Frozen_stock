@@ -85,6 +85,20 @@ Mitigations: environment-separated endpoints and secrets, broker-sourced
 account verification, unique client IDs, timeout uncertainty as a halt, and
 the shared live order gate immediately before submission.
 
+Every live reconciliation compares each position with the previous one. Only
+reported fills explain a changed quantity. A position that vanished, appeared or
+changed size otherwise halts the account for an accounting review, whether or
+not cash moved or other activities were reported. This includes:
+
+- **Corporate actions and transfers** (splits, reorganizations, share journals).
+  The broker's activity names the cause, but the new quantity is confirmed by a
+  person, not booked automatically.
+- **The first import.** Holdings that are already in the account have no earlier
+  state to compare with. An account without holdings needs no review.
+
+The review makes the current quantities the new baseline. A late commission can
+clear a cash residual, never a position difference.
+
 ### API to database
 
 The database stores state and evidence, not authorization by itself. The
