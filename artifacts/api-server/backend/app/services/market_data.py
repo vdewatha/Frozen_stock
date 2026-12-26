@@ -482,6 +482,22 @@ def import_market_prices(db: Session, symbol: str, period: str = "5y", *, provid
     }
 
 
+def covering_source(db: Session, symbol: str, start: date, end: date) -> str | None:
+    """The one provider to measure ``symbol`` with from ``start`` to ``end``.
+
+    Providers adjust for dividends and splits as of their own last import, so
+    a return across two of them is wrong by whatever was paid in between.
+    Prefers a provider that reaches back to ``start``, then the freshest, then
+    the one with the most rows.
+    """
+    rows = db.query(MarketPrice.source, func.min(MarketPrice.price_date), func.max(MarketPrice.price_date),
+                    func.count(MarketPrice.id)).filter(
+        MarketPrice.symbol == symbol, MarketPrice.close.isnot(None), MarketPrice.price_date <= end,
+    ).group_by(MarketPrice.source).all()
+    rows = [row for row in rows if row[2] > start] or rows
+    return max(rows, key=lambda row: (row[1] <= start, row[2], row[3], row[0] or ""))[0] if rows else None
+
+
 def get_price_history(
     db: Session,
     symbol: str,

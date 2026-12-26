@@ -44,6 +44,7 @@ from app.models.stock_paper import (
     StockPaperOrder,
     StockPaperPosition,
 )
+from app.services.market_data import covering_source
 from app.services.trade_mistakes import aggregate_mistakes, classify_round_trip
 from app.services.entry_protections import protective_stop_idempotency_key, sell_key_variants
 
@@ -542,12 +543,14 @@ def goal_progress(trades: list[dict]) -> dict:
 
 # ----------------------------------------------------------------- benchmark
 
-def _price_on(db: Session, symbol: str, day: date, *, on_or_after: bool) -> Optional[tuple[date, float]]:
-    query = select(MarketPrice).where(MarketPrice.symbol == symbol, MarketPrice.close.is_not(None))
+def _price_on(db: Session, symbol: str, day: date, source: Optional[str], *,
+              on_or_after: bool) -> Optional[tuple[date, float]]:
+    query = select(MarketPrice).where(MarketPrice.symbol == symbol, MarketPrice.source == source,
+                                      MarketPrice.close.is_not(None))
     if on_or_after:
-        query = query.where(MarketPrice.price_date >= day).order_by(MarketPrice.price_date.asc(), MarketPrice.source)
+        query = query.where(MarketPrice.price_date >= day).order_by(MarketPrice.price_date.asc())
     else:
-        query = query.where(MarketPrice.price_date <= day).order_by(MarketPrice.price_date.desc(), MarketPrice.source)
+        query = query.where(MarketPrice.price_date <= day).order_by(MarketPrice.price_date.desc())
     row = db.scalars(query.limit(1)).first()
     if row is None:
         return None
@@ -558,8 +561,10 @@ def _price_on(db: Session, symbol: str, day: date, *, on_or_after: bool) -> Opti
 def benchmark_comparison(db: Session, start: datetime, end: datetime, *, bot_pnl: float,
                          start_equity: Optional[float]) -> dict:
     """SPY buy-and-hold from stored daily closes over the same window."""
-    begin = _price_on(db, BENCHMARK_SYMBOL, start.astimezone(ET).date(), on_or_after=True)
-    finish = _price_on(db, BENCHMARK_SYMBOL, end.astimezone(ET).date(), on_or_after=False)
+    first, last = start.astimezone(ET).date(), end.astimezone(ET).date()
+    source = covering_source(db, BENCHMARK_SYMBOL, first, last)
+    begin = _price_on(db, BENCHMARK_SYMBOL, first, source, on_or_after=True)
+    finish = _price_on(db, BENCHMARK_SYMBOL, last, source, on_or_after=False)
     bot_return = bot_pnl / start_equity if start_equity else None
     if begin is None or finish is None or finish[0] < begin[0] or begin[1] <= 0:
         return {"symbol": BENCHMARK_SYMBOL, "status": "unavailable",
@@ -686,7 +691,9 @@ def build_scorecard(db: Session, *, days: int = 30, now: Optional[datetime] = No
             "unmarked_positions": sum(1 for row in open_rows if row["unrealized_pnl"] is None),
             "note": "Marks use the last reconciled broker position price; not included in trade statistics.",
         },
-        "benchmark": benchmark_comparison(db, window_start, now, bot_pnl=bot_pnl, start_equity=start_equity),
+        # No earlier than the first recorded equity: the account cannot be compared with days before it existed.
+        "benchmark": benchmark_comparison(db, max([window_start, *snapshots.times[:1]]), now, bot_pnl=bot_pnl,
+                                          start_equity=start_equity),
         "books": book_lines(db, closed=closed, open_rows=open_rows, lots=rebuilt["lots"],
                             window_start=window_start, now=now),
         "trades": closed[-RECENT_TRADES:][::-1],

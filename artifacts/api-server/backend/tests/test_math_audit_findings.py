@@ -73,7 +73,6 @@ def test_the_forward_stop_rule_does_not_fire_on_one_month_of_noise():
 
 # --------------------------------------------------------------------- M2
 
-@bug("M2", "the forward sample's daily series starts years before the experiment")
 def test_the_forward_daily_series_covers_only_the_forward_sample():
     from app.services import forward_experiments as fx
 
@@ -131,7 +130,6 @@ def test_a_discovered_rules_own_exit_is_replayed(db):
 
 # --------------------------------------------------------------------- M5
 
-@bug("M5", "the exit reference is a plain mean over orders; the exit price is weighted by shares")
 def test_exit_slippage_is_zero_when_every_fill_is_at_its_reference(db):
     from app.services import trade_attribution
     from tests.test_paper_trade_scorecard import Ledger, at
@@ -183,7 +181,6 @@ def two_vintages(db, symbol):
     db.commit()
 
 
-@bug("M6", "the two ends of the index return can come from different providers")
 def test_the_headline_index_return_uses_one_price_history(db):
     from app.services.headline_return import headline_return
 
@@ -193,7 +190,6 @@ def test_the_headline_index_return_uses_one_price_history(db):
     assert out["benchmark"]["return_pct"] == pytest.approx(0.0, abs=1e-6)
 
 
-@bug("M6", "the same in the scorecard's SPY comparison")
 def test_the_scorecard_benchmark_uses_one_price_history(db):
     from app.services.paper_trade_scorecard import benchmark_comparison
 
@@ -205,7 +201,6 @@ def test_the_scorecard_benchmark_uses_one_price_history(db):
 
 # --------------------------------------------------------------------- M7
 
-@bug("M7", "SPY is measured from before the account existed")
 def test_the_scorecard_benchmark_starts_no_earlier_than_the_account(db):
     from app.services.paper_trade_scorecard import build_scorecard
 
@@ -349,7 +344,6 @@ def test_a_two_session_label_spans_two_sessions(accuracy):
     assert outcome.label_lineage["label_end_date"] == "2025-01-04"
 
 
-@bug("M15", "total_return adds the returns that max_drawdown, beside it, compounds")
 def test_the_accuracy_reports_total_return_compounds(accuracy):
     from app.models import StockPaperTrialDecision
     from app.services.stock_accuracy import build_accuracy_evidence
@@ -446,7 +440,6 @@ def test_the_latest_prediction_is_for_the_latest_bar():
 
 # --------------------------------------------- M21 to M27: books, risk views, older code
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="math audit finding M21: abs() is applied to a generator")
 def test_live_exposure_is_the_sum_of_absolute_positions(db):
     from app.models.live_broker import LiveBrokerAccount
     from app.services.live_operations import _metrics
@@ -470,11 +463,9 @@ def allocation(db, monkeypatch, *, candidates, positions=(), gate=None):
     return pa.allocation_plan(db)
 
 
-@pytest.mark.xfail(strict=True, raises=UnboundLocalError,
-                   reason="math audit finding M22: the plan returns a loop variable that an empty list never sets")
 def test_an_allocation_plan_without_candidates_is_empty(db, monkeypatch):
     plan = allocation(db, monkeypatch, candidates=[])
-    assert plan["status"] == "empty" and plan["memory_replay_gate"] == {"allowed": True}
+    assert plan["status"] == "empty" and plan["memory_replay_gate"]["allowed"] and plan["memory_replay_gate"]["scope"] == "global"
 
 
 @bug("M23", "each open trade overwrites the last instead of adding to it")
@@ -534,7 +525,6 @@ def test_a_dividend_is_counted_once_whichever_provider_supplied_the_close(sgov):
     assert out["passive_arm"]["return"] == pytest.approx((100.16 + 0.35) / 100.50 - 1, abs=2e-5)
 
 
-@bug("M26", "the curve starts after the first return, so a loss from the first day is missed")
 def test_the_defensive_rules_drawdown_counts_the_first_day():
     from app.services.defensive_sleeve_rule import stats
 
@@ -543,7 +533,6 @@ def test_the_defensive_rules_drawdown_counts_the_first_day():
         ref.max_drawdown_of_returns(list(returns)))
 
 
-@bug("M27", "the report still states an 80% win-rate gate; goal_assessment dropped it on 2026-11-06")
 def test_the_strategy_scorecard_states_the_gate_it_applies():
     from app.services.strategy_scorecard import goal_assessment, render_markdown
 

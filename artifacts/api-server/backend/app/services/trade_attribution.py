@@ -604,14 +604,17 @@ def attribute_round_trips(db: Session, *, account_id: Optional[int] = None,
         sessions = held_sessions(opened_at, closed_at)
         entry_session, exit_session = session_date(opened_at), session_date(closed_at)
         exit_ids = sorted({item["order_id"] for item in lot.exits if item["order_id"]})
-        exit_refs = []
-        for order_id in exit_ids:
-            order = orders.get(order_id)
-            if order is not None:
-                exit_refs.append(_f(order.stop_price) if order.leg_role == "stop_loss" and order.stop_price
-                                 else _f(order.limit_price))
-        exit_refs = [value for value in exit_refs if value]
-        exit_reference = sum(exit_refs) / len(exit_refs) if exit_refs else None
+        # Weighted by shares, as the exit price it is compared with is.
+        exit_value = exit_quantity = 0.0
+        for item in lot.exits:
+            order = orders.get(item["order_id"])
+            if order is None:
+                continue
+            reference = _f(order.stop_price) if order.leg_role == "stop_loss" and order.stop_price else _f(order.limit_price)
+            if reference:
+                exit_value += reference * float(item["quantity"])
+                exit_quantity += float(item["quantity"])
+        exit_reference = exit_value / exit_quantity if exit_quantity else None
         decision_price = _f(lot.entry_order.limit_price)
         features = (signal.features or {}) if signal else {}
         meta = features.get("meta_label") if isinstance(features.get("meta_label"), dict) else None

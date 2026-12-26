@@ -301,7 +301,7 @@ def stats(r: pd.Series, rf: pd.Series, start: str, end: Optional[str] = None) ->
     eq = (1 + r).cumprod()
     return {"cagr": float((1 + r).prod() ** (1 / n) - 1), "vol": float(r.std() * np.sqrt(252)),
             "sharpe": float(ex.mean() / ex.std() * np.sqrt(252)) if ex.std() > 0 else float("nan"),
-            "max_drawdown": float((eq / eq.cummax() - 1).min()), "start": str(r.index[0].date()),
+            "max_drawdown": float((eq / eq.cummax().clip(lower=1.0) - 1).min()), "start": str(r.index[0].date()),
             "end": str(r.index[-1].date()), "sessions": int(len(r))}
 
 

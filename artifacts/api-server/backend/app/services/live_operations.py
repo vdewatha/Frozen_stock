@@ -467,7 +467,7 @@ def _metrics(db: Session, now: datetime, broker_view: dict) -> dict:
     ).count()
     equity = Decimal(str(account.equity)) if account.equity is not None else Decimal("0")
     gross_market_value = sum(
-        (abs(Decimal(str(item.get("market_value") or "0")) for item in broker_view.get("positions", []))),
+        (abs(Decimal(str(item.get("market_value") or "0"))) for item in broker_view.get("positions", [])),
         Decimal("0"),
     )
     exposure_ratio = gross_market_value / equity if equity > 0 else None

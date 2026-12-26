@@ -289,7 +289,7 @@ def allocation_plan(db: Session, limit: int = 20) -> dict:
         "open_positions": risk["open_positions"],
         "gross_exposure": risk["gross_exposure"],
         "alerts": risk["alerts"],
-        "memory_replay_gate": replay_gate,
+        "memory_replay_gate": _candidate_replay_gate({}, {"replay_gate": replay.get("replay_gate")}),
         "positive_candidates": len(positives),
         "recommendations": rows,
     }
