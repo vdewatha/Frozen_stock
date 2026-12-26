@@ -1,0 +1,17 @@
+MRK    bought 2026-11-23  exit due 2026-11-24 (rule)  sold 2026-11-24 14:33 UTC  sessions late: 0  open on due day 134.99
+NFLX   bought 2026-11-18  exit due 2026-11-25 (rule)  sold 2026-12-07 19:26 UTC  sessions late: 7  open on due day 57.97
+MSFT   bought 2026-12-07  exit due 2026-12-08 (rule)  sold 2026-12-18 14:34 UTC  sessions late: 8  open on due day 461.89
+AAPL   bought 2026-12-07  exit due 2026-12-08 (rule)  sold 2026-12-21 14:33 UTC  sessions late: 9  open on due day 350.63
+COST   bought 2026-12-14  exit due 2026-12-21 (rule)  sold 2026-12-21 14:46 UTC  sessions late: 0  open on due day 1034.45
+GOOGL  bought 2026-12-14  exit due 2026-12-18 (rule)  sold 2026-12-18 14:46 UTC  sessions late: 0  open on due day 279.32
+PEP    bought 2026-12-14  exit due 2026-12-15 (rule)  sold 2026-12-21 14:47 UTC  sessions late: 4  open on due day 139.08
+KO     bought 2026-12-18  exit due 2026-12-21 (rule)  sold 2026-12-21 14:34 UTC  sessions late: 0  open on due day 93.00
+LLY    bought 2026-12-18  exit due 2026-12-23 (rule)  sold 2026-12-23 14:33 UTC  sessions late: 0  open on due day 1329.41
+
+Was the exit condition true on the newest completed bar, session by session (what each cycle would ask for)?
+Critical alert open: 12-07 19:29 to 12-14 14:33 and 12-14 16:05 to 12-18 14:30 UTC.
+MSFT   12-08:SELL 12-09:SELL 12-10:- 12-11:- 12-14:- 12-15:- 12-16:- 12-17:SELL 12-18:SELL
+AAPL   12-08:SELL 12-09:SELL 12-10:SELL 12-11:- 12-14:- 12-15:- 12-16:- 12-17:- 12-18:- 12-21:SELL
+COST   12-15:- 12-16:- 12-17:- 12-18:- 12-21:SELL
+GOOGL  12-15:- 12-16:- 12-17:- 12-18:SELL
+PEP    12-15:SELL 12-16:SELL 12-17:SELL 12-18:- 12-21:SELL

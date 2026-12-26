@@ -847,7 +847,7 @@ def shadow_signal_trades(db: Session, row: Strategy, *, since: datetime, now: da
             except Exception as exc:
                 logger.info("forward experiments: indicator exit unavailable for %s: %s", symbol, exc)
                 exits[symbol] = None
-        scored = score_trade({"symbol": symbol, "strategy": row.strategy_type, "session": bar}, frame, policy,
+        scored = score_trade({"symbol": symbol, "strategy": row.strategy_type, "decision_bar": bar}, frame, policy,
                              exit_signals=exits.get(symbol))
         if scored.get("status") != "scored":
             open_ += scored.get("status") == "open"

@@ -476,7 +476,8 @@ def test_cycle_sizes_lane_entries_learning_sized_and_caps_them_per_date():
         assert kwargs["idempotency_key"].startswith("explore-paper:")
         assert kwargs["quantity"] == Decimal("2")                  # 0.25% of 100k at 100, whole shares
     rows = {row["symbol"]: row for row in result["results"] if row.get("strategy") == "macd_momentum"}
-    assert rows["LD"]["protection"] == "exploration_date_cap"
+    [left_out] = set(names) - {kwargs["symbol"] for kwargs in lane_calls}  # which one is the day's shuffle
+    assert rows[left_out]["protection"] == "exploration_date_cap"
     assert "OLD" in result["symbols"] and "exits only" in rows["OLD"]["reason"]
     assert result["exploration_universe"] == {"candidates": names, "exits_only": ["OLD"]}
     assert result["exploration_date_caps"]["by_strategy"] == {"macd_momentum": 3}
@@ -489,8 +490,9 @@ def test_cycle_caps_lane_entries_per_sector_and_skips_a_one_share_name():
     sectors = {"SA": "XLK", "SB": "XLK", "SC": "XLK", "DEAR": "XLE"}
     result, reserve = _cycle(_state(names, sectors), strategies=[one, two], prices={"DEAR": 2_000}, per_sector=2)
     bought = [call.kwargs["symbol"] for call in reserve.call_args_list if call.kwargs["symbol"] in names]
-    assert sorted(bought) == ["SA", "SB"]                          # 2 per sector per date
-    rows = [row for row in result["results"] if row.get("symbol") == "SC"]
+    assert len(bought) == 2 and set(bought) < {"SA", "SB", "SC"}   # 2 per sector per date
+    [left_out] = {"SA", "SB", "SC"} - set(bought)                  # which one is the day's shuffle
+    rows = [row for row in result["results"] if row.get("symbol") == left_out]
     assert any(row.get("protection") == "exploration_date_cap" and "sector XLK" in row["reason"] for row in rows)
     dear = [row for row in result["results"] if row.get("symbol") == "DEAR"]
     assert dear and all("below one whole share" in row["reason"] for row in dear)

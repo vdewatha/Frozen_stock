@@ -45,7 +45,7 @@ function ComparisonSummary({ cycle }: { cycle: StockLearningCycle }) {
         <span className={gateClass(gate.status)}>{gate.status}</span>
       </div>
       <div className="mt-1 text-slate-600">
-        {gate.reason ?? "Accuracy, calibration, cost, risk, and sample gates passed independently."}
+        {gate.reason ?? "Accuracy, cost, risk, and sample checks passed. The calibration check reuses its own fitting data, so it is not evidence of skill."}
       </div>
       <div className="mt-1 flex flex-wrap gap-3 text-slate-500">
         <span>Challenger: {evidence.challenger_model_run_id ?? cycle.model_run_id ?? "unavailable"}</span>
