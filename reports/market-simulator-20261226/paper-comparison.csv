@@ -1,0 +1,953 @@
+session,strategy,symbol,paper,simulated,class,can_trade
+2026-11-11,bollinger_mean_reversion,NVDA,absent,withheld: shadow,recording_began_later,False
+2026-11-11,ensemble,ABBV,absent,withheld: shadow,recording_began_later,False
+2026-11-11,ensemble,COST,absent,withheld: shadow,recording_began_later,False
+2026-11-11,ensemble,HD,absent,withheld: shadow,recording_began_later,False
+2026-11-11,ensemble,LLY,absent,withheld: shadow,recording_began_later,False
+2026-11-11,ensemble,MA,absent,withheld: shadow,recording_began_later,False
+2026-11-11,ensemble,PG,absent,withheld: shadow,recording_began_later,False
+2026-11-11,ensemble,UNH,absent,withheld: shadow,recording_began_later,False
+2026-11-11,ensemble,V,absent,withheld: shadow,recording_began_later,False
+2026-11-11,ensemble,WMT,absent,withheld: shadow,recording_began_later,False
+2026-11-11,rsi2_pullback,XOM,absent,withheld: shadow,recording_began_later,False
+2026-11-11,rsi_mean_reversion,CRM,absent,withheld: shadow,recording_began_later,False
+2026-11-11,rsi_mean_reversion,GOOGL,absent,withheld: shadow,recording_began_later,False
+2026-11-11,rsi_mean_reversion,NVDA,absent,withheld: shadow,recording_began_later,False
+2026-11-11,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-11,rule_213239cdf2,XLE,withheld: one_position_per_symbol,"withheld: market_gate, one_position_per_symbol",same_outcome,True
+2026-11-11,rule_7df4090f31,ADBE,absent,withheld: vix_gate,recording_began_later,True
+2026-11-11,rule_c8e129d06c,XLE,withheld: one_position_per_symbol,entered,portfolio_state,True
+2026-11-11,trend_pullback,AMD,absent,withheld: shadow,recording_began_later,False
+2026-11-11,trend_pullback,DIA,absent,withheld: shadow,recording_began_later,False
+2026-11-11,trend_pullback,SPY,absent,withheld: shadow,recording_began_later,False
+2026-11-11,trend_pullback,TSLA,absent,withheld: shadow,recording_began_later,False
+2026-11-12,channel_breakout,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,NIQ,withheld: shadow,absent,not_simulated,False
+2026-11-12,ensemble,ONON,withheld: shadow,absent,not_simulated,False
+2026-11-12,ensemble,PG,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-11-12,ensemble,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,rsi_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,trend_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-12,trend_pullback,ONON,withheld: shadow,absent,not_simulated,False
+2026-11-12,trend_pullback,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,channel_breakout,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ensemble,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ensemble,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ensemble,ADSK,withheld: shadow,absent,not_simulated,False
+2026-11-13,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ensemble,NIQ,withheld: shadow,absent,not_simulated,False
+2026-11-13,ensemble,ONON,withheld: shadow,absent,not_simulated,False
+2026-11-13,ensemble,PG,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-11-13,ensemble,SPGI,withheld: shadow,absent,not_simulated,False
+2026-11-13,ensemble,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ibs_mean_reversion,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,ibs_mean_reversion,IWM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,rsi_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,trend_pullback,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,trend_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,trend_pullback,NIQ,withheld: shadow,absent,not_simulated,False
+2026-11-13,trend_pullback,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-13,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,ensemble,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,ensemble,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,trend_pullback,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,trend_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,trend_pullback,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-16,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,channel_breakout,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,channel_breakout,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,channel_breakout,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,ensemble,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,ensemble,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,ensemble,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,rsi2_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,rsi2_pullback,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,rsi_mean_reversion,DELL,withheld: shadow,absent,not_simulated,False
+2026-11-17,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,rsi_mean_reversion,XLK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-17,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,trend_pullback,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,trend_pullback,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,trend_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,trend_pullback,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-17,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,bollinger_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,ensemble,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,ensemble,NOC,withheld: shadow,absent,not_simulated,False
+2026-11-18,ensemble,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi2_pullback,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi2_pullback,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi2_pullback,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi2_pullback,MRK,absent,withheld: shadow,signal_only_simulated,False
+2026-11-18,rsi2_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi2_pullback,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi_mean_reversion,DELL,withheld: shadow,absent,not_simulated,False
+2026-11-18,rsi_mean_reversion,GOOGL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi_mean_reversion,ORCL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi_mean_reversion,SMH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rsi_mean_reversion,XLK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,rule_7df4090f31,NFLX,entered,entered,same_outcome,True
+2026-11-18,rule_7df4090f31,NVDA,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-18,rule_7df4090f31,ORCL,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-18,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,trend_pullback,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,trend_pullback,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,trend_pullback,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,trend_pullback,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-18,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,bollinger_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,bollinger_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,MDT,withheld: shadow,absent,not_simulated,False
+2026-11-19,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,SHEL,withheld: shadow,absent,not_simulated,False
+2026-11-19,ensemble,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,ensemble,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi2_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi2_pullback,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi2_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi2_pullback,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi2_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi2_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi2_pullback,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi2_pullback,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi_mean_reversion,DELL,withheld: shadow,absent,not_simulated,False
+2026-11-19,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi_mean_reversion,SHEL,withheld: shadow,absent,not_simulated,False
+2026-11-19,rsi_mean_reversion,SMH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi_mean_reversion,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi_mean_reversion,XLK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rsi_mean_reversion,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-19,rule_213239cdf2,XLK,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-19,rule_7df4090f31,NVDA,withheld: exploration_budget,entered,code_changed,True
+2026-11-19,rule_7df4090f31,ORCL,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-19,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-19,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,bollinger_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,bollinger_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,bollinger_mean_reversion,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,bollinger_mean_reversion,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,bollinger_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,bollinger_mean_reversion,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,SNY,withheld: shadow,absent,not_simulated,False
+2026-11-20,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ensemble,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ibs_mean_reversion,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ibs_mean_reversion,IWM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ibs_mean_reversion,QQQ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,ibs_mean_reversion,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi2_pullback,ABBV,absent,withheld: shadow,signal_only_simulated,False
+2026-11-20,rsi2_pullback,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi2_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi2_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi2_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi2_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi2_pullback,MRK,absent,withheld: shadow,signal_only_simulated,False
+2026-11-20,rsi2_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi2_pullback,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi2_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi2_pullback,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi_mean_reversion,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi_mean_reversion,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rsi_mean_reversion,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,rule_1cd460d679,AMD,withheld: exploration_budget,entered,code_changed,True
+2026-11-20,rule_1cd460d679,MRK,absent,withheld: exploration_budget,signal_only_simulated,True
+2026-11-20,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-20,rule_213239cdf2,XLB,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-20,rule_213239cdf2,XLE,withheld: one_position_per_symbol,withheld: market_gate,same_outcome_other_gate,True
+2026-11-20,rule_213239cdf2,XLK,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-20,rule_213239cdf2,XLV,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-20,rule_7df4090f31,ABBV,absent,withheld: exploration_budget,signal_only_simulated,True
+2026-11-20,rule_7df4090f31,BAC,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-20,rule_7df4090f31,CRM,withheld: earnings_blackout,withheld: exploration_budget,same_outcome_other_gate,True
+2026-11-20,rule_7df4090f31,HD,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-20,rule_7df4090f31,JNJ,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-20,rule_7df4090f31,JPM,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-20,rule_7df4090f31,LLY,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-20,rule_7df4090f31,META,withheld: stop_cooldown,withheld: exploration_budget,same_outcome_other_gate,True
+2026-11-20,rule_7df4090f31,MRK,absent,withheld: exploration_budget,signal_only_simulated,True
+2026-11-20,rule_7df4090f31,NVDA,withheld: exploration_budget,withheld: no_pyramiding,same_outcome_other_gate,True
+2026-11-20,rule_7df4090f31,ORCL,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-20,rule_c8e129d06c,XLE,withheld: one_position_per_symbol,withheld: exploration_budget,same_outcome_other_gate,True
+2026-11-20,rule_c8e129d06c,XLV,withheld: stop_cooldown,withheld: exploration_budget,same_outcome_other_gate,True
+2026-11-20,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-20,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,IWM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,NFLX,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,QQQ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,SMH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,XLI,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,bollinger_mean_reversion,XLK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,LLY,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-11-23,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,SPGI,withheld: shadow,absent,not_simulated,False
+2026-11-23,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ensemble,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ibs_mean_reversion,IWM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ibs_mean_reversion,QQQ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,ibs_mean_reversion,SPY,absent,withheld: shadow,signal_only_simulated,False
+2026-11-23,rsi2_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi2_pullback,LLY,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-11-23,rsi2_pullback,MA,absent,withheld: shadow,signal_only_simulated,False
+2026-11-23,rsi2_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi2_pullback,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,SMH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,XLK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rsi_mean_reversion,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,rule_1cd460d679,MRK,entered,entered,same_outcome,True
+2026-11-23,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-23,rule_213239cdf2,XLB,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-23,rule_213239cdf2,XLC,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-23,rule_213239cdf2,XLE,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-23,rule_213239cdf2,XLF,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-23,rule_213239cdf2,XLI,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-23,rule_213239cdf2,XLK,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-23,rule_213239cdf2,XLV,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-23,rule_213239cdf2,XLY,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-23,rule_7df4090f31,ADBE,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-23,rule_7df4090f31,BAC,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-23,rule_7df4090f31,CRM,withheld: earnings_blackout,withheld: exploration_budget,same_outcome_other_gate,True
+2026-11-23,rule_7df4090f31,JPM,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-23,rule_7df4090f31,LLY,absent,withheld: exploration_budget,symbol_silent_on_paper,True
+2026-11-23,rule_7df4090f31,MA,absent,withheld: exploration_budget,signal_only_simulated,True
+2026-11-23,rule_7df4090f31,META,withheld: stop_cooldown,entered,portfolio_state,True
+2026-11-23,rule_7df4090f31,NVDA,withheld: exploration_budget,withheld: stop_cooldown,same_outcome_other_gate,True
+2026-11-23,rule_7df4090f31,ORCL,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-23,rule_7df4090f31,V,withheld: stop_cooldown,withheld: exploration_budget,same_outcome_other_gate,True
+2026-11-23,rule_c8e129d06c,XLE,withheld: stop_cooldown,withheld: exploration_budget,same_outcome_other_gate,True
+2026-11-23,rule_c8e129d06c,XLF,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-11-23,rule_c8e129d06c,XLV,withheld: stop_cooldown,withheld: exploration_budget,same_outcome_other_gate,True
+2026-11-23,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,trend_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,trend_pullback,LLY,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-11-23,trend_pullback,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,trend_pullback,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-23,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,bollinger_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,ensemble,SPGI,withheld: shadow,absent,not_simulated,False
+2026-11-24,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,rsi_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,rsi_mean_reversion,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,rsi_mean_reversion,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,rule_1cd460d679,AMD,withheld: exploration_budget,withheld: stop_cooldown,same_outcome_other_gate,True
+2026-11-24,rule_213239cdf2,XLE,withheld: market_gate,"withheld: market_gate, one_position_per_symbol",same_outcome,True
+2026-11-24,rule_c8e129d06c,XLE,withheld: stop_cooldown,entered,portfolio_state,True
+2026-11-24,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,MCO,withheld: shadow,absent,not_simulated,False
+2026-11-24,trend_pullback,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,SPGI,withheld: shadow,absent,not_simulated,False
+2026-11-24,trend_pullback,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-24,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,channel_breakout,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,MCO,withheld: shadow,absent,not_simulated,False
+2026-11-25,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,SPGI,withheld: shadow,absent,not_simulated,False
+2026-11-25,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,ensemble,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,rsi_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,rsi_mean_reversion,MCO,withheld: shadow,absent,not_simulated,False
+2026-11-25,rsi_mean_reversion,MS,withheld: shadow,absent,not_simulated,False
+2026-11-25,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,rsi_mean_reversion,NFLX,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,rsi_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-25,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,trend_pullback,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-25,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,channel_breakout,ANF,withheld: shadow,absent,not_simulated,False
+2026-11-27,channel_breakout,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-11-27,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,trend_pullback,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-27,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-30,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-30,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-30,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-30,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-30,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-30,ensemble,SPGI,withheld: shadow,absent,not_simulated,False
+2026-11-30,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-30,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-30,trend_pullback,MRK,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-11-30,trend_pullback,SHEL,withheld: shadow,absent,not_simulated,False
+2026-11-30,trend_pullback,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-11-30,trend_pullback,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,channel_breakout,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,ROP,withheld: shadow,absent,not_simulated,False
+2026-12-01,ensemble,SPGI,withheld: shadow,absent,not_simulated,False
+2026-12-01,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,ensemble,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,trend_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,trend_pullback,SHEL,withheld: shadow,absent,not_simulated,False
+2026-12-01,trend_pullback,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-01,trend_pullback,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,MCO,withheld: shadow,absent,not_simulated,False
+2026-12-02,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,ROP,withheld: shadow,absent,not_simulated,False
+2026-12-02,ensemble,SPGI,withheld: shadow,absent,not_simulated,False
+2026-12-02,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,ensemble,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,rsi2_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,rsi2_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,rsi2_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,rsi_mean_reversion,UNH,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,rule_7df4090f31,ABBV,absent,withheld: vix_gate,recording_began_later,True
+2026-12-02,rule_7df4090f31,KO,absent,withheld: vix_gate,recording_began_later,True
+2026-12-02,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-02,trend_pullback,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,ROP,withheld: shadow,absent,not_simulated,False
+2026-12-03,ensemble,SPGI,withheld: shadow,absent,not_simulated,False
+2026-12-03,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,ensemble,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,rsi2_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,trend_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,trend_pullback,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-03,trend_pullback,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,channel_breakout,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,ensemble,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,ensemble,PEP,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-12-04,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,rsi2_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,rsi2_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,rsi2_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,rule_7df4090f31,AAPL,absent,withheld: vix_gate,recording_began_later,True
+2026-12-04,rule_7df4090f31,ADBE,absent,withheld: vix_gate,recording_began_later,True
+2026-12-04,rule_7df4090f31,WMT,absent,withheld: vix_gate,recording_began_later,True
+2026-12-04,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,trend_pullback,ABBV,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-12-04,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,trend_pullback,PEP,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-12-04,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,trend_pullback,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-04,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,bollinger_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,rsi2_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,rsi2_pullback,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,rsi_mean_reversion,BAC,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,rsi_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,rsi_mean_reversion,ORCL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,rule_1cd460d679,MSFT,entered,entered,same_outcome,True
+2026-12-07,rule_7df4090f31,AAPL,entered,"withheld: exploration_budget, no_pyramiding, order_unfilled",assumed_execution,True
+2026-12-07,rule_7df4090f31,NFLX,withheld: launch_admission,withheld: stop_cooldown,launch_outage,True
+2026-12-07,trend_pullback,AAPL,absent,withheld: shadow,signal_only_simulated,False
+2026-12-07,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-07,trend_pullback,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,ensemble,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,ensemble,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,rsi_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,rsi_mean_reversion,BAC,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,rsi_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-08,rule_7df4090f31,BAC,withheld: announcement_blackout,withheld: announcement_blackout,same_outcome,True
+2026-12-08,rule_7df4090f31,CRM,withheld: announcement_blackout,withheld: announcement_blackout,same_outcome,True
+2026-12-08,rule_7df4090f31,NVDA,withheld: announcement_blackout,withheld: announcement_blackout,same_outcome,True
+2026-12-08,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,trend_pullback,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-08,trend_pullback,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,ensemble,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-09,rule_7df4090f31,JPM,withheld: announcement_blackout,"withheld: announcement_blackout, launch_admission",same_outcome,True
+2026-12-09,rule_7df4090f31,NVDA,withheld: announcement_blackout,"withheld: announcement_blackout, launch_admission",same_outcome,True
+2026-12-09,trend_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,trend_pullback,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,trend_pullback,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,trend_pullback,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-09,trend_pullback,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,ensemble,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,ensemble,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,rule_7df4090f31,TSLA,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-10,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,trend_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,trend_pullback,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,trend_pullback,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-10,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,ensemble,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,ibs_mean_reversion,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,ibs_mean_reversion,IWM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,ibs_mean_reversion,QQQ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,ibs_mean_reversion,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,rsi2_pullback,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,rsi2_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,rsi2_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,rsi2_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,rsi2_pullback,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,rsi2_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,rsi_mean_reversion,BAC,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,rule_213239cdf2,SMH,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-11,rule_213239cdf2,XLI,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-11,rule_213239cdf2,XLK,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-11,rule_213239cdf2,XLY,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-11,rule_7df4090f31,COST,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-11,rule_7df4090f31,JNJ,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-11,rule_7df4090f31,PEP,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-11,rule_7df4090f31,TSLA,"withheld: exploration_budget, launch_admission",withheld: launch_admission,same_outcome,True
+2026-12-11,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-11,trend_pullback,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,bollinger_mean_reversion,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,ibs_mean_reversion,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,rsi2_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,rsi2_pullback,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,rsi2_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,rsi2_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,rsi2_pullback,MRK,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-12-14,rsi2_pullback,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,rsi2_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,rule_213239cdf2,XLB,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-14,rule_213239cdf2,XLE,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-14,rule_213239cdf2,XLU,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-14,rule_7df4090f31,COST,entered,entered,same_outcome,True
+2026-12-14,rule_7df4090f31,GOOGL,entered,entered,same_outcome,True
+2026-12-14,rule_7df4090f31,PEP,entered,entered,same_outcome,True
+2026-12-14,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-14,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,bollinger_mean_reversion,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,bollinger_mean_reversion,BAC,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,bollinger_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,bollinger_mean_reversion,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,ibs_mean_reversion,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,ibs_mean_reversion,IWM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,ibs_mean_reversion,QQQ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,ibs_mean_reversion,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi2_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi2_pullback,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi2_pullback,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi2_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi2_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi2_pullback,MRK,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-12-15,rsi2_pullback,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi2_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi_mean_reversion,BAC,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,rule_213239cdf2,XLB,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-15,rule_213239cdf2,XLE,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-15,rule_7df4090f31,AAPL,withheld: no_pyramiding,withheld: launch_admission,same_outcome_other_gate,True
+2026-12-15,rule_7df4090f31,COST,withheld: no_pyramiding,withheld: no_pyramiding,same_outcome,True
+2026-12-15,rule_7df4090f31,CRM,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-15,rule_7df4090f31,GOOGL,withheld: no_pyramiding,withheld: no_pyramiding,same_outcome,True
+2026-12-15,rule_7df4090f31,KO,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-15,rule_7df4090f31,MA,"withheld: exploration_budget, launch_admission",withheld: launch_admission,same_outcome,True
+2026-12-15,rule_7df4090f31,MRK,absent,withheld: launch_admission,symbol_silent_on_paper,True
+2026-12-15,rule_7df4090f31,MSFT,withheld: one_position_per_symbol,withheld: one_position_per_symbol,same_outcome,True
+2026-12-15,rule_7df4090f31,PG,withheld: launch_admission,withheld: exploration_budget,launch_outage,True
+2026-12-15,rule_7df4090f31,UNH,"withheld: exploration_budget, launch_admission",withheld: exploration_budget,same_outcome,True
+2026-12-15,rule_7df4090f31,WMT,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-12-15,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-15,trend_pullback,XLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,BCS,withheld: shadow,absent,not_simulated,False
+2026-12-16,bollinger_mean_reversion,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,XLE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,bollinger_mean_reversion,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ensemble,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ensemble,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ensemble,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ensemble,SF,withheld: shadow,absent,not_simulated,False
+2026-12-16,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ibs_mean_reversion,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ibs_mean_reversion,IWM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ibs_mean_reversion,QQQ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,ibs_mean_reversion,SPY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi2_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi2_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi2_pullback,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi2_pullback,HD,absent,withheld: shadow,signal_only_simulated,False
+2026-12-16,rsi2_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi2_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi2_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi2_pullback,MRK,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-12-16,rsi2_pullback,PG,absent,withheld: shadow,signal_only_simulated,False
+2026-12-16,rsi2_pullback,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi2_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,BAC,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,BCS,withheld: shadow,absent,not_simulated,False
+2026-12-16,rsi_mean_reversion,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,DIA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,HD,absent,withheld: shadow,signal_only_simulated,False
+2026-12-16,rsi_mean_reversion,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,SF,withheld: shadow,absent,not_simulated,False
+2026-12-16,rsi_mean_reversion,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rsi_mean_reversion,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,rule_213239cdf2,XLB,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-16,rule_213239cdf2,XLE,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-16,rule_213239cdf2,XLF,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-16,rule_7df4090f31,AAPL,withheld: no_pyramiding,withheld: launch_admission,same_outcome_other_gate,True
+2026-12-16,rule_7df4090f31,COST,withheld: no_pyramiding,withheld: no_pyramiding,same_outcome,True
+2026-12-16,rule_7df4090f31,CRM,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-16,rule_7df4090f31,GOOGL,withheld: no_pyramiding,withheld: no_pyramiding,same_outcome,True
+2026-12-16,rule_7df4090f31,JPM,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-16,rule_7df4090f31,KO,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-16,rule_7df4090f31,MA,"withheld: exploration_budget, launch_admission",withheld: launch_admission,same_outcome,True
+2026-12-16,rule_7df4090f31,MRK,absent,withheld: exploration_budget,symbol_silent_on_paper,True
+2026-12-16,rule_7df4090f31,MSFT,withheld: one_position_per_symbol,withheld: one_position_per_symbol,same_outcome,True
+2026-12-16,rule_7df4090f31,PG,absent,withheld: exploration_budget,signal_only_simulated,True
+2026-12-16,rule_7df4090f31,UNH,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-12-16,rule_7df4090f31,V,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-12-16,rule_7df4090f31,WMT,withheld: exploration_budget,withheld: exploration_budget,same_outcome,True
+2026-12-16,rule_7df4090f31,XOM,absent,withheld: exploration_budget,signal_only_simulated,True
+2026-12-16,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,trend_pullback,HD,withheld: shadow,absent,signal_only_paper,False
+2026-12-16,trend_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,trend_pullback,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,trend_pullback,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,trend_pullback,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-16,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,bollinger_mean_reversion,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,bollinger_mean_reversion,BCS,withheld: shadow,absent,not_simulated,False
+2026-12-17,bollinger_mean_reversion,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,bollinger_mean_reversion,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,bollinger_mean_reversion,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,bollinger_mean_reversion,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi2_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi2_pullback,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi2_pullback,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi2_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi2_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi2_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi2_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi2_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,BAC,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,MSFT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,NVDA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rsi_mean_reversion,XOM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,rule_213239cdf2,XLB,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-17,rule_213239cdf2,XLE,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-17,rule_213239cdf2,XLF,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-17,rule_213239cdf2,XLI,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-17,rule_7df4090f31,AAPL,withheld: no_pyramiding,withheld: launch_admission,same_outcome_other_gate,True
+2026-12-17,rule_7df4090f31,CRM,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-17,rule_7df4090f31,KO,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-17,rule_7df4090f31,MRK,withheld: launch_admission,withheld: launch_admission,same_outcome,True
+2026-12-17,rule_7df4090f31,WMT,"withheld: exploration_budget, launch_admission",withheld: launch_admission,same_outcome,True
+2026-12-17,trend_pullback,AMZN,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,trend_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,trend_pullback,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,trend_pullback,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-17,trend_pullback,XLRE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,channel_breakout,AVGO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,ensemble,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,ensemble,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,ensemble,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,ensemble,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi2_pullback,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi2_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi2_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,ADBE,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,BAC,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,COST,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,JPM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,SF,withheld: shadow,absent,not_simulated,False
+2026-12-18,rsi_mean_reversion,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,XLB,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,XLF,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rsi_mean_reversion,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,rule_213239cdf2,XLE,withheld: market_gate,withheld: market_gate,same_outcome,True
+2026-12-18,rule_7df4090f31,KO,entered,entered,same_outcome,True
+2026-12-18,rule_7df4090f31,LLY,entered,entered,same_outcome,True
+2026-12-18,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,trend_pullback,MRK,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-12-18,trend_pullback,PG,absent,withheld: shadow,symbol_silent_on_paper,False
+2026-12-18,trend_pullback,V,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-18,trend_pullback,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,channel_breakout,AVGO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,ensemble,ARGX,withheld: shadow,absent,not_simulated,False
+2026-12-21,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,ensemble,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,rsi2_pullback,LLY,absent,withheld: shadow,signal_only_simulated,False
+2026-12-21,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,rsi_mean_reversion,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,rsi_mean_reversion,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,rsi_mean_reversion,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,rule_7df4090f31,LLY,withheld: vix_gate,withheld: vix_gate,same_outcome,True
+2026-12-21,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,trend_pullback,MA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,trend_pullback,XLP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-21,trend_pullback,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,channel_breakout,XLC,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,ensemble,ARGX,withheld: shadow,absent,not_simulated,False
+2026-12-22,ensemble,AVGO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,rsi2_pullback,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,rsi_mean_reversion,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,rsi_mean_reversion,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,rule_7df4090f31,LLY,withheld: vix_gate,withheld: vix_gate,same_outcome,True
+2026-12-22,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,trend_pullback,PEP,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,trend_pullback,PG,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,trend_pullback,XLU,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-22,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,ensemble,ARGX,withheld: shadow,absent,not_simulated,False
+2026-12-23,ensemble,AVGO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,ensemble,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,rsi_mean_reversion,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,rsi_mean_reversion,JNJ,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,rsi_mean_reversion,LLY,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,trend_pullback,ABBV,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-23,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,ensemble,AVGO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,ensemble,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,ensemble,TSLA,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,rsi_mean_reversion,CRM,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,rsi_mean_reversion,HD,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,rule_7df4090f31,CRM,withheld: vix_gate,withheld: vix_gate,same_outcome,True
+2026-12-24,trend_pullback,AAPL,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,trend_pullback,KO,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,trend_pullback,MRK,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,trend_pullback,WMT,withheld: shadow,withheld: shadow,same_outcome,False
+2026-12-24,trend_pullback,XLV,withheld: shadow,withheld: shadow,same_outcome,False

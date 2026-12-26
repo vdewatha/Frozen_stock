@@ -126,7 +126,7 @@ All are fields of `ExecutionAssumptions` and are written to the manifest.
 | Branch | One difference from the live code |
 |---|---|
 | `as_live` | None |
-| `exits_wait_for_launch_checks` | A failed launch check refuses sells too, as before 26 December 2026 (audit finding 2) |
+| `exits_wait_for_launch_checks` | A failed launch check refuses sells too, as before 26 December 2026 (audit finding 2). A refused sell still stays due, which is newer |
 | `ties_by_ticker` | Ties go to the first ticker in the alphabet, as before 26 December 2026 (audit finding 6) |
 | `double_costs` | Spread, slippage and fee doubled |
 | `no_friction` | No costs, delays, rejections or partial fills. Not achievable; a reference point |
