@@ -376,6 +376,53 @@ def test_the_stop_rule_needs_sixty_trades_for_the_t_test_but_not_for_the_drawdow
     assert not fx.stop_rule(fewer, {"max_drawdown": 0.15})["triggered"]
 
 
+def test_the_stop_rule_asks_for_more_when_there_are_few_months():
+    thresholds = [fx.stop_t_threshold(months) for months in (2, 3, 4, 6, 12, 24, 600)]
+    assert thresholds == sorted(thresholds) and thresholds[-1] == pytest.approx(fx.STOP_T, abs=0.01)
+    assert all(value < fx.STOP_T for value in thresholds)  # the amendment can only hold a closure back
+    # Student t quantile x sqrt(months / (months - 1)): dropping the widening moves every one of these.
+    assert thresholds[:5] == pytest.approx([-19.753, -5.544, -3.818, -2.9015, -2.355], abs=0.001)
+    assert fx.stop_t_threshold(1) is None and fx.stop_t_threshold(None) is None
+    stats = {"trades": 60, "clustered_t": -3.0}
+    early, late = (fx.stop_rule(stats | {"months": months}, {"max_drawdown": 0.0}) for months in (3, 12))
+    assert not early["triggered"] and late["triggered"]
+    assert early["held_back"] and not late["held_back"]
+    # Under 60 trades the frozen rule is not met either, so nothing is being held back.
+    assert not fx.stop_rule(stats | {"months": 3, "trades": 59}, {"max_drawdown": 0.0})["held_back"]
+    assert early["rule"] == fx.TERMS["stop_rule"] and early["frozen_t_threshold"] == -2.0
+    assert early["amendment"]["amended_on"] == "2026-12-26"
+    # The drawdown limit still closes a candidate however few months there are.
+    assert fx.stop_rule(stats | {"months": 1, "clustered_t": None}, {"max_drawdown": 0.16})["triggered"]
+
+
+def test_a_review_says_when_the_amendment_holds_a_closure_back(db):  # noqa: F811
+    rows = _registered_rows(db)
+    _losing_run(db, rows["rule_1cd460d679"])
+    frames = _flat_frames(["AAPL"], start="2026-06-01")
+    review = fx.build_review(db, now=datetime(2027, 3, 1, tzinfo=UTC), loader=frames.get, measured={}, inputs={})
+    two = {c["candidate"]: c for c in review["candidates"]}[2]
+    assert two["stop_rule"]["triggered"] and not two["stop_rule"]["held_back"]
+    assert "HELD BACK" not in fx.render_markdown(review, number=1)
+    two["acting"] = two["acting"] | {"clustered_t": -3.0, "months": 3, "trades": 60}
+    two["stop_rule"] = fx.stop_rule(two["acting"], {"max_drawdown": 0.0})
+    assert two["stop_rule"]["held_back"] and not two["stop_rule"]["triggered"]
+    text = fx.render_markdown(review, number=1)
+    assert "Candidate 2: MEETS THE FROZEN STOP RULE, HELD BACK BY THE AMENDMENT (clustered t -3.00" in text
+    assert "needs -5.54 or below at 3 month(s)" in text and "Stop rule amended 2026-12-26" in text
+    assert fx.forward_experiments_view(db)["amendments"]["stop_rule"] == fx.STOP_AMENDMENT
+
+
+@pytest.mark.parametrize("months", [2, 4])
+def test_the_stop_rule_rarely_closes_a_candidate_with_no_edge(months):
+    rng = np.random.default_rng(11)
+    closed = 0
+    for _ in range(400):
+        trades = [{"decision_date": f"2027-{1 + i % months:02d}-{1 + i % 28:02d}", "gross_return": float(value),
+                   "hold_sessions": 2, "symbol": "SPY"} for i, value in enumerate(rng.normal(0, 0.015, 60))]
+        closed += fx.stop_rule(fx.bucket_stats(trades, cost_bps=0.0), {"max_drawdown": 0.0})["triggered"]
+    assert closed / 400 < 0.05  # t <= -2 alone closed about 20% at two months and 9% at four
+
+
 def test_the_acting_cost_rises_only_when_the_measured_class_cost_is_higher():
     assert fx.acting_cost({}, ["sector_etf"]) == {"cost_bps": 25.0, "source": "frozen_25bps", "measured_class_bps": {},
                                                    "changed_by_measurement": False}

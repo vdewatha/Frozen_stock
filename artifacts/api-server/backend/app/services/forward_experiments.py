@@ -160,6 +160,19 @@ VETO_COST_MULTIPLE = 3.0
 STOP_MIN_TRADES = 60
 STOP_T = -2.0
 STOP_MAX_DRAWDOWN = 0.15
+# The frozen rule (TERMS["stop_rule"]) is kept word for word. This is applied on
+# top of it and can only hold a closure back, never cause one.
+STOP_AMENDMENT = {
+    "amended_on": "2026-12-26", "approved_by": "owner",
+    "rule": ("The clustered t must also be as unlikely for its number of months as -2 is for many: at or below the "
+             "Student t quantile with (months - 1) degrees of freedom, widened by sqrt(months / (months - 1)). The "
+             "drawdown limit is unchanged"),
+    "why": ("With no edge, t <= -2 closed about 20% of simulated candidates at 2 months and 9% at 4, against 2.3% "
+            "intended (reports/math-verification-20261226.md, few clusters)"),
+    "limits": ("The 2.3% is for one check with trades spread evenly over the months. The rule is checked every "
+               "Saturday, so the chance of ever closing a candidate with no edge is higher, and it is higher again "
+               "when a month holds only a few trades"),
+}
 CANDIDATE6_MARGIN_BPS = 20.0
 CANDIDATE6_YEARS = 2
 TERMS = {
@@ -1150,17 +1163,36 @@ def acting_cost(measured: Mapping, classes: Iterable[str]) -> dict:
             "changed_by_measurement": False}
 
 
+def stop_t_threshold(months: Optional[int]) -> Optional[float]:
+    """The clustered t that closes a candidate with ``months`` months of trades (``STOP_AMENDMENT``); None below two.
+
+    A clustered t is only as sure as its number of clusters. The CR0 variance
+    is also too small by (months - 1) / months, which the widening undoes.
+    Always below ``STOP_T``, and approaches it as months accumulate.
+    """
+    if not months or months < 2:
+        return None
+    from scipy.stats import norm, t as student_t
+
+    return float(student_t.ppf(norm.cdf(STOP_T), months - 1) * math.sqrt(months / (months - 1)))
+
+
 def stop_rule(acting_stats: Mapping, series: Mapping) -> dict:
     trades = int(acting_stats.get("trades") or 0)
     t = acting_stats.get("clustered_t")
+    months = acting_stats.get("months")
+    threshold = stop_t_threshold(months)
     dd = series.get("max_drawdown")
     reasons = []
-    if trades >= STOP_MIN_TRADES and t is not None and t <= STOP_T:
-        reasons.append(f"clustered t {t:+.2f} <= {STOP_T:g} after {trades} trades")
+    if trades >= STOP_MIN_TRADES and t is not None and threshold is not None and t <= threshold:
+        reasons.append(f"clustered t {t:+.2f} <= {threshold:.2f} after {trades} trades in {months} months")
     if dd is not None and dd > STOP_MAX_DRAWDOWN:
         reasons.append(f"equal-weight drawdown {dd:.1%} > {STOP_MAX_DRAWDOWN:.0%}")
-    return {"triggered": bool(reasons), "reasons": reasons, "rule": TERMS["stop_rule"],
-            "min_trades": STOP_MIN_TRADES, "t_threshold": STOP_T, "max_drawdown": STOP_MAX_DRAWDOWN}
+    held_back = not reasons and trades >= STOP_MIN_TRADES and t is not None and t <= STOP_T
+    return {"triggered": bool(reasons), "reasons": reasons, "rule": TERMS["stop_rule"], "held_back": held_back,
+            "amendment": STOP_AMENDMENT, "min_trades": STOP_MIN_TRADES, "months": months,
+            "t_threshold": None if threshold is None else round(threshold, 3), "frozen_t_threshold": STOP_T,
+            "max_drawdown": STOP_MAX_DRAWDOWN}
 
 
 def promotion_criteria(acting_stats: Mapping, quarters: Mapping, series: Mapping, passive: Mapping,
@@ -1571,6 +1603,14 @@ def render_markdown(review: Mapping, *, number: int) -> str:
         elif candidate["stop_rule"]["triggered"]:
             lines.append(f"Candidate {candidate['candidate']}: STOP RULE TRIGGERED ({'; '.join(candidate['stop_rule']['reasons'])}); "
                          f"the next recorded review closes it.")
+        elif candidate["stop_rule"].get("held_back"):
+            rule = candidate["stop_rule"]
+            needed = "at least two months" if rule["t_threshold"] is None else f"{rule['t_threshold']:.2f} or below"
+            lines.append(f"Candidate {candidate['candidate']}: MEETS THE FROZEN STOP RULE, HELD BACK BY THE AMENDMENT "
+                         f"(clustered t {_fmt((candidate.get('acting') or {}).get('clustered_t'), 2)}; the amendment "
+                         f"needs {needed} at {rule['months']} month(s)).")
+    lines += ["", f"Stop rule amended {STOP_AMENDMENT['amended_on']} (approved by the {STOP_AMENDMENT['approved_by']}): "
+                  f"{STOP_AMENDMENT['rule']}. {STOP_AMENDMENT['limits']}."]
     lines.append("")
     return "\n".join(lines)
 
@@ -1590,7 +1630,7 @@ def forward_experiments_view(db: Session, *, now: Optional[datetime] = None) -> 
     closed = closures(db)
     return {"status": "registered", "spec": {"report": SPEC_REPORT, "json": SPEC_JSON, "sha256": SPEC_SHA256,
                                               "frozen_at": FROZEN_AT},
-            "terms": TERMS, "mutation_paused": True,
+            "terms": TERMS, "amendments": {"stop_rule": STOP_AMENDMENT}, "mutation_paused": True,
             "registrations": [{**{k: r.get(k) for k in ("candidate", "sweep_id", "strategy_type", "strategy_id",
                                                           "mechanism", "tag_reading", "row_created", "registered_at",
                                                           "code_commit", "sample")},

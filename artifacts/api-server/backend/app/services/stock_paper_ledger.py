@@ -2026,6 +2026,11 @@ def _late_feed_acceptable_for_book_order(market: dict, now: datetime, symbol: st
 EXIT_BROKER_MARK_MAX_AGE = timedelta(minutes=15)
 
 
+def _sell_exits_exposure(side: str, source: str) -> bool:
+    """True for a sell that only gets out of a holding, so the launch checks and the kill switch let it through."""
+    return side == "sell" and source != TARGET_WEIGHT_SOURCE
+
+
 def _broker_mark_prices_exit(db: Session, account: StockPaperAccount, source: str, side: str, symbol: str,
                              price: Decimal, now: datetime) -> bool:
     """True when a sell of a holding may rely on the broker's price instead of the minute feed.
@@ -3736,7 +3741,10 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
     # waiting 4 to 9 sessions in December 2026. A sell still needs a
     # reconciled account, an open session, a fresh price and the shares. An
     # operator pause halts the account, so it still stops every order.
-    launch_checked = side != "sell" and (source in AUTONOMOUS_ORDER_SOURCES or source == PROBE_SOURCE)
+    # A slow-book sell is no exit but half of a rebalance: sent while its buys
+    # are refused, it leaves the book in cash. It is checked like a buy.
+    exits_exposure = _sell_exits_exposure(side, source)
+    launch_checked = not exits_exposure and (source in AUTONOMOUS_ORDER_SOURCES or source == PROBE_SOURCE)
     if launch_checked:
         # Scheduled execution is the autonomous path. It must satisfy the
         # same persisted qualification, recovery, notification, audit, feed,
@@ -3831,7 +3839,7 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
                                signal_id=signal_id, now=now, label="Stock paper order")
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
     rules = rule.value if rule else {}
-    if side != "sell" and bool(rules.get("kill_switch_enabled", False)):
+    if not exits_exposure and bool(rules.get("kill_switch_enabled", False)):
         raise StockPaperError("Stock paper order blocked by kill switch")
     if side == "sell" and source in AUTONOMOUS_ORDER_SOURCES and rules.get("paper_only", True) is False:
         # The launch checks a sell skips also hold the paper-only rule.
@@ -4008,7 +4016,8 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
     ):
         raise StockPaperError("Reserved order cannot dispatch until stock paper account is reconciled")
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
-    if order.side != "sell" and bool((rule.value if rule else {}).get("kill_switch_enabled", False)):
+    if not _sell_exits_exposure(order.side, order.source) and bool(
+            (rule.value if rule else {}).get("kill_switch_enabled", False)):
         raise StockPaperError("Reserved order blocked by kill switch")
     now = datetime.now(UTC)
     approved_context = _approved_trial_context(db, order)

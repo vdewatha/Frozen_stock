@@ -407,6 +407,57 @@ def test_ledger_exempts_only_target_weight_orders_for_book_symbols(db):
                                       idempotency_key="tw-4", source=twb.SOURCE, strategy_id=arm.id)
 
 
+@pytest.mark.parametrize("launch,kill_switch,sent", [("pass", False, True), ("fail", False, False), ("pass", True, False)])
+def test_a_rebalance_never_sells_when_its_buys_would_be_refused(db, launch, kill_switch, sent):
+    """A sell sent without its buy leaves the book in cash until the checks pass again."""
+    account = _account(db, cash="85000")
+    arm = _arm(db)
+    twb.set_exemption(db, active=True, reason="test grant")
+    _bar(db, "VOO", "500")
+    _bar(db, "SGOV", "100")
+    db.add(StockPaperPosition(account_id=account.id, symbol="VOO", quantity=D("30"), average_entry_price=D("500"),
+                              current_price=D("500"), market_value=D("15000"), observed_at=datetime.now(UTC),
+                              raw_payload={}))
+    _rebalance_row(db, cycle="2026-10", tranche=2, executed_on="2026-10-13", sleeves={str(arm.id): {"VOO": "30"}},
+                   prices={"VOO": "500"})
+
+    def execute(*, symbol, side, quantity, limit, key, strategy_id):
+        rule = db.query(RiskRule).one()  # the switch is turned on after the book's own check has passed
+        rule.value = {**rule.value, "kill_switch_enabled": kill_switch}
+        db.commit()
+        order = reserve_stock_paper_order(db, symbol=symbol, side=side, quantity=quantity, reference_price=limit,
+                                          idempotency_key=key, source=twb.SOURCE, strategy_id=strategy_id)
+        return {"order_id": order.id, "order_status": "accepted"}
+
+    with ExitStack() as stack:
+        _ledger_gates(stack, datetime.now(UTC))
+        stack.enter_context(patch("app.services.stock_learning_cycle.evaluate_launch_admission_prerequisites",
+                                  return_value={"notifications": {"status": launch, "reason": "an alert is open"}}))
+        result = twb.run_rebalance(db, now=REBALANCE_NOW, executor=execute, gateway=Gateway())
+    assert {(o["symbol"], o["side"]) for o in result["orders"]} == {("VOO", "sell"), ("SGOV", "buy")}
+    assert {o["status"] for o in result["orders"]} == {"submitted" if sent else "blocked"}
+
+
+def test_the_kill_switch_stops_a_reserved_rebalance_sell_before_the_broker(db):
+    from app.services.stock_paper_ledger import dispatch_reserved_order
+
+    account = _account(db)
+    arm = _arm(db)
+    db.add(StockPaperPosition(account_id=account.id, symbol="VOO", quantity=D("30"), average_entry_price=D("500"),
+                              current_price=D("500"), market_value=D("15000"), observed_at=datetime.now(UTC),
+                              raw_payload={}))
+    db.commit()
+    with ExitStack() as stack:
+        _ledger_gates(stack, datetime.now(UTC))
+        order = reserve_stock_paper_order(db, symbol="VOO", side="sell", quantity=D("5"), reference_price=D("500"),
+                                          idempotency_key="tw-sell", source=twb.SOURCE, strategy_id=arm.id)
+        rule = db.query(RiskRule).one()
+        rule.value = {**rule.value, "kill_switch_enabled": True}
+        db.commit()
+        with pytest.raises(StockPaperError, match="kill switch"):
+            dispatch_reserved_order(db, order.id, FakeAlpaca())
+
+
 def test_ledger_keeps_the_gross_cap_for_target_weight_orders(db):
     _account(db, cash="100000", equity="100000")
     arm = _arm(db)
