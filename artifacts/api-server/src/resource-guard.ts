@@ -55,6 +55,7 @@ export type Sample = {
   cpuPressure: Pressure;
   load1: number | null;
   children: ChildUsage[];
+  kernel?: string[];
 };
 
 export type GuardConfig = {
@@ -323,7 +324,25 @@ export function readSample(children: Map<number, string>, now: Date = new Date()
     }
     usage.push(taskProcesses.length > 0 ? { label, pid, rssBytes: rss, taskProcesses } : { label, pid, rssBytes: rss });
   }
-  return { at: now.toISOString(), memory, memoryPressure, cpuPressure, load1: Number.isFinite(load1) ? load1 : null, children: usage };
+  return {
+    at: now.toISOString(), memory, memoryPressure, cpuPressure, load1: Number.isFinite(load1) ? load1 : null, children: usage,
+    kernel: meminfo !== null ? kernelBreakdown(meminfo) : [],
+  };
+}
+
+// The kernel's own split of used memory, from the same read as the total. The
+// processes are listed a moment later, so one that has just exited is missing
+// from them: on 2026-12-26 two spikes held about 3 GiB no listed process had.
+// "programs" is that process's memory; "unaccounted" is held by neither a
+// program, a tmpfs file nor the kernel (a VM host reclaiming memory, say).
+export function kernelBreakdown(meminfo: string): string[] {
+  const [total, available] = [kib(meminfo, "MemTotal"), kib(meminfo, "MemAvailable")];
+  const parts = ([["programs", "AnonPages"], ["shared-memory", "Shmem"], ["kernel-slab", "SUnreclaim"], ["page-tables", "PageTables"]] as const)
+    .map(([name, key]) => [name, kib(meminfo, key)] as const);
+  const rows = parts.flatMap(([name, bytes]) => (bytes === null ? [] : [`${name}:${mib(bytes)}`]));
+  if (total === null || available === null || rows.length < parts.length) return rows;
+  const named = parts.reduce((sum, [, bytes]) => sum + (bytes ?? 0), 0);
+  return [...rows, `unaccounted:${mib(Math.max(0, total - available - named))}`];
 }
 
 // One row per clock hour: that hour's highest memory use and who held it.
@@ -337,7 +356,7 @@ export function readSample(children: Map<number, string>, now: Date = new Date()
 // (tmpfs files count as used memory but belong to no process).
 export type HourlyPeak = {
   hour: string; at: string; used_bytes: number; used: string; available: string;
-  top: string[]; supervised: string; outside: string[];
+  top: string[]; supervised: string; outside: string[]; kernel: string[];
 };
 
 export const HOURLY_PEAKS_KEPT = 72;
@@ -358,6 +377,7 @@ export function recordHourlyPeak(
     top: topConsumers(sample, sample.children.length),
     supervised: mib(sample.children.reduce((sum, child) => sum + treeBytes(child), 0)),
     outside: outside(),
+    kernel: sample.kernel ?? [],
   });
   if (!last || last.hour !== hour) return [...peaks, row()].slice(-keep);
   if (sample.memory.usedBytes <= last.used_bytes) return peaks;
