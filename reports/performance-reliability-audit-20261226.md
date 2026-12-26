@@ -234,3 +234,5 @@ That needs your decision, because it deletes records.
 4. One unfillable gap today can delay repairs of older gaps for that symbol.
 5. The learning-cycle panel asks for its prerequisites once per cycle, and keeps polling after the task is ready.
 6. Look at the new `kernel` field in `/api/startup` after the next memory spike.
+7. One monitor test (`test_real_viewer_monitor_route_never_creates_risk_settings`) never finishes if a Redis is running at the
+   default local address. `main` does the same without this change. CI has no Redis there, and the check itself returns in about 5 s.
