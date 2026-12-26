@@ -166,6 +166,18 @@ class Settings(BaseSettings):
     # off-hours feature-generation crontab instead.
     iex_feature_refresh_enabled: bool = True
     delayed_sip_research_enabled: bool = False
+    # After-close research shadow book (research_shadow_book.py): a wider list
+    # of stocks observed once a day on the research worker.  It places no
+    # order, feeds no strategy and trains no model.  ``extra_symbols`` grows
+    # the list beyond the built-in 100 once the measured cost allows it.
+    research_shadow_enabled: bool = True
+    research_shadow_universe_size: int = Field(default=100, ge=10, le=500)
+    research_shadow_extra_symbols: list[str] = []
+    research_shadow_batch_symbols: int = Field(default=25, ge=5, le=50)
+    research_shadow_round_trip_cost_bps: float = Field(default=25.0, ge=0, le=200)
+    research_shadow_max_vm_used_fraction: float = Field(default=0.80, gt=0.3, le=0.95)
+    research_shadow_max_rss_mb: int = Field(default=700, ge=200, le=1400)
+    research_shadow_max_seconds: int = Field(default=900, ge=60, le=3600)
     research_observation_only: bool = False
     stock_training_artifact_root: str = "./stock_training_artifacts"
     # Read-only launch preflight defaults are deliberately limited to the
