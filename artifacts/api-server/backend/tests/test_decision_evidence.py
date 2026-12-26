@@ -36,6 +36,49 @@ def test_sequential_test_rarely_declares_an_edge_that_is_not_there():
     assert naive / 400 > 0.20
 
 
+def _streaky(rng, correlation, length, drift=0.0):
+    """Returns whose neighbours are correlated, with no edge unless ``drift`` is set."""
+    values, last = [], 0.0
+    for _ in range(length):
+        last = correlation * last + rng.gauss(0, 0.02)
+        values.append(last + drift)
+    return values
+
+
+@pytest.mark.parametrize("correlation", [0.2, 0.4, 0.6])
+def test_streaky_results_do_not_produce_false_verdicts(correlation):
+    """Uncorrected, correlated no-edge trades give a false verdict 10-55% of the time."""
+    rng = random.Random(11)
+    false_alarms = uncorrected = 0
+    for _ in range(300):
+        values = _streaky(rng, correlation, 400)
+        called = raw = False
+        for size in range(MIN_TRADES, 401, 5):
+            part = values[:size]
+            called = called or sequential_verdict(part)["verdict"] in {"adds_value", "loses_value"}
+            mean, spread = sum(part) / size, pd.Series(part).std()
+            ratio = (MIN_TRADES / (MIN_TRADES + size)) ** 0.5 * 2.718281828 ** min(
+                (mean / spread) ** 2 * size * size / (2 * (MIN_TRADES + size)), 700)
+            raw = raw or ratio >= 20
+        false_alarms += called
+        uncorrected += raw
+    assert false_alarms / 300 <= 0.06
+    assert uncorrected / 300 > 0.07
+
+
+def test_streaky_results_count_as_fewer_trades_and_alternating_ones_do_not_count_as_more():
+    rng = random.Random(5)
+    streaky = sequential_verdict(_streaky(rng, 0.5, 400))
+    assert streaky["serial_correlation"] > 0.3 and streaky["effective_count"] < 200
+    alternating = sequential_verdict([0.01 if i % 2 else -0.012 for i in range(100)])
+    assert alternating["serial_correlation"] < -0.9 and alternating["effective_count"] == 100
+    # 40 trades in long streaks are worth fewer than the 30 a verdict needs.
+    short = sequential_verdict(_streaky(rng, 0.6, 40, drift=0.05))
+    assert short["effective_count"] < MIN_TRADES and short["verdict"] == "collecting"
+    # A real edge is still found through the same correlation.
+    assert sequential_verdict(_streaky(rng, 0.3, 400, drift=0.01))["verdict"] == "adds_value"
+
+
 def test_sequential_test_finds_a_real_edge_and_reports_a_range():
     rng = random.Random(3)
     values = [rng.gauss(0.01, 0.02) for _ in range(200)]

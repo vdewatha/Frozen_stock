@@ -379,12 +379,15 @@ export function EvidenceLines({ evidence }: { evidence?: DecisionEvidence | null
   const symbols = (rows?: { symbol: string; trades: number; total_net_pct: number }[]) =>
     (rows ?? []).map(row => `${row.symbol} ${percentage(row.total_net_pct)} (${row.trades})`).join(" · ");
   const { split, losses, signals } = attribution;
+  // Trades whose results run in streaks carry less information than their number suggests.
+  const independent = Math.floor(sequential.effective_count ?? sequential.count);
   return <>
     <p><b>{SEQUENTIAL_VERDICT[sequential.verdict]}</b>
-      {sequential.verdict === "collecting" && ` (${sequential.count} of ${sequential.minimum_trades})`}
+      {sequential.verdict === "collecting" && ` (${independent} of ${sequential.minimum_trades})`}
       {sequential.count > 0 && ` · Pick against the average of all stocks ${percentage(sequential.mean_pct)} a trade over ${sequential.count} trades from ${evidence.models} models`}
       {sequential.low_pct !== null && sequential.high_pct !== null && `, range ${percentage(sequential.low_pct)} to ${percentage(sequential.high_pct)}`}</p>
     {sequential.count > 0 && <p>Each day is counted once, from the first model that held it out, {evidence.from} to {evidence.through}. The range stays valid however often it is read.
+      {independent < sequential.count && ` · Results ran in streaks, so the ${sequential.count} trades count as about ${independent} independent ones`}
       {sequential.models_with_trades > 0 && ` · ${sequential.models_ahead} of ${sequential.models_with_trades} models ahead of the average`}
       {sequential.second_half_pct !== null && ` · Earlier half ${percentage(sequential.first_half_pct)}, later half ${percentage(sequential.second_half_pct)}`}</p>}
     {split && <p>Where the result came from · Average trade {percentage(split.net_pct)} = all stocks {percentage(split.market_pct)} + stock choice {percentage(split.selection_pct)}

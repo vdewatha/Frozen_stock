@@ -98,6 +98,7 @@ export type DecisionEvidence = {
   models?: number; from?: string | null; through?: string | null;
   sequential?: {
     count: number; mean_pct: number | null; low_pct: number | null; high_pct: number | null;
+    effective_count?: number; serial_correlation?: number | null;
     evidence_ratio: number | null; evidence_needed: number; minimum_trades: number;
     verdict: "adds_value" | "loses_value" | "undecided" | "collecting" | "none";
     models_with_trades: number; models_ahead: number; first_half_pct: number | null; second_half_pct: number | null;

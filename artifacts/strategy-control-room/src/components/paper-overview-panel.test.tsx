@@ -274,7 +274,7 @@ test("the fairer comparison says when it has a verdict, nothing to compare, or n
 test("the evidence across models gives a verdict, its sample, and where results came from", () => {
   const html = renderToStaticMarkup(<EvidenceLines evidence={{
     status: "ok", scope: "Diagnostic only.", models: 4, from: "2026-10-05", through: "2026-12-22",
-    sequential: { count: 12, mean_pct: 0.4, low_pct: -2.1, high_pct: 2.9, evidence_ratio: 0.9, evidence_needed: 20, minimum_trades: 30,
+    sequential: { count: 12, effective_count: 7.6, serial_correlation: 0.3, mean_pct: 0.4, low_pct: -2.1, high_pct: 2.9, evidence_ratio: 0.9, evidence_needed: 20, minimum_trades: 30,
       verdict: "collecting", models_with_trades: 3, models_ahead: 2, first_half_pct: 0.9, second_half_pct: -0.1 },
     attribution: { trades: 12,
       split: { net_pct: 0.1, market_pct: -0.3, selection_pct: 0.4, any_day_market_pct: -0.2 },
@@ -285,7 +285,8 @@ test("the evidence across models gives a verdict, its sample, and where results 
       signals: [{ signal: "rsi_14", high_trades: 6, low_trades: 6, high_excess_pct: 1, low_excess_pct: -0.2, gap_pct: 1.2, t: 1.1, verdict: "too_few" }],
       signals_known_for: 12 },
   }} />);
-  assert.match(html, /Too few trades to judge<\/b> \(12 of 30\) · Pick against the average of all stocks \+0\.40% a trade over 12 trades from 4 models, range -2\.10% to \+2\.90%/);
+  assert.match(html, /Too few trades to judge<\/b> \(7 of 30\) · Pick against the average of all stocks \+0\.40% a trade over 12 trades from 4 models, range -2\.10% to \+2\.90%/);
+  assert.match(html, /Results ran in streaks, so the 12 trades count as about 7 independent ones/);
   assert.match(html, /2 of 3 models ahead of the average · Earlier half \+0\.90%, later half -0\.10%/);
   assert.match(html, /Average trade \+0\.10% = all stocks -0\.30% \+ stock choice \+0\.40%/);
   assert.match(html, /6 losing trades · All stocks also fell on 5 · The pick trailed the average on 2/);

@@ -18,10 +18,19 @@ declaring an edge that is not there at 5%, at the price of needing somewhat
 more trades.  The variance is estimated from the sample, so no verdict is
 given below ``MIN_TRADES``.
 
+That guarantee assumes each trade's result is independent of the last.  When
+results run in streaks, a list of trades holds less information than its
+length suggests, and the uncorrected test finds a false edge in roughly 10%
+of no-edge histories at a correlation of 0.2 and 28% at 0.4.  So the trade
+count is divided by ``dependence_factor`` (how much the correlation between
+nearby trades inflates the variance of their mean) before it is used, and a
+verdict needs ``MIN_TRADES`` *effective* trades.  The factor is never below 1:
+results that alternate do not make the test more eager.
+
 ``attribution`` splits the same trades by what was known or observed: the
 model's confidence, whether the universe rose or fell, the stock, and each
 input signal.  Ten signals are compared at once, so a signal is only called
-out at |t| >= 3.
+out at |t| >= 3, after the same allowance for streaky results.
 """
 from __future__ import annotations
 
@@ -29,6 +38,7 @@ from math import exp, log, sqrt
 from statistics import fmean, stdev
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from sqlalchemy import func, select
 
@@ -40,6 +50,7 @@ MIN_TRADES = 30
 ALPHA = 0.05
 MAX_RUNS = 250
 SIGNAL_T = 3.0
+MAX_LAG = 8
 SCOPE = ("Diagnostic only. Each day is counted once, from the first model that held it out. "
          "No admission or promotion rule reads these figures.")
 
@@ -52,10 +63,33 @@ def _pct(value):
     return None if value is None else 100 * value
 
 
+def dependence_factor(values: list[float]) -> tuple[float, float | None]:
+    """(variance inflation of the mean from serial correlation, lag-1 correlation).
+
+    The larger of two estimates, floored at 1: a first-order one with the usual
+    small-sample correction, which holds up in short lists, and a Bartlett
+    (Newey-West) sum over up to ``MAX_LAG`` lags, which catches longer memory.
+    """
+    count = len(values)
+    if count < 3:
+        return 1.0, None
+    centred = np.asarray(values, dtype=float)
+    centred = centred - centred.mean()
+    base = float(centred @ centred)
+    if base <= 0:
+        return 1.0, None
+    lags = min(MAX_LAG, count - 1, int(1.5 * count ** (1 / 3)))
+    correlations = [float(centred[k:] @ centred[:-k]) / base for k in range(1, lags + 1)]
+    first = min(max(correlations[0] + (1 + 3 * correlations[0]) / count, 0.0), 0.9)
+    summed = 1 + 2 * sum((1 - k / (lags + 1)) * value for k, value in enumerate(correlations, 1))
+    return max(1.0, (1 + first) / (1 - first), summed), correlations[0]
+
+
 def sequential_verdict(values: list[float]) -> dict[str, Any]:
     """Always-valid test of mean == 0 on a growing list of per-trade excess returns."""
     count = len(values)
-    result = {"count": count, "mean_pct": _pct(_mean(values)), "low_pct": None, "high_pct": None,
+    result = {"count": count, "effective_count": float(count), "serial_correlation": None,
+              "mean_pct": _pct(_mean(values)), "low_pct": None, "high_pct": None,
               "evidence_ratio": None, "evidence_needed": 1 / ALPHA, "minimum_trades": MIN_TRADES,
               "verdict": "none" if not count else "collecting"}
     if count < 2:
@@ -66,14 +100,18 @@ def sequential_verdict(values: list[float]) -> dict[str, Any]:
             result["verdict"] = "adds_value" if mean > 0 else "loses_value" if mean < 0 else "undecided"
             result["low_pct"] = result["high_pct"] = 100 * mean
         return result
-    # Normal mixture over the true mean with prior variance spread^2 / MIN_TRADES.
-    weight = MIN_TRADES + count
-    score = mean * sqrt(count) / spread
-    exponent = min(score * score * count / (2 * weight), 700.0)
+    factor, correlation = dependence_factor(values)
+    effective = count / factor
+    result.update(effective_count=effective, serial_correlation=correlation)
+    # Normal mixture over the true mean with prior variance spread^2 / MIN_TRADES,
+    # on the number of independent trades the list is worth.
+    weight = MIN_TRADES + effective
+    score = mean * sqrt(effective) / spread
+    exponent = min(score * score * effective / (2 * weight), 700.0)
     ratio = sqrt(MIN_TRADES / weight) * exp(exponent)
-    half = spread * sqrt(2 * weight / count ** 2 * (log(1 / ALPHA) + 0.5 * log(weight / MIN_TRADES)))
+    half = spread * sqrt(2 * weight / effective ** 2 * (log(1 / ALPHA) + 0.5 * log(weight / MIN_TRADES)))
     result.update(evidence_ratio=ratio, low_pct=100 * (mean - half), high_pct=100 * (mean + half))
-    if count >= MIN_TRADES:
+    if effective >= MIN_TRADES:
         result["verdict"] = ("adds_value" if mean > 0 else "loses_value") if ratio >= 1 / ALPHA else "undecided"
     return result
 
@@ -138,6 +176,8 @@ def _signal_rows(trades: list[dict]) -> list[dict]:
     known = [t for t in trades if t["signals"]]
     if len(known) < 4:
         return []
+    # Streaky results make every comparison look sharper than it is; widen them all alike.
+    widen = sqrt(dependence_factor([t["excess"] for t in known])[0])
     out = []
     for name in sorted(known[0]["signals"]):
         if any(name not in t["signals"] for t in known):
@@ -148,7 +188,7 @@ def _signal_rows(trades: list[dict]) -> list[dict]:
         if len(high) < 2 or len(low) < 2:
             continue
         gap = fmean(high) - fmean(low)
-        error = sqrt(stdev(high) ** 2 / len(high) + stdev(low) ** 2 / len(low))
+        error = widen * sqrt(stdev(high) ** 2 / len(high) + stdev(low) ** 2 / len(low))
         score = gap / error if error else 0.0
         enough = min(len(high), len(low)) >= MIN_TRADES
         out.append({"signal": name, "high_trades": len(high), "low_trades": len(low),
