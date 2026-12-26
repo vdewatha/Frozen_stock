@@ -1,0 +1,100 @@
+{
+ "id": "research-shadow-book-rank-v1",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "cross_sectional_ranker",
+ "title": "Research shadow book: the top tenth of one fixed ranking against the rest",
+ "hypothesis": "Among 100 US stocks, the top tenth of a fixed ranking (six-month momentum, one-week reversal, low volatility, equal parts) beats all eligible stocks over 5 sessions after costs.",
+ "data": "the 100 stocks of the research shadow book, daily bars, 2026-12-28 to end not recorded",
+ "status": "collecting",
+ "result": "No result yet: the first run is the first production evening after 2026-12-26.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 147
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Evidence arrives slowly because the bot only watches the 45 stocks it trades.",
+   "source": "PR 147",
+   "quote": "Evidence arrives slowly because the bot only watches the 45 stocks it trades."
+  },
+  "signal": {
+   "tags": [
+    "cross_sectional",
+    "momentum",
+    "mean_reversion",
+    "volatility"
+   ],
+   "text": "rank-v1: six-month momentum, one-week reversal and low volatility in equal parts, frozen each evening before the next open."
+  },
+  "parameters": {
+   "rank_version": "rank-v1",
+   "horizon_sessions": 5,
+   "comparison": "top tenth minus all eligible",
+   "round_trip_cost_bps": 25,
+   "horizons_described": [
+    1,
+    3,
+    5,
+    10,
+    20
+   ]
+  },
+  "searches": [
+   {
+    "id": "research-shadow-rank-v1-primary",
+    "configurations": 1,
+    "unit": "one frozen ranking formula and one comparison",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "overlap_note": "The other 14 comparisons are labelled description only.",
+    "source": "PR 147",
+    "quote": "**One test.** Top tenth minus all eligible at 5 sessions goes through the existing sequential test."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "research_shadow_100",
+    "symbols": null,
+    "symbol_count": 100,
+    "start": "2026-12-28",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "out-of-sample",
+    "source": "artifacts/api-server/backend/app/services/research_shadow_universe.py",
+    "quote": "One hundred US stocks across all eleven sectors"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Observation only; it places no order.",
+   "source": "artifacts/api-server/backend/app/services/research_shadow_book.py",
+   "quote": "It is observation only."
+  },
+  "uncertain": [
+   {
+    "text": "The list is today's, so only sessions frozen before the next open count.",
+    "source": "artifacts/api-server/backend/app/services/research_shadow_book.py",
+    "quote": "The list is today's, so only sessions frozen"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 147",
+    "quote": "the first real run is the first production evening"
+   }
+  }
+ }
+}

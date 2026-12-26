@@ -1,0 +1,154 @@
+{
+ "id": "stocks-in-play-breakout-corrected-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": "stocks-in-play-breakout",
+ "counts_toward_closure": true,
+ "family": "intraday",
+ "title": "5-minute opening-range breakout on stocks in play",
+ "hypothesis": "A 5-minute opening-range breakout on the 20 highest relative-volume stocks, long-only with 2 cents a share of slippage, makes money and beats SPY.",
+ "data": "Alpaca SIP 1- and 5-minute bars; held out 2024-01-02 to 2026-11-11 (719 sessions)",
+ "status": "failed",
+ "result": "-33.9 bps a trade (t -16.45, 5,836 trades), -27.8% a year against SPY's +19.2%. Fails all three criteria.",
+ "why": "It fails under either reading of what happens inside the entry minute. Even the favourable one made 6.7% a year at zero slippage against SPY's 19.2%.",
+ "decided_on": "2026-11-12",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "sources": {
+  "reports": [
+   "reports/stocks-in-play-breakout-20261112.md"
+  ],
+  "notes": "research_notes/Stocks in play breakout 20261112",
+  "pr": 97
+ },
+ "dataset": {
+  "snapshots": [
+   {
+    "name": "stocks-in-play-breakout-20261112",
+    "snapshot_id": "2dc1aaaea1cc1aae48627a3a6368c88aa0130bc90c5b14ec4807c151bf95b04d"
+   },
+   {
+    "name": "dip-rules-full-market-20261112",
+    "snapshot_id": "6ddf921908c93135cb93f67c47a117c1a5b34e4d66ff1c83684f7ca98e72299e"
+   }
+  ],
+  "note": "Snapshot ids were assigned on 2026-11-16, after the study ran: they identify the cache as found on this machine, read with scripts/research_snapshot.py."
+ },
+ "new_evidence": null,
+ "caveat": "Trade-by-trade data could settle the order of entry and stop inside a bar, but the report says the verdict would not change. That the published result needs the favourable order is the report's own inference.",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The published test charged no spread or slippage, used up to 4x leverage and had no held-out period. The test was designed to show whether the result survives those.",
+   "source": "research_notes/Stocks in play breakout 20261112/PREREGISTRATION.md",
+   "quote": "The study charges a commission of $0.0035 a share and nothing else: no spread, no slippage on\nits stop orders. It uses up to 4x leverage and has no held-out period."
+  },
+  "signal": {
+   "tags": [
+    "intraday",
+    "opening_range",
+    "breakout",
+    "momentum"
+   ],
+   "text": "Each session take the 20 stocks with the highest 09:30-09:35 volume against their 14-session average; stop order at the 5-minute high (or low); stop-loss 10% of ATR; exit at the close. Primary variant C: long only, unlevered"
+  },
+  "parameters": {
+   "opening_range_minutes": 5,
+   "top_n": 20,
+   "min_relative_volume": 1.0,
+   "volume_and_atr_lookback_sessions": 14,
+   "min_open_usd": 5,
+   "min_avg_volume_shares": 1000000,
+   "min_atr_usd": 0.5,
+   "stop_atr_fraction": 0.1,
+   "risk_per_slice": 0.01,
+   "commission_usd_per_share": 0.0035,
+   "slippage_per_share_usd": [
+    0,
+    0.01,
+    0.02,
+    0.05
+   ],
+   "primary_slippage_usd": 0.02,
+   "intrabar_rule": "worst case: entry bar that also touches the stop is stopped out"
+  },
+  "searches": [
+   {
+    "id": "stocks-in-play-variants",
+    "configurations": 3,
+    "unit": "one pre-registered variant (sides and leverage)",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "overlap_note": "Each variant was read at 5 slippage levels and under 2 readings of the entry minute. The verdict is on C only.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "Variants, fixed in advance: **A** long and short, 4x (replication only); **B** long and short, unlevered; **C**\nlong only, unlevered (the primary one: the bot is long-only and unlevered)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "same universe, held-out period (719 sessions; opened and now used)",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2024-01-02",
+    "end": "2026-11-11",
+    "kind": "minute_bars",
+    "role": "holdout",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "2024-01-02 to 2026-11-11 (719 sessions the paper's authors never saw)."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "US companies that file insider forms, delisted included; top 20 by opening relative volume each session",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2023-12-29",
+    "kind": "minute_bars",
+    "role": "in-sample",
+    "source": "research_notes/Stocks in play breakout 20261112/PREREGISTRATION.md",
+    "quote": "**Replication:** 2016-01-04 to 2023-12-29 (the paper's 2016 to 2023)."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Closed. No case for paying for a real-time consolidated feed for it.",
+   "source": "reports/stocks-in-play-breakout-20261112.md",
+   "quote": "The one idea the day-trader research left open is closed. There is no case for\npaying for a real-time consolidated feed for it."
+  },
+  "uncertain": [
+   {
+    "text": "In half of all trades entry and stop-loss fall in the same 1-minute bar, so their order is unknown. Trade data could settle it, but the verdict would not change, because the favourable reading also fails.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "Trade-by-trade data could settle it,\n  but the verdict would not change: the favourable bound already fails."
+   },
+   {
+    "text": "Under the favourable reading the long-only rule made +6.7% a year at zero slippage in the held-out period, against +19.2% for SPY, and -7.3% at 2 cents.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "| Optimistic (side result) | none | +5.4 | +1.49 | +6.7% | −12.0 | 1.13 | −4.1% | no | no | no |"
+   },
+   {
+    "text": "The spread is not observed; slippage is an assumed flat cost.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "Minute bars are trades, not quotes: the spread is not observed and slippage is an assumed flat cost."
+   },
+   {
+    "text": "The held-out run was repeated once with a corrected early-close list; nothing changed (-33.90 bps, t -16.43).",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "A sensitivity run with the exchange's list of early\n   closes changes nothing: primary result −33.90 bps a trade (t −16.43)"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "| **Worst case (the verdict)** | **2 cents** | **−33.9** | **−16.45** | **−27.8%**"
+   },
+   "why": {
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "long-only and unlevered on the held-out period makes +6.7% a year at zero slippage against SPY's +19.2%"
+   }
+  }
+ }
+}

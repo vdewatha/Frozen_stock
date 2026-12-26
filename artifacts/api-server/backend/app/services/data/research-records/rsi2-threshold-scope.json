@@ -1,0 +1,83 @@
+{
+ "details_of": "rsi2-threshold-scope",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "mean_reversion",
+    "dip_buying",
+    "oscillator",
+    "universe"
+   ],
+   "text": "RSI(2) pullback entry below 5 or 10, on index ETFs, sector ETFs or 29 single stocks."
+  },
+  "parameters": {
+   "rsi2_entry_threshold": [
+    5,
+    10
+   ],
+   "groups": [
+    "index ETFs",
+    "29 single stocks",
+    "sector ETFs"
+   ],
+   "trend_filter_sma": 200,
+   "exit": "close above SMA5",
+   "catastrophe_stop_pct": 10,
+   "time_stop_sessions": 10
+  },
+  "searches": [
+   {
+    "id": "rsi2-threshold-by-group",
+    "configurations": 6,
+    "unit": "entry threshold x symbol group",
+    "basis": "enumerated",
+    "derivation": "2 thresholds x 3 symbol groups = 6",
+    "reuses": [
+     {
+      "search": "trend-filter-on-off",
+      "configurations": null
+     }
+    ],
+    "overlap_note": "The report does not mention overlap. The two index-ETF rows show the same trade counts after 2015 and 2020 as the filtered RSI(2) rows in reports/regime-filter-20261029.md (404, 242, 222, 133).",
+    "source": "reports/rsi2-scope-20261102.md",
+    "quote": "should RSI(2) Pullback enter at RSI < 5 instead of RSI < 10, and should it trade single stocks\ninstead of only SPY, QQQ, IWM and DIA?"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "index ETFs, 29 single stocks and sector ETFs of the paper universe",
+    "symbols": null,
+    "start": null,
+    "end": "2026-10-30",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/rsi2-scope-20261102.md",
+    "quote": "yfinance daily OHLCV, split and dividend adjusted, from each symbol's first bar through 2026-10-30."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "RSI < 10 was kept and the scope was widened to the 29 single stocks, as small tagged exploration orders.",
+   "source": "reports/rsi2-scope-20261102.md",
+   "quote": "**Widen the scope to the 29 single stocks** of the paper universe, keeping the index ETFs."
+  },
+  "uncertain": [
+   {
+    "text": "None of the confidence intervals after 2015 exclude zero.",
+    "source": "reports/rsi2-scope-20261102.md",
+    "quote": "None of the post-2015 confidence intervals exclude zero, so this is an exploration change."
+   },
+   {
+    "text": "The stock results favour names that are in today's universe because they did well.",
+    "source": "reports/rsi2-scope-20261102.md",
+    "quote": "The stock results also favor names\nthat are in today's universe because they did well (survivorship bias)."
+   }
+  ]
+ }
+}

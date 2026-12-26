@@ -1,0 +1,59 @@
+{
+ "id": "desk-levered-risk-parity",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "passive_core",
+ "title": "Levered risk parity",
+ "hypothesis": "Levered stock-bond risk parity suits the bot.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected on design and record: it breaks the long-only rule and did poorly in 2022.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "allocation",
+    "volatility"
+   ],
+   "text": "Levered stock and bond weights by volatility."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped with GEM and top-k rotation.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "GEM, top-k rotation and levered risk parity are dropped"
+  },
+  "uncertain": [
+   {
+    "text": "Sources conflict on the 2022 loss.",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "RPAR's 2022 return conflicts across sources and was not verified against the fund's own reports."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "Levered risk parity: breaks the long-only constraint and has a poor 2022 record."
+   }
+  }
+ }
+}

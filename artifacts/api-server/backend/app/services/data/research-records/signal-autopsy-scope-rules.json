@@ -1,0 +1,104 @@
+{
+ "id": "signal-autopsy-scope-rules",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "entry_filters",
+ "title": "Narrow a strategy by the features that separate its wins from its losses",
+ "hypothesis": "Entry-time features separate a strategy's losing trades from its winners, and a one-condition filter from them improves it.",
+ "data": "closed paper trades of strategies with at least 10 closed trades, own paper trades, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "No result yet: no local database held the attributed trades. The first tables come from the first Sunday run after deploy.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/signal-autopsy-20261106.md"
+  ],
+  "notes": null,
+  "pr": 34
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": {
+   "text": "signal_wrong was the largest loss cause (7 of the first 20 trades) and the only repeating cause with no experiment.",
+   "source": "reports/signal-autopsy-20261106.md",
+   "quote": "is the largest loss\ncause in the paper ledger (7 of the first 20 real losses) and the only repeating cause without an experiment\ntemplate."
+  },
+  "signal": {
+   "tags": [
+    "attribution",
+    "oscillator",
+    "volatility",
+    "gap",
+    "mean_reversion"
+   ],
+   "text": "Eleven daily-bar features at the decision bar, plus VIX and breadth, compared between wins and losses."
+  },
+  "parameters": {
+   "features": [
+    "rsi_2",
+    "rsi_14",
+    "dist_sma_200",
+    "dist_sma_50",
+    "atr_pct_14",
+    "gap",
+    "vol_ratio_20_100",
+    "ibs",
+    "bb_pctb_20",
+    "down_streak",
+    "dow",
+    "entry_vix",
+    "entry_breadth"
+   ],
+   "permutations": 2000,
+   "q_value_max": 0.1,
+   "min_trades_per_side": 10,
+   "max_candidates_per_strategy": 5,
+   "threshold": "winners' median"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "closed paper trades of strategies with at least 10 closed trades",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "not recorded",
+    "source": "reports/signal-autopsy-20261106.md",
+    "quote": "For every closed paper trade of a strategy with at least 10 closed\n   trades"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Runs weekly. A filter reaches a strategy only if the full-history replay passes the engine's rule in every window.",
+   "source": "reports/signal-autopsy-20261106.md",
+   "quote": "decisions; a scope reaches a strategy only when `experiment_engine.decide` passes it in every window."
+  },
+  "uncertain": [
+   {
+    "text": "All losses are compared with all wins, not only the signal_wrong losses.",
+    "source": "reports/signal-autopsy-20261106.md",
+    "quote": "The autopsy contrasts all losses against all wins, not only `signal_wrong` losses"
+   },
+   {
+    "text": "Filters with two conditions or a searched threshold are left out on purpose.",
+    "source": "reports/signal-autopsy-20261106.md",
+    "quote": "A scope with two conditions, or a threshold searched rather than taken at the winners' median, is deliberately\n  out"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/signal-autopsy-20261106.md",
+    "quote": "None yet. No local copy of the database"
+   }
+  }
+ }
+}

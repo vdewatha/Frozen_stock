@@ -1,0 +1,56 @@
+{
+ "id": "desk-13f-holdings",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "public_information",
+ "title": "13F institutional holdings",
+ "hypothesis": "Quarterly fund holdings predict returns over 1-20 sessions.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected on timing: the filings arrive up to 45 days stale.",
+ "why": "No supporting source was found; the rejection is by structure.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "filings"
+   ],
+   "text": "Follow institutional holdings from 13F filings."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "No further trials.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "PEAD in large caps, Heston-Sadka seasonality, unconditional pre-FOMC drift, classic [0,+3] turn-of-month, short-horizon breakouts on index products, 13F, Reddit and backfilled Google Trends should receive no further trials."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "13F holdings arrive up to 45 days stale."
+   },
+   "why": {
+    "source": "research_notes/Frozen stock research priorities/free_point_in_time_data.md",
+    "quote": "Confirmation is by structure, not by a located study."
+   }
+  }
+ }
+}

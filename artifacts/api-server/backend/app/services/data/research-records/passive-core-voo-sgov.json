@@ -1,0 +1,83 @@
+{
+ "id": "passive-core-voo-sgov",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "passive_core",
+ "title": "Passive core: 20% VOO / 80% SGOV for unused capital",
+ "hypothesis": "Capital that the bot's other strategies leave unused is put into a passive S&P 500 / T-bill arm.",
+ "data": "not recorded",
+ "status": "inconclusive",
+ "result": "No performance test is in this report; it is a live paper change. After the reserve cut the book should sit near 97% of equity, about 19.5% VOO and 78% SGOV.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/slow-book-20261107.md"
+  ],
+  "notes": null,
+  "pr": 45
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "It was step 2 of the edge-feasibility build plan.",
+   "source": "reports/slow-book-20261107.md",
+   "quote": "step 2 of the build plan in [Retail bot edge feasibility](Retail%20bot%20edge%20feasibility.md) (\"build the slow book with a passive core\")"
+  },
+  "signal": {
+   "tags": [
+    "passive",
+    "allocation"
+   ],
+   "text": "Every unassigned dollar is held 20% in VOO and 80% in SGOV."
+  },
+  "parameters": {
+   "equity_symbol": "VOO",
+   "tbill_symbol": "SGOV",
+   "equity_weight": 0.2,
+   "cash_buffer": 0.005,
+   "slot_reserve": {
+    "at_launch": 0.1,
+    "since_PR_51": 0.02
+   }
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted",
+   "text": "Created once by the seed as an active sleeve holding all unassigned capital.",
+   "source": "reports/slow-book-20261107.md",
+   "quote": "The `passive_arm` row (created once by the seed, status `target_weight_active`) holds every unassigned dollar in **VOO** (equity) and **SGOV** (0-3 month T-bills)."
+  },
+  "uncertain": [
+   {
+    "text": "The 20% equity weight is described as a risk budget the owner sets.",
+    "source": "reports/slow-book-20261107.md",
+    "quote": "the arm's equity share, a risk budget the owner sets"
+   },
+   {
+    "text": "Dividends are modelled entries from yfinance, not cash, because Alpaca paper does not simulate them.",
+    "source": "reports/slow-book-20261107.md",
+    "quote": "These are modeled entries, not cash."
+   },
+   {
+    "text": "The 10% reserve was cut to 2% because IBS and RSI(2) moved to shadow and it sat in cash.",
+    "source": "PR 51",
+    "quote": "IBS and RSI(2) moved to shadow in #50, so the 10% of equity the slow book kept free for their entries now sits in cash."
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "PR 51",
+    "quote": "so after the four tranches the book should sit near 97% of equity, about 19.5% VOO and 78% SGOV, instead of 88-90%."
+   }
+  }
+ }
+}

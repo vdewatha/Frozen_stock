@@ -1,0 +1,148 @@
+{
+ "id": "filings-8k-corrected-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": "filings-8k",
+ "counts_toward_closure": true,
+ "family": "public_information",
+ "title": "Company event filings (Form 8-K)",
+ "hypothesis": "Buying after one of 25 types of 8-K filing earns money after costs and beats SPY over 20 sessions.",
+ "data": "about 8,700 US stocks 2016-2026 with delisted names (SEC filer map + Alpaca SIP daily bars by as-of date); no delisting returns",
+ "status": "failed",
+ "result": "None of 75 signals was selected; the six largest types made +0.34% to +1.24% a trade and lost 0.58% to 1.02% against SPY. The held-out period was not opened.",
+ "why": "Positive raw returns were the market's own rise. Of the 26 signals with 300 or more trades, three were ahead of SPY in selection, none by more than noise.",
+ "decided_on": "2026-11-14",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "An event type with a stated mechanism, tested on the unopened held-out period only.",
+ "sources": {
+  "reports": [
+   "reports/public-information-tests-20261114.md"
+  ],
+  "notes": "research_notes/Public information tests 20261114",
+  "pr": 100
+ },
+ "dataset": {
+  "snapshots": [
+   {
+    "name": "public-information-20261114",
+    "snapshot_id": "8cc251eb1487a8ca7f8fece7547d3294b2a4384dbbbeeb646b382c0ce848358e"
+   },
+   {
+    "name": "dip-rules-full-market-20261112",
+    "snapshot_id": "6ddf921908c93135cb93f67c47a117c1a5b34e4d66ff1c83684f7ca98e72299e"
+   }
+  ],
+  "note": "Snapshot ids were assigned on 2026-11-16, after the study ran: they identify the cache as found on this machine, read with scripts/research_snapshot.py."
+ },
+ "new_evidence": null,
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "All three public-information tests ask whether the bot can earn money after costs by reacting to information everyone can see.",
+   "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+   "quote": "The question behind all three: can the bot earn money after costs by reacting to information everyone can\nsee (company filings, politicians' disclosed trades, news)?"
+  },
+  "signal": {
+   "tags": [
+    "filings",
+    "momentum",
+    "mean_reversion"
+   ],
+   "text": "Buy at the open of the second session after an 8-K with a given item, sell at the close 20 sessions later; after any filing, only after a +5% reaction against SPY, or only after a -5% reaction"
+  },
+  "parameters": {
+   "items": 25,
+   "signals": [
+    "any",
+    "up: reaction >= +5%",
+    "down: reaction <= -5%"
+   ],
+   "hold_sessions": 20,
+   "cost_bps_per_side": [
+    25,
+    12.5
+   ],
+   "min_trades": 300,
+   "selection_t": 3.2,
+   "held_out_t": 2.0,
+   "excluded": "filings with Item 2.02 (earnings)"
+  },
+  "searches": [
+   {
+    "id": "filings-8k-signals",
+    "configurations": 75,
+    "unit": "one 8-K item type with one signal",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+    "quote": "**Candidates: 25 items × 3 signals = 75.**"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "described_as": "8,719 US stock series with delisted names; close >= $5 and median $5M a day",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-01",
+    "end": "2021-12-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+    "quote": "**Discovery: decisions from 2016-01-01 to 2021-12-31.**"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SEC Form 8-K filings from 10,239 issuers (685,204 filings, 186,225 usable events)",
+    "symbols": null,
+    "symbol_count": 10239,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "filings",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "685,204 filings since 2016 from 10,239 issuers; 188,173 are earnings announcements and were left out;"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Closed. No signal was selected and the held-out period was not opened.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "**Fail.** None of 75 signals selected; held-out period not opened"
+  },
+  "uncertain": [
+   {
+    "text": "49 of the 75 signals had too few trades to judge; for those the answer is 'not testable here', not 'no effect'.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "49 of the 75 signals had too few trades to be judged in 2016-2021"
+   },
+   {
+    "text": "The text and size of the filing were not read; only the type of event was tested.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "The filing's text and size\nwere not read"
+   },
+   {
+    "text": "Item 1.05 (cybersecurity incidents) exists only since December 2023, so it has no discovery data.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Item 1.05 (cybersecurity incidents) only exists since December 2023."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "None of 75 signals selected; held-out period not opened"
+   },
+   "why": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Three of those were ahead of SPY at all, none by more than noise"
+   },
+   "revisit_if": {
+    "source": "artifacts/api-server/backend/app/services/data/hypothesis-register.json",
+    "quote": "An event type with a stated mechanism, tested on the unopened held-out period only."
+   }
+  }
+ }
+}

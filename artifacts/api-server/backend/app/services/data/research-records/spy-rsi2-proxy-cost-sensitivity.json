@@ -1,0 +1,133 @@
+{
+ "id": "spy-rsi2-proxy-cost-sensitivity",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "short_horizon_reversion",
+ "title": "SPY RSI(2) proxy, alone and as a slice of the passive arm",
+ "hypothesis": "A simple RSI(2) dip rule on SPY raises the 50/50 passive arm's Sharpe after costs.",
+ "data": "SPY and T-bill ETF, daily bars, 2008-07-01 to 2026-10-31; SPY and T-bill ETF, later window, daily bars, 2015-01-01 to 2026-10-31",
+ "status": "inconclusive",
+ "result": "Alone since 2015 its Sharpe is 0.65 at 5 bps a side, 0.40 at 13.5 bps and 0.07 at 25 bps. In-sample.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "oscillator",
+    "mean_reversion",
+    "dip_buying",
+    "costs"
+   ],
+   "text": "Buy SPY when RSI(2) is below 10 and price is above its 200-day average; sell above the 5-day average; T-bills otherwise."
+  },
+  "parameters": {
+   "rsi_period": 2,
+   "entry_rsi_below": 10,
+   "trend_sma": 200,
+   "exit_sma": 5,
+   "slice": [
+    0.1,
+    0.2,
+    0.3
+   ],
+   "cost_bps_per_side": [
+    5,
+    13.5,
+    25
+   ]
+  },
+  "searches": [
+   {
+    "id": "rsi2-proxy-rule",
+    "configurations": 1,
+    "unit": "one rule",
+    "basis": "enumerated",
+    "derivation": "1 rule",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "if inpos == 0 and rsi.iloc[j] < 10 and p.iloc[j] > sma200.iloc[j]:"
+   },
+   {
+    "id": "rsi2-proxy-slices",
+    "configurations": 3,
+    "unit": "one slice size in the 50% SPY arm",
+    "basis": "enumerated",
+    "derivation": "3 slice sizes (10%, 20%, 30%)",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/blend_check_daily.py",
+    "quote": "mix = 0.5 * spy + x * P + (0.5 - x) * bil"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "SPY and T-bill ETF",
+    "symbols": [
+     "SPY",
+     "BIL"
+    ],
+    "symbol_count": 2,
+    "start": "2008-07-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/blend_check_daily.py",
+    "quote": "W = [(\"2015-01-01\", \"2026-10-31\"), (\"2008-07-01\", \"2026-10-31\")]"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SPY and T-bill ETF, later window",
+    "symbols": [
+     "SPY",
+     "BIL"
+    ],
+    "symbol_count": 2,
+    "start": "2015-01-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/blend_check_daily.py",
+    "quote": "W = [(\"2015-01-01\", \"2026-10-31\"), (\"2008-07-01\", \"2026-10-31\")]"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "A stand-in for the bot's reversion book, not the book itself.",
+   "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+   "quote": "a stand-in for the bot's book, not the book itself."
+  },
+  "uncertain": [
+   {
+    "text": "At 25 bps a side a slice lowers the arm's Sharpe since 2015 (0.688 at 10% against 0.700).",
+    "source": "research_notes/Retail bot edge feasibility/blend_check_daily.out.txt",
+    "quote": "[2015+ RSI2 proxy @25bp/side] 50% SPY + 10% proxy: CAGR 8.02% Sharpe 0.688 DD -18.3% (passive 0.700/-17.9%)"
+   },
+   {
+    "text": "It is one SPY-only rule and understates the bot's breadth.",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "The proxy is one SPY-only rule and understates the bot's breadth across 45 names."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "which falls to 0.40 at the published model's roughly 13.5 bps a side and 0.07 at 25 bps in a rerun on the same prices"
+   }
+  }
+ }
+}

@@ -1,0 +1,115 @@
+{
+ "id": "btc-daily-5bar-corrected-utc-run",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "crypto_models",
+ "title": "BTC/USD daily model run after the UTC fix",
+ "hypothesis": "On corrected UTC daily bars, a logistic regression or random forest predicts the BTC/USD direction five observations ahead better than the training-prevalence baseline.",
+ "data": "BTC/USD daily history from Yahoo Chart, UTC-corrected, daily bars, 2024-09-04 to 2026-09-03",
+ "status": "failed",
+ "result": "Holdout Brier score (lower is better): baseline 0.252943, logistic 0.254151, random forest 0.290287, on 135 holdout rows. Neither model beats the baseline.",
+ "why": "not recorded",
+ "decided_on": "2026-09-04",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/docs/BUILD_PROGRESS.md",
+   ".migration-backup/docs/RESEARCH_TRAINING.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": {
+   "text": "A provider review found the first run had used wrongly dated bars, so it was repeated on a corrected snapshot.",
+   "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+   "quote": "After independent provider review, the corrected snapshot contains 730 completed\ndaily observations from 2024-09-04 through 2026-09-03."
+  },
+  "signal": {
+   "tags": [
+    "ml_model",
+    "crypto"
+   ],
+   "text": "Logistic regression and random forest probabilities of an up move over 5 daily observations."
+  },
+  "parameters": {
+   "horizon_observations": 5,
+   "model_families": [
+    "logistic_regression",
+    "random_forest"
+   ],
+   "training_rows": 535,
+   "holdout_rows": 135,
+   "run_id": "871c945fb516dfe8651ef90db75eada9d6ffddf102816184727ee33fbbc21375"
+  },
+  "searches": [
+   {
+    "id": "btc-daily-5bar-families-corrected",
+    "configurations": 2,
+    "unit": "model family",
+    "basis": "enumerated",
+    "derivation": "2 model families x 1 horizon = 2 (the prevalence baseline is not counted)",
+    "reuses": [
+     {
+      "search": "btc-daily-5bar-families-initial",
+      "all": true
+     }
+    ],
+    "overlap_note": "Repeats the 2 configurations of the rejected first run on corrected data.",
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "| Logistic regression | 0.254151 |\n| Random forest | 0.290287 |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "crypto",
+    "universe": "BTC/USD daily history from Yahoo Chart, UTC-corrected",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": "2024-09-04",
+    "end": "2026-09-03",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "730 completed\ndaily observations from 2024-09-04 through 2026-09-03"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The run was registered as ineligible in a separate registry database.",
+   "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+   "quote": "It was integrity-checked and registered\nas ineligible in the **new separate** `backend/research_registry_20260904.db`."
+  },
+  "uncertain": [
+   {
+    "text": "It is an experimental result, not a trading-return test.",
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "This is an experimental result, not a\ntrading-return test or qualifying model."
+   },
+   {
+    "text": "The training pipeline reserves the last 20% of eligible observations as the holdout; the exact holdout dates of this run are not written down.",
+    "source": ".migration-backup/docs/RESEARCH_TRAINING.md",
+    "quote": "reserves the final 20% of\neligible observations as the holdout"
+   },
+   {
+    "text": "The pipeline still used the old feature scaling at this time.",
+    "source": ".migration-backup/docs/RESEARCH_TRAINING.md",
+    "quote": "The current legacy feature\nscaling remains in use."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "| Training-prevalence baseline | 0.252943 |\n| Logistic regression | 0.254151 |\n| Random forest | 0.290287 |\n\nNeither learned model beats the baseline."
+   }
+  }
+ }
+}

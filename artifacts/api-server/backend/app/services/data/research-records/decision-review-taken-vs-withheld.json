@@ -1,0 +1,66 @@
+{
+ "id": "decision-review-taken-vs-withheld",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "entry_filters",
+ "title": "Taken trades against the buy signals withheld the same session",
+ "hypothesis": "The trades the bot took did better than the average of the buy signals it withheld that session in other symbols.",
+ "data": "not recorded",
+ "status": "collecting",
+ "result": "No result recorded. A verdict needs 30 effective sessions.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 144
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "attribution",
+    "evaluation_method",
+    "regime_gate"
+   ],
+   "text": "One figure per session: taken trades minus the average withheld BUY, read with the corrected sequential test."
+  },
+  "parameters": {
+   "minimum_effective_sessions": 30
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Read-only report at the top of Learning > Losses.",
+   "source": "PR 144",
+   "quote": "Diagnostic only: nothing here changes a strategy, a gate or a model."
+  },
+  "uncertain": [
+   {
+    "text": "Taken trades are real fills and withheld ones are replays, so a small gap is execution, not selection.",
+    "source": "PR 144",
+    "quote": "Trades taken are real fills; withheld ones are replays from the next open. A small gap between them is execution, not selection."
+   },
+   {
+    "text": "Covers only the stored replay window and sessions that have both a closed trade and a finished replay.",
+    "source": "PR 144",
+    "quote": "The comparison covers only the stored replay window, and only sessions that have both a closed trade and a finished replay."
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "PR 144",
+    "quote": "no verdict below 30 effective sessions"
+   }
+  }
+ }
+}

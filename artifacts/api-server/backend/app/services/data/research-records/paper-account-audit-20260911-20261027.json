@@ -1,0 +1,90 @@
+{
+ "id": "paper-account-audit-20260911-20261027",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "paper_account_audit",
+ "title": "First audit of the Alpaca paper account: no strategy orders",
+ "hypothesis": "What did paper trading actually do from 2026-09-11 to 2026-10-27, and what did each mistake cost? No trading rule was tested.",
+ "data": "Alpaca paper account: 6 connectivity test orders, own paper trades, 2026-09-11 to 2026-10-27",
+ "status": "inconclusive",
+ "result": "There were 0 strategy orders. Six test orders of about $10 lost $0.07 net. SPY buy-and-hold on $100,000 made +1.03%, or $1,026.57, in the same window.",
+ "why": "not recorded",
+ "decided_on": "2026-10-27",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Run the script again once strategy orders exist.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/paper-results-audit-20261027.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The audit asked what paper trading did, which mistakes recur and what each one cost.",
+   "source": "reports/paper-results-audit-20261027.md",
+   "quote": "what did paper trading actually do, which mistakes recur, how much did\neach cost, and which code paths cause them."
+  },
+  "signal": {
+   "tags": [
+    "attribution",
+    "execution",
+    "costs"
+   ],
+   "text": "Broker orders, fills and fees of the paper account compared with SPY buy-and-hold."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "Alpaca paper account: 6 connectivity test orders",
+    "symbols": [
+     "SPY",
+     "AAPL",
+     "MSFT"
+    ],
+    "symbol_count": 3,
+    "start": "2026-09-11",
+    "end": "2026-10-27",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "## 2. Headline numbers — Alpaca paper account (2026-09-11 → 2026-10-27)"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "No strategy trades exist, so win rate, payoff, holding time and slippage could not be measured.",
+   "source": "reports/paper-results-audit-20261027.md",
+   "quote": "No real strategy trades exist, so win rate, payoff, holding time and\n  slippage for real strategies cannot be measured yet."
+  },
+  "uncertain": [
+   {
+    "text": "Why the autonomous path placed zero orders is not established.",
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "**Why the autonomous path placed zero orders** is not established."
+   },
+   {
+    "text": "The hosted database and worker logs were not reachable.",
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "The hosted database and worker logs were not reachable."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "| SPY buy-and-hold, same window | **+1.03% = +$1,026.57** on $100k |"
+   },
+   "revisit_if": {
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "Rerun the script once\n  `sp-` orders exist"
+   }
+  }
+ }
+}

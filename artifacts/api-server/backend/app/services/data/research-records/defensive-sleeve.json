@@ -1,0 +1,147 @@
+{
+ "details_of": "defensive-sleeve",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "It was step 3 of the edge-feasibility build plan: settle whether a defensive sleeve gets funded.",
+   "source": "reports/defensive-sleeve-20261107.md",
+   "quote": "step 3 of the build plan in [Retail bot edge feasibility](Retail%20bot%20edge%20feasibility.md) (\"Settle the defensive sleeve\")"
+  },
+  "signal": {
+   "tags": [
+    "trend_following",
+    "allocation",
+    "hedge"
+   ],
+   "text": "Two frozen trend-following ETF designs, A (TSMOM-IV) and B (GTAA5-ENS), each added as a slice taken from the T-bill leg of the passive arm. Their lookbacks are defined in the ETF note (Q7), not in this report."
+  },
+  "parameters": {
+   "designs": [
+    "A TSMOM-IV",
+    "B GTAA5-ENS"
+   ],
+   "tranches": 4,
+   "tranche_size": 0.25,
+   "rebalance": "monthly",
+   "sessions_before_month_end": [
+    0,
+    5,
+    10,
+    15
+   ],
+   "cost_bps_per_side": [
+    11,
+    25
+   ],
+   "slice_of_equity": [
+    0.1,
+    0.2,
+    0.3
+   ],
+   "deciding_slice": 0.2,
+   "arm_equity_weight": [
+    0.2,
+    0.5
+   ],
+   "deciding_arm": "20% SPY / 80% BIL",
+   "max_extra_drawdown_points": 2
+  },
+  "searches": [
+   {
+    "id": "defensive-slice-grid",
+    "configurations": 12,
+    "unit": "one design at one slice size in one passive arm",
+    "basis": "enumerated",
+    "derivation": "2 designs x 3 slices (10%, 20%, 30%) x 2 arms (20/80, 50/50) = 12; 2 costs and 2 windows are not counted as configurations. Only the 20% slice on the 20/80 arm decides.",
+    "reuses": [
+     {
+      "search": "monthly-slice-mixes",
+      "configurations": null
+     },
+     {
+      "search": "tranched-trend-designs",
+      "configurations": null
+     }
+    ],
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "The 10% and 30% slices tell the same story. Every 2015+ slice of either design lowers the Sharpe at both costs under both arms."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "ETF adjusted closes used for the frozen designs and the SPY/BIL arm (full ETF list not in this report); window 2008-07 to latest",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbols_note": "Listed in research_notes/Retail bot edge feasibility/etf_rotation.md (Q7), where the two designs are defined.",
+    "start": "2008-07-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "That must hold at both costs and in both windows (2008-07-01 to latest, and 2015-01-01 to latest)."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "same ETF price file; window 2015 to latest, a sub-window of the first",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbols_note": "Listed in research_notes/Retail bot edge feasibility/etf_rotation.md (Q7), where the two designs are defined.",
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "adjusted closes through **2026-11-06**, which is the latest session"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No design takes capital. Design A runs as a zero-capital shadow; Design B is dropped.",
+   "source": "reports/defensive-sleeve-20261107.md",
+   "quote": "**No design takes capital.** Design A fails in the 2015+ window at both costs. Design B fails there too, and also fails 2008-07+ at 25 bps."
+  },
+  "uncertain": [
+   {
+    "text": "The advantage over a same-risk static SPY/T-bill arm comes entirely from 2008-09.",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "A design's whole advantage over a static arm at the same risk comes from 2008-09"
+   },
+   {
+    "text": "The shadow trades on the book's Tuesdays, not on the backtest's month-end offsets.",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "**The shadow trades on the book's Tuesdays, not on the backtest's month-end offsets.**"
+   },
+   {
+    "text": "A passing re-decision would not fund the sleeve by itself; the owner is asked.",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "**A passing re-decision does not fund itself.**"
+   },
+   {
+    "text": "Monthly rebalancing of the mix is not charged a cost.",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "**The test's monthly rebalance of the mix is not charged.**"
+   }
+  ]
+ }
+}

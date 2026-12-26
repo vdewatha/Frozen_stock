@@ -1,0 +1,125 @@
+{
+ "id": "insider-cluster-buys-yfinance-first-check",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "insider_trades",
+ "title": "Insider cluster buys, first check on survivor-only prices (overridden)",
+ "hypothesis": "Stocks that three or more insiders buy within 30 days beat IWM over the next 63 sessions after costs, tested on yfinance prices.",
+ "data": "stocks with an insider cluster event that still trade today (yfinance; 2,512 trades), daily bars, 2015-01-01 to 2026-11-11; the earlier window, reported on its own (1,065 trades), daily bars, 2006-01-01 to 2014-12-31",
+ "status": "failed",
+ "result": "It met its own rule (+1.60% excess over IWM a hold after 50 bps, t = 2.42; +1.79% from 2020), but that pass was survivorship bias. The second, pre-registered check on delisted-inclusive prices gave +0.20% (t = 0.31) and overrides it.",
+ "why": "yfinance serves no delisted ticker. The 1,161 events only Alpaca can price lost 2.86% a hold to IWM, against +1.53% for the survivors.",
+ "decided_on": "2026-11-11",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/insider-cluster-buys-20261111.md"
+  ],
+  "notes": "research_notes/Insider cluster buys 20261111",
+  "pr": 88
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The report opens the question by noting that insider purchases must be reported and that the filings are free and dated. It gives no further reason.",
+   "source": "reports/insider-cluster-buys-20261111.md",
+   "quote": "Company insiders must report their own share purchases to the SEC, and the filings are free and dated."
+  },
+  "signal": {
+   "tags": [
+    "insider",
+    "filings"
+   ],
+   "text": "At least 3 different officers or directors of one company each report an open-market purchase of $10,000 or more within 30 days; buy the next session's open, sell the close 63 sessions later"
+  },
+  "parameters": {
+   "min_insiders": 3,
+   "window_days": 30,
+   "min_purchase_usd": 10000,
+   "max_filing_delay_days": 10,
+   "one_event_per_issuer_days": 90,
+   "hold_sessions": 63,
+   "min_close_usd": 2,
+   "min_median_dollar_volume_usd": 500000,
+   "cost_bps_round_trip": 50,
+   "benchmark": "IWM",
+   "newey_west_lags": 3
+  },
+  "searches": [
+   {
+    "id": "insider-cluster-buys-yfinance-check",
+    "configurations": 1,
+    "unit": "one pre-registered event and trade definition",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "overlap_note": "Same definition as the second (Alpaca) check that overrides it.",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "**One definition was tested.**"
+   },
+   {
+    "id": "insider-cluster-buys-yfinance-126-session-hold",
+    "configurations": 1,
+    "unit": "the same rule held 126 sessions",
+    "basis": "enumerated",
+    "derivation": "one alternative hold reported",
+    "reuses": [],
+    "overlap_note": "Reported, not decisive.",
+    "source": "research_notes/Insider cluster buys 20261111/yfinance_check.out.txt",
+    "quote": "\"net_50_iwm_126\": { \"events\": 2439, \"months\": 136, \"monthly_mean\": 0.03084, \"t\": 2.71,"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "stocks with an insider cluster event that still trade today (yfinance; 2,512 trades)",
+    "symbols": null,
+    "start": "2015-01-01",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "research_notes/Insider cluster buys 20261111/yfinance_check.out.txt",
+    "quote": "\"data_end\": \"2026-11-11\", \"events\": 12262,"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "the earlier window, reported on its own (1,065 trades)",
+    "symbols": null,
+    "start": "2006-01-01",
+    "end": "2014-12-31",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "research_notes/Insider cluster buys 20261111/PREREGISTRATION.md",
+    "quote": "* 2006-2014 on its own."
+   }
+  ],
+  "disposition": {
+   "state": "dropped",
+   "text": "Overridden by the second check, as its pre-registration says.",
+   "source": "research_notes/Insider cluster buys 20261111/ADDENDUM.md",
+   "quote": "This check overrides the first. If it fails, the idea is closed for this bot, whatever the survivor-only check said."
+  },
+  "uncertain": [
+   {
+    "text": "Every earlier positive result on today's tickers should be read with this bias in mind.",
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "Every earlier positive result on today's tickers should be read with that in mind."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "A first check on yfinance prices passed its rule. That pass was survivorship bias."
+   },
+   "why": {
+    "source": "reports/insider-cluster-buys-20261111.md",
+    "quote": "Their average monthly excess is **−2.86%** a hold, against +1.53% for the survivors."
+   }
+  }
+ }
+}

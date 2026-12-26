@@ -1,0 +1,140 @@
+{
+ "id": "btc-hourly-v3-calibrated-2025",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "crypto_models",
+ "title": "Calibrated cost-aware BTC/USD models on full-year 2025 hourly data",
+ "hypothesis": "With a full year of hourly data, 24-hour cost-aware labels and calibration, a model predicts positive net returns on BTC/USD better than a constant forecast.",
+ "data": "Kraken BTC/USD hourly candles rebuilt from public trades, hourly bars, 2025-01-01 to 2025-12-31; Final 20% of the 2025 set (dates not stated), hourly bars, start not recorded to end not recorded",
+ "status": "failed",
+ "result": "Final-test Brier score (lower is better): 0.129656 against a constant baseline of 0.129442 at base costs, and 0.088061 against 0.087846 at stress costs. Neither model beats its baseline. Both profiles chose logistic regression.",
+ "why": "not recorded",
+ "decided_on": "2026-09-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Improvements need a new future evaluation window frozen in advance.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/docs/GAP_REPAIR_20260906.md",
+   ".migration-backup/docs/RESEARCH_V3.md",
+   ".migration-backup/docs/RESEARCH_V2.md",
+   ".migration-backup/docs/HISTORY_ML_WORKFLOW.md",
+   ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+   ".migration-backup/docs/SEGMENTED_RESEARCH.md",
+   ".migration-backup/docs/KRAKEN_TRADES_BACKFILL.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model",
+    "crypto",
+    "costs"
+   ],
+   "text": "Calibrated probability that BTC/USD makes a positive net return over 24 hours after fees and slippage."
+  },
+  "parameters": {
+   "horizon_hours": 24,
+   "cost_profiles_per_side": [
+    "0.8% fee + 0.1% slippage",
+    "1% fee + 0.2% slippage"
+   ],
+   "model_families": [
+    "logistic_regression",
+    "random_forest"
+   ],
+   "split": "60% development, 20% calibration, 20% final test",
+   "training_rows": 5045,
+   "calibration_rows": 1665,
+   "final_test_rows": 1691,
+   "gap_policy": "segment, 9 declared missing hours"
+  },
+  "searches": [
+   {
+    "id": "btc-v3-family-choice",
+    "configurations": 2,
+    "unit": "model family (trained once per cost profile)",
+    "basis": "enumerated",
+    "derivation": "2 model families = 2. Each was fitted under 2 cost profiles; the same configuration at two cost levels is counted once.",
+    "reuses": [],
+    "source": ".migration-backup/docs/RESEARCH_V3.md",
+    "quote": "Development-only walk-forward folds choose\nlogistic regression or random forest"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "crypto",
+    "universe": "Kraken BTC/USD hourly candles rebuilt from public trades",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "kind": "hourly_bars",
+    "role": "all",
+    "source": ".migration-backup/docs/HISTORY_ML_WORKFLOW.md",
+    "quote": "fixed interval January 1, 2025 through January 1, 2026 (exclusive)"
+   },
+   {
+    "asset": "crypto",
+    "universe": "Final 20% of the 2025 set (dates not stated)",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": null,
+    "kind": "hourly_bars",
+    "role": "holdout",
+    "source": ".migration-backup/docs/GAP_REPAIR_20260906.md",
+    "quote": "Each used 5,045 training,\n1,665 calibration and 1,691 final-test rows after warmup/purging."
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Both models were pinned for an isolated paper comparison. No entry threshold was relaxed.",
+   "source": ".migration-backup/docs/GAP_REPAIR_20260906.md",
+   "quote": "No model was substituted into the\noriginal experiment."
+  },
+  "uncertain": [
+   {
+    "text": "The final test period has now been examined and is not untouched any more.",
+    "source": ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+    "quote": "This historical data has already been examined. The report is exploratory, does not constitute a new untouched test"
+   },
+   {
+    "text": "Nine hours without trades are declared missing, not filled. They are supported by the provider but not proven complete.",
+    "source": ".migration-backup/docs/GAP_REPAIR_20260906.md",
+    "quote": "These are provider-supported no-trade intervals, not independently proven\nexchange completeness."
+   },
+   {
+    "text": "The two scores cannot be ranked against each other because their targets differ.",
+    "source": ".migration-backup/docs/GAP_REPAIR_20260906.md",
+    "quote": "The two\nprofiles have different cost-dependent targets, so their absolute scores are\nnot an apples-to-apples model ranking."
+   },
+   {
+    "text": "The earlier v2 trainer never ran on longer history.",
+    "source": ".migration-backup/docs/RESEARCH_V2.md",
+    "quote": "Therefore no longer-history v2 training run is\nclaimed."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/docs/GAP_REPAIR_20260906.md",
+    "quote": "| Baseline | 0.129656 | 0.129442 | 15.56% | Hold |\n| Stress | 0.088061 | 0.087846 | 6.48% | Hold |\n\nLower Brier is better: neither model beats its constant baseline."
+   },
+   "revisit_if": {
+    "source": ".migration-backup/docs/MODEL_DIAGNOSTICS.md",
+    "quote": "Future improvements need a prospectively frozen future evaluation window."
+   }
+  }
+ }
+}

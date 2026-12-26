@@ -1,0 +1,105 @@
+{
+ "id": "model-predictive-long-scorecard",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "hand_written_strategies",
+ "title": "model_predictive_long scored on four symbols",
+ "hypothesis": "The hand-written predictive-model strategy (model_predictive_long) has a positive net expectancy after 2020 and beats holding the stock.",
+ "data": "4 symbols; data from 2018, trades from 2020, daily bars, 2018-01-01 to 2026-10-27",
+ "status": "failed",
+ "result": "656 trades, 42.1% wins, +26.8 bps a trade [-22.1, 76.1]. The interval includes zero.",
+ "why": "It lost to exposure-matched buy-and-hold on all 4 symbols.",
+ "decided_on": "2026-10-28",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-scorecard-20261028.md",
+   "reports/phase1-fast-cycle-universe.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": {
+   "text": "The owner wanted to win 8 trades out of 10 while still making money after costs.",
+   "source": "reports/strategy-scorecard-20261028.md",
+   "quote": "owner's goal of **winning 8 trades out of 10 while still making money after costs**"
+  },
+  "signal": {
+   "tags": [
+    "ml_model",
+    "retraining"
+   ],
+   "text": "Long-only strategy that refits a model at every bar on completed bars only."
+  },
+  "parameters": {
+   "windows": [
+    "post-2020"
+   ],
+   "model": "logistic regression plus 40-tree random forest, 3 horizons"
+  },
+  "searches": [
+   {
+    "id": "scorecard-model-predictive-long",
+    "configurations": 1,
+    "unit": "one strategy",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "It is trial 28 of the 28-variant scorecard (register entry win-rate-80).",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "and counted as trial #28 in post-2020."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "4 symbols; data from 2018, trades from 2020",
+    "symbols": [
+     "SPY",
+     "QQQ",
+     "AAPL",
+     "MSFT"
+    ],
+    "symbol_count": 4,
+    "start": "2018-01-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "It was scored on SPY, QQQ, AAPL and MSFT, with data from 2018 and trades from 2020 on,"
+   }
+  ],
+  "disposition": {
+   "state": "not recorded"
+  },
+  "uncertain": [
+   {
+    "text": "It was not scored on the full universe, because that would take about 30 CPU-hours.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "the full universe and history would\n  take about 30 CPU-hours."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "| 656 | 42.1 [36.6, 47.9] | 5.05 / 3.21 | 1.58 | 38.8 | +26.8 [−22.1, 76.1] | 1.14 | 0.39 | no |"
+   },
+   "why": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "It also loses to exposure-matched buy-and-hold on\n  all 4 symbols."
+   }
+  }
+ }
+}

@@ -1,0 +1,56 @@
+{
+ "id": "desk-classic-turn-of-month",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "calendar_flow",
+ "title": "Classic [0,+3] turn of the month",
+ "hypothesis": "US equity ETFs earn more on the last day and first three days of a month.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: no significant effect on US equity ETFs in recent data.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Only a wider [-3,+3] window as a timing overlay was left open, with low expected value.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar"
+   ],
+   "text": "Hold from month-end through session +3."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "No further trials.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "PEAD in large caps, Heston-Sadka seasonality, unconditional pre-FOMC drift, classic [0,+3] turn-of-month, short-horizon breakouts on index products, 13F, Reddit and backfilled Google Trends should receive no further trials."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "The classic [0,+3] turn-of-month window shows no significant effect on US equity ETFs in recent data."
+   },
+   "revisit_if": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "The wider [−3,+3] window still shows about **5-12 bps a day** above other days, though it is declining."
+   }
+  }
+ }
+}

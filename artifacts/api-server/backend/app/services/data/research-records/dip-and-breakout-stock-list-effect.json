@@ -1,0 +1,123 @@
+{
+ "id": "dip-and-breakout-stock-list-effect",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "The dip and breakout edge came from the 29-stock list",
+ "hypothesis": "The good record of the dip and breakout rules comes from the bot's hindsight list of 29 large stocks, not from the rules.",
+ "data": "the bot's 29 single stocks, daily bars, 2016-01-04 to 2026-11-11; each year's 500 stocks with the highest median dollar volume the year before, daily bars, 2017-01-01 to 2026-11-11",
+ "status": "inconclusive",
+ "result": "On the 29 stocks the pipeline reproduces the sweep (candidate 2 +54 bps, candidate 5 +58, breakout +152 at 25 bps a side). On the top 500 of each year all fail: -1.3, +28.9 and +23.9 bps, all behind SPY.",
+ "why": "The 29 stocks were picked knowing they had won.",
+ "decided_on": "2026-11-12",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/dip-rules-full-market-20261112.md"
+  ],
+  "notes": "research_notes/Dip rules full market 20261112",
+  "pr": 95
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Run after the main test as a replication check on the bot's 29 stocks and on each year's 500 most liquid stocks.",
+   "source": "reports/dip-rules-full-market-20261112.md",
+   "quote": "the bot's 29 single stocks (a replication\n   check) and the top 500 each year. They were not pre-registered and decide nothing."
+  },
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "breakout",
+    "universe",
+    "evaluation_method"
+   ],
+   "text": "The six whole-market rule settings recomputed on subsets of stocks"
+  },
+  "parameters": {
+   "subsets": [
+    "bot's 29 single stocks",
+    "top 500 by prior-year dollar volume",
+    "top 500, survivors only"
+   ],
+   "cost_bps_per_side": 25
+  },
+  "searches": [
+   {
+    "id": "whole-market-rule-subsets",
+    "configurations": 18,
+    "unit": "one rule setting on one stock subset",
+    "basis": "enumerated",
+    "derivation": "6 rule settings x 3 subsets = 18",
+    "reuses": [
+     {
+      "search": "dip-rules-full-market-20261112",
+      "all": true
+     },
+     {
+      "search": "new-high-breakout-full-market-20261112",
+      "all": true
+     }
+    ],
+    "overlap_note": "Subsets of the trades of the 2 dip rules and 4 breakout settings already counted; no new rule.",
+    "source": "research_notes/Dip rules full market 20261112/subsets.md",
+    "quote": "Same trades as tables.md, 25 bps a side. Bot's 29 = today's paper single stocks (survivors by construction); top 500 = each year's 500 stocks with the highest median dollar volume the year before."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "single_stocks",
+    "described_as": "the bot's 29 single stocks",
+    "symbols": null,
+    "symbol_count": 29,
+    "start": "2016-01-04",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "the same 29 stocks over the same years reproduce the sweep almost exactly"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "each year's 500 stocks with the highest median dollar volume the year before",
+    "symbols": null,
+    "symbol_count": 500,
+    "start": "2017-01-01",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "\"Top 500\" is the 500 stocks with the highest median daily dollar volume in the previous\ncalendar year."
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Added after the run; decides nothing.",
+   "source": "reports/dip-rules-full-market-20261112.md",
+   "quote": "They were not pre-registered and decide nothing."
+  },
+  "uncertain": [
+   {
+    "text": "On the 29 stocks candidate 2 and one breakout setting even meet all four criteria, which shows how a hindsight list produces passes.",
+    "source": "research_notes/Dip rules full market 20261112/subsets.md",
+    "quote": "| H2:none | bot_29 | 482 | +54.2 | +2.17 | +21.3 | +1.36 | 8 / 9 | pass |"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "The edge belonged to the stock list, not to the rules."
+   },
+   "why": {
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "Those are today's 29 largest companies, so they were picked knowing they won."
+   }
+  }
+ }
+}

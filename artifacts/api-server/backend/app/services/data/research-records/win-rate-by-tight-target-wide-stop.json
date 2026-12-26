@@ -1,0 +1,64 @@
+{
+ "id": "win-rate-by-tight-target-wide-stop",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "win_rate_target",
+ "title": "Buying a high win rate with a tight target and a wide stop",
+ "hypothesis": "The bot could reach an 80% win rate by using a tight take-profit and a wide stop. Rejected in a literature review, without a test on data.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "With a win one quarter the size of a loss, an 80% win rate makes zero money before costs.",
+ "why": "It moves the outcomes into a rare, large left tail, so the win rate rises and expectancy usually falls.",
+ "decided_on": "2026-10-28",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/open-source-research-20261028.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": {
+   "text": "The review looked for ways toward an 80% win rate with positive expectancy.",
+   "source": "reports/open-source-research-20261028.md",
+   "quote": "**80% win rate while keeping positive expectancy after costs**"
+  },
+  "signal": {
+   "tags": [
+    "stops_and_exits",
+    "evaluation_method"
+   ],
+   "text": "Take-profit much closer to entry than the stop."
+  },
+  "parameters": {
+   "example_win_to_loss_ratio": "1:4",
+   "break_even_win_rate_pct_before_costs": 80
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The review says not to reach 80% by widening stops.",
+   "source": "reports/open-source-research-20261028.md",
+   "quote": "Do not\nreach 80% by widening stops."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/open-source-research-20261028.md",
+    "quote": "| 1 : 4 | 80% | An 80% win rate at this geometry makes **zero** money |"
+   },
+   "why": {
+    "source": "reports/open-source-research-20261028.md",
+    "quote": "so the win rate rises and expectancy usually falls once\n  costs and gaps are counted."
+   }
+  }
+ }
+}

@@ -1,0 +1,67 @@
+{
+ "id": "vix-breadth-half-size",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "position_sizing",
+ "title": "Half size when the VIX is high or breadth is weak",
+ "hypothesis": "Halving position size when the VIX is at least 30 or fewer than 40% of S&P 500 members are above their 200-day average should help the book.",
+ "data": "not recorded",
+ "status": "inconclusive",
+ "result": "Not tested. The rule ships off and waits for its own backtest.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Its own backtest.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 12
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "position_sizing",
+    "vix_gate",
+    "breadth"
+   ],
+   "text": "Half size when the VIX is at or above 30, or under 40% of S&P 500 members are above their 200-day average."
+  },
+  "parameters": {
+   "vix_min": 30,
+   "breadth_max_pct": 40,
+   "size_multiplier": 0.5
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted_opt_in",
+   "text": "Opt-in setting, off by default.",
+   "source": "PR 12",
+   "quote": "is **opt-in** with `PAPER_MARKET_GAUGE_SIZING_ENABLED`, off by default."
+  },
+  "uncertain": [
+   {
+    "text": "Breadth from today's S&P 500 members has survivorship bias and cannot be used to backtest a breadth gate.",
+    "source": "PR 12",
+    "quote": "it has survivorship bias, so it can't be used to backtest a breadth gate."
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "PR 12",
+    "quote": "The ADX gate (#8) helped some strategies and hurt others, so this rule waits for its own backtest."
+   },
+   "revisit_if": {
+    "source": "PR 12",
+    "quote": "so this rule waits for its own backtest."
+   }
+  }
+ }
+}

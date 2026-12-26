@@ -1,0 +1,104 @@
+{
+ "id": "performance-weighted-allocation-vs-equal",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "book_allocation",
+ "title": "Live performance weighting against equal weights",
+ "hypothesis": "Weighting each strategy by its recent net record beats equal weights.",
+ "data": "45 paper symbols, daily bars, 2000-01-01 to 2026-11-05",
+ "status": "inconclusive",
+ "result": "Lower drawdown in every window (52.5% against 56.6% on full history). Expectancy is equal on full history, lower since 2015 (17.94 against 18.75 bps) and higher since 2020 (19.49 against 19.26 bps).",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/regime-allocation-20261106.md"
+  ],
+  "notes": null,
+  "pr": 25
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "It was a by-product of the regime-aware allocation test, which needed the live weighting as a reference.",
+   "source": "reports/regime-allocation-20261106.md",
+   "quote": "### The live performance weighting, as a by-product"
+  },
+  "signal": {
+   "tags": [
+    "allocation",
+    "position_sizing"
+   ],
+   "text": "Each strategy's risk weight follows the net record of its last 20 trades inside 60 days, between 0.5 and 1.25."
+  },
+  "parameters": {
+   "record_trades": 20,
+   "record_window_days": 60,
+   "weight_floor": 0.5,
+   "weight_ceiling": 1.25,
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ]
+  },
+  "searches": [
+   {
+    "id": "performance-weighting-vs-equal",
+    "configurations": 2,
+    "unit": "one weighting scheme for the book",
+    "basis": "enumerated",
+    "derivation": "equal weights + performance-weighted = 2",
+    "reuses": [
+     {
+      "search": "regime-allocation-arms",
+      "all": true
+     }
+    ],
+    "overlap_note": "Both arms are the reference arms of the regime-aware-allocation search; no new configuration.",
+    "source": "reports/regime-allocation-20261106.md",
+    "quote": "| performance-weighted (live) | same | +0.27 / +17.94 / +19.49 | 52.5% / 17.4% / 17.4% | +1.5% / +57.6% / +36.1% |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/regime-allocation-20261106.md",
+    "quote": "the 2026-11-06 cache from `market-gate-20261106.md` (45 paper symbols, 2000-01-01 → 2026-11-05)"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Already live before this replay; the report changes nothing about it.",
+   "source": "reports/regime-allocation-20261106.md",
+   "quote": "The regime-blind weight that is on today behaves the same way"
+  },
+  "uncertain": [
+   {
+    "text": "The source calls it a note, not a verdict; its own evidence came from paper trades.",
+    "source": "reports/regime-allocation-20261106.md",
+    "quote": "Its own evidence came from paper trades, not this replay; this is a note,\nnot a verdict."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/regime-allocation-20261106.md",
+    "quote": "lower drawdown everywhere, expectancy a little lower\nin 2015+ and a little higher in 2020+."
+   }
+  }
+ }
+}

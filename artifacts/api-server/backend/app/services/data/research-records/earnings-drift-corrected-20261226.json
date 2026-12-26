@@ -1,0 +1,137 @@
+{
+ "id": "earnings-drift-corrected-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": "earnings-drift",
+ "counts_toward_closure": true,
+ "family": "post_earnings_drift",
+ "title": "Post-earnings drift",
+ "hypothesis": "Stocks that jump on an earnings release keep rising over the next 20 sessions, after costs.",
+ "data": "every US-listed filer of an 8-K Item 2.02 since 2016, delisted included (SEC acceptance times + Alpaca SIP bars)",
+ "status": "failed",
+ "result": "+0.76% a 20-day hold after costs (t 1.41), -0.44% against SPY. Fails all four parts of its rule.",
+ "why": "The +90 to +320 bps seen earlier came from choosing today's megacaps. Survivors alone fail too: leaving out delisted stocks flatters the result by only about 0.14 points a hold.",
+ "decided_on": "2026-11-11",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Intraday reaction data (entry within minutes of the release), which this daily test cannot see.",
+ "sources": {
+  "reports": [
+   "reports/earnings-drift-delisted-20261111.md",
+   "reports/gap-fill-earnings-drift-20261102.md"
+  ],
+  "notes": "research_notes/Earnings drift delisted 20261111",
+  "pr": 92
+ },
+ "dataset": {
+  "snapshots": [
+   {
+    "name": "earnings-drift-delisted-20261111",
+    "snapshot_id": "cb6f332389ecdf167f91141c085524f5ac77b4079a5d6d87825ac6c8662f00a2"
+   }
+  ],
+  "note": "Snapshot ids were assigned on 2026-11-16, after the study ran: they identify the cache as found on this machine, read with scripts/research_snapshot.py."
+ },
+ "new_evidence": null,
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Earlier reports found +90 to +320 bps a trade on today's megacaps but could not trust it. It was the last idea set aside for lack of fair data.",
+   "source": "reports/earnings-drift-delisted-20261111.md",
+   "quote": "This was the last idea set aside for lack of fair data."
+  },
+  "signal": {
+   "tags": [
+    "earnings",
+    "filings",
+    "momentum"
+   ],
+   "text": "Buy at the close of the session after an earnings release whose first-session return beat SPY by 5% or more; sell at the close 20 sessions later"
+  },
+  "parameters": {
+   "reaction_threshold_pct": 5.0,
+   "entry": "close of the session after the reaction session",
+   "hold_sessions": 20,
+   "cost_bps_round_trip": 25,
+   "min_close_usd": 5,
+   "min_median_dollar_volume_usd": 5000000,
+   "history_sessions": 20,
+   "newey_west_lags": 2
+  },
+  "searches": [
+   {
+    "id": "earnings-drift-delisted-20261111",
+    "configurations": 1,
+    "unit": "one pre-registered rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "overlap_note": "Earnings-drift rules on 29 survivor stocks were searched earlier (2026-11-02 report, and inside the 2026-11-10 local sweep). This rule uses the price reaction, not the earnings surprise.",
+    "source": "reports/earnings-drift-delisted-20261111.md",
+    "quote": "**One definition was tested.** Other cut-offs, holds, small stocks under the liquidity floor and the short side were not."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "US-listed 8-K filers, delisted included; close >= $5 and median $5M a day (94,047 eligible events; 17,615 trades in 3,389 stocks)",
+    "symbols": null,
+    "symbol_count": 3389,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/earnings-drift-delisted-20261111.md",
+    "quote": "17,615 trades in 3,389 stocks, entered from February 2016 to October 2026"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SEC 8-K Item 2.02 earnings releases: 196,185 filings from all filers",
+    "symbols": null,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "filings",
+    "role": "all",
+    "source": "reports/earnings-drift-delisted-20261111.md",
+    "quote": "| Item 2.02 filings accepted since 2016-01-01, all SEC filers | 196,185 |"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Closed. No forward paper test is wired.",
+   "source": "reports/earnings-drift-delisted-20261111.md",
+   "quote": "Post-earnings drift on the price reaction is closed for this bot. No forward paper test is wired."
+  },
+  "uncertain": [
+   {
+    "text": "The signal is the price reaction. An earnings-surprise rule was not tested because free data has no estimates for delisted companies.",
+    "source": "reports/earnings-drift-delisted-20261111.md",
+    "quote": "A surprise-based rule was not tested."
+   },
+   {
+    "text": "The 8-K can trail the press release, so the measured day is not always the true reaction day.",
+    "source": "reports/earnings-drift-delisted-20261111.md",
+    "quote": "**The 8-K can trail the press release.**"
+   },
+   {
+    "text": "One decade, mostly rising, and no delisting returns.",
+    "source": "reports/earnings-drift-delisted-20261111.md",
+    "quote": "**One decade, mostly a rising market.**"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/earnings-drift-delisted-20261111.md",
+    "quote": "made +0.76% per 20-day hold after costs (t = 1.41), which is less than SPY made over the same days. Against SPY the trades lost 0.44% a hold"
+   },
+   "why": {
+    "source": "reports/earnings-drift-delisted-20261111.md",
+    "quote": "Leaving out the delisted stocks would have flattered the result by about 0.14 points a hold, not turned it into a pass. The earlier megacap result came from picking today's winners"
+   },
+   "revisit_if": {
+    "source": "artifacts/api-server/backend/app/services/data/hypothesis-register.json",
+    "quote": "Intraday reaction data (entry within minutes of the release), which this daily test cannot see."
+   }
+  }
+ }
+}

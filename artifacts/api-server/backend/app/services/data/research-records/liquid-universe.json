@@ -1,0 +1,105 @@
+{
+ "details_of": "liquid-universe",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The question was how wide the exploration lane can go, and how much sooner strategies would reach 30 effective trades.",
+   "source": "reports/liquid-universe-20261107.md",
+   "quote": "**Question (ranked experiment 4):** how wide can the exploration lane go?"
+  },
+  "signal": {
+   "tags": [
+    "universe",
+    "costs",
+    "evaluation_method"
+   ],
+   "text": "The bot's existing strategies replayed on three liquidity terciles (20-day median dollar volume) of S&P 500 members outside the 45-name core list, net of a Corwin-Schultz spread proxy."
+  },
+  "parameters": {
+   "groups": [
+    "core",
+    "T1",
+    "T2",
+    "T3"
+   ],
+   "liquidity_measure": "20-day median dollar volume",
+   "spread_proxy": "20-day mean Corwin-Schultz high-low estimate",
+   "max_gap_to_core_bps": 5,
+   "max_median_spread_pct": 1.0,
+   "windows": [
+    "2015+",
+    "2020+"
+   ]
+  },
+  "searches": [
+   {
+    "id": "liquid-universe-terciles",
+    "configurations": 3,
+    "unit": "one liquidity tercile judged by the pre-registered rule",
+    "basis": "enumerated",
+    "derivation": "T1, T2, T3 = 3; the core list is the baseline and the pooled unions (core+T1 and so on) only combine these groups. The nine strategies replayed were the existing live ones.",
+    "reuses": [],
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "Rule: a tercile qualifies iff its pooled net expectancy (standard cost model + extra spread cost) in both 2015+ and 2020+ is within 5 bps of the core list's"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 names with history (45 core plus past members); decisions read on 2015+ and 2020+",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "707 symbols with history (today's 45 core plus every past S&P 500 member yfinance still serves; 13 without usable history), bars from 2000-01-01"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 names with history (45 core plus past members); decisions read on 2015+ and 2020+",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "707 symbols with history (today's 45 core plus every past S&P 500 member yfinance still serves; 13 without usable history), bars from 2000-01-01"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The exploration universe stays \"core\"; the lane is closed but built behind a setting.",
+   "source": "reports/liquid-universe-20261107.md",
+   "quote": "**The lane stays closed.** No tercile is within 5 bps of the core list."
+  },
+  "uncertain": [
+   {
+    "text": "The core list is today's survivors, so its own replay is flattered by 20-70 bps a trade.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "The core list is today's survivors: its own replay is flattered by 20-70 bps per trade"
+   },
+   {
+    "text": "The spread is a proxy that also carries volatility and overstates the quoted spread of liquid names.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "the estimator carries volatility too, so it overstates the quoted spread of liquid names"
+   },
+   {
+    "text": "The gap to the core list is mostly there before any spread is charged.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "The gap is mostly there before any spread is charged"
+   },
+   {
+    "text": "Before 2010 the point-in-time universe is only about half covered.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "Before 2010 the point-in-time universe is itself only about half covered (names Yahoo dropped)"
+   }
+  ]
+ }
+}

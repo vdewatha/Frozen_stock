@@ -1,0 +1,83 @@
+{
+ "id": "learning-budget-five-lots-20261207",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "position_sizing",
+ "title": "Session learning budget raised from one lot to five",
+ "hypothesis": "A one-lot session budget, spent before the entry gates run, starves the trading rules of entries.",
+ "data": "the bot's own paper signal cycle, own paper trades, 2026-12-03 to end not recorded",
+ "status": "passed",
+ "result": "Since 3 December: 60 budget skips and 73 no-pyramiding skips against one submitted order.",
+ "why": "A BUY that the cycle later refused took the only lot, so every eligible BUY was skipped.",
+ "decided_on": "2026-12-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 122
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "A review found that the six trading rules got about one entry a session.",
+   "source": "PR 122",
+   "quote": "A whole-app review on 2026-12-07 found that the six trading rules were getting about one entry a session."
+  },
+  "signal": {
+   "tags": [
+    "position_sizing",
+    "allocation"
+   ],
+   "text": "Share of equity that may go into new learning lots in one session."
+  },
+  "parameters": {
+   "exploration_budget_fraction": {
+    "before": 0.01,
+    "after": 0.05
+   },
+   "max_open_lots": 20
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "the bot's own paper signal cycle",
+    "symbols": null,
+    "start": "2026-12-03",
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "PR 122",
+    "quote": "Since 3 December the cycle recorded 60 `exploration_budget` skips"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Entry gates now run before the budget, and the budget is five lots a session. PR 127 halved the lot three days later.",
+   "source": "PR 122",
+   "quote": "`EXPLORATION_BUDGET_FRACTION = \"0.05\"` in `.replit`. It was 1% of equity, the same as one learning lot."
+  },
+  "uncertain": [
+   {
+    "text": "PR 127 (2026-12-10) named the size and pace of these lots as the open problem.",
+    "source": "PR 127",
+    "quote": "What is still open is the size and pace of the learning lots, which the 12-07 change raised to five 1% lots a session."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 122",
+    "quote": "60 `exploration_budget` skips and 73 \"no pyramiding\" skips against one submitted order"
+   },
+   "why": {
+    "source": "PR 122",
+    "quote": "took the lot and every eligible BUY was skipped as `exploration_budget`, the same way each cycle"
+   }
+  }
+ }
+}

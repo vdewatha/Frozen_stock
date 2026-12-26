@@ -1,0 +1,121 @@
+{
+ "id": "hand-written-strategies-scorecard-replay",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "hand_written_strategies",
+ "title": "Scorecard replay of the seven hand-written strategies",
+ "hypothesis": "At least one of the seven hand-written daily strategies has a positive net expectancy or reaches an 80% net win rate over the 45 paper symbols.",
+ "data": "45 paper symbols (today's megacaps and ETFs; survivorship-biased), daily bars, 1993-01-01 to 2026-10-27",
+ "status": "failed",
+ "result": "None passes in any window. Over the full history macd_momentum is significantly negative at -15.6 bps a trade [-30.0, -1.0]. Moving-average crossover is -10.6 bps. Win rates are 37% to 43%. In-sample.",
+ "why": "The 3% stop and 6% target need only about 38% wins to break even, so the setup itself cannot reach 80%.",
+ "decided_on": "2026-10-28",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-scorecard-20261028.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "The owner wanted to win 8 trades out of 10 while still making money after costs.",
+   "source": "reports/strategy-scorecard-20261028.md",
+   "quote": "owner's goal of **winning 8 trades out of 10 while still making money after costs**"
+  },
+  "signal": {
+   "tags": [
+    "trend_following",
+    "momentum",
+    "mean_reversion",
+    "bollinger",
+    "breakout",
+    "oscillator"
+   ],
+   "text": "moving_average_crossover, macd_momentum, rsi_mean_reversion, bollinger_mean_reversion, channel_breakout, trend_pullback and ensemble at default settings."
+  },
+  "parameters": {
+   "stop_loss_pct": 3,
+   "take_profit_pct": 6,
+   "max_holding_days": 20,
+   "windows": [
+    "all history",
+    "post-2015",
+    "post-2020"
+   ]
+  },
+  "searches": [
+   {
+    "id": "scorecard-hand-written-7",
+    "configurations": 7,
+    "unit": "one strategy at default parameters",
+    "basis": "enumerated",
+    "derivation": "the 7 families in the report's table, one variant each = 7",
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "All 7 are part of the 28-variant scorecard (register entry win-rate-80).",
+    "source": "artifacts/api-server/backend/app/services/strategy_scorecard.py",
+    "quote": "variants = [StrategyVariant(slug, slug, family=slug) for slug in EXISTING_STRATEGIES]"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "1993-01-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "from each symbol's first bar\n(1993 for SPY and most megacaps; XLRE 2015, XLC 2018) to 2026-10-27"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "The report recommended leaving the seven where they were, and considering a demotion of the crossover.",
+   "source": "reports/strategy-scorecard-20261028.md",
+   "quote": "**Keep the existing seven where they are.**"
+  },
+  "uncertain": [
+   {
+    "text": "Bollinger mean reversion was just above zero after 2015: +39.4 bps, lower bound +0.6 bps, deflated Sharpe 0.47, 43% wins.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "Only bollinger_mean_reversion squeaks above zero (CI low +0.6 bps, DSR 0.47), at\n  a 43% win rate."
+   },
+   {
+    "text": "No variant beat an exposure-matched buy-and-hold on a majority of symbols in any window.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "no variant beats exposure-matched buy-and-hold on a majority of symbols in any\n  window."
+   },
+   {
+    "text": "The universe is today's 45 megacaps and ETFs, which flatters the full-history numbers.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "the universe is today's 45 megacaps and ETFs."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "| macd_momentum | **−15.6 [−30.0, −1.0]**, 37% | +14.3 [−10.8, 40.6], 40% | +12.6 [−20.2, 42.4], 39% |"
+   },
+   "why": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "That geometry has a ~38%\nbreak-even win rate, so a 37–43% win rate is what it produces."
+   }
+  }
+ }
+}

@@ -1,0 +1,61 @@
+{
+ "id": "desk-options-skew-and-analyst-revisions",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "public_information",
+ "title": "Options skew and analyst estimate revisions",
+ "hypothesis": "Single-stock option skew and estimate revisions predict short-horizon returns.",
+ "data": "no data of our own",
+ "status": "collecting",
+ "result": "Deferred: strong published evidence, but no free history to test on.",
+ "why": "Estimate data is a rolling window that cannot be backfilled.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "After 12-24 months of collected snapshots.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "volatility",
+    "earnings"
+   ],
+   "text": "Implied-volatility spread or skew; changes in earnings estimates."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Collect daily snapshots first and wait 12-24 months.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "The only free route for both is to snapshot daily from now on and wait 12-24 months."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "Options skew and analyst revisions have strong evidence but no free history, so collectors should start now."
+   },
+   "why": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "are rolling windows relative to today and cannot be backfilled"
+   },
+   "revisit_if": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "snapshot daily from now on and wait 12-24 months."
+   }
+  }
+ }
+}

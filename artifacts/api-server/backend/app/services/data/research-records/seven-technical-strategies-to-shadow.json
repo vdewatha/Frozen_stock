@@ -1,0 +1,61 @@
+{
+ "id": "seven-technical-strategies-to-shadow",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library",
+ "title": "Seven broad technical strategies lose capital",
+ "hypothesis": "The seven broad technical strategies earn enough on the point-in-time universe to keep capital.",
+ "data": "not recorded",
+ "status": "failed",
+ "result": "Six of the seven have negative point-in-time expectancy since 2015 and none has an interval above zero.",
+ "why": "Today's 45-name list flatters these strategies by 20-70 bps a trade.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "trend_following",
+    "momentum",
+    "oscillator",
+    "bollinger",
+    "breakout"
+   ],
+   "text": "MA crossover, MACD, ensemble, RSI(14), Bollinger, channel breakout and trend pullback."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "shadow",
+   "text": "They lose capital and move to shadow.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "lose capital and move to shadow."
+  },
+  "uncertain": [],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Six of the seven have negative point-in-time expectancy since 2015 and none has an interval above zero"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Today's 45-name list flatters these strategies by 20-70 bps a trade"
+   }
+  }
+ }
+}

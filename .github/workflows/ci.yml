@@ -184,6 +184,22 @@ jobs:
           echo "shards: $SHARDS, crash recovery: $CRASH, postgres: $POSTGRES"
           test "$SHARDS" = success && test "$CRASH" = success && test "$POSTGRES" = success
 
+  # The research memory is append-only: a pull request may add records but not
+  # change or remove a recorded fact. Needs the history to compare with, and
+  # nothing but the standard library.
+  research-memory:
+    name: Research memory
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python scripts/research_memory.py validate --base ${{ github.event_name == 'pull_request' && 'origin/main' || github.event.before }}
+
   typecheck:
     name: TypeScript typecheck
     runs-on: ubuntu-latest

@@ -1,0 +1,107 @@
+{
+ "id": "point-in-time-ticker-identity-check",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "universe_selection",
+ "title": "Reject price histories of reused tickers",
+ "hypothesis": "Checking that a ticker's bars really belong to the past index member removes wrong-company histories from the point-in-time replay.",
+ "data": "past and current S&P 500 members from the coverage audit, daily bars, 2000-01-01 to 2026-11-10",
+ "status": "passed",
+ "result": "Every genuine still-listed past member in the audit clears $2.4M a day of median volume, while BBT, CCU, WEN, NC and KG sit at $0.5-1.2M. The check rejects the reused tickers.",
+ "why": "not recorded",
+ "decided_on": "2026-11-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/point-in-time-coverage-20261110.md"
+  ],
+  "notes": null,
+  "pr": 78
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": {
+   "text": "The replay counted a ticker as available after 60 rows, although yfinance serves the ticker's current owner. 18 past members replayed as the wrong company.",
+   "source": "PR 78",
+   "quote": "The point-in-time replay counted a ticker as available after 60 yfinance rows overlapping its membership interval."
+  },
+  "signal": {
+   "tags": [
+    "universe"
+   ],
+   "text": "Per-ticker identity test on member days: bar count, name match, dollar volume, cost artifacts and price jumps"
+  },
+  "parameters": {
+   "min_member_day_bars": 60,
+   "min_median_member_day_dollar_volume": 2000000,
+   "max_side_cost_bps": 200,
+   "max_share_of_bars_over_cost": 0.05,
+   "daily_close_ratio_bounds": [
+    0.2,
+    5
+   ]
+  },
+  "searches": [
+   {
+    "id": "ticker-identity-check",
+    "configurations": 1,
+    "unit": "one set of identity thresholds",
+    "basis": "enumerated",
+    "derivation": "one threshold set described; no alternatives reported",
+    "tally": "method",
+    "reuses": [],
+    "source": "PR 78",
+    "quote": "a $2M median member-day dollar-volume floor"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "past and current S&P 500 members from the coverage audit",
+    "symbols": null,
+    "symbol_count": 1096,
+    "start": "2000-01-01",
+    "end": "2026-11-10",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "one ticker on one NYSE trading day (SPY's calendar, 6,755 days 2000-01-01 to 2026-11-10)"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Merged into the point-in-time universe module. Rejected symbols are left out of the replay.",
+   "source": "PR 78",
+   "quote": "`replay_universe` leaves rejected symbols out and its mask denies them on every bar"
+  },
+  "uncertain": [
+   {
+    "text": "The price-jump test also rejects FNMA and FMCC, whose histories the audit calls genuine.",
+    "source": "PR 78",
+    "quote": "The audit calls their histories genuine (the two flagged bars are the 2008-09-08 conservatorship days)."
+   },
+   {
+    "text": "Earlier point-in-time reports were not rerun after the fix.",
+    "source": "PR 78",
+    "quote": "Their numbers were not rerun"
+   },
+   {
+    "text": "The membership file has no company names, so the name match is recorded as unchecked unless a caller supplies them.",
+    "source": "PR 78",
+    "quote": "the fja05680 file has no names, so this is recorded as unchecked unless a caller supplies both"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 78",
+    "quote": "every genuine still-listed past member in the audit clears $2.4M; BBT, CCU, WEN, NC, KG sit at $0.5-1.2M"
+   }
+  }
+ }
+}

@@ -1,0 +1,108 @@
+{
+ "id": "btc-hourly-continuous-candidate-training",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "crypto_models",
+ "title": "Hourly retraining of BTC/USD candidates",
+ "hypothesis": "Retraining logistic regression and random forest candidates on each new hourly Kraken candle yields a model that beats the training-prevalence baseline.",
+ "data": "Kraken BTC/USD completed hourly candles, hourly bars, start not recorded to end not recorded",
+ "status": "inconclusive",
+ "result": "First verified candidate, 2026-09-05: Brier logistic 0.252055, random forest 0.262574, baseline 0.249513 (lower is better). Neither beat the baseline. Later candidates are not reported here.",
+ "why": "not recorded",
+ "decided_on": "2026-09-05",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/docs/CONTINUOUS_TRAINING.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": {
+   "text": "The user asked for continuous 24/7 operation with one daily review.",
+   "source": ".migration-backup/docs/CONTINUOUS_TRAINING.md",
+   "quote": "The user requested 24/7 operation with one daily agent review."
+  },
+  "signal": {
+   "tags": [
+    "ml_model",
+    "crypto",
+    "retraining"
+   ],
+   "text": "Logistic regression and random forest candidates refitted once per completed hourly candle."
+  },
+  "parameters": {
+   "model_families": [
+    "logistic_regression",
+    "random_forest"
+   ],
+   "retrain_every": "new completed hourly candle",
+   "first_verified_run_id": "07cffa734156cebaf85dd7447c65febbc42f9bd94633ae8e65ac2f7817777818"
+  },
+  "searches": [
+   {
+    "id": "btc-hourly-rolling-candidates",
+    "configurations": null,
+    "unit": "model family retrained at one hourly cutoff",
+    "basis": "not recorded",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "btc-hourly-1h-families",
+      "configurations": null
+     }
+    ],
+    "overlap_note": "Same two families as the frozen hourly paper model. The number of cutoffs trained is not stated.",
+    "source": ".migration-backup/docs/CONTINUOUS_TRAINING.md",
+    "quote": "trains logistic-regression and random-forest candidates once per\n  new cutoff"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "crypto",
+    "universe": "Kraken BTC/USD completed hourly candles",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": null,
+    "kind": "hourly_bars",
+    "role": "holdout",
+    "source": ".migration-backup/docs/CONTINUOUS_TRAINING.md",
+    "quote": "at 03:25 UTC from the latest completed 02:00 UTC candle."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Candidates are never promoted or used for orders by the trainer.",
+   "source": ".migration-backup/docs/CONTINUOUS_TRAINING.md",
+   "quote": "No candidate is registered, approved,\npromoted, or used for orders by the trainer."
+  },
+  "uncertain": [
+   {
+    "text": "Holdouts of successive runs overlap, and looking at many candidates can cause selection bias.",
+    "source": ".migration-backup/docs/CONTINUOUS_TRAINING.md",
+    "quote": "Overlapping rolling holdouts are not independent evidence, and inspecting many\ncandidates can produce selection bias."
+   },
+   {
+    "text": "The old feature-scaling weakness remains.",
+    "source": ".migration-backup/docs/CONTINUOUS_TRAINING.md",
+    "quote": "The existing legacy feature-scaling limitation also remains"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/docs/CONTINUOUS_TRAINING.md",
+    "quote": "Logistic Brier was\n0.252055 and random forest 0.262574 versus baseline 0.249513; neither improved\non the baseline."
+   }
+  }
+ }
+}

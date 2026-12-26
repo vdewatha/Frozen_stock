@@ -1,0 +1,96 @@
+{
+ "id": "iex-vs-sip-stop-and-target-touches",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "execution_costs",
+ "title": "Stop and target touches missed by the IEX feed",
+ "hypothesis": "The free IEX feed misses some stop and target touches that the consolidated tape prints.",
+ "data": "45 paper-universe symbols, IEX and delayed consolidated (SIP) minute bars, minute bars, 2026-10-12 to 2026-11-06",
+ "status": "inconclusive",
+ "result": "IEX missed 33 of 1,564 touches (2.1%) and never showed a touch the consolidated tape lacked.",
+ "why": "IEX prints are a subset of the consolidated tape.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/feed-hygiene-20261107.md"
+  ],
+  "notes": null,
+  "pr": 40
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The bot decides, fills and is judged on different price feeds; the study asked where they disagree and by how much.",
+   "source": "reports/feed-hygiene-20261107.md",
+   "quote": "Where do these disagree in a systematic way, and how large is each disagreement?"
+  },
+  "signal": {
+   "tags": [
+    "execution",
+    "stops_and_exits"
+   ],
+   "text": "Daily regular-hours low and high on IEX against the consolidated tape, checked at levels around the prior close."
+  },
+  "parameters": {
+   "levels_pct_from_prior_close": [
+    1,
+    2,
+    3
+   ],
+   "sides": [
+    "stop",
+    "target"
+   ]
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper-universe symbols, IEX and delayed consolidated (SIP) minute bars",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2026-10-12",
+    "end": "2026-11-06",
+    "kind": "minute_bars",
+    "role": "not recorded",
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "The data covers 45 paper-universe symbols over the 20 sessions from 2026-10-12 to 2026-11-06"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "A daily touch log now measures the same rate on the real levels.",
+   "source": "reports/feed-hygiene-20261107.md",
+   "quote": "The touch log now measures the same rate on the real levels every session."
+  },
+  "uncertain": [
+   {
+    "text": "No paper fills exist locally, so the levels are hypothetical.",
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "No paper fills exist locally, so the stop and target levels are hypothetical."
+   },
+   {
+    "text": "The app-side stop, which reads IEX, fires late or not at all on roughly 2-3% of the days its level is crossed.",
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "The app-side protective stop (IEX) fires late or not at all on roughly 2-3% of the days the consolidated low crosses it."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "IEX missed 2.1% (33 of 1,564) of the stop and target touches that the consolidated tape printed. It never printed a touch that SIP did not."
+   },
+   "why": {
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "IEX prints are a subset of the consolidated tape, so IEX never shows a touch that SIP lacks."
+   }
+  }
+ }
+}

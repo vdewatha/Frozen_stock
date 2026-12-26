@@ -1,0 +1,115 @@
+{
+ "id": "stocks-in-play-15-minute-delayed-entry",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Stocks in play with entries delayed 15 minutes (free data plan)",
+ "hypothesis": "The opening-range breakout still works when ranking and orders wait until 09:50, which is what free delayed data allows.",
+ "data": "same universe, held-out period (719 sessions; opened and now used), minute bars, 2024-01-02 to 2026-11-11; US companies that file insider forms, delisted included; top 20 by opening relative volume each session, minute bars, 2016-01-04 to 2023-12-29",
+ "status": "failed",
+ "result": "Held out at 2 cents a side, long only: -18.0 bps a trade (t -6.32, 5,174 trades), -14.6% a year. At zero slippage it is still negative: -3.9 bps (t -1.40).",
+ "why": "It loses less than the on-time version only because fewer entries share a minute with their stop-loss (30% against 57%).",
+ "decided_on": "2026-11-12",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/stocks-in-play-breakout-20261112.md"
+  ],
+  "notes": "research_notes/Stocks in play breakout 20261112",
+  "pr": 97
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The free plan serves consolidated volume 15 minutes late.",
+   "source": "reports/stocks-in-play-breakout-20261112.md",
+   "quote": "This is what the free plan allows: rank at\n09:50 on the late data and place the orders then"
+  },
+  "signal": {
+   "tags": [
+    "intraday",
+    "opening_range",
+    "breakout",
+    "execution"
+   ],
+   "text": "Each session take the 20 stocks with the highest 09:30-09:35 volume against their 14-session average; stop order at the 5-minute high (or low); stop-loss 10% of ATR; exit at the close; orders placed at 09:50 instead of 09:35"
+  },
+  "parameters": {
+   "entry_delay_minutes": 15,
+   "primary_slippage_usd": 0.02,
+   "intrabar_rule": "worst case only"
+  },
+  "searches": [
+   {
+    "id": "stocks-in-play-delayed-variants",
+    "configurations": 3,
+    "unit": "one variant (A, B or C) with delayed entry",
+    "basis": "enumerated",
+    "derivation": "variants A, B, C = 3",
+    "reuses": [],
+    "overlap_note": "Same stock selection as the on-time variants; only the entry time differs.",
+    "source": "research_notes/Stocks in play breakout 20261112/PREREGISTRATION.md",
+    "quote": "Same stop-loss and exit. Reported for A, B and C at 2 cents."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "same universe, held-out period (719 sessions; opened and now used)",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2024-01-02",
+    "end": "2026-11-11",
+    "kind": "minute_bars",
+    "role": "holdout",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "2024-01-02 to 2026-11-11 (719 sessions the paper's authors never saw)."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "US companies that file insider forms, delisted included; top 20 by opening relative volume each session",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2023-12-29",
+    "kind": "minute_bars",
+    "role": "in-sample",
+    "source": "research_notes/Stocks in play breakout 20261112/PREREGISTRATION.md",
+    "quote": "**Replication:** 2016-01-04 to 2023-12-29 (the paper's 2016 to 2023)."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Side result, not part of the verdict.",
+   "source": "reports/stocks-in-play-breakout-20261112.md",
+   "quote": "**Side result, not part of the verdict: entries delayed 15 minutes.**"
+  },
+  "uncertain": [
+   {
+    "text": "Run under the worst-case reading of the entry minute only.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "The delayed version was run under the worst-case reading only."
+   },
+   {
+    "text": "Ranking on IEX volume alone would be a different rule and was not tested.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "Ranking on IEX volume alone would be a different rule; it was\n  not tested."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "| C, long only, unlevered | 5,174 | −18.0 | −6.32 | −14.6% |"
+   },
+   "why": {
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "The delayed version loses less than the on-time one only because fewer entries share a minute\nwith their stop-loss later in the morning (30% against 57%)."
+   }
+  }
+ }
+}

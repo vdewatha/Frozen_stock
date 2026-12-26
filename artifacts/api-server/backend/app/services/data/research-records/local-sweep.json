@@ -1,0 +1,190 @@
+{
+ "details_of": "local-sweep",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "momentum",
+    "breakout",
+    "trend_following",
+    "mean_reversion",
+    "dip_buying",
+    "oscillator",
+    "bollinger",
+    "gap",
+    "earnings",
+    "calendar",
+    "regime_gate",
+    "market_gate",
+    "vix_gate"
+   ],
+   "text": "350 discovery-library rules (296 close-timed, 54 opening-gap) and the bot's 9 hand-written strategies; close-timed rules and strategies run ungated and under nine ADX, SPY-trend and VIX gates"
+  },
+  "parameters": {
+   "gates": [
+    "none",
+    "adx_range",
+    "adx_not_trending",
+    "adx_not_downtrend",
+    "adx_trend_up",
+    "spy_sma10",
+    "spy_sma20",
+    "spy_sma50",
+    "vix_below_20",
+    "vix_above_20"
+   ],
+   "cost_bps_per_side": [
+    11,
+    25
+   ],
+   "test_windows": "24 half-years 2015H1 to 2026H2",
+   "adx_window": 14,
+   "adx_trend": 25,
+   "adx_range": 20,
+   "vix_level": 20,
+   "selection_min_trades_anchored": 30,
+   "selection_min_trades_6m": 10,
+   "bootstrap_draws": 1000,
+   "bootstrap_mean_block_days": 20,
+   "bonferroni_z": 4.16
+  },
+  "searches": [
+   {
+    "id": "local-sweep-20261110",
+    "configurations": 3104,
+    "unit": "one rule or hand-written strategy with one gate setting (3,104 configured; 3,086 had at least one out-of-sample trade)",
+    "basis": "stated",
+    "derivation": null,
+    "by_family": {
+     "bollinger_low": 240,
+     "breakout": 360,
+     "calm_market_dip": 120,
+     "dip_buying": 720,
+     "gap_down_recovery": 240,
+     "gap_fill": 54,
+     "hand_written_strategies": 90,
+     "n_day_low": 360,
+     "post_earnings_drift": 240,
+     "pullback_in_uptrend": 240,
+     "sector_reversal": 80,
+     "turn_of_month": 360
+    },
+    "by_family_note": "Split by family counted from candidates.csv.gz; library family names are kept where the register has no name for them.",
+    "reuses": [
+     {
+      "search": "discovery-library-264",
+      "configurations": 264
+     },
+     {
+      "search": "discovery-library-earnings-drift-24",
+      "configurations": 24
+     },
+     {
+      "search": "discovery-library-gap-fill-54",
+      "configurations": 54
+     },
+     {
+      "search": "sector-reversal-variants",
+      "configurations": 8
+     },
+     {
+      "search": "scorecard-28-variants",
+      "configurations": 9,
+      "by_family": {
+       "hand_written_strategies": 9
+      }
+     }
+    ],
+    "overlap_note": "Re-uses the discovery library: strategy_discovery.candidate_library has 362 candidates, minus the 12 news-tone candidates = 350 library rules (296 close-timed, 54 opening-gap), so the ungated library rules are the library's own candidates. Sweep candidates 1 and 4 (ungated) are the two 2026-11-02 explore candidates. The report does not state how many of the 350 had been scored on the same history before.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "| Trials configured / with ≥1 OOS trade | 3,104 / 3,086 | same |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the 45 paper symbols (4 index ETFs, 12 sector ETFs, 29 single stocks still listed today)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-03",
+    "end": "2026-11-09",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "2000-01-03 → 2026-11-09 (6,755 sessions), cached locally"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the 45 paper symbols; test windows only (24 half-years, all used)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-09",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "Everything before 2015-01-01 is the fit window (anchored, expanding); the test period is 24\n  six-month windows 2015H1 → 2026H2 (the last one is 2026-07-01 → 2026-11-09)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "single_stocks",
+    "described_as": "the 29 single stocks: earnings report dates, survivor-biased calendar",
+    "symbols": null,
+    "symbol_count": 29,
+    "start": null,
+    "end": null,
+    "kind": "earnings",
+    "role": "all",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "yfinance earnings history\n  (56–99 reports per stock, from 2002) for the earnings flag"
+   },
+   {
+    "asset": "other",
+    "universe": "CBOE VIX closes for the VIX gate",
+    "symbols": [
+     "^VIX"
+    ],
+    "symbol_count": 1,
+    "start": "1990-01-02",
+    "end": "2026-11-10",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/local-sweep-20261110/run_manifest.json",
+    "quote": "\"VIX\": { \"rows\": 9285, \"first\": \"1990-01-02\", \"last\": \"2026-11-10\" }"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "No rule was adopted. Six candidates were named for frozen forward tests, none as a claim.",
+   "source": "reports/local-sweep-20261110.md",
+   "quote": "Six candidates are worth\npre-registering as forward tests (below), none as a claim."
+  },
+  "uncertain": [
+   {
+    "text": "The single-stock universe is today's winners, so earnings-drift and breakout results are flattered by survivorship.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "survivorship is the\n  first unresolved problem, not the only one."
+   },
+   {
+    "text": "The verdict for most rule families changes between 11 and 25 bps a side, and the bot's own cost was not measured.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "the verdict flips\n  between 11 and 25 bps for most families"
+   },
+   {
+    "text": "The sweep covers daily signals held 1 to 40 sessions only. It says nothing about intraday trading.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "**This sweep says nothing about intraday scalping.** Every rule here is a daily signal with a 1–40 session\n  hold."
+   },
+   {
+    "text": "The model-predictive strategy was not replayed.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "The model-predictive strategy refits a random forest per bar and was not replayed."
+   }
+  ]
+ }
+}

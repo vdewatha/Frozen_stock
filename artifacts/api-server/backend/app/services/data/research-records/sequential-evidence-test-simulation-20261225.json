@@ -1,0 +1,91 @@
+{
+ "id": "sequential-evidence-test-simulation-20261225",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Mixture likelihood-ratio test for repeated readings of the model's edge",
+ "hypothesis": "The test keeps false alarms near 5% however often the result is read.",
+ "data": "400 simulated histories with no edge, other, start not recorded to end not recorded",
+ "status": "passed",
+ "result": "In 400 simulated no-edge histories read every five trades, false alarms stay at or under 6%. A plain 5% test read the same way exceeds 20%.",
+ "why": "not recorded",
+ "decided_on": "2026-12-25",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 142
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "ml_model"
+   ],
+   "text": "Each trade is the model's pick minus the equal-weight average of the stocks it could have bought, read with a mixture likelihood-ratio test."
+  },
+  "parameters": {
+   "minimum_trades": 30,
+   "error_rate": 0.05,
+   "simulated_histories": 400,
+   "read_every_trades": 5
+  },
+  "searches": [
+   {
+    "id": "sequential-test-no-edge-simulation",
+    "configurations": 2,
+    "unit": "one statistical test",
+    "basis": "enumerated",
+    "derivation": "mixture test + plain 5% test = 2",
+    "tally": "method",
+    "reuses": [],
+    "source": "PR 142",
+    "quote": "false alarms stay at or under 6%, where a plain 5% test read the same way exceeds 20%"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "other",
+    "universe": "400 simulated histories with no edge",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "other",
+    "role": "all",
+    "source": "PR 142",
+    "quote": "A test simulates 400 histories with no edge, read every five trades"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Shown on Overview. No admission, promotion, holdout or trading rule reads it.",
+   "source": "PR 142",
+   "quote": "Diagnostic only. No admission, promotion, holdout or trading rule reads it."
+  },
+  "uncertain": [
+   {
+    "text": "The guarantee holds only if trade results are independent; PR 143 corrected the test the next day.",
+    "source": "PR 143",
+    "quote": "keeps false verdicts at 5% only if each trade's result is independent of the last"
+   },
+   {
+    "text": "Only models trained after PR 140 is live are counted.",
+    "source": "PR 142",
+    "quote": "Only models trained after #140 is live are counted."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 142",
+    "quote": "A test simulates 400 histories with no edge, read every five trades: false alarms stay at or under 6%, where a plain 5% test read the same way exceeds 20%."
+   }
+  }
+ }
+}

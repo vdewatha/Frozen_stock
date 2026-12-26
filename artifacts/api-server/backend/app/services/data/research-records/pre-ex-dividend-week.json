@@ -1,0 +1,104 @@
+{
+ "id": "pre-ex-dividend-week",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "ex_dividend",
+ "title": "Return in the week before the ex-dividend date",
+ "hypothesis": "S&P 500 stocks beat SPY over the five sessions before their ex-dividend date.",
+ "data": "every S&P 500 member since 2015 (150 of the 770 have no history), plus SPY, daily bars, 2015-01-02 to 2026-11-06",
+ "status": "failed",
+ "result": "Fails. The mean is −0.77 bps over 16,942 events, with a date-clustered t of −0.22.",
+ "why": "The t is far below 2.5 and the sign is wrong; yearly results swing both ways.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "The forward log can confirm or contradict the backfill on survivorship-free data.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/event-logs-20261107.md"
+  ],
+  "notes": null,
+  "pr": 48
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Step 8 of the build plan: log events at no cost; this was the one pre-registered test on a backfill.",
+   "source": "reports/event-logs-20261107.md",
+   "quote": "It also runs the one pre-registered test on an ex-dividend backfill."
+  },
+  "signal": {
+   "tags": [
+    "calendar"
+   ],
+   "text": "Return from the close six sessions before the ex-date to the close one session before it, minus SPY."
+  },
+  "parameters": {
+   "window": "close t-6 to close t-1",
+   "pass_t": 2.5,
+   "standard_errors": "clustered by ex-date"
+  },
+  "searches": [
+   {
+    "id": "pre-ex-dividend-week",
+    "configurations": 1,
+    "unit": "one fixed window",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "reports/event-logs-20261107.md",
+    "quote": "**The one test:** the mean market-adjusted return with standard errors **clustered by ex-date** (CR1)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "every S&P 500 member since 2015 (150 of the 770 have no history), plus SPY",
+    "symbols": null,
+    "symbol_count": 770,
+    "start": "2015-01-02",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/event-logs-20261107.md",
+    "quote": "| Events (2015-01-02 to 2026-11-06) | **16,942** on 2,720 ex-dates, 475 payers |"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No ex-dividend tie-breaker. A weekly forward log is kept but no entry uses it.",
+   "source": "reports/event-logs-20261107.md",
+   "quote": "**Decision:** no ex-dividend tie-breaker."
+  },
+  "uncertain": [
+   {
+    "text": "150 of 770 members have no price history, so the mean is an upper bound.",
+    "source": "reports/event-logs-20261107.md",
+    "quote": "150 of the 770 members have no yfinance history at all, so their events cannot be scored."
+   },
+   {
+    "text": "2021 (+53.7 bps, t 4.1) and 2022 (+28.3 bps, t 2.5) looked strong while other years were negative.",
+    "source": "reports/event-logs-20261107.md",
+    "quote": "2021 +53.7 (+4.1), 2022 +28.3 (+2.5), 2023 −20.6, 2024 −20.7, 2025 −13.8, 2026 −12.3"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/event-logs-20261107.md",
+    "quote": "**That test fails (t = −0.22), so no tie-breaker is admitted.**"
+   },
+   "why": {
+    "source": "reports/event-logs-20261107.md",
+    "quote": "The full-sample mean is zero, built from regimes that swing both ways. The 2021-22 run is the kind of window a selective backtest would find."
+   },
+   "revisit_if": {
+    "source": "reports/event-logs-20261107.md",
+    "quote": "it can confirm or contradict the backfill on survivorship-free data"
+   }
+  }
+ }
+}

@@ -1,0 +1,92 @@
+{
+ "details_of": "regime-aware-allocation",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The paper book weighted each strategy by its recent record without looking at the market regime.",
+   "source": "reports/regime-allocation-20261106.md",
+   "quote": "the paper book weights each strategy's risk fraction by its recent net record, blind to the market\nregime."
+  },
+  "signal": {
+   "tags": [
+    "allocation",
+    "regime_gate",
+    "vix_gate",
+    "breadth",
+    "position_sizing"
+   ],
+   "text": "Each strategy's risk weight is multiplied by its record in the current regime cell: SPY trend x VIX band x breadth."
+  },
+  "parameters": {
+   "spy_trend_sma_days": 50,
+   "vix_bands": [
+    "<20",
+    "20-30",
+    ">30"
+   ],
+   "breadth_threshold_pct": 50,
+   "record_trades": 20,
+   "record_window_days": 60,
+   "min_cell_trades": 5,
+   "weight_floor": 0.5,
+   "weight_ceiling": 1.25,
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ]
+  },
+  "searches": [
+   {
+    "id": "regime-allocation-arms",
+    "configurations": 3,
+    "unit": "one weighting scheme for the book",
+    "basis": "enumerated",
+    "derivation": "equal weights + performance-weighted (live) + regime-aware = 3 arms; one new rule tested",
+    "reuses": [],
+    "source": "reports/regime-allocation-20261106.md",
+    "quote": "* its notional-weighted per-trade net expectancy is not lower than *both* equal weights and the live\n  performance-weighted arm;"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/regime-allocation-20261106.md",
+    "quote": "the 2026-11-06 cache from `market-gate-20261106.md` (45 paper symbols, 2000-01-01 → 2026-11-05)"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The setting ships off; the code stays so the question can be asked again on forward trades.",
+   "source": "reports/regime-allocation-20261106.md",
+   "quote": "**`paper_allocation_regime_enabled` defaults to `False`.**"
+  },
+  "uncertain": [
+   {
+    "text": "The differences are far inside the confidence intervals: no evidence for, not evidence against.",
+    "source": "reports/regime-allocation-20261106.md",
+    "quote": "The verdict is \"no\n  evidence for\", not \"evidence against\"."
+   },
+   {
+    "text": "Breadth in the replay is the share of the 45 paper symbols, not the live S&P 500 gauge.",
+    "source": "reports/regime-allocation-20261106.md",
+    "quote": "That is a\n  proxy: the live gauge reads the S&P 500 members, whose 26-year history is not cached."
+   },
+   {
+    "text": "The cell record is thin when the decision is made: about 54-55% of trades were resized, the rest fell back to the overall weight.",
+    "source": "reports/regime-allocation-20261106.md",
+    "quote": "The multiplier changed the size of 54% of trades (`all`), 55% (2015+)\n  and 55% (2020+); the rest fell back to the overall weight."
+   }
+  ]
+ }
+}

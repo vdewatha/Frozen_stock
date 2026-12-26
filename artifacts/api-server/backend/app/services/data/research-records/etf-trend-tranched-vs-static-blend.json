@@ -1,0 +1,186 @@
+{
+ "id": "etf-trend-tranched-vs-static-blend",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "trend_following_sleeve",
+ "title": "Tranched ETF trend designs against a volatility-matched static blend",
+ "hypothesis": "Trend Designs A (TSMOM) and B (GTAA5 ensemble), run in four weekly tranches, beat a static SPY/T-bill blend of the same volatility.",
+ "data": "8 cross-asset ETFs plus T-bill ETF, daily bars, 2008-07-01 to 2026-10-31; same ETFs, later window, daily bars, 2015-01-01 to 2026-10-31",
+ "status": "failed",
+ "result": "2015-2026 at 11 bps a side: A 3.78% a year, Sharpe 0.38, against 5.34% and 0.71 static; B 4.52%, 0.39, against 6.72% and 0.70. In-sample.",
+ "why": "Trend's whole advantage over a static blend comes from one episode, the 2008-09 crash.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Re-decide once at 36 months or after the next SPY drawdown deeper than 20%.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The first backtest's gate left out the comparison with a static blend of the same volatility.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "One comparison the note's own gate left out is a static SPY/T-bill blend at the same volatility."
+  },
+  "signal": {
+   "tags": [
+    "trend_following",
+    "passive",
+    "costs"
+   ],
+   "text": "Design A: inverse-volatility TSMOM over 8 ETFs. Design B: GTAA5 with a 6-12-month average ensemble. Four monthly tranches."
+  },
+  "parameters": {
+   "tranche_offsets": [
+    0,
+    5,
+    10,
+    15
+   ],
+   "cost_bps_per_side": [
+    5,
+    11,
+    25
+   ],
+   "static_spy_weight": [
+    0.27,
+    0.28,
+    0.39,
+    0.4
+   ]
+  },
+  "searches": [
+   {
+    "id": "tranched-trend-designs",
+    "configurations": 2,
+    "unit": "one tranched design",
+    "basis": "enumerated",
+    "derivation": "2 designs in one tranche layout",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/verify_etf.py",
+    "quote": "for name, f in [(\"A TSMOM-IV\", A), (\"B GTAA5-ENS\", B)]:"
+   },
+   {
+    "id": "single-day-offsets",
+    "configurations": 32,
+    "unit": "one design at one rebalance day",
+    "basis": "enumerated",
+    "derivation": "2 designs x 16 rebalance days (0-15) = 32",
+    "reuses": [
+     {
+      "search": "etf-trend-rules",
+      "configurations": 2
+     },
+     {
+      "search": "etf-trend-rebalance-offsets",
+      "configurations": 5
+     }
+    ],
+    "overlap_note": "Re-runs the first ETF script's rules on the same prices: 7 of the 32 (Design A at days 0, 3, 6, 9, 12, 15 and Design B at day 0) were already run there.",
+    "source": "research_notes/Retail bot edge feasibility/verify_etf.py",
+    "quote": "for o in range(16):"
+   },
+   {
+    "id": "volatility-matched-static-arms",
+    "configurations": 4,
+    "unit": "one static SPY weight",
+    "basis": "enumerated",
+    "derivation": "2 designs x 2 windows = 4 weights",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/verify_etf.out.txt",
+    "quote": "static 28% SPY/72% BIL (vol-matched to A)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "8 cross-asset ETFs plus T-bill ETF",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbol_count": 9,
+    "start": "2008-07-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/verify_etf.py",
+    "quote": "W = [(\"2015-01-01\", \"2026-10-31\"), (\"2008-07-01\", \"2026-10-31\")]"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "same ETFs, later window",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbol_count": 9,
+    "start": "2015-01-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/verify_etf.py",
+    "quote": "W = [(\"2015-01-01\", \"2026-10-31\"), (\"2008-07-01\", \"2026-10-31\")]"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "Design A runs beside the static arm with no capital.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "so it runs beside the static arm as a zero-capital shadow"
+  },
+  "uncertain": [
+   {
+    "text": "Over 2008-2026 the designs cut the deepest drawdown by 4-7 points, at a cost of 0.4-1.2 points a year.",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Over 2008-2026 the trend designs cut the maximum drawdown by 4-7 points"
+   },
+   {
+    "text": "At 25 bps a side Design A's margin over T-bills falls below the note's 1.5-point bar.",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "At 25 bps a side, Design A's 2015+ margin over T-bills falls to +1.15 points, below the note's own 1.5-point bar."
+   },
+   {
+    "text": "Design B's median drawdown across single rebalance days is -17.3%, beyond the note's 15% limit, unless tranched.",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Design B's median drawdown across single rebalance days is −17.3%, beyond the note's 15% limit, unless it is tranched (−13.6%)."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "it **lost to a volatility-matched static SPY/T-bill blend on both return and Sharpe after 2015**"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "In this data, trend's whole advantage over a static blend comes from one episode."
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "at 36 months or after the next SPY drawdown deeper than 20%, whichever comes first"
+   }
+  }
+ }
+}

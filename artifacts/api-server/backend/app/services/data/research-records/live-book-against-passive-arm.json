@@ -1,0 +1,105 @@
+{
+ "id": "live-book-against-passive-arm",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "passive_core",
+ "title": "The live book against a volatility-matched SPY/T-bill mix",
+ "hypothesis": "The slot-limited live book returns more than a SPY/T-bill mix of the same volatility.",
+ "data": "the bot's 45 core names, daily bars, 2015-01-01 to 2026-11-06",
+ "status": "failed",
+ "result": "Since 2015 the book made 4.35% a year at a 17.1% drawdown against 8.70% for the matched mix; at 5 bps a round trip it leads by 1.5 points (t +0.9).",
+ "why": "The book turns over 23.2 times equity a year and its signals add no timing value.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/yardstick-20261107.md",
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": null,
+  "pr": 46
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "allocation",
+    "passive",
+    "costs"
+   ],
+   "text": "Every replayable strategy under its live gates and slots, 5% of equity a slot, on 45 names."
+  },
+  "parameters": {
+   "slot_fraction_pct": 5,
+   "spy_weight_of_passive_arm": 0.56,
+   "turnover_x_equity_per_year": 23.2
+  },
+  "searches": [
+   {
+    "id": "live-book",
+    "configurations": 1,
+    "unit": "the live book",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "regime-allocation-arms",
+      "all": true
+     }
+    ],
+    "overlap_note": "The same baseline as the allocation, sizing and hedge replays.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "Each arm gets its weighted net per trade and the book's daily return against the passive arm"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the bot's 45 core names",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "Book-level searches are scored on the live book: today's 45 names, every replayable strategy under its live gates"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Measured to test the feasibility report's arithmetic.",
+   "source": "reports/yardstick-20261107.md",
+   "quote": "This is the feasibility report's arithmetic, now measured"
+  },
+  "uncertain": [
+   {
+    "text": "Windows overlap, today's 45 names flatter the book-level searches, and every post-2015 number had been seen before.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "All windows overlap, today's 45 names flatter the book-level searches (survivorship report), every post-2015 number has been seen before"
+   },
+   {
+    "text": "The feasibility report notes that no point-in-time version of the book exists.",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "no point-in-time version of the book exists"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "made 4.35% a year at a 17.1% maximum drawdown, against 8.70% for a SPY/T-bill mix at the book's own volatility (56% SPY)"
+   },
+   "why": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "at planning costs the book roughly ties the passive arm and the timing adds nothing."
+   }
+  }
+ }
+}

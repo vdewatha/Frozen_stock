@@ -1,0 +1,92 @@
+{
+ "id": "filings-8k-avoid-list",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "public_information",
+ "title": "8-K filing types to avoid (BUY blackout)",
+ "hypothesis": "After some type of 8-K filing a stock reliably lags SPY for 20 sessions, so it could be put on an avoid list.",
+ "data": "8,719 US stock series with delisted names; close >= $5 and median $5M a day, daily bars, 2016-01-01 to 2021-12-31; HELD OUT, NOT OPENED: the same stocks from 2022-01-01. No signal was selected, so no held-out result was computed, daily bars, 2022-01-01 to 2026-11-11",
+ "status": "failed",
+ "result": "None qualified. The closest were 'material agreement ended' (t -3.18) and 'completed acquisition or disposal' (t -3.05) against a needed -3.2. 'Unregistered share sales after a 5% fall' lost 7.0% against SPY (t -3.92) but on 182 trades, under the 300 required.",
+ "why": "not recorded",
+ "decided_on": "2026-11-14",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/public-information-tests-20261114.md"
+  ],
+  "notes": "research_notes/Public information tests 20261114",
+  "pr": 100
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "It was the registered mirror of the 8-K test: a confirmed type could have become a BUY blackout for the experiment engine.",
+   "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+   "quote": "a side result: it could become a BUY blackout for the experiment\n  engine; it is not a trade"
+  },
+  "signal": {
+   "tags": [
+    "filings"
+   ],
+   "text": "Buy at the open of the second session after an 8-K with a given item, sell at the close 20 sessions later; after any filing, only after a +5% reaction against SPY, or only after a -5% reaction; read for a reliable shortfall"
+  },
+  "parameters": {
+   "required_t": -3.2,
+   "min_trades": 300,
+   "hold_sessions": 20,
+   "cost_bps_per_side": 25
+  },
+  "searches": [
+   {
+    "id": "filings-8k-avoid-signals",
+    "configurations": 75,
+    "unit": "one 8-K item type with one signal",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "filings-8k-signals",
+      "all": true
+     }
+    ],
+    "overlap_note": "The same 75 results as search filings-8k-signals, read in the other direction; no extra trials.",
+    "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+    "quote": "**Candidates: 25 items × 3 signals = 75.**"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "described_as": "8,719 US stock series with delisted names; close >= $5 and median $5M a day",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-01",
+    "end": "2021-12-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+    "quote": "**Discovery: decisions from 2016-01-01 to 2021-12-31.**"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No blackout was built.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "**No avoid list either.**"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "**No avoid list either.**"
+   }
+  }
+ }
+}

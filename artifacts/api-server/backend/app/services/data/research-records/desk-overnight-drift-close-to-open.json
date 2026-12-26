@@ -1,0 +1,62 @@
+{
+ "id": "desk-overnight-drift-close-to-open",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Overnight drift: buy the close, sell the open",
+ "hypothesis": "Holding SPY only overnight earns a premium after costs.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: the drift earned about 3.7% a year before 2021 and close to zero since; a naive SPY version lost 32% after costs over 1993-2020.",
+ "why": "Costs wipe out the unconditional trade.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Only the version after a large down day survives, as one variant in the IBS family.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "intraday",
+    "gap",
+    "costs"
+   ],
+   "text": "Buy SPY at the close and sell at the next open, every day."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "The whole intraday direction is dropped.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Direction 2 is dropped entirely"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "The overnight drift earned about 3.7% a year before 2021 and close to zero since"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "A naive SPY close-to-open trade lost 32% after costs over 1993-2020, against +717% before costs"
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "The one live idea is to buy the close after a large down day and sell the next open."
+   }
+  }
+ }
+}

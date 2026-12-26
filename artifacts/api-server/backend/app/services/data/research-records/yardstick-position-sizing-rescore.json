@@ -1,0 +1,105 @@
+{
+ "id": "yardstick-position-sizing-rescore",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "position_sizing",
+ "title": "Position sizing modes against a passive arm",
+ "hypothesis": "A volatility-target or fractional-Kelly sizing mode makes the live book beat a matched passive arm.",
+ "data": "the bot's 45 core names, daily bars, 2015-01-01 to 2026-11-06",
+ "status": "failed",
+ "result": "All seven arms fail; the best is +1.5% a year over the passive arm at 5 bps (t +0.9). In-sample.",
+ "why": "The variants move the book by tenths of a point and leave every excess t below +1 at 5 bps.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/yardstick-20261107.md"
+  ],
+  "notes": null,
+  "pr": 46
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "position_sizing",
+    "volatility"
+   ],
+   "text": "Fixed fraction, three volatility targets and three fractional-Kelly settings."
+  },
+  "parameters": {
+   "volatility_target_pct": [
+    0.25,
+    0.5,
+    1.0
+   ],
+   "kelly_p": [
+    0.55,
+    0.575,
+    0.6
+   ]
+  },
+  "searches": [
+   {
+    "id": "sizing-arms",
+    "configurations": 7,
+    "unit": "one sizing arm",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "position-sizing-whole-book",
+      "all": true
+     }
+    ],
+    "overlap_note": "The seven arms of the position-sizing report.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "yes, all seven arms on the live book"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the bot's 45 core names",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "Book-level searches are scored on the live book: today's 45 names, every replayable strategy under its live gates"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Re-scoring only.",
+   "source": "reports/yardstick-20261107.md",
+   "quote": "Pure measurement: the experiment engine's `RULE`, the discovery gate and `fixed_20` keep acting on the cost they always used"
+  },
+  "uncertain": [
+   {
+    "text": "Windows overlap, today's 45 names flatter the book-level searches, and every post-2015 number had been seen before.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "All windows overlap, today's 45 names flatter the book-level searches (survivorship report), every post-2015 number has been seen before"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "fails in every arm (best: +1.5%/y at 5 bps, t +0.9)"
+   },
+   "why": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "move the book's return by tenths of a point and leave every excess t below +1 at 5 bps."
+   }
+  }
+ }
+}

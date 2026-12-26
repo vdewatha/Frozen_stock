@@ -1,0 +1,95 @@
+{
+ "id": "exit-stop-and-time-stop-experiments",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "exits_and_stops",
+ "title": "Different stop widths and time stops",
+ "hypothesis": "A wider or tighter stop, or a shorter or longer time stop, beats the current exits for a strategy whose losses point to its exits.",
+ "data": "not recorded",
+ "status": "collecting",
+ "result": "The candidate values and the rule are set. The report gives no replay result for any of them.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Add a profit-target test when held_too_long repeats on a strategy with a target.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/exit-autopsy-20261106.md"
+  ],
+  "notes": null,
+  "pr": 23
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "The bot explained how trades were entered but could not learn from how they were exited.",
+   "source": "reports/exit-autopsy-20261106.md",
+   "quote": "the bot explains how trades were\nentered; can it also learn from how they were exited, and test a different stop or time stop itself?"
+  },
+  "signal": {
+   "tags": [
+    "stops_and_exits",
+    "time_stop"
+   ],
+   "text": "Loss flags (stopped too early, gave back gains, held too long) trigger a replay of other stop widths or time stops."
+  },
+  "parameters": {
+   "stop_pct_technical": [
+    2,
+    3,
+    5
+   ],
+   "stop_pct_rsi2_ibs": [
+    7,
+    10,
+    15
+   ],
+   "time_stop_sessions_technical": [
+    10,
+    20,
+    30
+   ],
+   "time_stop_sessions_rsi2_ibs": [
+    5,
+    10,
+    15
+   ],
+   "adoption_rule": "every window: at least 30 trades, expectancy and total profit not lower, drawdown at most 1.10x"
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "forward_test",
+   "text": "The engine runs these replays when a loss flag repeats, and adopts under its unchanged rule.",
+   "source": "reports/exit-autopsy-20261106.md",
+   "quote": "The decision rule (`RULE` / `decide`) is untouched:\n   every window, at least 30 trades, expectancy and total profit not lower, drawdown at most 1.10x."
+  },
+  "uncertain": [
+   {
+    "text": "No candidate varies the profit target.",
+    "source": "reports/exit-autopsy-20261106.md",
+    "quote": "`take_profit_pct` is part of the setup and the replay honours it,\n  but no template varies it"
+   },
+   {
+    "text": "The post-exit path uses daily highs and lows, so a recovery that reversed by the close still counts.",
+    "source": "reports/exit-autopsy-20261106.md",
+    "quote": "an intraday recovery that reversed by the close still counts as a recovery."
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "reports/exit-autopsy-20261106.md",
+    "quote": "* `stop_width` (trigger `premature_stop`): 2% / 3% / 5% for the technical strategies, 7% / 10% / 15% for\n     RSI(2) and IBS."
+   },
+   "revisit_if": {
+    "source": "reports/exit-autopsy-20261106.md",
+    "quote": "add one when `held_too_long` repeats on a strategy with a target."
+   }
+  }
+ }
+}

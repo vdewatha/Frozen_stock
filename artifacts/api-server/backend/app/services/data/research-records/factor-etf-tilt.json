@@ -1,0 +1,126 @@
+{
+ "details_of": "factor-etf-tilt",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The edge-feasibility report closed every price-based lane and left this family 'deferred, not closed'.",
+   "source": "reports/factor-tilt-20261111.md",
+   "quote": "closed every price-based lane and left one family \"deferred, not closed\": low-turnover fundamental tilts (quality, profitability, value)."
+  },
+  "signal": {
+   "tags": [
+    "factor",
+    "passive",
+    "allocation",
+    "momentum",
+    "volatility"
+   ],
+   "text": "A factor ETF (or an equal blend of four) held in place of SPY/VOO as the 20% equity leg, with 80% T-bills, rebalanced monthly"
+  },
+  "parameters": {
+   "equity_weight": 0.2,
+   "cash_leg": "BIL",
+   "rebalance": "monthly",
+   "cost_bps_per_side": [
+    11,
+    25
+   ],
+   "max_extra_drawdown_points": 2,
+   "holm_alpha": 0.05,
+   "newey_west_lags": 3,
+   "candidates": [
+    "QUAL",
+    "SPHQ",
+    "VLUE",
+    "RPV",
+    "MTUM",
+    "USMV",
+    "SPLV",
+    "BLEND(QUAL,VLUE,MTUM,USMV)"
+   ]
+  },
+  "searches": [
+   {
+    "id": "factor-etf-tilt-candidates",
+    "configurations": 8,
+    "unit": "one factor ETF or blend replacing the equity leg",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "reports/factor-tilt-20261111.md",
+    "quote": "All 32 cells fail the Sharpe condition: 8 candidates, 2 costs, 2 windows."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "seven factor ETFs with SPY and BIL",
+    "symbols": [
+     "BIL",
+     "MTUM",
+     "QUAL",
+     "RPV",
+     "SPHQ",
+     "SPLV",
+     "SPY",
+     "USMV",
+     "VLUE"
+    ],
+    "symbol_count": 9,
+    "start": "2005-01-03",
+    "end": "2026-11-10",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/factor-tilt-20261111.md",
+    "quote": "yfinance adjusted closes ($0), 2005-01-03 to 2026-11-10."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "the same ETFs, window W2",
+    "symbols": [
+     "BIL",
+     "MTUM",
+     "QUAL",
+     "RPV",
+     "SPHQ",
+     "SPLV",
+     "SPY",
+     "USMV",
+     "VLUE"
+    ],
+    "symbol_count": 9,
+    "start": "2015-01-01",
+    "end": "2026-11-10",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/factor-tilt-20261111.md",
+    "quote": "W2 starts 2015-01-01."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "VOO stays in the passive arm.",
+   "source": "reports/factor-tilt-20261111.md",
+   "quote": "All eight candidates fail the pre-registered rule, so VOO stays."
+  },
+  "uncertain": [
+   {
+    "text": "The windows are short: the iShares funds start in 2013, and large growth stocks dominate the years since 2015.",
+    "source": "reports/factor-tilt-20261111.md",
+    "quote": "The iShares funds start in 2013, and the post-2015 window is dominated by mega-cap growth"
+   },
+   {
+    "text": "The significance test had little power: an information ratio of 0.3 needs about 44 years to reach t = 2.",
+    "source": "reports/factor-tilt-20261111.md",
+    "quote": "would need about 44 years to reach t = 2, so the significance test was always going to be hard to pass."
+   },
+   {
+    "text": "SPHQ changed its index, so its 2007 record mixes two methods.",
+    "source": "reports/factor-tilt-20261111.md",
+    "quote": "**SPHQ changed its index** during its history"
+   }
+  ]
+ }
+}

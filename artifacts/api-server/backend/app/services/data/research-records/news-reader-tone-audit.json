@@ -1,0 +1,98 @@
+{
+ "id": "news-reader-tone-audit",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "news",
+ "title": "How often the news reader gets tone right",
+ "hypothesis": "The app's rule-based news reader labels stories good, bad or neutral as a careful human reading would.",
+ "data": "400 hand-labelled news stories (200 from 2016-2025, 200 from 2026), news, 2016-01-01 to 2026-11-11",
+ "status": "inconclusive",
+ "result": "It agreed with 309 of 400 labels (77%). It called 67 of 128 plainly good or bad stories neutral and read 2 of 128 backwards. 76% of its positive calls and 63% of its negative calls matched the label.",
+ "why": "It misses stories with no listed word or with only numbers, and some of its words have two meanings.",
+ "decided_on": "2026-11-14",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/public-information-tests-20261114.md"
+  ],
+  "notes": "research_notes/Public information tests 20261114",
+  "pr": 100
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": {
+   "text": "It was unknown how often the reader gets tone right.",
+   "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+   "quote": "Two things are unknown: how often the reader gets tone right"
+  },
+  "signal": {
+   "tags": [
+    "news"
+   ],
+   "text": "Rule-based headline tone (analyst actions, routine notes neutral, keyword tone otherwise) against hand labels made before the reader was run"
+  },
+  "parameters": {
+   "sample": 400,
+   "seed": 20261114,
+   "labels": {
+    "good": 90,
+    "bad": 38,
+    "neither": 272
+   }
+  },
+  "searches": [
+   {
+    "id": "news-reader-audit",
+    "configurations": 1,
+    "unit": "the live reader",
+    "basis": "enumerated",
+    "derivation": "one reader scored",
+    "tally": "method",
+    "reuses": [],
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Today's reader against those labels, all 400 stories:"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "400 hand-labelled news stories (200 from 2016-2025, 200 from 2026)",
+    "symbols": null,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "news",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "400 stories were drawn at random (200 from 2016-2025, 100 from each of the feed's two sources in 2026)"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Led to the reader fix.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "The one change to app code\nthat came out of it (the news reader, Test 3) is a separate pull request."
+  },
+  "uncertain": [
+   {
+    "text": "The labels are one reader's judgement (Claude's), and a second labeller would differ on some stories.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "The labels are one reader's judgement, and a second labeller would differ on some stories."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "| Agrees with the label | 309 of 400 (77%) |"
+   },
+   "why": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "It is almost never backwards. Its weakness is silence: it misses half of the stories that have a direction"
+   }
+  }
+ }
+}

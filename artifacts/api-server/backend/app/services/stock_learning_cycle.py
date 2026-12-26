@@ -56,6 +56,7 @@ from app.services.stock_recovery import HEARTBEAT_TIMEOUT
 from app.services.stock_promotion_readiness import evaluate_promotion_readiness
 from app.services.live_safety import evaluate_live_safety
 from app.services.stock_training_jobs import (
+    FRESH_DATES_KEPT,
     StockTrainingError,
     _current_lifecycle,
     _lock_lifecycle_admission,
@@ -1538,11 +1539,12 @@ def create_learning_cycle(
                    if extra.get("research_only") else "All required preflight checks passed"),
            evidence={"gates": gates})
     try:
+        if extra.get("research_only"):
+            raise StockTrainingError(FRESH_DATES_KEPT)
         job, duplicate = create_stock_training_job(
             db, symbols=normalized, horizon_bars=horizon_days, actor=actor,
             cutoff_at=cutoff_at, provider=provider, trigger=trigger, seed=seed,
-            **({"require_nonbinding": extra["research_only"], "through_session": completed}
-               if calendar_run else {}),
+            **({"through_session": completed} if calendar_run else {}),
         )
     except StockTrainingError as exc:
         cycle.status = "deferred" if trigger in AUTOMATED_TRIGGERS else "blocked"

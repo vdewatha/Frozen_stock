@@ -1,0 +1,98 @@
+{
+ "details_of": "stop-cooldown",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "The market-gate report found that the capped paper book picks worse trades than it turns away.",
+   "source": "reports/slot-allocation-20261106.md",
+   "quote": "`market-gate-20261106.md` found that the capped paper book picks worse trades than it turns away."
+  },
+  "signal": {
+   "tags": [
+    "stops_and_exits",
+    "allocation"
+   ],
+   "text": "After a stop-out on a symbol, no strategy buys it again until the 10th session. Alternatives: rank signals by confidence or track record, limit new buys per day, or change the caps."
+  },
+  "parameters": {
+   "stop_cooldown_sessions": [
+    5,
+    10
+   ],
+   "max_new_per_day": [
+    2,
+    4
+   ],
+   "ranking": [
+    "confidence",
+    "track record"
+   ],
+   "caps": [
+    "live 20 / 5 per strategy / 3 per sector",
+    "looser 40 / 10 / 6",
+    "one per symbol, no other cap"
+   ],
+   "adopted": "stop_cooldown_sessions = 10",
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ],
+   "min_trades_kept": 0.5,
+   "max_drawdown_ratio": 1.1
+  },
+  "searches": [
+   {
+    "id": "slot-allocation-policies",
+    "configurations": 9,
+    "unit": "one book policy (ranking, cooldown, daily limit or caps)",
+    "basis": "enumerated",
+    "derivation": "2 rankings + 2 cooldowns + 2 daily limits + 2 cap changes + the live baseline = 9 table rows",
+    "baseline_arms": 1,
+    "reuses": [],
+    "source": "reports/slot-allocation-20261106.md",
+    "quote": "| looser caps (40 / 10 / 6) | 26,128 / 11,309 / 7,348 | −7.3 / +9.4 / +6.0 | 64.1% / 21.4% / 21.4% | 1,947 |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/slot-allocation-20261106.md",
+    "quote": "the 2026-11-06 cache from `market-gate-20261106.md`: 45 paper symbols, 2000-01-01 → 2026-11-05."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Live as the entry protection stop_cooldown with 10 sessions; 0 turns it off.",
+   "source": "reports/slot-allocation-20261106.md",
+   "quote": "It's set by `stop_cooldown_sessions` (default 10), read from the active risk rule like every other protection;"
+  },
+  "uncertain": [
+   {
+    "text": "The per-trade confidence intervals still include zero in every window.",
+    "source": "reports/slot-allocation-20261106.md",
+    "quote": "**Confidence intervals still include zero** for the per-trade expectancy, in every window."
+   },
+   {
+    "text": "Two other policies also passed the rule and were not adopted: a 5-session cooldown and at most 2 new buys a day.",
+    "source": "reports/slot-allocation-20261106.md",
+    "quote": "* stop cooldown 5 (+8.2);\n  * max 2 new per day (+4.9)."
+   },
+   {
+    "text": "Survivorship in today's megacap list flatters every policy about equally.",
+    "source": "reports/slot-allocation-20261106.md",
+    "quote": "survivorship in today's megacap list flatters every row about equally."
+   }
+  ]
+ }
+}

@@ -1,0 +1,115 @@
+{
+ "details_of": "dip-rules-full-market",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The rules looked good on the bot's 29 single stocks, all still listed today, so they were retested with delisted stocks included.",
+   "source": "research_notes/Dip rules full market 20261112/PREREGISTRATION.md",
+   "quote": "Three rules looked good on the bot's 29 single stocks, all of them companies that are still listed today."
+  },
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "mean_reversion",
+    "vix_gate"
+   ],
+   "text": "Candidate 2: close above the 200-day mean and 5-day return below -8%, exit first up close. Candidate 5: four or more down closes with VIX >= 20, exit above the 5-day mean"
+  },
+  "parameters": {
+   "candidate_2": {
+    "ret_5_below": -0.08,
+    "trend_sma": 200,
+    "exit": "first up close"
+   },
+   "candidate_5": {
+    "down_streak_min": 4,
+    "vix_min": 20,
+    "exit": "close above 5-day mean"
+   },
+   "stop_pct": 10,
+   "time_stop_sessions": 10,
+   "cost_bps_per_side": [
+    25,
+    11
+   ],
+   "t_required": 2.0
+  },
+  "searches": [
+   {
+    "id": "dip-rules-full-market-20261112",
+    "configurations": 2,
+    "unit": "one frozen rule",
+    "basis": "enumerated",
+    "derivation": "candidates 2 and 5 = 2",
+    "reuses": [
+     {
+      "search": "local-sweep-20261110",
+      "all": true
+     }
+    ],
+    "overlap_note": "Both rules come from the 2026-11-10 local sweep (3,104 configured trials), where they were selected on 29 survivor stocks. No new variant was tried.",
+    "source": "research_notes/Dip rules full market 20261112/PREREGISTRATION.md",
+    "quote": "H2 and H5 are judged on their own (each is a registered candidate)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "described_as": "8,719 US stocks (SEC insider-filing ticker map), 3,559 since delisted; close >= $5 and median $5M a day",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "Alpaca `feed=sip` daily bars, raw and `adjustment=all`, 2016-01-04 to 2026-11-11."
+   },
+   {
+    "asset": "other",
+    "universe": "CBOE VIX closes",
+    "symbols": [
+     "^VIX"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "VIX comes from yfinance `^VIX`."
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "No wide-universe shadow run. Both stay registered as frozen forward experiments on the 45 symbols.",
+   "source": "reports/dip-rules-full-market-20261112.md",
+   "quote": "Candidates 2 and 5 are not worth a shadow run on a wide universe. They stay\nregistered as they are"
+  },
+  "uncertain": [
+   {
+    "text": "No delisting returns: a delisted stock exits at its last close.",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "No delisting returns. Last close only."
+   },
+   {
+    "text": "Foreign private issuers, ADRs, ETFs and issuers with no insider filing since 2015 are missing.",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "Foreign private issuers and ADRs (they do not file Forms 3/4/5); ETFs; issuers with no insider\n  filing since 2015"
+   },
+   {
+    "text": "One decade, mostly rising. Candidate 2 cannot fire before about October 2016.",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "One decade, 2016–2026, mostly a rising market."
+   },
+   {
+    "text": "Candidate 5 is positive before costs (+75.8 bps) but loses to SPY in 9 of the 10 years with trades.",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "Candidate 5 is\npositive before costs (+75.8 bps gross; +53.8 at 11 bps a side, t 2.16), but it loses to SPY in 9 of the 10 years\nwith trades."
+   }
+  ]
+ }
+}
