@@ -1,7 +1,8 @@
 """Simulated decisions against the ones the paper account recorded.
 
 One unit is a BUY signal: a session, a strategy and a symbol. On each side it
-was entered, withheld (with the gates that refused it) or absent. Every
+was entered (an order that filled), withheld (with the gates that refused it, or
+``order_unfilled``) or absent. Every
 difference gets exactly one class, the first that applies, so the counts add
 up. Classes marked "possible" name a known difference that fits; they are not
 proof of the cause.
@@ -32,7 +33,7 @@ CLASSES = {
     "not_simulated": "The strategy or symbol was not part of the simulated run.",
     "launch_outage": "Paper was stopped by its launch checks; the simulated run had no such outage.",
     "earnings_calendar": "Paper knew of an upcoming earnings date. No past calendar exists to replay.",
-    "assumed_execution": "The simulated broker rejected the order or it was waiting, by assumption.",
+    "assumed_execution": "The simulated order was sent but rejected or never filled, under the execution assumptions.",
     "code_changed": "The rule for this refusal was changed on the paper app during the window.",
     "portfolio_state": "Holdings, cooldowns, caps or budget differed because the two accounts had different pasts.",
     "timing": "One side saw the signal only in a passing refusal, such as the first 15 minutes.",
@@ -41,7 +42,8 @@ CLASSES = {
     "symbol_silent_on_paper": "The simulation signalled; paper recorded nothing for the symbol from any strategy that "
                               "day. Possible cause: a missing minute of price data, which silences a whole symbol.",
     "signal_only_simulated": "The simulation signalled; paper recorded the symbol that day but not this strategy. "
-                             "Possible cause: a daily price that differed or arrived late.",
+                             "Possible causes: a daily price that differed or arrived late, a missing minute, or a "
+                             "paper order that never filled, which leaves no row in the recorded files.",
     "signal_only_paper": "Paper signalled and the simulation did not. Possible cause: a revised or different price.",
 }
 MATCHES = ("same_outcome", "same_outcome_other_gate")
@@ -79,16 +81,20 @@ def recorded_outcomes(folder: Path, start: date, end: date) -> dict[Key, Outcome
     return out
 
 
-def simulated_outcomes(decisions: Iterable[Mapping]) -> dict[Key, Outcome]:
+def simulated_outcomes(decisions: Iterable[Mapping], unfilled: Iterable[tuple[str, str]] = ()) -> dict[Key, Outcome]:
+    """BUY signals of a run. ``unfilled``: (symbol, submission time) of orders that never traded."""
+    unfilled = set(unfilled)
     out: dict[Key, Outcome] = {}
     for row in decisions:
         if not (row.get("signal_action") == "BUY" or row.get("gated_action") == "BUY"):
             continue
         outcome = out.setdefault((row["session"], row["strategy"], row["symbol"]), Outcome())
-        if row["status"] == "submitted" and row.get("order_status") != "rejected":
-            outcome.entered = True
-        elif row["status"] == "submitted":
+        if row["status"] == "submitted" and row.get("order_status") == "rejected":
             outcome.gates.add("broker_rejected")
+        elif row["status"] == "submitted" and (row["symbol"], row["at"]) in unfilled:
+            outcome.gates.add("order_unfilled")
+        elif row["status"] == "submitted":
+            outcome.entered = True
         else:
             outcome.gates.add(row.get("reason_code") or row["status"])
     return out
@@ -119,7 +125,7 @@ def classify(recorded: Outcome | None, simulated: Outcome | None, *, in_scope: b
     refused = paper if simulated.entered else ours
     if "earnings_blackout" in refused:
         return "earnings_calendar"
-    if "broker_rejected" in simulated.gates and not simulated.entered:
+    if simulated.gates & {"broker_rejected", "order_unfilled"} and not simulated.entered:
         return "assumed_execution"
     if any(gate in changed and session < changed[gate].isoformat() for gate in refused):
         return "code_changed"

@@ -623,6 +623,21 @@ def test_every_difference_gets_one_class():
     assert (out["tradable"]["signals"], out["tradable"]["signals_on_both"]) == (13, 9)
 
 
+def test_an_order_that_never_filled_is_not_an_entry():
+    """Paper's entries are fills, so an accepted order alone must not count as a match."""
+    from app.services.market_simulator import compare
+
+    sent = {"session": "2026-12-07", "strategy": "rule_a", "signal_action": "BUY", "status": "submitted",
+            "order_status": "new"}
+    decisions = [{**sent, "symbol": "AAPL", "at": "t1"}, {**sent, "symbol": "KO", "at": "t1"},
+                 {**sent, "symbol": "KO", "at": "t2"}]
+    out = compare.simulated_outcomes(decisions, [("AAPL", "t1"), ("KO", "t1")])
+    assert [value.label for value in out.values()] == ["withheld: order_unfilled", "entered"]
+    paper = compare.Outcome(entered=True)
+    assert compare.classify(paper, out[("2026-12-07", "rule_a", "AAPL")], in_scope=True, changed={},
+                            session="2026-12-07") == "assumed_execution"
+
+
 def test_only_decision_columns_of_the_recorded_files_are_read(tmp_path):
     from app.services.market_simulator import compare
 

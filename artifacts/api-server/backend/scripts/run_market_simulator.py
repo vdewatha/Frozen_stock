@@ -78,6 +78,8 @@ def _execute(job: dict) -> dict:
     manifest = record.write(result, data, Path(job["out"]))
     return {"job": job, "summary": manifest["summary"], "output_sha256": manifest["output_sha256"],
             "decisions": result.decisions if job.get("return_decisions") else None,
+            "unfilled": [(row["symbol"], row["submitted_at"]) for row in result.orders
+                         if row["side"] == "buy" and not float(row["filled_qty"])],
             "symbols": data.symbols, "strategies": [row["strategy"] for row in result.lineup]}
 
 
@@ -137,7 +139,7 @@ def _compare(args) -> None:
         ("4-as-3-with-exits-exempt", "exits_skip_launch_checks", then))]
     recorded = compare.recorded_outcomes(args.recorded, start, end)
     for run in run_jobs(jobs, args.workers):
-        out = compare.compare(recorded, compare.simulated_outcomes(run["decisions"]), symbols=run["symbols"],
+        out = compare.compare(recorded, compare.simulated_outcomes(run["decisions"], run["unfilled"]), symbols=run["symbols"],
                               strategies=run["strategies"])
         folder = Path(run["job"]["out"])
         (folder / "comparison.json").write_text(json.dumps(

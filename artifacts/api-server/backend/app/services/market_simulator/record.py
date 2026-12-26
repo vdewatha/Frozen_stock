@@ -18,6 +18,7 @@ import json
 import subprocess
 from datetime import date
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterable, Mapping
 
@@ -51,7 +52,9 @@ def output_sha256(result) -> str:
     return digest.hexdigest()
 
 
+@lru_cache(maxsize=1)
 def code_commit() -> str:
+    """The commit the code was loaded from. ``engine`` asks before a run, so a later commit cannot be named."""
     folder = Path(__file__).parent
     try:
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=folder, capture_output=True, text=True, check=True)

@@ -27,7 +27,7 @@ from .database import SimDatabase
 from .dataset import Dataset
 from .feed import MarketFeed
 from .isolation import isolated, preload_services
-from .record import assert_window_allowed
+from .record import assert_window_allowed, code_commit
 
 # Decision times in minutes after the open: one for exits before entries are
 # allowed, one when they open, then later chances for orders that did not fill.
@@ -262,6 +262,7 @@ def replay(config: SimulationConfig, dataset: Dataset, *, branch: Branch = AS_LI
     from app.core.config import settings as app_settings
 
     assert_window_allowed(config, dataset)
+    code_commit()
     preload_services()
     run = _Run(config, dataset, branch, resume, events)
     checkpoint = None
