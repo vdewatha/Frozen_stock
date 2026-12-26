@@ -342,6 +342,8 @@ def generate_cycle_signals(
                 outcomes[(symbol, strategy_type)] = row
                 continue
             try:
+                if not daily_bar.get(strategy_type):
+                    ledger.refuse_session_gap(observation)
                 generated = _generate(strategy_type, row.parameters, symbol, prices, fingerprint, stats)
                 if daily_bar.get(strategy_type):
                     # Entry timing must match the backtester's next-open fill;

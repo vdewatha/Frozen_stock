@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 import app.models  # noqa: F401  register all tables
 from app.db.base import Base
-from app.models import Strategy, StrategySignal
+from app.models import IntradayBar, Strategy, StrategySignal
 from app.models.stock_paper import StockPaperLedgerEvent
 from app.services import stock_paper_signal_batch as batch
 from app.services.stock_paper_ledger import (
@@ -22,6 +22,7 @@ from app.services.stock_paper_ledger import (
     create_stock_paper_signal,
 )
 from app.services.strategies.registry import RESEARCH_ONLY_STRATEGY_SLUGS, STRATEGY_REGISTRY
+from app.services import trusted_data
 from app.services.trusted_data import UntrustedMarketData
 
 STRATEGY_STATUSES = {
@@ -130,6 +131,29 @@ class SignalBatchTests(unittest.TestCase):
                     for item in stack:
                         item.stop()
             return outcomes, stats, commit.call_count
+
+    def test_a_missing_minute_stops_only_the_strategies_that_need_every_minute(self):
+        """The feed's real check decides here: a gap in the session, a current newest bar."""
+        with Session(self.engine) as db:
+            db.add(Strategy(name="ibs", strategy_type="ibs_mean_reversion", parameters={}, is_active=True,
+                            current_status="paper_trading_candidate"))
+            db.add(IntradayBar(symbol="SPY", timeframe="1m", opened_at=datetime(2026, 12, 21, 15, 30), open=100,
+                               high=100, low=100, close=100, volume=1, provider=trusted_data.MARKET_DATA_PROVIDER,
+                               feed_class=trusted_data.MARKET_DATA_FEED_CLASS,
+                               exchange_timestamp=datetime(2026, 12, 21, 15, 30)))
+            db.commit()
+        data = _DataDouble(["SPY"])
+        for execution, daily_bar_works in (("ready", True), ("stale", False)):
+            status = {"status": "incomplete", "execution_status": execution,
+                      "unavailable_reason": "Missing completed regular-session intervals"}
+            with Session(self.engine) as db, \
+                 patch("app.services.stock_paper_ledger.trusted_history", side_effect=data.history), \
+                 patch("app.services.trusted_data.feed_status", return_value=status):
+                outcomes, _stats = batch.generate_cycle_signals(db, ["SPY"], self._strategies(db))
+            self.assertEqual(isinstance(outcomes[("SPY", "ibs_mean_reversion")], dict), daily_bar_works)
+            for slug in STRATEGY_STATUSES:
+                self.assertIn("Missing completed regular-session intervals; paper decisions are blocked.",
+                              str(outcomes[("SPY", slug)]))
 
     def test_fifty_symbols_eight_strategies_load_each_symbol_once_and_commit_once(self):
         # The symbol-scoped RSI(2)/IBS candidates are covered by

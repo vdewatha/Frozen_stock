@@ -231,6 +231,7 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.missed_job_catchup_job": {"queue": LEARNING_FAST_QUEUE},
     "app.tasks.jobs.gate_cost_job": {"queue": "learning"},
     "app.tasks.jobs.setup_shadow_job": {"queue": LEARNING_FAST_QUEUE},
+    "app.tasks.jobs.research_shadow_book_job": {"queue": "learning"},
     "app.tasks.jobs.signal_autopsy_job": {"queue": "learning"},
     "app.tasks.jobs.paper_cost_calibration_job": {"queue": "learning"},
     "app.tasks.jobs.feed_hygiene_job": {"queue": "market_data"},
@@ -480,6 +481,15 @@ celery_app.conf.beat_schedule = {
     "setup-shadow": {
         "task": "app.tasks.jobs.setup_shadow_job",
         "schedule": crontab(minute=25, hour=17, day_of_week="mon-fri"),
+        "options": {"expires": 6 * 60 * 60},
+    },
+    # Each weekday well after the close, on the research worker: import the
+    # day's bars for the wider research list, freeze the session's picks and
+    # score the holding periods that ended (research_shadow_book.py).  It
+    # places no order and feeds no strategy.
+    "research-shadow-book": {
+        "task": "app.tasks.jobs.research_shadow_book_job",
+        "schedule": crontab(minute=20, hour=18, day_of_week="mon-fri"),
         "options": {"expires": 6 * 60 * 60},
     },
     # Sunday before the experiment engine (noon): contrast the entry features

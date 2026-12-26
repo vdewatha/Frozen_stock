@@ -60,6 +60,16 @@ UNCERTAIN_ORDER_HALT_REASONS = frozenset({
     "Order submission outcome is uncertain; read-only broker lookup/reconciliation required",
     "Nonterminal client order has no broker lookup result",
 })
+# Halts for a stored broker activity that came back changed. Every pass fetches
+# the full activity history and compares it with the stored rows, so a pass
+# that ends clean proves the broker serves the original record again. After
+# ``CHANGED_EVIDENCE_CLEAN_PASSES`` in a row the halt is answered. Nothing
+# cleared it before: one odd reply stopped the account until someone pressed
+# Resume (2026-12-26).
+ACTIVITY_CHANGED_REASON = "Broker activity immutable fields changed; refusing corrupted evidence"
+FILL_CHANGED_REASON = "Broker fill immutable fields changed; refusing corrupted evidence"
+CHANGED_EVIDENCE_HALT_REASONS = frozenset({ACTIVITY_CHANGED_REASON, FILL_CHANGED_REASON})
+CHANGED_EVIDENCE_CLEAN_PASSES = 2
 NONTERMINAL_ORDER_STATUSES = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace", "open", "held", "stopped", "calculated", "reserved", "submitting", "unknown"})
 ALLOWED_ORDER_SOURCES = frozenset({
     "manual_control_room", "manual_close", "manual_reduce", "recovery_flatten",
@@ -107,6 +117,14 @@ TRADIER_PAPER_EVIDENCE = {
 
 class StockPaperError(RuntimeError):
     pass
+
+
+class BrokerEvidenceChanged(StockPaperError):
+    """A stored broker activity came back different; ``activity_id`` names it."""
+
+    def __init__(self, message: str, *, activity_id: str):
+        super().__init__(message)
+        self.activity_id = activity_id
 
 
 class StockPaperUnavailable(StockPaperError):
@@ -1644,7 +1662,7 @@ def _upsert_fills(db: Session, account: StockPaperAccount, rows: list[dict], obs
             if (activity.activity_type, activity.raw_payload) != (activity_type, raw) and not (
                 commission_enrichment or sse_enrichment
             ):
-                raise StockPaperError("Broker activity immutable fields changed; refusing corrupted evidence")
+                raise BrokerEvidenceChanged(ACTIVITY_CHANGED_REASON, activity_id=activity_id)
             if commission_enrichment or sse_enrichment:
                 activity.raw_payload = raw
             # occurred_at is derived metadata. Correct an old observation-time
@@ -1718,7 +1736,7 @@ def _upsert_fills(db: Session, account: StockPaperAccount, rows: list[dict], obs
                     enriched_activity_ids.add(activity_id)
             elif (existing_fill.broker_order_id, existing_fill.symbol, existing_fill.side, existing_fill.quantity,
                     existing_fill.price, existing_fill.fee, _utc(existing_fill.filled_at)) != candidate:
-                raise StockPaperError("Broker fill immutable fields changed; refusing corrupted evidence")
+                raise BrokerEvidenceChanged(FILL_CHANGED_REASON, activity_id=activity_id)
             if existing_fill.order_id is None and order is not None:
                 existing_fill.order_id = order.id
                 _event(db, account, "fill_order_link_recovered", "recorded",
@@ -2001,6 +2019,54 @@ def _late_feed_acceptable_for_book_order(market: dict, now: datetime, symbol: st
             return False
     bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
     return bounds is not None and _utc(latest) >= bounds[0]
+
+
+# How old the broker's own price of a holding may be when an exit is priced
+# from it. Reconciliation refreshes it every five minutes.
+EXIT_BROKER_MARK_MAX_AGE = timedelta(minutes=15)
+
+
+def _broker_mark_prices_exit(db: Session, account: StockPaperAccount, source: str, side: str, symbol: str,
+                             price: Decimal, now: datetime) -> bool:
+    """True when a sell of a holding may rely on the broker's price instead of the minute feed.
+
+    The cycle already priced such an exit from the broker's mark when a stock
+    had no fresh minute bar, and the reservation then refused it because of
+    that same late feed. Entries always need the feed.
+    """
+    if side != "sell" or source not in AUTONOMOUS_ORDER_SOURCES or source == TARGET_WEIGHT_SOURCE:
+        return False
+    position = db.query(StockPaperPosition).filter_by(account_id=account.id, symbol=symbol).one_or_none()
+    if position is None or not position.quantity or position.quantity <= 0 or not position.observed_at:
+        return False
+    mark = position.current_price
+    if mark is None or mark <= 0 or not timedelta(0) <= now - _utc(position.observed_at) <= EXIT_BROKER_MARK_MAX_AGE:
+        return False
+    return abs(price - mark) / mark <= MAX_REFERENCE_PRICE_DEVIATION
+
+
+def _require_order_market_data(db: Session, account: StockPaperAccount, *, source: str, side: str, symbol: str,
+                               price: Decimal, signal_id: int | None, now: datetime, label: str) -> None:
+    """Refuse an order without a fresh, agreeing price: the minute feed, or the broker's mark for an exit."""
+    try:
+        market = feed_status(db, symbol, now=now)
+    except ValueError as exc:
+        if _broker_mark_prices_exit(db, account, source, side, symbol, price, now):
+            return
+        raise StockPaperError(f"{label} has no approved fresh market-data symbol") from exc
+    if market.get("execution_status", market["status"]) != "ready" and not (
+        source in AUTONOMOUS_ORDER_SOURCES
+        and _late_feed_acceptable_for_daily_bar_order(db, market, signal_id, now)
+    ) and not (
+        source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order(market, now, symbol)
+    ):
+        if _broker_mark_prices_exit(db, account, source, side, symbol, price, now):
+            return
+        raise StockPaperError(
+            f"{label} blocked by stale/unavailable market data: "
+            f"{market.get('execution_status', market['status'])}"
+        )
+    _validate_reference_price(db, symbol, price)
 
 
 def _validate_reference_price(db: Session, symbol: str, price: Decimal) -> None:
@@ -2443,6 +2509,59 @@ RECOVERY_ROW_BUSY = object()
 RECOVERY_ROW_WAIT_MS = 500
 RECOVERY_ROW_DEFERRED_REASON = ("The recovery state is held by another process (a pause or resume in flight); this "
                                 "reconciliation left the halt in place and the next one decides")
+
+
+def _changed_evidence_answered(db: Session, account: StockPaperAccount, stored_ids: set[str],
+                               snapshot_ids: set[str]) -> bool:
+    """True when this clean pass completes the proof that a changed-evidence halt is over.
+
+    The caller has just compared the broker's history with every stored row
+    and found no difference. That only answers the halt if the disputed
+    record was in the history: its id is on the halt's event, and a halt from
+    before ids were recorded needs every stored activity present instead.
+    """
+    if account.status != "halted" or account.halt_reason not in CHANGED_EVIDENCE_HALT_REASONS:
+        return False
+    halted = db.query(StockPaperLedgerEvent).filter_by(
+        account_id=account.id, event_type="reconcile", status="unavailable", reason=account.halt_reason,
+    ).order_by(StockPaperLedgerEvent.id.desc()).first()
+    if halted is None:
+        return False
+    disputed = str((halted.payload or {}).get("broker_activity_id") or "")
+    if not ({disputed} if disputed else stored_ids) <= snapshot_ids:
+        return False
+    earlier = db.query(StockPaperLedgerEvent).filter(
+        StockPaperLedgerEvent.account_id == account.id, StockPaperLedgerEvent.event_type == "reconcile",
+        StockPaperLedgerEvent.status == "reconciled", StockPaperLedgerEvent.id > halted.id,
+    ).count()
+    return earlier + 1 >= CHANGED_EVIDENCE_CLEAN_PASSES
+
+
+def _alert_changed_evidence(db: Session, account: StockPaperAccount) -> None:
+    """Name the halt to the operator once; ``_close_changed_evidence_alert`` closes it."""
+    from app.models import Notification
+    from app.services.notifications import ACCOUNT_HALT_CATEGORY, create_notification
+
+    if db.query(Notification).filter(Notification.category == ACCOUNT_HALT_CATEGORY,
+                                     Notification.status != "resolved").first() is not None:
+        return
+    create_notification(
+        db, category=ACCOUNT_HALT_CATEGORY, severity="critical", source="stock_paper_reconciliation",
+        title="Paper account halted: a broker record changed",
+        message=(f"{account.halt_reason}. No order is sent while the account is halted. The halt clears by itself after "
+                 f"{CHANGED_EVIDENCE_CLEAN_PASSES} clean reconciliations; if it stays, review the account and resume it."),
+        entity_type="stock_paper", entity_id=account.id,
+    )
+
+
+def _close_changed_evidence_alert(db: Session) -> None:
+    from app.models import Notification
+    from app.services.notifications import ACCOUNT_HALT_CATEGORY
+
+    now = datetime.utcnow()
+    for row in db.query(Notification).filter(Notification.category == ACCOUNT_HALT_CATEGORY,
+                                             Notification.status != "resolved").all():
+        row.status, row.resolved_at, row.updated_at = "resolved", now, now
 
 
 def _recovery_row_without_waiting(db: Session):
@@ -2936,6 +3055,9 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     or account.halt_reason in UNCERTAIN_ORDER_HALT_REASONS
                 )
             )
+            if _changed_evidence_answered(db, account, prior_activity_ids,
+                                          {str(row.get("id") or "") for row in raw_fills}):
+                transient_provider_halt = True  # answered by the same proof: a fully matched snapshot
             account.reconciliation_required = False
             # Clearing either halt reads and may write the recovery row, which
             # a pause or resume in flight holds while it waits for this account.
@@ -2974,6 +3096,8 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     "Transient provider halt cleared by fresh broker reconciliation; accounting gates remain active",
                 )
             _event(db, account, "reconcile", "reconciled", UNKNOWN_COSTS_REASON)
+        if account.status == "reconciled":
+            _close_changed_evidence_alert(db)
         _record_snapshot(db, account, observed)
         db.commit()
         recovery_state = db.get(StockPaperRecoveryState, 1)
@@ -3000,8 +3124,16 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
         if account is None:
             raise StockPaperError("Stock paper account is not initialized")
         _halt(account, str(exc))
-        _event(db, account, "reconcile", "unavailable", str(exc))
+        changed = isinstance(exc, BrokerEvidenceChanged)
+        _event(db, account, "reconcile", "unavailable", str(exc),
+               {"broker_activity_id": exc.activity_id} if changed else None)
         db.commit()
+        if changed:
+            try:
+                _alert_changed_evidence(db, account)
+            except Exception as alert_error:  # the halt is committed; an alert must not undo or hide it
+                db.rollback()
+                logger.warning("account halt alert unavailable: %s", alert_error.__class__.__name__)
     result = stock_paper_status(db)
     if automatic_recovery is not None:
         # Keep the service response intact; callers depend on parity with the
@@ -3417,10 +3549,16 @@ def _resolve_signal_strategies(db: Session, wanted: list[tuple[str, Any]]) -> li
 
 
 def _load_signal_inputs(db: Session, symbol: str) -> tuple[Any, str, dict]:
-    """Load the trusted daily frame and execution observation for one symbol."""
+    """Load the trusted daily frame and execution observation for one symbol.
+
+    A minute missing earlier in the session is reported in the observation
+    (``session_gap``), not raised: one gap silenced every strategy on the
+    symbol for the rest of the day, daily-bar rules included. A strategy that
+    needs every minute is refused with ``refuse_session_gap``.
+    """
     try:
         prices, source = trusted_history(db, symbol, require_active=False)
-        observation = trusted_intraday_observation(db, symbol)
+        observation = trusted_intraday_observation(db, symbol, allow_session_gaps=True)
     except UntrustedMarketData as exc:
         raise StockPaperError(str(exc)) from exc
     return prices, source, observation
@@ -3429,13 +3567,21 @@ def _load_signal_inputs(db: Session, symbol: str) -> tuple[Any, str, dict]:
 def _load_signal_inputs_many(db: Session, symbols: list[str], frames: dict | None = None) -> dict[str, Any]:
     """``_load_signal_inputs`` for many symbols in shared reads: its result, or the error it raises, by symbol."""
     out: dict[str, Any] = {}
-    for symbol, loaded in trusted_signal_inputs(db, symbols, frames=frames).items():
+    for symbol, loaded in trusted_signal_inputs(
+            db, symbols, frames=frames, allow_session_gaps=True).items():
         if isinstance(loaded, UntrustedMarketData):
             error = StockPaperError(str(loaded))
             error.__cause__ = loaded
             loaded = error
         out[symbol] = loaded
     return out
+
+
+def refuse_session_gap(observation: dict) -> None:
+    """Raise for a strategy that is not a daily-bar one when the session has a gap."""
+    gap = observation.get("session_gap") if isinstance(observation, dict) else None
+    if gap:
+        raise StockPaperError(f"{gap}; paper decisions are blocked.")
 
 
 def _spy_frame_for_readings(db: Session):
@@ -3517,6 +3663,10 @@ def _create_stock_paper_signal(
     symbol = symbol.strip().upper()
     strategy = _resolve_signal_strategy(db, strategy_slug, allowed_statuses)
     prices, source, observation = _load_signal_inputs(db, symbol)
+    from app.services.strategy_execution_policy import daily_bar_execution
+
+    if not daily_bar_execution(strategy):
+        refuse_session_gap(observation)
     generated = get_strategy(strategy_slug, strategy.parameters).generate_signal(symbol, prices)
     # The same gate readings the batched cycle records (forward_gate_readings.py).
     generated.features = {**(generated.features or {}), GATE_READINGS_KEY: gate_readings(prices, _spy_frame_for_readings(db))}
@@ -3580,7 +3730,14 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
     if existing:
         return existing
     now = datetime.now(UTC)
-    if source in AUTONOMOUS_ORDER_SOURCES or source == PROBE_SOURCE:
+    # The launch checks and the kill switch stop new exposure. A sell here can
+    # only reduce a holding (the inventory check below refuses anything more),
+    # and holding it back adds risk: one unrelated alert kept three due exits
+    # waiting 4 to 9 sessions in December 2026. A sell still needs a
+    # reconciled account, an open session, a fresh price and the shares. An
+    # operator pause halts the account, so it still stops every order.
+    launch_checked = side != "sell" and (source in AUTONOMOUS_ORDER_SOURCES or source == PROBE_SOURCE)
+    if launch_checked:
         # Scheduled execution is the autonomous path. It must satisfy the
         # same persisted qualification, recovery, notification, audit, feed,
         # and risk evidence used by the launch preflight before reserving an
@@ -3629,7 +3786,7 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
         or account.unexplained_residual
     ):
         raise StockPaperError("Stock paper exposure is blocked until reconciled")
-    if source in AUTONOMOUS_ORDER_SOURCES or source == PROBE_SOURCE:
+    if launch_checked:
         recovery = db.query(StockPaperRecoveryState).order_by(StockPaperRecoveryState.id).first()
         if recovery is not None and recovery.status not in TRADABLE_RECOVERY_STATUSES:
             raise StockPaperError(
@@ -3670,25 +3827,15 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
     bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
     if bounds is None or not (bounds[0] <= now < bounds[1]):
         raise StockPaperError("Stock paper orders are blocked outside the regular market session")
-    try:
-        market = feed_status(db, symbol, now=now)
-    except ValueError as exc:
-        raise StockPaperError("Stock paper order has no approved fresh market-data symbol") from exc
-    if market.get("execution_status", market["status"]) != "ready" and not (
-        source in AUTONOMOUS_ORDER_SOURCES
-        and _late_feed_acceptable_for_daily_bar_order(db, market, signal_id, now)
-    ) and not (
-        source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order(market, now, symbol)
-    ):
-        raise StockPaperError(
-            "Stock paper order blocked by stale/unavailable market data: "
-            f"{market.get('execution_status', market['status'])}"
-        )
-    _validate_reference_price(db, symbol, reference_price)
+    _require_order_market_data(db, account, source=source, side=side, symbol=symbol, price=reference_price,
+                               signal_id=signal_id, now=now, label="Stock paper order")
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
     rules = rule.value if rule else {}
-    if bool(rules.get("kill_switch_enabled", False)):
+    if side != "sell" and bool(rules.get("kill_switch_enabled", False)):
         raise StockPaperError("Stock paper order blocked by kill switch")
+    if side == "sell" and source in AUTONOMOUS_ORDER_SOURCES and rules.get("paper_only", True) is False:
+        # The launch checks a sell skips also hold the paper-only rule.
+        raise StockPaperError("Stock paper order blocked: the risk rule is not paper-only")
     if source not in ALLOWED_ORDER_SOURCES:
         raise StockPaperError("Stock paper order source is not an approved execution source")
     if exit_plan is not None:
@@ -3861,7 +4008,7 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
     ):
         raise StockPaperError("Reserved order cannot dispatch until stock paper account is reconciled")
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
-    if not recovery_flatten and bool((rule.value if rule else {}).get("kill_switch_enabled", False)):
+    if order.side != "sell" and bool((rule.value if rule else {}).get("kill_switch_enabled", False)):
         raise StockPaperError("Reserved order blocked by kill switch")
     now = datetime.now(UTC)
     approved_context = _approved_trial_context(db, order)
@@ -3886,21 +4033,8 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
     bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
     if bounds is None or not (bounds[0] <= now < bounds[1]):
         raise StockPaperError("Reserved order blocked outside the regular market session")
-    try:
-        market = feed_status(db, order.symbol, now=now)
-    except ValueError as exc:
-        raise StockPaperError("Reserved order has no approved fresh market-data symbol") from exc
-    if market.get("execution_status", market["status"]) != "ready" and not (
-        order.source in AUTONOMOUS_ORDER_SOURCES
-        and _late_feed_acceptable_for_daily_bar_order(db, market, order.signal_id, now)
-    ) and not (
-        order.source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order(market, now, order.symbol)
-    ):
-        raise StockPaperError(
-            "Reserved order blocked by stale/unavailable market data: "
-            f"{market.get('execution_status', market['status'])}"
-        )
-    _validate_reference_price(db, order.symbol, order.limit_price)
+    _require_order_market_data(db, account, source=order.source, side=order.side, symbol=order.symbol,
+                               price=order.limit_price, signal_id=order.signal_id, now=now, label="Reserved order")
     pending = db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account.id,
         StockPaperOrder.id != order.id,

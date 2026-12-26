@@ -609,7 +609,7 @@ def test_cycle_counts_its_own_buys_against_the_session_entry_cap():
     protections = EntryProtections(now=NOW, config=ProtectionConfig(max_new_entries_per_session=1))
     result, reserve, _ = _cycle([_MACD], protections, symbols=["AAPL", "MSFT"])
     assert reserve.call_count == 1
-    statuses = {r["symbol"]: r for r in result["results"]}
-    assert statuses["AAPL"]["status"] == "submitted"
-    assert statuses["MSFT"]["status"] == "skipped" and statuses["MSFT"]["protection"] == "entry_cap"
+    statuses = {r["status"]: r for r in result["results"]}  # which symbol comes first is the day's shuffle
+    assert {r["symbol"] for r in statuses.values()} == {"AAPL", "MSFT"}
+    assert set(statuses) == {"submitted", "skipped"} and statuses["skipped"]["protection"] == "entry_cap"
     assert protections.cycle_entries == 1

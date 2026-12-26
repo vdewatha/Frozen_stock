@@ -22,6 +22,7 @@ class UntrustedMarketData(ValueError):
 
 def validate_intraday_readiness(
     db, symbol: str, *, now: datetime | None = None, max_age_seconds: int = 120, status: dict | None = None,
+    allow_session_gaps: bool = False,
 ) -> dict:
     """Require an authenticated, current execution observation.
 
@@ -29,6 +30,11 @@ def validate_intraday_readiness(
     decision session never becomes paper-decision evidence merely because its
     newest bar is current. Bounded backfill continues independently while this
     boundary remains fail-closed.
+
+    ``allow_session_gaps`` is for decisions made on completed daily bars: the
+    minute feed only prices the order, so a current newest bar is enough and an
+    earlier missing minute does not matter. A late or unverified feed is
+    refused either way.
     """
     now = now or datetime.now(timezone.utc)
     if status is None:
@@ -38,15 +44,22 @@ def validate_intraday_readiness(
         except ValueError as exc:
             raise UntrustedMarketData(str(exc)) from exc
     # A current bar cannot mask a gap in the same decision session.
-    if status["status"] not in {"ready", "market_closed"}:
+    gap_only = status["status"] == "incomplete" and status.get("execution_status") == "ready"
+    if status["status"] not in {"ready", "market_closed"} and not (allow_session_gaps and gap_only):
         reason = status.get("unavailable_reason") or "Intraday feed is not ready."
         raise UntrustedMarketData(f"{reason}; paper decisions are blocked.")
     return status
 
 
-def trusted_intraday_observation(db, symbol: str, *, now: datetime | None = None) -> dict:
-    """Return the exact completed Tradier production bar eligible for a paper decision."""
-    status = validate_intraday_readiness(db, symbol, now=now)
+def trusted_intraday_observation(db, symbol: str, *, now: datetime | None = None,
+                                 allow_session_gaps: bool = False) -> dict:
+    """Return the exact completed production bar eligible for a paper decision.
+
+    With ``allow_session_gaps`` the bar may follow a gap earlier in the
+    session; ``session_gap`` then carries the reason, for callers that need
+    every minute (``validate_intraday_readiness``).
+    """
+    status = validate_intraday_readiness(db, symbol, now=now, allow_session_gaps=allow_session_gaps)
     row = (
         db.query(IntradayBar)
         .filter(
@@ -74,7 +87,8 @@ def _observation(row, status: dict) -> dict:
         "close": float(row.close),
         "status": status["status"],
         "adjustment_policy": "raw current-session execution observation",
-    }
+    } | ({"session_gap": status.get("unavailable_reason") or "Intraday feed is not ready."}
+         if status["status"] == "incomplete" else {})
 
 
 def validate_history(prices: pd.DataFrame, minimum: int = 60, max_age_days: int = 7) -> None:
@@ -135,9 +149,11 @@ def _validated_and_adjusted(prices: pd.DataFrame, minimum: int) -> pd.DataFrame:
 
 def trusted_signal_inputs(
     db, symbols: list[str], *, now: datetime | None = None, frames: dict | None = None,
+    allow_session_gaps: bool = False,
 ) -> dict[str, tuple | UntrustedMarketData]:
     """``(*trusted_history(db, symbol, require_active=False), trusted_intraday_observation(db, symbol))``
     for many symbols at one instant, or the ``UntrustedMarketData`` those calls raise.
+    ``allow_session_gaps`` is the observation's.
 
     Every decision is made by the single-symbol functions' own checks; only the
     reads are shared: four queries per 25 symbols and four for the feed instead
@@ -159,14 +175,16 @@ def trusted_signal_inputs(
     ready: dict[str, dict] = {}
     for symbol in histories:
         try:
-            ready[symbol] = validate_intraday_readiness(db, symbol, now=now, status=statuses.get(symbol))
+            ready[symbol] = validate_intraday_readiness(
+                db, symbol, now=now, status=statuses.get(symbol), allow_session_gaps=allow_session_gaps)
         except UntrustedMarketData as exc:
             out[symbol] = exc
     newest = _newest_observed_bars(db, ready)
     for symbol, status in ready.items():
         try:
             observation = (_observation(newest[symbol], status) if symbol in newest
-                           else trusted_intraday_observation(db, symbol, now=now))
+                           else trusted_intraday_observation(
+                               db, symbol, now=now, allow_session_gaps=allow_session_gaps))
             out[symbol] = (*histories[symbol], observation)
         except UntrustedMarketData as exc:
             out[symbol] = exc

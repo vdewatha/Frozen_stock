@@ -1,0 +1,2219 @@
+{
+ "seed": 20261226,
+ "stocks": 200,
+ "from": "2016-03-16",
+ "through": "2024-09-13",
+ "settings": {
+  "no_edge/45": {
+   "reps": 300,
+   "facts": {
+    "sd_bps": [
+     121.2271330249975,
+     0.9467511451285953
+    ],
+    "lag1": [
+     -0.026357791843206593,
+     0.0041290388374755896
+    ],
+    "true_bps": [
+     0.0,
+     0.0
+    ]
+   },
+   "cadence": {
+    "weekly/expanding": [
+     0.0,
+     0.0
+    ]
+   },
+   "policies": {
+    "current_point": {
+     "any_promotion": [
+      0.9233333333333333,
+      0.8875891334382622,
+      0.9483727624969882
+     ],
+     "any_wrong": [
+      0.9233333333333333,
+      0.8875891334382622,
+      0.9483727624969882
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.59,
+     "decisions": 3.0,
+     "promotions": 1.77,
+     "fits": 78.0,
+     "median_sessions_to_first": 240,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "current_test": {
+     "any_promotion": [
+      0.22333333333333333,
+      0.1798706282757476,
+      0.27379206965633285
+     ],
+     "any_wrong": [
+      0.22333333333333333,
+      0.1798706282757476,
+      0.27379206965633285
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.07666666666666666,
+     "decisions": 3.0,
+     "promotions": 0.23,
+     "fits": 78.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "current_budget": {
+     "any_promotion": [
+      0.09666666666666666,
+      0.06814985592393716,
+      0.13538251094090295
+     ],
+     "any_wrong": [
+      0.09666666666666666,
+      0.06814985592393716,
+      0.13538251094090295
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.03222222222222222,
+     "decisions": 3.0,
+     "promotions": 0.09666666666666666,
+     "fits": 78.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "rolling_point": {
+     "any_promotion": [
+      0.9933333333333333,
+      0.9760219257685385,
+      0.9981698899670288
+     ],
+     "any_wrong": [
+      0.9933333333333333,
+      0.9760219257685385,
+      0.9981698899670288
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.5580952380952381,
+     "decisions": 7.0,
+     "promotions": 3.9066666666666667,
+     "fits": 98.0,
+     "median_sessions_to_first": 160,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "rolling_test": {
+     "any_promotion": [
+      0.4766666666666667,
+      0.4208006536261767,
+      0.5331227064403843
+     ],
+     "any_wrong": [
+      0.4766666666666667,
+      0.4208006536261767,
+      0.5331227064403843
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.0838095238095238,
+     "decisions": 7.0,
+     "promotions": 0.5866666666666667,
+     "fits": 98.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "rolling_budget": {
+     "any_promotion": [
+      0.08666666666666667,
+      0.05982848995477098,
+      0.12395674551002385
+     ],
+     "any_wrong": [
+      0.08666666666666667,
+      0.05982848995477098,
+      0.12395674551002385
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.012857142857142857,
+     "decisions": 7.0,
+     "promotions": 0.09,
+     "fits": 98.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "fixed126_point": {
+     "any_promotion": [
+      0.9966666666666667,
+      0.9813628354450568,
+      0.9994113574238592
+     ],
+     "any_wrong": [
+      0.9966666666666667,
+      0.9813628354450568,
+      0.9994113574238592
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.5588888888888889,
+     "decisions": 9.0,
+     "promotions": 5.03,
+     "fits": 234.0,
+     "median_sessions_to_first": 135,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "fixed126_test": {
+     "any_promotion": [
+      0.43666666666666665,
+      0.38169301003457207,
+      0.4932418244318077
+     ],
+     "any_wrong": [
+      0.43666666666666665,
+      0.38169301003457207,
+      0.4932418244318077
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.06,
+     "decisions": 9.0,
+     "promotions": 0.54,
+     "fits": 234.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "fixed126_budget": {
+     "any_promotion": [
+      0.09,
+      0.06258980739496589,
+      0.12777780520317736
+     ],
+     "any_wrong": [
+      0.09,
+      0.06258980739496589,
+      0.12777780520317736
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.01,
+     "decisions": 9.0,
+     "promotions": 0.09,
+     "fits": 234.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "fixed60_point": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.5288888888888889,
+     "decisions": 18.0,
+     "promotions": 9.52,
+     "fits": 468.0,
+     "median_sessions_to_first": 70,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "fixed60_test": {
+     "any_promotion": [
+      0.7133333333333334,
+      0.6597173468493974,
+      0.7615547896849021
+     ],
+     "any_wrong": [
+      0.7133333333333334,
+      0.6597173468493974,
+      0.7615547896849021
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.06481481481481481,
+     "decisions": 18.0,
+     "promotions": 1.1666666666666667,
+     "fits": 468.0,
+     "median_sessions_to_first": 590,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "fixed60_budget": {
+     "any_promotion": [
+      0.13,
+      0.09657483743516235,
+      0.17278130076316203
+     ],
+     "any_wrong": [
+      0.13,
+      0.09657483743516235,
+      0.17278130076316203
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.0077777777777777776,
+     "decisions": 18.0,
+     "promotions": 0.14,
+     "fits": 468.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "reused_holdout": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.2549152542372881,
+     "decisions": 236.0,
+     "promotions": 60.16,
+     "fits": 1888.0,
+     "median_sessions_to_first": 35,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "walk_forward_only": {
+     "any_promotion": [
+      0.5666666666666667,
+      0.5100978801359048,
+      0.6215496625310637
+     ],
+     "any_wrong": [
+      0.5666666666666667,
+      0.5100978801359048,
+      0.6215496625310637
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.264180790960452,
+     "decisions": 59.0,
+     "promotions": 15.586666666666666,
+     "fits": 1416.0,
+     "median_sessions_to_first": 480,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "shadow_test": {
+     "any_promotion": [
+      0.8633333333333333,
+      0.8198437047874653,
+      0.8976354027475134
+     ],
+     "any_wrong": [
+      0.8633333333333333,
+      0.8198437047874653,
+      0.8976354027475134
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.06710691823899372,
+     "decisions": 53.0,
+     "promotions": 3.5566666666666666,
+     "fits": 1416.0,
+     "median_sessions_to_first": 310,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "shadow_budget": {
+     "any_promotion": [
+      0.01,
+      0.0034065567627181124,
+      0.028984004635062833
+     ],
+     "any_wrong": [
+      0.01,
+      0.0034065567627181124,
+      0.028984004635062833
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.0005,
+     "decisions": 20.0,
+     "promotions": 0.01,
+     "fits": 480.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "prequential": {
+     "any_promotion": [
+      0.023333333333333334,
+      0.01134751559829571,
+      0.04737255433287896
+     ],
+     "any_wrong": [
+      0.023333333333333334,
+      0.01134751559829571,
+      0.04737255433287896
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.023333333333333334,
+     "decisions": 1.0,
+     "promotions": 0.023333333333333334,
+     "fits": 236.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "prequential_one_sided": {
+     "any_promotion": [
+      0.043333333333333335,
+      0.025496203603204263,
+      0.07271812912806098
+     ],
+     "any_wrong": [
+      0.043333333333333335,
+      0.025496203603204263,
+      0.07271812912806098
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.043333333333333335,
+     "decisions": 1.0,
+     "promotions": 0.043333333333333335,
+     "fits": 236.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "online": {
+     "any_promotion": [
+      0.02666666666666667,
+      0.013572906766976815,
+      0.051729540297546284
+     ],
+     "any_wrong": [
+      0.02666666666666667,
+      0.013572906766976815,
+      0.051729540297546284
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.02666666666666667,
+     "decisions": 1.0,
+     "promotions": 0.02666666666666667,
+     "fits": 236.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "challenger": {
+     "any_promotion": [
+      0.02,
+      0.009197506067771085,
+      0.042940186730055147
+     ],
+     "any_wrong": [
+      0.02,
+      0.009197506067771085,
+      0.042940186730055147
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.004975124378109453,
+     "decisions": 4.02,
+     "promotions": 0.02,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_one_sided": {
+     "any_promotion": [
+      0.03,
+      0.015861673205964575,
+      0.05602315099190695
+     ],
+     "any_wrong": [
+      0.03,
+      0.015861673205964575,
+      0.05602315099190695
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.007444168734491315,
+     "decisions": 4.03,
+     "promotions": 0.03,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_no_budget": {
+     "any_promotion": [
+      0.03,
+      0.015861673205964575,
+      0.05602315099190695
+     ],
+     "any_wrong": [
+      0.03,
+      0.015861673205964575,
+      0.05602315099190695
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.007444168734491315,
+     "decisions": 4.03,
+     "promotions": 0.03,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_no_firewall": {
+     "any_promotion": [
+      0.023333333333333334,
+      0.01134751559829571,
+      0.04737255433287896
+     ],
+     "any_wrong": [
+      0.023333333333333334,
+      0.01134751559829571,
+      0.04737255433287896
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.00579950289975145,
+     "decisions": 4.023333333333333,
+     "promotions": 0.023333333333333334,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_neither": {
+     "any_promotion": [
+      0.12333333333333334,
+      0.09081679971281557,
+      0.1653745842188119
+     ],
+     "any_wrong": [
+      0.12333333333333334,
+      0.09081679971281557,
+      0.1653745842188119
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.030694668820678513,
+     "decisions": 4.126666666666667,
+     "promotions": 0.12666666666666668,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ],
+     "swaps": 0.0033333333333333335,
+     "bad_swaps": 0.0033333333333333335
+    },
+    "lanes_overlap": {
+     "any_promotion": [
+      0.9333333333333333,
+      0.8992762041322797,
+      0.9564328232030161
+     ],
+     "any_wrong": [
+      0.9333333333333333,
+      0.8992762041322797,
+      0.9564328232030161
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.23074074074074075,
+     "decisions": 9.0,
+     "promotions": 2.0766666666666667,
+     "fits": 144.0,
+     "median_sessions_to_first": 265,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    },
+    "lanes_firewall": {
+     "any_promotion": [
+      0.44,
+      0.3849382095794712,
+      0.49657900202025707
+     ],
+     "any_wrong": [
+      0.44,
+      0.3849382095794712,
+      0.49657900202025707
+     ],
+     "any_right": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "wrong_share_of_promotions": 1.0,
+     "pass_rate_per_decision": 0.057777777777777775,
+     "decisions": 9.0,
+     "promotions": 0.52,
+     "fits": 144.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.0,
+      0.0
+     ]
+    }
+   }
+  },
+  "edge_10/45": {
+   "reps": 300,
+   "facts": {
+    "sd_bps": [
+     118.4350569123148,
+     0.8940755453721483
+    ],
+    "lag1": [
+     -0.03137579675928084,
+     0.004639079004344362
+    ],
+    "true_bps": [
+     6.105370459762543,
+     0.14383597862084732
+    ]
+   },
+   "cadence": {
+    "weekly/expanding": [
+     6.105370459762543,
+     0.14383597862084732
+    ]
+   },
+   "policies": {
+    "current_point": {
+     "any_promotion": [
+      0.9866666666666667,
+      0.9662239391535502,
+      0.9948031223153205
+     ],
+     "any_wrong": [
+      0.10666666666666667,
+      0.07657538053068277,
+      0.14670411773420264
+     ],
+     "any_right": [
+      0.94,
+      0.90715983751747,
+      0.9617139440845225
+     ],
+     "wrong_share_of_promotions": 0.055299539170506916,
+     "pass_rate_per_decision": 0.7233333333333334,
+     "decisions": 3.0,
+     "promotions": 2.17,
+     "fits": 78.0,
+     "median_sessions_to_first": 240,
+     "served_bps": [
+      3.9426932305837634,
+      0.13451141535064906
+     ]
+    },
+    "current_test": {
+     "any_promotion": [
+      0.35,
+      0.2982310964752725,
+      0.4055619325240481
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      0.3466666666666667,
+      0.29505763866563084,
+      0.40215301320034147
+     ],
+     "wrong_share_of_promotions": 0.008771929824561403,
+     "pass_rate_per_decision": 0.12666666666666668,
+     "decisions": 3.0,
+     "promotions": 0.38,
+     "fits": 78.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      1.3165912222474003,
+      0.1266359670353183
+     ]
+    },
+    "current_budget": {
+     "any_promotion": [
+      0.11333333333333333,
+      0.082244014467736,
+      0.15420023806384625
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      0.11,
+      0.07940480726853252,
+      0.1504570681297013
+     ],
+     "wrong_share_of_promotions": 0.029411764705882353,
+     "pass_rate_per_decision": 0.03777777777777778,
+     "decisions": 3.0,
+     "promotions": 0.11333333333333333,
+     "fits": 78.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.4597763407668437,
+      0.087371910809737
+     ]
+    },
+    "rolling_point": {
+     "any_promotion": [
+      0.9966666666666667,
+      0.9813628354450568,
+      0.9994113574238592
+     ],
+     "any_wrong": [
+      0.24,
+      0.1951523988530105,
+      0.29142218474581205
+     ],
+     "any_right": [
+      0.9866666666666667,
+      0.9662239391535502,
+      0.9948031223153205
+     ],
+     "wrong_share_of_promotions": 0.08701957940536621,
+     "pass_rate_per_decision": 0.6566666666666666,
+     "decisions": 7.0,
+     "promotions": 4.596666666666667,
+     "fits": 98.0,
+     "median_sessions_to_first": 160,
+     "served_bps": [
+      3.7722919056213473,
+      0.13487341449887646
+     ]
+    },
+    "rolling_test": {
+     "any_promotion": [
+      0.5466666666666666,
+      0.49009743799114724,
+      0.6020558418757308
+     ],
+     "any_wrong": [
+      0.056666666666666664,
+      0.03567717591318777,
+      0.08886666535147117
+     ],
+     "any_right": [
+      0.5033333333333333,
+      0.44707091826263046,
+      0.559511458870718
+     ],
+     "wrong_share_of_promotions": 0.07851239669421488,
+     "pass_rate_per_decision": 0.11523809523809524,
+     "decisions": 7.0,
+     "promotions": 0.8066666666666666,
+     "fits": 98.0,
+     "median_sessions_to_first": 935,
+     "served_bps": [
+      1.7693558692755165,
+      0.14458925359478647
+     ]
+    },
+    "rolling_budget": {
+     "any_promotion": [
+      0.15,
+      0.1140318876347062,
+      0.19481851336370873
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      0.14666666666666667,
+      0.11110461424509804,
+      0.19116340961996847
+     ],
+     "wrong_share_of_promotions": 0.021739130434782608,
+     "pass_rate_per_decision": 0.021904761904761906,
+     "decisions": 7.0,
+     "promotions": 0.15333333333333332,
+     "fits": 98.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.7084415021154278,
+      0.11044933951547496
+     ]
+    },
+    "fixed126_point": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.2,
+      0.15865617190196185,
+      0.24892988609667954
+     ],
+     "any_right": [
+      0.9833333333333333,
+      0.9615840563782944,
+      0.9928606279572277
+     ],
+     "wrong_share_of_promotions": 0.06340057636887608,
+     "pass_rate_per_decision": 0.6425925925925926,
+     "decisions": 9.0,
+     "promotions": 5.783333333333333,
+     "fits": 234.0,
+     "median_sessions_to_first": 135,
+     "served_bps": [
+      4.340034722632697,
+      0.13956451035841963
+     ]
+    },
+    "fixed126_test": {
+     "any_promotion": [
+      0.5833333333333334,
+      0.5268345519290606,
+      0.6377248764046503
+     ],
+     "any_wrong": [
+      0.03333333333333333,
+      0.018204749873650852,
+      0.0602624514575691
+     ],
+     "any_right": [
+      0.5666666666666667,
+      0.5100978801359048,
+      0.6215496625310637
+     ],
+     "wrong_share_of_promotions": 0.044534412955465584,
+     "pass_rate_per_decision": 0.09148148148148148,
+     "decisions": 9.0,
+     "promotions": 0.8233333333333334,
+     "fits": 234.0,
+     "median_sessions_to_first": 915,
+     "served_bps": [
+      2.000049988506699,
+      0.14652705730422907
+     ]
+    },
+    "fixed126_budget": {
+     "any_promotion": [
+      0.12333333333333334,
+      0.09081679971281557,
+      0.1653745842188119
+     ],
+     "any_wrong": [
+      0.01,
+      0.0034065567627181124,
+      0.028984004635062833
+     ],
+     "any_right": [
+      0.11333333333333333,
+      0.082244014467736,
+      0.15420023806384625
+     ],
+     "wrong_share_of_promotions": 0.07894736842105263,
+     "pass_rate_per_decision": 0.014074074074074074,
+     "decisions": 9.0,
+     "promotions": 0.12666666666666668,
+     "fits": 234.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.5693051227592764,
+      0.10306741687115462
+     ]
+    },
+    "fixed60_point": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.24333333333333335,
+      0.19822077770189378,
+      0.29493618303027724
+     ],
+     "any_right": [
+      0.9966666666666667,
+      0.9813628354450568,
+      0.9994113574238592
+     ],
+     "wrong_share_of_promotions": 0.0675761421319797,
+     "pass_rate_per_decision": 0.5837037037037037,
+     "decisions": 18.0,
+     "promotions": 10.506666666666666,
+     "fits": 468.0,
+     "median_sessions_to_first": 70,
+     "served_bps": [
+      4.6934646627202605,
+      0.13822317251187588
+     ]
+    },
+    "fixed60_test": {
+     "any_promotion": [
+      0.81,
+      0.7617952561979654,
+      0.8503658172034386
+     ],
+     "any_wrong": [
+      0.05,
+      0.030531367290852585,
+      0.08084771970710952
+     ],
+     "any_right": [
+      0.7866666666666666,
+      0.7368363171534565,
+      0.8292481163145083
+     ],
+     "wrong_share_of_promotions": 0.030927835051546393,
+     "pass_rate_per_decision": 0.08981481481481482,
+     "decisions": 18.0,
+     "promotions": 1.6166666666666667,
+     "fits": 468.0,
+     "median_sessions_to_first": 330,
+     "served_bps": [
+      3.1643596680004067,
+      0.15741840840185073
+     ]
+    },
+    "fixed60_budget": {
+     "any_promotion": [
+      0.14666666666666667,
+      0.11110461424509804,
+      0.19116340961996847
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.14666666666666667,
+      0.11110461424509804,
+      0.19116340961996847
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.008333333333333333,
+     "decisions": 18.0,
+     "promotions": 0.15,
+     "fits": 468.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.6833317848556704,
+      0.10784996579728573
+     ]
+    },
+    "reused_holdout": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.5066666666666667,
+      0.450365807743735,
+      0.5627989465229618
+     ],
+     "any_right": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "wrong_share_of_promotions": 0.06334510378089743,
+     "pass_rate_per_decision": 0.32799435028248586,
+     "decisions": 236.0,
+     "promotions": 77.40666666666667,
+     "fits": 1888.0,
+     "median_sessions_to_first": 25,
+     "served_bps": [
+      4.859686605748045,
+      0.13311459102907497
+     ]
+    },
+    "walk_forward_only": {
+     "any_promotion": [
+      0.82,
+      0.7725658602716683,
+      0.8593423445297808
+     ],
+     "any_wrong": [
+      0.22333333333333333,
+      0.1798706282757476,
+      0.27379206965633285
+     ],
+     "any_right": [
+      0.8,
+      0.7510701139033206,
+      0.8413438280980382
+     ],
+     "wrong_share_of_promotions": 0.04876462938881664,
+     "pass_rate_per_decision": 0.5213559322033898,
+     "decisions": 59.0,
+     "promotions": 30.76,
+     "fits": 1416.0,
+     "median_sessions_to_first": 140,
+     "served_bps": [
+      3.8205600960919006,
+      0.17934940764416674
+     ]
+    },
+    "shadow_test": {
+     "any_promotion": [
+      0.92,
+      0.883725988586447,
+      0.9456535302154552
+     ],
+     "any_wrong": [
+      0.12333333333333334,
+      0.09081679971281557,
+      0.1653745842188119
+     ],
+     "any_right": [
+      0.8966666666666666,
+      0.8570590047878968,
+      0.9262438740805661
+     ],
+     "wrong_share_of_promotions": 0.04189435336976321,
+     "pass_rate_per_decision": 0.10358490566037735,
+     "decisions": 53.0,
+     "promotions": 5.49,
+     "fits": 1416.0,
+     "median_sessions_to_first": 270,
+     "served_bps": [
+      3.4867306129038176,
+      0.14514253560261256
+     ]
+    },
+    "shadow_budget": {
+     "any_promotion": [
+      0.01,
+      0.0034065567627181124,
+      0.028984004635062833
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.01,
+      0.0034065567627181124,
+      0.028984004635062833
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.0005,
+     "decisions": 20.0,
+     "promotions": 0.01,
+     "fits": 480.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.04790675003528173,
+      0.030578915174908756
+     ]
+    },
+    "prequential": {
+     "any_promotion": [
+      0.056666666666666664,
+      0.03567717591318777,
+      0.08886666535147117
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.056666666666666664,
+      0.03567717591318777,
+      0.08886666535147117
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.056666666666666664,
+     "decisions": 1.0,
+     "promotions": 0.056666666666666664,
+     "fits": 236.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.12305171763796437,
+      0.03580884260425904
+     ]
+    },
+    "prequential_one_sided": {
+     "any_promotion": [
+      0.11,
+      0.07940480726853252,
+      0.1504570681297013
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.11,
+      0.07940480726853252,
+      0.1504570681297013
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.11,
+     "decisions": 1.0,
+     "promotions": 0.11,
+     "fits": 236.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.279584551453794,
+      0.05632123956119707
+     ]
+    },
+    "online": {
+     "any_promotion": [
+      0.05333333333333334,
+      0.03309162538404202,
+      0.08486983874726851
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.05333333333333334,
+      0.03309162538404202,
+      0.08486983874726851
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.05333333333333334,
+     "decisions": 1.0,
+     "promotions": 0.05333333333333334,
+     "fits": 236.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.1439882914263539,
+      0.04154188160664869
+     ]
+    },
+    "challenger": {
+     "any_promotion": [
+      0.02666666666666667,
+      0.013572906766976815,
+      0.051729540297546284
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.02666666666666667,
+      0.013572906766976815,
+      0.051729540297546284
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.006628003314001657,
+     "decisions": 4.023333333333333,
+     "promotions": 0.02666666666666667,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.06116690959602085,
+      0.027414727904759923
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_one_sided": {
+     "any_promotion": [
+      0.07,
+      0.04623659396060609,
+      0.10463675583744661
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.07,
+      0.04623659396060609,
+      0.10463675583744661
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.01721311475409836,
+     "decisions": 4.066666666666666,
+     "promotions": 0.07,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.1716040984682849,
+      0.04328490362287229
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_no_budget": {
+     "any_promotion": [
+      0.11333333333333333,
+      0.082244014467736,
+      0.15420023806384625
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      0.11,
+      0.07940480726853252,
+      0.1504570681297013
+     ],
+     "wrong_share_of_promotions": 0.029411764705882353,
+     "pass_rate_per_decision": 0.027575020275750203,
+     "decisions": 4.11,
+     "promotions": 0.11333333333333333,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.30833944866933344,
+      0.06009751227610085
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_no_firewall": {
+     "any_promotion": [
+      0.03333333333333333,
+      0.018204749873650852,
+      0.0602624514575691
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      0.03,
+      0.015861673205964575,
+      0.05602315099190695
+     ],
+     "wrong_share_of_promotions": 0.1,
+     "pass_rate_per_decision": 0.008271298593879239,
+     "decisions": 4.03,
+     "promotions": 0.03333333333333333,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.06597833021155312,
+      0.027510452809698743
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_neither": {
+     "any_promotion": [
+      0.19,
+      0.14963418279656143,
+      0.23820474380203466
+     ],
+     "any_wrong": [
+      0.01,
+      0.0034065567627181124,
+      0.028984004635062833
+     ],
+     "any_right": [
+      0.18,
+      0.1406576554702192,
+      0.2274341397283316
+     ],
+     "wrong_share_of_promotions": 0.05263157894736842,
+     "pass_rate_per_decision": 0.045346062052505964,
+     "decisions": 4.19,
+     "promotions": 0.19,
+     "fits": 944.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      0.5927704521628587,
+      0.08339403349187922
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "lanes_overlap": {
+     "any_promotion": [
+      0.9466666666666667,
+      0.9151301612527315,
+      0.966908374615958
+     ],
+     "any_wrong": [
+      0.15333333333333332,
+      0.11696581414513026,
+      0.1984669639866331
+     ],
+     "any_right": [
+      0.9233333333333333,
+      0.8875891334382622,
+      0.9483727624969882
+     ],
+     "wrong_share_of_promotions": 0.07125603864734299,
+     "pass_rate_per_decision": 0.30666666666666664,
+     "decisions": 9.0,
+     "promotions": 2.76,
+     "fits": 144.0,
+     "median_sessions_to_first": 265,
+     "served_bps": [
+      3.6070712390503186,
+      0.1429107434825259
+     ]
+    },
+    "lanes_firewall": {
+     "any_promotion": [
+      0.5833333333333334,
+      0.5268345519290606,
+      0.6377248764046503
+     ],
+     "any_wrong": [
+      0.043333333333333335,
+      0.025496203603204263,
+      0.07271812912806098
+     ],
+     "any_right": [
+      0.5666666666666667,
+      0.5100978801359048,
+      0.6215496625310637
+     ],
+     "wrong_share_of_promotions": 0.05533596837944664,
+     "pass_rate_per_decision": 0.0937037037037037,
+     "decisions": 9.0,
+     "promotions": 0.8433333333333334,
+     "fits": 144.0,
+     "median_sessions_to_first": 1045,
+     "served_bps": [
+      1.9414969509519406,
+      0.14486997230196563
+     ]
+    }
+   }
+  },
+  "edge_30/45": {
+   "reps": 300,
+   "facts": {
+    "sd_bps": [
+     112.72753249889533,
+     0.8372137792890095
+    ],
+    "lag1": [
+     -0.02041929545507405,
+     0.004664858795039929
+    ],
+    "true_bps": [
+     29.24983201272873,
+     0.11257665239503188
+    ]
+   },
+   "cadence": {
+    "weekly/expanding": [
+     29.24983201272873,
+     0.11257665239503188
+    ]
+   },
+   "policies": {
+    "current_point": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.9666666666666667,
+     "decisions": 3.0,
+     "promotions": 2.9,
+     "fits": 78.0,
+     "median_sessions_to_first": 240,
+     "served_bps": [
+      21.30448063744075,
+      0.19169705630038159
+     ]
+    },
+    "current_test": {
+     "any_promotion": [
+      0.88,
+      0.8383413318338598,
+      0.9120496613678611
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.88,
+      0.8383413318338598,
+      0.9120496613678611
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.6,
+     "decisions": 3.0,
+     "promotions": 1.8,
+     "fits": 78.0,
+     "median_sessions_to_first": 240,
+     "served_bps": [
+      16.594090968676635,
+      0.4659819311217415
+     ]
+    },
+    "current_budget": {
+     "any_promotion": [
+      0.6833333333333333,
+      0.6286582253552765,
+      0.7333725169788871
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.6833333333333333,
+      0.6286582253552765,
+      0.7333725169788871
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.31666666666666665,
+     "decisions": 3.0,
+     "promotions": 0.95,
+     "fits": 78.0,
+     "median_sessions_to_first": 530,
+     "served_bps": [
+      12.378791928397694,
+      0.5736520034512959
+     ]
+    },
+    "rolling_point": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.006666666666666667,
+      0.0018301100329710784,
+      0.023978074231461442
+     ],
+     "any_right": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "wrong_share_of_promotions": 0.0010471204188481676,
+     "pass_rate_per_decision": 0.9095238095238095,
+     "decisions": 7.0,
+     "promotions": 6.366666666666666,
+     "fits": 98.0,
+     "median_sessions_to_first": 160,
+     "served_bps": [
+      22.172642263944525,
+      0.2017553025843778
+     ]
+    },
+    "rolling_test": {
+     "any_promotion": [
+      0.9666666666666667,
+      0.9397375485424309,
+      0.9817952501263492
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      0.9633333333333334,
+      0.9355455130036123,
+      0.9794049085318193
+     ],
+     "wrong_share_of_promotions": 0.0010683760683760685,
+     "pass_rate_per_decision": 0.44571428571428573,
+     "decisions": 7.0,
+     "promotions": 3.12,
+     "fits": 98.0,
+     "median_sessions_to_first": 315,
+     "served_bps": [
+      17.97933656073417,
+      0.4149139012528453
+     ]
+    },
+    "rolling_budget": {
+     "any_promotion": [
+      0.5766666666666667,
+      0.5201322236304367,
+      0.6312624504365771
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.5766666666666667,
+      0.5201322236304367,
+      0.6312624504365771
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.11238095238095239,
+     "decisions": 7.0,
+     "promotions": 0.7866666666666666,
+     "fits": 98.0,
+     "median_sessions_to_first": 780,
+     "served_bps": [
+      10.919507093586235,
+      0.6356688779599146
+     ]
+    },
+    "fixed126_point": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "wrong_share_of_promotions": 0.000407000407000407,
+     "pass_rate_per_decision": 0.91,
+     "decisions": 9.0,
+     "promotions": 8.19,
+     "fits": 234.0,
+     "median_sessions_to_first": 135,
+     "served_bps": [
+      23.80695346846216,
+      0.17373248101835415
+     ]
+    },
+    "fixed126_test": {
+     "any_promotion": [
+      0.99,
+      0.9710159953649371,
+      0.9965934432372818
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      0.9866666666666667,
+      0.9662239391535502,
+      0.9948031223153205
+     ],
+     "wrong_share_of_promotions": 0.0008936550491510277,
+     "pass_rate_per_decision": 0.41444444444444445,
+     "decisions": 9.0,
+     "promotions": 3.73,
+     "fits": 234.0,
+     "median_sessions_to_first": 265,
+     "served_bps": [
+      19.553269247422683,
+      0.39041462198094784
+     ]
+    },
+    "fixed126_budget": {
+     "any_promotion": [
+      0.5333333333333333,
+      0.47681387445407486,
+      0.5890098968794095
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.5333333333333333,
+      0.47681387445407486,
+      0.5890098968794095
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.08074074074074074,
+     "decisions": 9.0,
+     "promotions": 0.7266666666666667,
+     "fits": 234.0,
+     "median_sessions_to_first": 1045,
+     "served_bps": [
+      9.611941302680247,
+      0.6211376440149243
+     ]
+    },
+    "fixed60_point": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.006666666666666667,
+      0.0018301100329710784,
+      0.023978074231461442
+     ],
+     "any_right": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "wrong_share_of_promotions": 0.00044853106077595876,
+     "pass_rate_per_decision": 0.8257407407407408,
+     "decisions": 18.0,
+     "promotions": 14.863333333333333,
+     "fits": 468.0,
+     "median_sessions_to_first": 70,
+     "served_bps": [
+      25.30811694959193,
+      0.16590043022870513
+     ]
+    },
+    "fixed60_test": {
+     "any_promotion": [
+      0.9966666666666667,
+      0.9813628354450568,
+      0.9994113574238592
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.9966666666666667,
+      0.9813628354450568,
+      0.9994113574238592
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.27425925925925926,
+     "decisions": 18.0,
+     "promotions": 4.9366666666666665,
+     "fits": 468.0,
+     "median_sessions_to_first": 200,
+     "served_bps": [
+      21.557028391215848,
+      0.33062332738283606
+     ]
+    },
+    "fixed60_budget": {
+     "any_promotion": [
+      0.43333333333333335,
+      0.3784503374689363,
+      0.48990211986409515
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.43333333333333335,
+      0.3784503374689363,
+      0.48990211986409515
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.028148148148148148,
+     "decisions": 18.0,
+     "promotions": 0.5066666666666667,
+     "fits": 468.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      8.360295142362622,
+      0.6353849406372335
+     ]
+    },
+    "reused_holdout": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.03,
+      0.015861673205964575,
+      0.05602315099190695
+     ],
+     "any_right": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "wrong_share_of_promotions": 0.0005883712622664902,
+     "pass_rate_per_decision": 0.6721610169491525,
+     "decisions": 236.0,
+     "promotions": 158.63,
+     "fits": 1888.0,
+     "median_sessions_to_first": 0,
+     "served_bps": [
+      26.411522694141226,
+      0.145217290111112
+     ]
+    },
+    "walk_forward_only": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "wrong_share_of_promotions": 0.0004556068113218293,
+     "pass_rate_per_decision": 0.9920338983050847,
+     "decisions": 59.0,
+     "promotions": 58.53,
+     "fits": 1416.0,
+     "median_sessions_to_first": 0,
+     "served_bps": [
+      27.471715633450028,
+      0.17874270896709127
+     ]
+    },
+    "shadow_test": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "wrong_share_of_promotions": 0.00046274872744099955,
+     "pass_rate_per_decision": 0.40773584905660376,
+     "decisions": 53.0,
+     "promotions": 21.61,
+     "fits": 1416.0,
+     "median_sessions_to_first": 190,
+     "served_bps": [
+      22.29146860923687,
+      0.24305763204114447
+     ]
+    },
+    "shadow_budget": {
+     "any_promotion": [
+      0.4633333333333333,
+      0.40772488257071904,
+      0.5198689689624482
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.4633333333333333,
+      0.40772488257071904,
+      0.5198689689624482
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.04933333333333333,
+     "decisions": 20.0,
+     "promotions": 0.9866666666666667,
+     "fits": 480.0,
+     "median_sessions_to_first": null,
+     "served_bps": [
+      7.547903466766485,
+      0.5397843797333061
+     ]
+    },
+    "prequential": {
+     "any_promotion": [
+      0.7666666666666667,
+      0.7156176619060443,
+      0.8109725087618301
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.7666666666666667,
+      0.7156176619060443,
+      0.8109725087618301
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.7666666666666667,
+     "decisions": 1.0,
+     "promotions": 0.7666666666666667,
+     "fits": 236.0,
+     "median_sessions_to_first": 750,
+     "served_bps": [
+      10.361104125540011,
+      0.47662102711814297
+     ]
+    },
+    "prequential_one_sided": {
+     "any_promotion": [
+      0.81,
+      0.7617952561979654,
+      0.8503658172034386
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.81,
+      0.7617952561979654,
+      0.8503658172034386
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.81,
+     "decisions": 1.0,
+     "promotions": 0.81,
+     "fits": 236.0,
+     "median_sessions_to_first": 600,
+     "served_bps": [
+      12.43873770688811,
+      0.49344557801609157
+     ]
+    },
+    "online": {
+     "any_promotion": [
+      0.74,
+      0.6875509670609357,
+      0.7863801865401512
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.74,
+      0.6875509670609357,
+      0.7863801865401512
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.74,
+     "decisions": 1.0,
+     "promotions": 0.74,
+     "fits": 236.0,
+     "median_sessions_to_first": 775,
+     "served_bps": [
+      9.30182967772791,
+      0.45982283486911396
+     ]
+    },
+    "challenger": {
+     "any_promotion": [
+      0.8033333333333333,
+      0.7546402726922234,
+      0.8443560464424835
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.8033333333333333,
+      0.7546402726922234,
+      0.8443560464424835
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.16794425087108014,
+     "decisions": 4.783333333333333,
+     "promotions": 0.8033333333333333,
+     "fits": 944.0,
+     "median_sessions_to_first": 780,
+     "served_bps": [
+      10.257977620364816,
+      0.4445653250301562
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_one_sided": {
+     "any_promotion": [
+      0.8566666666666667,
+      0.8124985303950185,
+      0.8918158228732633
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.8566666666666667,
+      0.8124985303950185,
+      0.8918158228732633
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.17687543014452856,
+     "decisions": 4.843333333333334,
+     "promotions": 0.8566666666666667,
+     "fits": 944.0,
+     "median_sessions_to_first": 645,
+     "served_bps": [
+      11.930708702339507,
+      0.44719612713439094
+     ],
+     "swaps": 0.0,
+     "bad_swaps": 0.0
+    },
+    "challenger_no_budget": {
+     "any_promotion": [
+      0.9166666666666666,
+      0.8798776190248736,
+      0.94291952264368
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.9166666666666666,
+      0.8798776190248736,
+      0.94291952264368
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.18995929443690637,
+     "decisions": 4.913333333333333,
+     "promotions": 0.9333333333333333,
+     "fits": 944.0,
+     "median_sessions_to_first": 560,
+     "served_bps": [
+      13.552380425537892,
+      0.40798977485245125
+     ],
+     "swaps": 0.016666666666666666,
+     "bad_swaps": 0.0033333333333333335
+    },
+    "challenger_no_firewall": {
+     "any_promotion": [
+      0.82,
+      0.7725658602716683,
+      0.8593423445297808
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.82,
+      0.7725658602716683,
+      0.8593423445297808
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.17198335644937587,
+     "decisions": 4.806666666666667,
+     "promotions": 0.8266666666666667,
+     "fits": 944.0,
+     "median_sessions_to_first": 700,
+     "served_bps": [
+      11.014473062449033,
+      0.4602879357025156
+     ],
+     "swaps": 0.006666666666666667,
+     "bad_swaps": 0.0033333333333333335
+    },
+    "challenger_neither": {
+     "any_promotion": [
+      0.9133333333333333,
+      0.8760432544899761,
+      0.940171510045229
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.9133333333333333,
+      0.8760432544899761,
+      0.940171510045229
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.18944519621109607,
+     "decisions": 4.926666666666667,
+     "promotions": 0.9333333333333333,
+     "fits": 944.0,
+     "median_sessions_to_first": 470,
+     "served_bps": [
+      15.061414383291334,
+      0.438230166505475
+     ],
+     "swaps": 0.02,
+     "bad_swaps": 0.006666666666666667
+    },
+    "lanes_overlap": {
+     "any_promotion": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "any_wrong": [
+      0.0033333333333333335,
+      0.0005886425761407379,
+      0.018637164554943353
+     ],
+     "any_right": [
+      1.0,
+      0.9873565700022643,
+      0.9999999999999999
+     ],
+     "wrong_share_of_promotions": 0.0005567928730512249,
+     "pass_rate_per_decision": 0.6651851851851852,
+     "decisions": 9.0,
+     "promotions": 5.986666666666666,
+     "fits": 144.0,
+     "median_sessions_to_first": 135,
+     "served_bps": [
+      21.551987825709773,
+      0.22984054925271444
+     ]
+    },
+    "lanes_firewall": {
+     "any_promotion": [
+      0.9833333333333333,
+      0.9615840563782944,
+      0.9928606279572277
+     ],
+     "any_wrong": [
+      0.0,
+      0.0,
+      0.012643429997735661
+     ],
+     "any_right": [
+      0.9833333333333333,
+      0.9615840563782944,
+      0.9928606279572277
+     ],
+     "wrong_share_of_promotions": 0.0,
+     "pass_rate_per_decision": 0.37703703703703706,
+     "decisions": 9.0,
+     "promotions": 3.3933333333333335,
+     "fits": 144.0,
+     "median_sessions_to_first": 265,
+     "served_bps": [
+      18.759653130180254,
+      0.3553861064463464
+     ]
+    }
+   }
+  }
+ }
+}

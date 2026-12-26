@@ -1,0 +1,327 @@
+fills: calibration 267 total 279 2026-09-29T19:07:49.675783+00:00 2026-12-24T16:05:08.545382+00:00
+withheld 1780 book rows 64 app losses 43 app trades 50
+closed 77 {'active': 61, 'probe': 13, 'qa': 3} strategy still unknown: 6 FIFO fallbacks 38
+needed {'model_predictive_long': (1, 0.030685300861220732), 'rsi_mean_reversion': (2, 0.06167820223998163), 'macd_momentum': (1, 0.030397909999999997), 'bollinger_mean_reversion': (2, 0.07283173)}
+assignments that match the app's sums: 1 [('bollinger_mean_reversion', 'rsi_mean_reversion', 'rsi_mean_reversion', 'model_predictive_long', 'bollinger_mean_reversion', 'macd_momentum')]
+ACTIVE n 61 pnl -439.43 sum ret -0.695257 app -439.43 -0.69525667
+        size         sum
+book                    
+active    61 -439.430000
+probe     13  -21.540000
+qa         3   -0.003447
+vs app rows 37 max |diff| 1.5987211554602254e-13
+vs app losses 43 max |diff| 4.602843758916286e-09
+
+######## a1_trades
+== LEDGER
+         n     pnl    bought
+book                        
+active  61 -439.43  46641.98
+probe   13  -21.54   5662.46
+qa       3   -0.00     29.97
+passive price P&L {'SGOV': -131.02, 'VOO': 223.38} total 92.35
+trades opened before the 5-minute history: 0
+
+== ACTIVE n 61 entry days 9 | per entry day {'2026-10-30': 12, '2026-11-04': 11, '2026-11-05': 19, '2026-11-06': 10, '2026-11-18': 1, '2026-11-23': 1, '2026-12-07': 2, '2026-12-14': 3, '2026-12-18': 2}
+mean ret by trade -1.14% [-1.83, -0.40] | clustered by entry day -1.14% [-1.91, -0.13] | day means t -0.71% [-1.79, +0.36]
+dollar weighted -0.942 %; unpaid dividends on active lots $ 4.24
+spy_ret     mean -1.01% [-1.64, +0.10] sum $ -480.94
+sec_vs_spy  mean +0.22% [-0.46, +1.19] sum $ 86.89
+xs_sec      mean -0.35% [-1.54, +0.28] sum $ -45.39
+xs_spy      mean -0.13% [-0.78, +0.39] sum $ 41.51
+ICC ret 0.013 sd per trade 2.94
+active capital at close: mean $ 4713 peak $ 13642 2026-11-06 lots peak 18
+dollar-days: active return on average capital in use -9.32 %
+universe 61
+same money, same dates: cash_ret $ 28.75 | active minus it -1.19% [-1.94, -0.18]
+same money, same dates: spy_ret $ -480.94 | active minus it -0.11% [-0.84, +0.40]
+same money, same dates: ew_ret $ -284.82 | active minus it -0.51% [-1.50, +0.60]
+
+== BY GROUP
+                           n     pnl     ret     spy      xs     win
+strategy                                                            
+channel_breakout           9 -236.37 -0.0300 -0.0269 -0.0031  0.0000
+model_predictive_long     20 -202.58 -0.0136 -0.0146  0.0010  0.2500
+moving_average_crossover   2  -52.62 -0.0419 -0.0064 -0.0355  0.0000
+rsi2_pullback              3  -34.32 -0.0304 -0.0201 -0.0103  0.0000
+ensemble                   5  -22.19 -0.0108 -0.0143  0.0035  0.2000
+trend_pullback             3  -17.34 -0.0102  0.0036 -0.0138  0.3333
+rule_1cd460d679            2  -14.51 -0.0156 -0.0072 -0.0084  0.5000
+macd_momentum              2    4.75  0.0002 -0.0118  0.0120  0.5000
+rule_7df4090f31            7   10.31 -0.0002  0.0146 -0.0148  0.4286
+rsi_mean_reversion         6   59.82  0.0109 -0.0038  0.0147  0.6667
+bollinger_mean_reversion   2   65.62  0.0364  0.0038  0.0326  1.0000
+       n     pnl     ret     spy      xs     win
+sec                                             
+XLK   14 -157.12 -0.0227 -0.0120 -0.0107  0.1429
+XLE    4  -88.68 -0.0270 -0.0257 -0.0012  0.0000
+XLV    9  -86.09 -0.0120 -0.0122  0.0002  0.3333
+XLF    6  -85.89 -0.0190 -0.0121 -0.0068  0.1667
+XLRE   2  -58.86 -0.0299 -0.0234 -0.0065  0.0000
+SPY    6  -42.56 -0.0099 -0.0049 -0.0051  0.3333
+XLB    1  -29.16 -0.0302 -0.0250 -0.0052  0.0000
+XLP    5   17.11  0.0022  0.0089 -0.0067  0.4000
+XLY    3   45.82  0.0158 -0.0139  0.0297  0.6667
+XLC   11   46.00  0.0039 -0.0060  0.0100  0.5455
+             n     pnl     ret     spy      xs     win
+day                                                   
+2026-11-05  19 -281.89 -0.0164 -0.0139 -0.0025  0.2105
+2026-11-04  11 -173.10 -0.0266 -0.0229 -0.0037  0.0909
+2026-11-06  10  -31.92 -0.0067 -0.0162  0.0095  0.3000
+2026-12-07   2  -31.09 -0.0283  0.0037 -0.0320  0.0000
+2026-12-14   3   -6.78 -0.0010  0.0233 -0.0242  0.3333
+2026-11-18   1   -1.07 -0.0030 -0.0170  0.0140  0.0000
+2026-11-23   1    1.66  0.0041 -0.0040  0.0081  1.0000
+2026-12-18   2   33.08  0.0129  0.0159 -0.0030  1.0000
+2026-10-30  12   51.68  0.0008 -0.0024  0.0032  0.5000
+              n  days     pnl     ret      xs     win
+hold_bucket                                          
+same day     10     2 -214.09 -0.0269 -0.0083  0.0000
+next day     18     6  -87.92 -0.0084  0.0035  0.3889
+2-5          15     5   41.72  0.0019  0.0000  0.5333
+6-10         15     4 -255.11 -0.0256 -0.0122  0.0667
+11+           3     2   75.97  0.0264  0.0416  0.6667
+           n  days     pnl     ret      xs     win
+tod                                               
+9:30-10   14     4 -221.92 -0.0190 -0.0029  0.2143
+10-11:30  19     5   17.78 -0.0029 -0.0014  0.4211
+11:30-14  25     3 -223.72 -0.0142  0.0004  0.2400
+14-16      3     3  -11.57 -0.0063 -0.0066  0.3333
+stops 35 sum -826.43 mean -0.0304 slip beyond 3% $ -49.67
+top5 losers -166.6 top5 winners 222.74
+
+== WHOLE ACCOUNT benchmarks from 2026-09-11 close
+SPY price -3.148 with dividends -2.591
+VOO price -3.114 with dividends -2.568
+RSP price 1.387 with dividends 2.151
+SGOV price -0.149 with dividends 1.139
+equal weight universe (hindsight list) 0.684
+from 2026-10-30 {'SPY': -1.73, 'VOO': -1.734, 'RSP': 0.165, 'SGOV': 0.626}
+from 2026-11-10 {'SPY': -0.97, 'VOO': -0.977, 'RSP': -1.0, 'SGOV': 0.496}
+
+######## a2_decompose
+== EXIT RULE, same entries, same size.  Technical trades n 49 | first check: replaying the rule actually used
+actual mean -1.166 replayed -1.401 corr 0.969 | within 0.5pt: 42
+3/3/20      mean -0.99%  $     -332  minus actual +0.17% [-0.40, +1.28]   SPY same rule -1.04%  excess +0.05% [-1.21, +1.65]
+3/6/20      mean -1.47%  $     -532  minus actual -0.30% [-0.64, +0.11]   SPY same rule -3.00%  excess +1.53% [+0.38, +2.85]
+3/none/20   mean -2.48%  $     -904  minus actual -1.31% [-1.57, -0.90]   SPY same rule -3.00%  excess +0.53% [-0.24, +1.47]
+5/5/20      mean -2.02%  $     -718  minus actual -0.86% [-1.74, +0.32]   SPY same rule -5.00%  excess +2.98% [+1.36, +4.97]
+5/10/20     mean -3.25%  $    -1167  minus actual -2.08% [-3.03, -0.45]   SPY same rule -5.00%  excess +1.75% [+0.30, +3.75]
+10/none/20  mean -2.16%  $     -693  minus actual -1.00% [-3.86, +0.79]   SPY same rule -4.20%  excess +2.04% [+1.04, +3.26]
+hold 1      mean -1.54%  $     -513  minus actual -0.38% [-1.67, +1.39]   SPY same rule -1.33%  excess -0.22% [-0.51, +0.10]
+hold 5      mean +0.24%  $     +194  minus actual +1.41% [-0.65, +3.56]   SPY same rule -0.11%  excess +0.35% [-1.11, +1.68]
+hold 10     mean -2.43%  $     -918  minus actual -1.26% [-3.38, +2.31]   SPY same rule -3.99%  excess +1.56% [-0.17, +3.74]
+hold 20     mean -1.32%  $     -338  minus actual -0.15% [-0.88, +0.85]   SPY same rule -3.05%  excess +1.74% [+0.83, +2.85]
+
+== ENTRY TIMING, 3/6/20 rule on daily bars, only the entry moment changes (technical trades)
+day open   mean -0.50% vs actual entry -1.47%  diff +0.97% [-0.42, +3.09]
+next open  mean -0.49% vs actual entry -1.47%  diff +0.98% [+0.31, +1.59]
+            actual next_open day_open
+              mean      mean     mean
+day                                  
+2026-10-30  0.0029    0.0067   0.0075
+2026-11-04 -0.0334   -0.0312  -0.0065
+2026-11-05 -0.0215   -0.0033  -0.0308
+2026-11-06 -0.0068    0.0019   0.0277
+entry price position in the day's range (0 low, 1 high) +0.58 [+0.50, +0.66]
+entry to same-day close -0.86% [-1.62, -0.07] SPY -0.89% [-1.68, -0.08] excess +0.03% [-0.06, +0.21]
+fill vs decision price bps -5.94
+
+== STOCK CHOICE: next-k-session return from the entry-day close, against every stock in the 61-name list the same day
+k= 1 n=61 excess -0.13% [-0.66, +0.43]  rank percentile +0.49 [+0.41, +0.58]  names 37
+k= 5 n=59 excess +0.02% [-0.93, +1.04]  rank percentile +0.53 [+0.47, +0.58]  names 35
+k=10 n=56 excess +1.33% [+0.21, +2.72]  rank percentile +0.58 [+0.51, +0.66]  names 33
+k=20 n=54 excess +0.91% [-0.06, +2.19]  rank percentile +0.58 [+0.54, +0.63]  names 33
+
+== SIZE
+actual $ -439.43 equal size, same total money $ -531.61 effect of sizing $ 92.18 corr(size, ret) 0.249 size range 226.0 822.0 1298.0
+size shuffle 95% range $ [-626. -440.] p 0.053
+
+== 'LOSSES THAT HAD BEEN 1% AHEAD': daily bars against 5-minute bars after the fill
+losing trades 43 | app (daily bars, whole entry day) 35 | 5-minute after the fill 26
+coin-flip price, 3% stop, 3% target: 47% of losers were 1% ahead first; 51% lose
+coin-flip price, 3% stop, 6% target: 59% of losers were 1% ahead first; 65% lose
+
+######## a3_withheld
+no exit plan, dropped: 41 ['ensemble' 'trend_pullback' 'rsi_mean_reversion' 'channel_breakout'
+ 'bollinger_mean_reversion']
+rows 1739 unique stock-days 788 unique stock-strategy-days 1160 sessions 36
+
+== CHECK of the app's replay (fixed-exit strategies, scored) 1245 agree within 0.2pt 0.822 app gross -94.0 mine -92.9 bps; modelled cost 31.3 bps
+
+== UNFINISHED TRADES. share unfinished by month: {'2026-11': 0.0, '2026-12': 0.47}
+scored only -108.9 bps | unfinished marked to 24 Dec 296.1 bps, n 247 | all together -51.0
+app's rows                   n=1728 net -50.98bp [-144.68, +38.09] by week -50.98bp [-135.66, +98.45] | SPY same days -79bp | minus SPY +27.58bp [-82.75, +83.28]
+one per stock-strategy-day   n=1149 net -43.88bp [-121.50, +32.92] by week -43.88bp [-155.60, +89.99] | SPY same days -44bp | minus SPY +0.52bp [-81.22, +66.36]
+one per stock-day            n=779 net -74.43bp [-144.46, -1.96] by week -74.43bp [-178.31, +59.08] | SPY same days -70bp | minus SPY -4.30bp [-75.32, +55.10]
+
+== SIGNAL AGAINST A RANDOM STOCK, same day, same 3%/6%/20 exits, no costs. list 46
+signals -48 bp random -44 bp skill -4.71bp [-27.54, +20.13] by week -4.71bp [-29.95, +25.32]
+random stock every session -66 bp; win share 0.353
+
+== PER STRATEGY: skill against random stock (fixed-exit rules)
+                strategy   n  stocks  sessions    net    spy  skill     lo    hi
+           macd_momentum  29      29         1 -110.0 -173.0 -107.0    NaN   NaN
+moving_average_crossover  23      23         1  -86.0 -173.0  -81.0    NaN   NaN
+          trend_pullback 237      29        34 -134.0  -91.0  -55.0  -91.0 -19.0
+        channel_breakout  40      23        14  -90.0 -194.0  -44.0 -195.0  45.0
+   model_predictive_long 125      34         5 -154.0 -223.0  -32.0  -76.0  -4.0
+      rsi_mean_reversion 155      32        30    4.0   37.0   22.0  -28.0  75.0
+                ensemble 241      27        34 -108.0 -156.0   25.0  -18.0  69.0
+bollinger_mean_reversion  63      29        13  227.0  124.0  156.0   87.0 257.0
+
+== PER STRATEGY: net minus SPY over the same days (all rules)
+                strategy   n  stocks  sessions    net    spy     xs     lo    hi
+         rule_7df4090f31  67      24        16  149.0  277.0 -128.0 -217.0 -47.0
+      ibs_mean_reversion  29       4         9   36.0  134.0  -98.0 -160.0 -28.0
+           rsi2_pullback  88      22        21   38.0  111.0  -73.0 -186.0  50.0
+         rule_213239cdf2  41      10        16  101.0  167.0  -66.0 -160.0   5.0
+          trend_pullback 237      29        34 -134.0  -91.0  -43.0 -112.0  25.0
+      rsi_mean_reversion 155      32        30    4.0   37.0  -32.0  -92.0  29.0
+                ensemble 241      27        34 -108.0 -156.0   48.0  -11.0 107.0
+           macd_momentum  29      29         1 -110.0 -173.0   64.0    NaN   NaN
+   model_predictive_long 125      34         5 -154.0 -223.0   70.0   45.0 101.0
+moving_average_crossover  23      23         1  -86.0 -173.0   87.0    NaN   NaN
+bollinger_mean_reversion  63      29        13  227.0  124.0  103.0   17.0 229.0
+        channel_breakout  40      23        14  -90.0 -194.0  103.0  -79.0 199.0
+
+== PER FILTER: net return and net minus SPY, unfinished trades included
+                   gate   n  stocks  sessions    net    spy     xs     lo    hi
+     exploration_budget  29      16        10 -121.0  125.0 -246.0 -439.0  34.0
+      earnings_blackout  18       6         7 -144.0  -37.0 -107.0 -405.0 211.0
+            market_gate  40      11        17   98.0  177.0  -79.0 -185.0   0.0
+                 shadow 724      44        29  -47.0  -21.0  -26.0  -88.0  35.0
+one_position_per_symbol  27      15         8  -50.0  -48.0   -1.0  -79.0 170.0
+            time_of_day 249      43        19  -60.0 -102.0   41.0  -35.0  93.0
+             sector_cap  23      14         3  -42.0 -106.0   64.0   23.0 128.0
+         position_limit  10       7         1 -353.0 -419.0   67.0    NaN   NaN
+       launch_admission 239      44        11 -114.0 -188.0   74.0   20.0 115.0
+       model_monitoring  11      11         1   21.0  -67.0   89.0    NaN   NaN
+        idempotency_key  14       9         3 -133.0 -231.0   98.0 -214.0 267.0
+          no_pyramiding  84      34        13   35.0  -75.0  110.0   25.0 197.0
+            kill_switch  70      33         3 -119.0 -233.0  114.0   75.0 173.0
+                  other  12      10         3 -178.0 -305.0  127.0   86.0 485.0
+            whole_share  13       3         3  -41.0 -175.0  134.0   59.0 244.0
+         stoploss_guard  50      30         2   27.0 -112.0  140.0    NaN   NaN
+         exit_legs_live  15      10         4   -0.0 -147.0  147.0   85.0 189.0
+      exploration_limit  60      32         3  -51.0 -202.0  152.0   86.0 220.0
+          exit_cooldown  21      15         5   92.0 -101.0  194.0  136.0 354.0
+
+== PER FILTER: skill against a random stock the same day
+                   gate   n  stocks  sessions    net    spy  skill     lo    hi
+one_position_per_symbol  14      10         1 -252.0 -223.0 -153.0    NaN   NaN
+       launch_admission 207      42         5 -164.0 -254.0  -59.0 -105.0  33.0
+         position_limit  10       7         1 -353.0 -419.0  -26.0    NaN   NaN
+                 shadow 628      44        29  -63.0  -49.0   -2.0  -34.0  27.0
+            time_of_day 185      38         5 -121.0 -212.0    2.0  -55.0  75.0
+        idempotency_key  13       8         3 -187.0 -264.0   10.0 -278.0 236.0
+         stoploss_guard  50      30         2   27.0 -112.0   29.0    NaN   NaN
+             sector_cap  21      13         3  -25.0 -116.0   51.0 -100.0 274.0
+          no_pyramiding  64      28         5  -38.0 -192.0   53.0  -29.0 236.0
+      exploration_limit  59      31         3  -61.0 -209.0   57.0   -9.0 101.0
+                  other  12      10         3 -178.0 -305.0   61.0   -6.0 623.0
+       model_monitoring  11      11         1   21.0  -67.0   73.0    NaN   NaN
+         exit_legs_live  14       9         4   13.0 -146.0   95.0  -28.0 226.0
+            kill_switch  67      31         3 -119.0 -247.0   96.0   -7.0 247.0
+            whole_share  10       2         3   20.0 -189.0  110.0  -48.0 459.0
+          exit_cooldown  19      14         4   77.0 -121.0  133.0   45.0 487.0
+      earnings_blackout  15       5         5  -85.0  -27.0  160.0   -4.0 350.0
+largest filter deviation z 2.7 shuffled-label p 0.272
+
+== TAKEN AGAINST PASSED OVER, same day, both from the next open, 3%/6%/20, no costs
+       day  taken  passed  taken_actual  taken_replay  passed_replay  random
+2026-10-30     12       0        0.0008        0.0067            NaN -0.0006
+2026-11-04      9      22       -0.0247       -0.0312        -0.0321 -0.0309
+2026-11-05     18      17       -0.0162       -0.0033         0.0129  0.0065
+2026-11-06     10      21       -0.0067        0.0019         0.0009 -0.0023
+taken minus passed, per day [nan, 9.0, -162.0, 10.0] | mean -47.39bp [-292.90, +198.11]
+taken minus random, per day [72.0, -3.0, -98.0, 41.0] | mean +3.27bp [-114.62, +121.15]
+
+######## a4_context
+== PASSIVE ARM
+SGOV 2026-12-01 0.323 shares 528.3938 $ 170.67
+SGOV 2026-12-18 0.334 shares 739.7829 $ 247.09
+VOO 2026-12-21 2.044 shares 27.8173 $ 56.86
+price P&L 92.35 dividends the paper broker never paid 474.62 total return $ 566.97 | T-bill leg -131.02 VOO leg 223.38
+average passive value $ 69670 final 93660
+
+== ACCOUNT
+rebuilt equity before fees 99631.38 broker 99630.31 fees 1.07
+VOO since 2026-09-11 $ -2568.27 gap to account incl. unpaid dividends $ 2673.2
+all in T-bills since 2026-09-11 $ 1138.53 | account minus T-bills $ -1033.61
+average share of the account in stocks since 2026-09-11 8.4 %
+
+== WHERE THE ACTIVE LOSS CAME FROM ($)
+steady SPY holding of the average active capital -81.55
+being invested on those days rather than steadily -399.39
+stock result beyond SPY 41.51
+  95% range, resampling the 9 entry days [-243.  348.] {'2026-10-30': 67, '2026-11-04': 9, '2026-11-05': -48, '2026-11-06': 104, '2026-11-18': 5, '2026-11-23': 3, '2026-12-07': -39, '2026-12-14': -60, '2026-12-18': -1}
+
+== CLUSTERING
+first four entry days: trades 52 pnl -435.23 | everything after 9 -4.2
+corr(trade return, SPY over the same hold) 0.493 by day 0.467
+slope on SPY [ 0.767 -0.004]
+stops by exit day {'2026-10-30': 3, '2026-11-03': 2, '2026-11-05': 14, '2026-11-06': 6, '2026-11-18': 3, '2026-11-19': 6, '2026-11-20': 1}
+does strategy matter beyond the entry day? shuffled p, raw return 0.084 minus SPY 0.2
+does tod matter beyond the entry day? shuffled p, raw return 0.894 minus SPY 0.98
+does sec matter beyond the entry day? shuffled p, raw return 0.224 minus SPY 0.372
+symbols traded more than once and always losing: [('ABBV', 2, -53.5), ('AMD', 2, -30.7), ('MA', 2, -40.1), ('MSFT', 2, -31.1), ('V', 2, -50.1), ('XLE', 2, -56.1), ('XLRE', 2, -58.9), ('XLV', 2, -50.9), ('XOM', 2, -32.6)]
+chance expectation of such symbols 6.5
+
+== COST
+fills with a consolidated-tape reference 261 mean slippage per side bps -2.73 notional weighted -2.65 ci [-2.73 -6.27  0.81]
+extra 10 bps a round trip on the active trades $ -46.64
+extra 25 bps a round trip on the active trades $ -116.6
+notional traded, active, one way $ 46642
+
+== HOW MUCH EVIDENCE A VERDICT NEEDS
+edge 25 bps a trade beyond SPY, trade sd 2.6%: independent trades for 80% power 843 | entry days at day sd 298
+edge 50 bps a trade beyond SPY, trade sd 2.6%: independent trades for 80% power 211 | entry days at day sd 75
+edge 100 bps a trade beyond SPY, trade sd 2.6%: independent trades for 80% power 53 | entry days at day sd 19
+
+######## a5_checks
+== EARLIER FIGURES
+taken, mean of 8 sessions -0.81 %; passed over -0.99 %; difference +0.17% [-1.55, +1.89] | taken by trade -1.14 %
+shadow app rows, finished only -1.25 | unfinished included -0.47 | SPY same days -0.21 | sessions 29
+time_of_day app rows, finished only -1.11 | unfinished included -0.6 | SPY same days -1.02 | sessions 19
+launch_admission app rows, finished only -1.51 | unfinished included -1.14 | SPY same days -1.88 | sessions 11
+after exit to the planned horizon: n 51 -0.43% [-2.45, +1.25] SPY -1.17 minus SPY +0.74% [-0.68, +2.32]
+                      n   after      xs
+kind                                   
+bracket_take_profit  12 -0.0147  0.0166
+limit                 4 -0.0169 -0.0038
+protective_stop      35  0.0007  0.0055
+
+== REPLAY DISAGREEMENTS (technical trades, more than 0.5 points)
+ entry_id symbol                 strategy        day       xday  entry     exit     ret      re           exit_kind
+       13   ADBE    model_predictive_long 2026-10-30 2026-11-03 254.50 244.9700 -0.0374 -0.0300     protective_stop
+       22   AMZN bollinger_mean_reversion 2026-10-30 2026-11-02 236.10 246.1775  0.0427  0.0339 bracket_take_profit
+       10   AAPL    model_predictive_long 2026-10-30 2026-10-30 345.40 343.7900 -0.0047 -0.0575     protective_stop
+       44   AAPL    model_predictive_long 2026-11-04 2026-11-06 351.68 340.4850 -0.0318 -0.0380     protective_stop
+       81    JNJ    model_predictive_long 2026-11-04 2026-11-06 274.06 267.9800 -0.0222 -0.0300     protective_stop
+      104   MSFT         channel_breakout 2026-11-05 2026-11-06 545.85 530.9200 -0.0274 -0.0382     protective_stop
+      162      V    model_predictive_long 2026-11-05 2026-11-19 424.42 412.5350 -0.0280 -0.0331     protective_stop
+                       at    low   high
+2026-10-30 18:20:00+00:00 342.90 344.14
+2026-10-30 18:25:00+00:00 342.99 343.86
+
+== RE-ENTRY BLOCKS POOLED (stop_cooldown, stoploss_guard, exit_cooldown)
+n 71 stocks 35 by session {'2026-11-03': {'n': 3, 'net': 0.0005, 'xs': 0.0336}, '2026-11-04': {'n': 1, 'net': -0.0323, 'xs': 0.0101}, '2026-11-05': {'n': 35, 'net': 0.0066, 'xs': 0.0156}, '2026-11-06': {'n': 23, 'net': 0.0026, 'xs': 0.0128}, '2026-11-20': {'n': 2, 'net': 0.0763, 'xs': 0.0762}, '2026-11-23': {'n': 4, 'net': 0.0611, 'xs': 0.0477}, '2026-11-24': {'n': 1, 'net': 0.042, 'xs': 0.0416}, '2026-12-07': {'n': 2, 'net': 0.0241, 'xs': 0.016}}
+minus SPY +1.93% [+1.49, +4.46] t over sessions +3.17% [+1.26, +5.08]
+
+== STABILITY of the all-signals result, one per stock-strategy-day
+2-6 Nov    n=306 net -106bp SPY -200bp minus SPY +94.32bp [+67.63, +135.71]
+11-30 Nov  n=365 net -92bp SPY -103bp minus SPY +10.80bp [-69.48, +79.90]
+December   n=478 net +32bp SPY +100bp minus SPY -67.38bp [-121.11, -7.19]
+weekly mean of net minus SPY {'2026-45': 94.0, '2026-46': -6.0, '2026-47': 75.0, '2026-48': -76.0, '2026-49': 79.0, '2026-50': -83.0, '2026-51': -126.0, '2026-52': -71.0} t interval -14.21bp [-86.73, +58.32]
+rule_7df4090f31 by session {'2026-11-18': (3, -218), '2026-11-19': (2, -960), '2026-11-20': (9, -63), '2026-11-23': (8, -239), '2026-12-07': (2, 160), '2026-12-08': (3, -286), '2026-12-09': (2, 1), '2026-12-10': (1, 798), '2026-12-11': (4, -96), '2026-12-14': (3, -175), '2026-12-15': (10, -165), '2026-12-16': (11, -13), '2026-12-17': (5, -211), '2026-12-18': (2, 32), '2026-12-21': (1, -61), '2026-12-22': (1, -41)} weekly t -126.20bp [-253.21, +0.81]
+bollinger by session {'2026-11-02': (4, 354), '2026-11-03': (5, 179), '2026-11-06': (7, 178), '2026-11-18': (1, -29), '2026-11-19': (2, -104), '2026-11-20': (6, 488), '2026-11-23': (15, 9), '2026-11-24': (1, 67), '2026-12-07': (1, -50), '2026-12-14': (1, 259), '2026-12-15': (4, -13), '2026-12-16': (11, 7), '2026-12-17': (5, -43)} weekly t +97.41bp [-92.88, +287.70]
+
+== AGAINST A RANDOM STOCK, one mean per week, small-sample t interval
+bollinger_mean_reversion   n=63 weeks=5 +128.63bp [-30.46, +287.72]  p=0.088 (8 strategies tested, so p must be under 0.006)  weeks above zero 4
+channel_breakout           n=40 weeks=7 -139.43bp [-349.31, +70.44]  p=0.155 (8 strategies tested, so p must be under 0.006)  weeks above zero 2
+ensemble                   n=241 weeks=8 +8.58bp [-67.35, +84.51]  p=0.797 (8 strategies tested, so p must be under 0.006)  weeks above zero 3
+rsi_mean_reversion         n=155 weeks=8 +1.64bp [-45.20, +48.47]  p=0.937 (8 strategies tested, so p must be under 0.006)  weeks above zero 4
+trend_pullback             n=237 weeks=8 -53.83bp [-81.01, -26.65]  p=0.002 (8 strategies tested, so p must be under 0.006)  weeks above zero 0
+all signals -9.51bp [-42.78, +23.76]
+re-entry blocks: n 61 +69.63bp [+25.41, +164.95] sessions 4 | t over sessions +93.36bp [-59.92, +246.65]

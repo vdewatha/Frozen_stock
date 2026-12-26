@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, func, text
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, func, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -709,6 +709,74 @@ class StockArtifactBlob(Base):
     byte_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
     content_gzip: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ResearchShadowBar(Base):
+    """One adjusted daily bar of the research shadow book. Never read by trading or training."""
+    __tablename__ = "research_shadow_bars"
+
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    session: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
+    open: Mapped[float] = mapped_column(Float, nullable=False)
+    high: Mapped[float] = mapped_column(Float, nullable=False)
+    low: Mapped[float] = mapped_column(Float, nullable=False)
+    close: Mapped[float] = mapped_column(Float, nullable=False)
+    volume: Mapped[float] = mapped_column(Float, nullable=False)
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ResearchShadowSession(Base):
+    """One session of the shadow book: when its picks were frozen, their digest, and the scored summary."""
+    __tablename__ = "research_shadow_sessions"
+
+    session: Mapped[date] = mapped_column(Date, primary_key=True)
+    phase: Mapped[str] = mapped_column(String(16), nullable=False)
+    rank_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    frozen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    prediction_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    candidates: Mapped[int] = mapped_column(Integer, nullable=False)
+    eligible: Mapped[int] = mapped_column(Integer, nullable=False)
+    conditions: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class ResearchShadowCandidate(Base):
+    """One stock on one session: what was recorded at the close, then what happened."""
+    __tablename__ = "research_shadow_candidates"
+    __table_args__ = (
+        UniqueConstraint("session", "symbol", name="uq_research_shadow_candidate"),
+        Index("ix_research_shadow_candidates_pending", "pending", "session"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session: Mapped[date] = mapped_column(Date, nullable=False)
+    symbol: Mapped[str] = mapped_column(String(16), nullable=False)
+    eligible: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    reject_reason: Mapped[Optional[str]] = mapped_column(String(64))
+    close: Mapped[Optional[float]] = mapped_column(Float)
+    score: Mapped[Optional[float]] = mapped_column(Float)
+    rank: Mapped[Optional[int]] = mapped_column(Integer)
+    bucket: Mapped[Optional[str]] = mapped_column(String(8))
+    buy_signals: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    features: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    signals: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    entry_session: Mapped[Optional[date]] = mapped_column(Date)
+    entry_price: Mapped[Optional[float]] = mapped_column(Float)
+    outcomes: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    pending: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+
+
+class ResearchShadowRun(Base):
+    """One after-close run: how far it got, what it used, and why it stopped if it did."""
+    __tablename__ = "research_shadow_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
 
 class StockTrainingJob(Base):

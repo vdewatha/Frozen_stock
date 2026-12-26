@@ -10,26 +10,42 @@ from app.core.config import settings
 from app.models import Notification
 
 SEVERITY_ORDER = {"info": 0, "warning": 1, "critical": 2}
-# Research-only jobs: a failure stays a critical alert (it is retried and shown)
-# but cannot block paper trading. strategy_learning_scope_job backtests
-# parameters with apply_promotions=False and never places or sizes an order.
-# On 2026-11-09 its failures on deactivated symbols (ALGN, ABNB) kept 200+
-# critical alerts open and blocked every autonomous order, cost probes and the
-# slow book's rebalance included.
-RESEARCH_ONLY_JOB_SOURCE_PREFIXES = ("strategy_learning_scope_job:",)
 # entity_type of the warning that records a research job lost with its process.
 LOST_RESEARCH_JOB_ENTITY = "lost_research_job"
 
 
+# The scheduled jobs whose failure says something about the orders, the account
+# or the prices orders are sent on. A failure of any other job (news, reports,
+# research, a weekly review) stays a critical alert, but it no longer stops
+# trading: one crashed job held every order back for most of 2026-12-07 to
+# 12-18. Each job here runs every few minutes in a session, so its next
+# healthy run closes the alert. The slow book and the cost probes are left out:
+# an order whose outcome they cannot confirm halts the account itself.
+ORDER_SAFETY_JOB_SOURCES = (
+    "paper_trading_signal_job",
+    "stock_paper_broker_reconciliation_job",
+    "stock_monitoring_job",
+    "intraday_market_data_import",
+)
+# The alert that names an account halt. The halted account already refuses
+# every order; the alert must not go on refusing them once the halt is gone.
+ACCOUNT_HALT_CATEGORY = "stock_paper_account_halt"
+NON_BLOCKING_CATEGORIES = ("deployment_monitor", "scanner_refresh", ACCOUNT_HALT_CATEGORY)
+
+
 def trading_blocking_critical_filter():
-    """SQL condition for open critical notifications that should block paper trading."""
-    research_only = or_(*(Notification.source.like(f"{prefix}%") for prefix in RESEARCH_ONLY_JOB_SOURCE_PREFIXES))
+    """SQL condition for open critical notifications that should block paper trading.
+
+    Alerts outside ``scheduled_job`` (monitoring, recovery, risk, operational
+    hardening) block as before; a job alert blocks only for an order-safety job.
+    """
     return and_(
         Notification.status != "resolved",
         Notification.severity == "critical",
-        Notification.category != "deployment_monitor",
-        # NULL-safe: a row without a source is never treated as research-only.
-        or_(Notification.category != "scheduled_job", Notification.source.is_(None), ~research_only),
+        Notification.category.notin_(NON_BLOCKING_CATEGORIES),
+        # NULL-safe: a job alert without a source still blocks.
+        or_(Notification.category != "scheduled_job", Notification.source.is_(None),
+            Notification.source.in_(ORDER_SAFETY_JOB_SOURCES)),
     )
 
 

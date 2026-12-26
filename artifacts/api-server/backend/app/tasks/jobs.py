@@ -32,6 +32,7 @@ from app.services.notifications import create_notification, resolve_successful_j
 from app.services.paper_trading import reconcile_open_paper_trades, run_paper_signal, update_all_strategy_memory
 from app.services.risk_actions import evaluate_portfolio_risk_actions
 from app.services.trade_candidates import get_trade_candidate_snapshot
+from app.services.trusted_data import UntrustedMarketData
 from app.services.stock_training_jobs import (
     StockTrainingError,
     create_stock_training_job,
@@ -278,6 +279,18 @@ def _work_with_deadlock_retry(job_name: str, work: Callable, db) -> dict:
             time.sleep(0.25 * attempt)
 
 
+# Results of a run that did not do its work: the job's failure alert stays open.
+# Every other result closes it. The rule used to be a list of ten good results,
+# so an alert of a job that reports "clear", "ran", "not_paused" or "partial"
+# when all is well never closed. A cycle that ran to its end with refused
+# orders ("partially_complete"), a monitoring pass that found a breach and a
+# readiness snapshot that is "blocked" all did their work.
+UNFINISHED_JOB_STATUSES = frozenset({
+    "skipped", "failed", "error", "deferred", "halted", "unavailable", "unknown",
+    "busy", "lease_busy", "in_progress", "running",
+})
+
+
 def _run_job(job_name: str, work: Callable) -> dict:
     db = SessionLocal()
     lock_key = int.from_bytes(sha256(f"job:{job_name}".encode()).digest()[:8], "big") % 2_147_483_647
@@ -307,34 +320,10 @@ def _run_job(job_name: str, work: Callable) -> dict:
             if not lock_acquired:
                 return {"status": "skipped", "job": job_name, "reason": "duplicate worker lease is active"}
         result = _work_with_deadlock_retry(job_name, work, db)
-        # A retry that completes successfully is evidence that the prior
-        # incident is no longer active. Keep unrelated operator alerts open.
-        if isinstance(result, dict) and result.get("status") in {
-            "complete",
-            "observed",
-            "ready",
-            "success",
-            # A scheduled reconciliation with no initialized paper account
-            # completed its safety preflight and is a successful no-op.
-            "uninitialized",
-            # Stock paper recovery returns this after importing broker truth
-            # and reconciling the durable ledger.
-            "reconciled",
-            # Monitoring can complete successfully while reporting a safety
-            # breach. The breach remains in the monitoring snapshot; this
-            # status only means the scheduled job itself did not fail.
-            "breach",
-            # Deployment monitoring can complete and persist a truthful
-            # blocked readiness snapshot without being a failed job.
-            "blocked",
-            # The paper signal cycle ran to its end with some orders refused
-            # by a gate. Without this its own failure alert could never
-            # close: the alert blocks launch admission, a blocked order makes
-            # the cycle "partially_complete", and only a clean "complete"
-            # closed the alert. One crashed cycle on 2026-12-07 stopped every
-            # order until 12-11, and one on 12-14 until 12-17.
-            "partially_complete",
-        }:
+        # A later run that did its work is evidence that the prior incident is
+        # over, whatever name it gives its result. Keep unrelated operator
+        # alerts open.
+        if not isinstance(result, dict) or result.get("status") not in UNFINISHED_JOB_STATUSES:
             # The work has returned, so anything it meant to keep is committed.
             # A long job can leave the session's connection unusable (the
             # server ends a transaction left idle for minutes; an earlier
@@ -604,12 +593,32 @@ def daily_feature_generation() -> dict:
         # Do not keep the asset-query transaction open while each symbol trains
         # models and refreshes its candidate snapshot.
         db.commit()
-        results = [run_and_persist_model_predictions(db, symbol) for symbol in symbols]
+        # One stock must not stop the others: a name that news discovery admits
+        # has 60 bars and the models need 140, and that error used to end the
+        # run at the first such ticker and leave a critical alert.
+        results, untrusted, failed = [], [], []
+        for symbol in symbols:
+            try:
+                results.append(run_and_persist_model_predictions(db, symbol))
+            except DBAPIError:
+                raise  # the session is unusable; the job's own retry handles it
+            except UntrustedMarketData as exc:
+                db.rollback()
+                untrusted.append({"symbol": symbol, "reason": str(exc)})
+            except Exception as exc:
+                db.rollback()
+                logger.exception("daily_feature_generation failed for one symbol: symbol=%s", symbol)
+                failed.append({"symbol": symbol, "error_type": exc.__class__.__name__})
+        if symbols and not results:
+            raise RuntimeError(f"no symbol produced model features: {len(untrusted)} without a trusted history, "
+                               f"{len(failed)} failed")
         candidate_snapshot = get_trade_candidate_snapshot(db, limit=12, refresh=True)
         return {
             "status": "complete",
             "job": "daily_feature_generation",
             "model_runs": [{"symbol": result["symbol"], "saved_prediction_ids": result["saved_prediction_ids"]} for result in results],
+            "untrusted_history": untrusted,
+            "failed_symbols": failed,
             "candidate_scan": {
                 "candidate_count": candidate_snapshot["candidate_count"],
                 "positive_count": candidate_snapshot["positive_count"],
@@ -2035,6 +2044,18 @@ def gate_cost_job() -> dict:
         return {"job": "gate_cost_job", **result, "live_authorized": False}
 
     return _run_job("gate_cost_job", work)
+
+
+@celery_app.task
+def research_shadow_book_job() -> dict:
+    """After the close, on the research worker: observe the wider research list. Places no order (research only)."""
+    def work(db):
+        from app.services.research_shadow_book import run_shadow_book
+
+        result = run_shadow_book(db)
+        return {"job": "research_shadow_book_job", **result, "live_authorized": False}
+
+    return _run_job("research_shadow_book_job", work)
 
 
 @celery_app.task

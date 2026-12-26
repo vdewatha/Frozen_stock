@@ -94,22 +94,23 @@ def db(tmp_path, monkeypatch):
     engine.dispose()
 
 
-def _one_by_one(db, symbol):
+def _one_by_one(db, symbol, gaps):
     try:
         return (*trusted_data.trusted_history(db, symbol, require_active=False),
-                trusted_data.trusted_intraday_observation(db, symbol))
+                trusted_data.trusted_intraday_observation(db, symbol, allow_session_gaps=gaps))
     except trusted_data.UntrustedMarketData as exc:
         return exc
 
 
 @pytest.mark.parametrize("instant", [NOW, NOW + 20 * MINUTE, CLOSED], ids=["in-session", "feed-gone-stale", "closed"])
-def test_shared_reads_decide_what_the_single_symbol_reads_decide(db, monkeypatch, instant):
+@pytest.mark.parametrize("gaps", [False, True], ids=["every-minute", "gaps-allowed"])
+def test_shared_reads_decide_what_the_single_symbol_reads_decide(db, monkeypatch, instant, gaps):
     monkeypatch.setattr(_At, "instant", instant)
     frames = {}
-    together = trusted_data.trusted_signal_inputs(db, SYMBOLS, frames=frames)
+    together = trusted_data.trusted_signal_inputs(db, SYMBOLS, frames=frames, allow_session_gaps=gaps)
     assert set(together) == set(SYMBOLS)
     for symbol in SYMBOLS:
-        alone, shared = _one_by_one(db, symbol), together[symbol]
+        alone, shared = _one_by_one(db, symbol, gaps), together[symbol]
         if isinstance(alone, Exception):
             assert isinstance(shared, trusted_data.UntrustedMarketData) and str(shared) == str(alone), symbol
         else:
@@ -117,7 +118,10 @@ def test_shared_reads_decide_what_the_single_symbol_reads_decide(db, monkeypatch
             assert shared[1:] == alone[1:], symbol
             pd.testing.assert_frame_equal(frames[symbol], alone[0])
     if instant == NOW:
-        assert [symbol for symbol in SYMBOLS if not isinstance(together[symbol], Exception)] == READY
+        usable = [symbol for symbol in SYMBOLS if not isinstance(together[symbol], Exception)]
+        assert usable == READY + (["GAP"] if gaps else [])
+        assert not gaps or together["GAP"][2]["session_gap"]
+        assert not any("session_gap" in together[symbol][2] for symbol in READY)
         # A symbol whose minute feed is not ready still has its daily frame, for its exits.
         assert "GAP" in frames and "STALE" not in frames
 
