@@ -81,6 +81,12 @@ def test_research_retry_through_real_training_and_holdout(book):
         assert cycle.status == "blocked" and not cycle.training_job_id
         db.commit()
         account.reconciliation_required = False
+        # The forecast names the holdout the coming run will reserve, before it runs.
+        from app.services.training_forecast import build_forecast
+        with patch.object(settings, "stock_learning_default_symbols", ["SPY"]):
+            expected = build_forecast(db, now=NOW)
+        assert expected["status"] == "ok" and expected["provider"] == "yahoo_chart"
+        assert expected["research"]["eligible_now"] and expected["qualified"]["eligible_now"]
         cycle2, duplicate = request(db)
         assert cycle2 == cycle and not duplicate
         assert cycle.status == "queued", cycle.last_reason
@@ -154,6 +160,15 @@ def test_research_retry_through_real_training_and_holdout(book):
         assert not [p for p in Path(model.artifact_path).parent.iterdir() if p.name.startswith(".restore-")]
         db.rollback()
         dates = db.query(StockHoldoutReservation).one()
+        window = expected["research"]["holdout_if_run_now"]
+        assert (dates.period_start.date().isoformat(), dates.period_end.date().isoformat()) == (window["start"], window["end"])
+        # Once reserved, the same history is blocked for both kinds of model until new sessions arrive.
+        with patch.object(settings, "stock_learning_default_symbols", ["SPY"]):
+            after = build_forecast(db, now=NOW)
+        assert after["reservations"][0]["kind"] == "research" and after["reservations"][0]["trigger"] == "scheduled"
+        assert after["research"]["blocked_by"] == [dates.id] and after["qualified"]["blocked_by"] == [dates.id]
+        assert after["research"]["runs"][0]["sessions_to_wait"] > 50
+        assert after["qualified"]["runs"][0]["sessions_to_wait"] > after["research"]["runs"][0]["sessions_to_wait"]
         assert dates.period_start.date().isoformat() == comparison["from"]
         assert 50 <= (LAST - dates.period_start.date()).days < 100
         assert account.accounting_verified is False and account.costs_known is False

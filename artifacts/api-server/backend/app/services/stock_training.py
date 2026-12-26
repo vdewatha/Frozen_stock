@@ -245,6 +245,16 @@ def prepare_stock_frame(dataset: StockDataset, *, fee_rate: float, slippage_rate
     if not required.issubset(frame.columns) or not frame.provider.eq(metadata["provider"]).all():
         raise UnverifiedStockDataset("Dataset observations do not satisfy their provider binding")
     frame["date"] = pd.to_datetime(frame.date, utc=True, errors="raise")
+    return labelled_frame(frame, int(metadata["horizon_days"]), fee_rate=fee_rate, slippage_rate=slippage_rate)
+
+
+def labelled_frame(frame: pd.DataFrame, horizon_days: int, *, fee_rate: float, slippage_rate: float) -> pd.DataFrame:
+    """The rows a model can be trained or scored on: finite features and a finished label.
+
+    Split out of ``prepare_stock_frame`` so the training forecast can count
+    usable decision dates with the trainer's own rule, without a published
+    snapshot.  ``frame`` needs symbol, date (UTC timestamps), open, close, volume.
+    """
     prepared: list[pd.DataFrame] = []
     for symbol, raw in frame.groupby("symbol", sort=True):
         raw = raw.sort_values("date", kind="mergesort").reset_index(drop=True).copy()
@@ -254,7 +264,7 @@ def prepare_stock_frame(dataset: StockDataset, *, fee_rate: float, slippage_rate
         # treats windows as observations rather than calendar days.
         featured = generate_features(raw[["date", "open", "close", "volume"]], version="1")
         entry = raw.open.shift(-1)
-        exit_price = raw.open.shift(-(int(metadata["horizon_days"]) + 1))
+        exit_price = raw.open.shift(-(horizon_days + 1))
         with np.errstate(over="raise", invalid="raise", divide="raise"):
             net = exit_price * (1 - slippage_rate) * (1 - fee_rate) / (
                 entry * (1 + slippage_rate) * (1 + fee_rate)
@@ -262,7 +272,7 @@ def prepare_stock_frame(dataset: StockDataset, *, fee_rate: float, slippage_rate
         featured["symbol"] = symbol
         featured["net_return"] = net
         featured["target"] = (net > 0).astype(float).where(net.notna())
-        featured["label_end"] = raw.date.shift(-(int(metadata["horizon_days"]) + 1))
+        featured["label_end"] = raw.date.shift(-(horizon_days + 1))
         prepared.append(featured)
     result = pd.concat(prepared, ignore_index=True)
     result = result.dropna(subset=FEATURES + ["target", "net_return", "label_end"]).copy()
