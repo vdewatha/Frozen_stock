@@ -2,7 +2,7 @@
 
 ``/api/ready`` builds the full readiness snapshot and can take longer than a
 minute on the hosted VM, so it cannot be polled from outside. This module reads
-only short-lived Redis keys and one primary-key row:
+only short-lived Redis keys, the recovery state and the active paper account:
 
 - a Celery worker heartbeat key (written every few seconds, 90 s expiry);
 - the beat lease (renewed by the single beat process, 15 s expiry);
@@ -10,9 +10,13 @@ only short-lived Redis keys and one primary-key row:
   five-minute monitoring jobs. A stale stamp means work stopped flowing even
   if the processes are still up.
 
-It also reports whether the recovery state is tradable and, when it is not, how
-long it has been seen halted, so the outside check can tell a short automatic
-pause from a halt that needs the owner.
+It also reports whether the bot can trade and, when it cannot, what holds it
+(``halt_sources``) and how long it has been seen halted, so the outside check
+can tell a short automatic pause from a halt that needs the owner. Two things
+can hold it: the recovery state, and the account itself, which reconciliation
+halts without touching the recovery state. Reading only the first reported
+"tradable" through an account halt on 2026-12-26. The route is public, so the
+stored halt reason is never included.
 """
 from __future__ import annotations
 
@@ -24,7 +28,8 @@ import redis
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import StockPaperRecoveryState
+from app.models import StockPaperAccount, StockPaperRecoveryState
+from app.services.stock_paper_ledger import active_paper_account
 
 
 WORKER_HEARTBEAT_PATTERN = "celery:worker:heartbeat:*"
@@ -47,6 +52,24 @@ def _age_seconds(value: datetime | None, now: datetime) -> float | None:
         return None
     stamp = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
     return round((now - stamp).total_seconds(), 1)
+
+
+def _halt_sources(state: StockPaperRecoveryState | None, account: StockPaperAccount | None) -> list[str]:
+    """What stops trading, by the rules the trading cycle itself applies (``stock_paper_autotrader._run_signal_cycle``)."""
+    sources = []
+    if state is not None:
+        if state.status not in TRADABLE_STATES:
+            sources.append("recovery")
+        if state.accounting_review_required:
+            sources.append("accounting_review")
+    if account is not None:
+        if account.status != "reconciled":
+            sources.append("account")
+        if account.reconciliation_required:
+            sources.append("account_reconciliation")
+        if account.unexplained_residual:
+            sources.append("account_residual")
+    return sources
 
 
 def _redis_evidence(tradable: bool | None, now: datetime) -> dict:
@@ -82,17 +105,18 @@ def heartbeat_snapshot(db: Session, *, now: datetime | None = None) -> dict:
     """Return liveness evidence; ``ok`` is false when the bot has stopped working."""
     now = now or datetime.now(timezone.utc)
     problems: list[str] = []
-    state = None
+    state = account = None
     try:
         state = db.get(StockPaperRecoveryState, 1)
+        account = active_paper_account(db)
     except Exception as exc:
         problems.append(f"database:{exc.__class__.__name__}")
     monitor_age = _age_seconds(state.last_monitor_heartbeat_at, now) if state else None
     watchdog_age = _age_seconds(state.last_watchdog_heartbeat_at, now) if state else None
     recovery_status = state.status if state else None
-    tradable = None
-    if state is not None:
-        tradable = state.status in TRADABLE_STATES and not state.accounting_review_required
+    halt_sources = _halt_sources(state, account)
+    # Either row can prove a halt; only both together can prove tradable.
+    tradable = False if halt_sources else True if state is not None and account is not None else None
 
     evidence = _redis_evidence(tradable, now)
     if evidence["redis_error"]:
@@ -116,6 +140,8 @@ def heartbeat_snapshot(db: Session, *, now: datetime | None = None) -> dict:
         "watchdog_age_seconds": watchdog_age,
         "work_stale_after_seconds": WORK_STALE_SECONDS,
         "recovery_status": recovery_status,
+        "account_status": account.status if account else None,
+        "halt_sources": halt_sources,
         "tradable": tradable,
         "halted_for_seconds": evidence["halted_for_seconds"],
         "generated_at": now.isoformat(),

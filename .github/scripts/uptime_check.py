@@ -133,7 +133,9 @@ def summary(attempts: list[dict]) -> str:
             lines.append(
                 f"   worker={beat.get('worker_alive')} beat={beat.get('beat_alive')} "
                 f"monitor_age={beat.get('monitor_age_seconds')}s watchdog_age={beat.get('watchdog_age_seconds')}s "
-                f"recovery={beat.get('recovery_status')} halted_for={beat.get('halted_for_seconds')}s"
+                f"recovery={beat.get('recovery_status')} account={beat.get('account_status')} "
+                f"held_by={','.join(beat.get('halt_sources') or []) or 'none'} "
+                f"halted_for={beat.get('halted_for_seconds')}s"
             )
     return "\n".join(lines)
 
@@ -150,7 +152,8 @@ def reconcile_issues(wanted: dict[str, bool], attempts: list[dict], now: datetim
                 "restarts a frozen backend after 3 minutes. If the logs have stopped entirely, the "
                 "whole app is frozen and only a republish brings it back."
                 if kind == "down" else
-                "Open the dashboard's recovery panel to see the pause reason; most halts self-clear "
+                "Open the dashboard's Overview and recovery panel to see the reason (`held_by` above says "
+                "whether the recovery state or the account itself is halted); most halts self-clear "
                 "once the broker ledger matches again."
             )
             body = f"{(MENTION + ' ') if MENTION else ''}Detected at {stamp}.\n\n{summary(attempts)}\n\n{hint}\n\n" \
