@@ -1,0 +1,56 @@
+{
+ "id": "desk-p-value-online-fdr",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "p-value rules for a stream of experiments (LORD, SAFFRON, ADDIS)",
+ "hypothesis": "Standard online false-discovery rules can budget the engine's adoptions.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected in favour of e-value methods such as e-LOND, which hold under any dependence.",
+ "why": "The engine scores many candidates on nearly the same history, among strategies that share market exposure.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "LORD, SAFFRON or ADDIS levels on weekly experiment p-values."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The e-LOND level was built instead.",
+   "source": "PR 43",
+   "quote": "e-LOND levels `alpha gamma_j (D + 1)` with `gamma_j = 1/(j(j+1))`"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "Classic online FDR rules such as LORD, SAFFRON and ADDIS assume independence or limited dependence"
+   },
+   "why": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "scored on nearly the same history each week, among strategies that share market exposure"
+   }
+  }
+ }
+}

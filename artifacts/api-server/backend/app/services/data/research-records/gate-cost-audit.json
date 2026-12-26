@@ -1,0 +1,92 @@
+{
+ "id": "gate-cost-audit",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_timing_gates",
+ "title": "What the trades blocked by entry gates would have earned",
+ "hypothesis": "An entry gate pays for itself only if the trades it blocks lose money on average.",
+ "data": "blocked paper BUYs of the last 60 sessions, own paper trades, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "No numbers yet: a gate needs 30 scored blocked trades before it gets a verdict.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/gate-cost-20261106.md"
+  ],
+  "notes": null,
+  "pr": 22
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Every gate had been judged on the trades it let through, never on the ones it stopped.",
+   "source": "reports/gate-cost-20261106.md",
+   "quote": "earned its verdict on the trades it let\nthrough. What did the trades it *stopped* cost?"
+  },
+  "signal": {
+   "tags": [
+    "attribution",
+    "regime_gate",
+    "market_gate",
+    "vix_gate"
+   ],
+   "text": "Each blocked BUY is replayed from the next open with the strategy's tested exits and costs."
+  },
+  "parameters": {
+   "lookback_sessions": 60,
+   "min_scored_trades": 30,
+   "costly": "mean net return of blocked trades above 0",
+   "earning_its_keep": "mean below 0"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "blocked paper BUYs of the last 60 sessions",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "not recorded",
+    "source": "reports/gate-cost-20261106.md",
+    "quote": "The last 60 sessions\n   (`gate_cost_lookback_sessions`) are deduplicated to one `(symbol, strategy, session, gate)` per session"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Runs daily on paper. A gate called costly becomes an experiment; it is removed only if the full-history replay agrees.",
+   "source": "reports/gate-cost-20261106.md",
+   "quote": "is therefore only removed if the full-history replay agrees."
+  },
+  "uncertain": [
+   {
+    "text": "The counts are a floor, because a block that persists is recorded only on its first session.",
+    "source": "reports/gate-cost-20261106.md",
+    "quote": "The counts are a floor."
+   },
+   {
+    "text": "Trades are scored one by one, so the result is not portfolio profit.",
+    "source": "reports/gate-cost-20261106.md",
+    "quote": "so \"forfeited profit\" is per-trade, not portfolio profit."
+   },
+   {
+    "text": "Only the market, VIX and earnings gates feed an automatic experiment at this date.",
+    "source": "reports/gate-cost-20261106.md",
+    "quote": "get a measured cost and a verdict but no automatic\n  experiment"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/gate-cost-20261106.md",
+    "quote": "**Evidence size.** Thirty scored trades per gate and strategy over 60 sessions will take weeks for the\n  rarer gates; until then every pair reads `too early`, by design."
+   }
+  }
+ }
+}

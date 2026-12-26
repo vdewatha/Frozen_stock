@@ -1,0 +1,80 @@
+{
+ "id": "next-model-training-date-forecast-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "model_training",
+ "title": "When can the next stock model be trained on untouched data?",
+ "hypothesis": "The scheduled stock model can soon train again with a holdout no earlier run has used.",
+ "data": "the scheduled training symbols (the PR does not list them), daily bars, 2024-09-16 to 2026-09-17; the scheduled training symbols (the PR does not list them), daily bars, 2026-10-05 to 2026-12-28",
+ "status": "inconclusive",
+ "result": "The first model that may be bound to a paper trial can train on 2028-04-04 and the second on 2029-11-12.",
+ "why": "Two holdouts are already reserved: 2024-09-16 to 2026-09-17 and 2026-10-05 to 2026-12-28.",
+ "decided_on": "2026-12-26",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 146
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The scheduled run only said that no fresh untouched holdout was available.",
+   "source": "PR 146",
+   "quote": "The scheduled training run reports only \"deferred: no fresh untouched holdout interval is available\"."
+  },
+  "signal": {
+   "tags": [
+    "ml_model",
+    "retraining",
+    "evaluation_method"
+   ],
+   "text": "The trainer's own holdout rules, applied one NYSE session at a time until a run's holdout clears every earlier reservation."
+  },
+  "parameters": {
+   "bars_per_symbol": 1307,
+   "reservations": [
+    "2024-09-16 to 2026-09-17",
+    "2026-10-05 to 2026-12-28"
+   ],
+   "bindable_holdout_fraction": 0.2,
+   "research_only_holdout_dates": 50
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "A read-only forecast; it reserves nothing and changes no rule.",
+   "source": "PR 146",
+   "quote": "Reserves nothing, trains nothing and changes no rule."
+  },
+  "uncertain": [
+   {
+    "text": "It forecasts the holdout rule only; the day's feed, reconciliation and ledger checks still apply.",
+    "source": "PR 146",
+    "quote": "Forecasts the holdout rule only. The day's feed, reconciliation and ledger checks still apply."
+   },
+   {
+    "text": "It assumes no other run reserves a holdout first.",
+    "source": "PR 146",
+    "quote": "Assumes each coming session adds a bar for every symbol and that no other run reserves a holdout first."
+   }
+  ],
+  "no_data_reason": "It reads reservation records and counts of bars. The two reserved periods are listed under holdouts.",
+  "evidence": {
+   "result": {
+    "source": "PR 146",
+    "quote": "it gives 2028-04-04 for the first bindable run and 2029-11-12 for the second"
+   },
+   "why": {
+    "source": "PR 146",
+    "quote": "holdouts 2024-09-16 to 2026-09-17 and 2026-10-05 to 2026-12-28"
+   }
+  }
+ }
+}

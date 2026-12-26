@@ -1,0 +1,123 @@
+{
+ "id": "forward-experiment-4-index-etf-rsi2-calm-dip-vix20",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "short_horizon_reversion",
+ "title": "Frozen forward experiment 4: Calm-market RSI(2) dip on index ETFs with VIX at 20 or more",
+ "hypothesis": "The frozen rule earns more than 25 bps a round trip of costs, and beats its own drift, on paper decisions made after 2026-11-10.",
+ "data": "4 index ETFs, own paper trades, 2026-11-10 to end not recorded",
+ "status": "collecting",
+ "result": "No verdict yet. It needs 500 trades; the spec puts that at ~55 years.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Closed early if, after at least 60 trades, the clustered t at the acting cost is -2 or lower, or drawdown exceeds 15%. No verdict before the verdict sample.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/local-sweep-20261110/forward-experiments.md",
+   "reports/local-sweep-20261110/forward-experiments.json"
+  ],
+  "notes": null,
+  "pr": 77
+ },
+ "live_id": "forward-experiment-4",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Named by the 2026-11-10 local sweep and fixed before any forward sample was collected.",
+   "source": "reports/local-sweep-20261110/forward-experiments.md",
+   "quote": "Pre-registration for the six candidates named in `reports/local-sweep-20261110.md`, section 7."
+  },
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "oscillator",
+    "volatility",
+    "vix_gate"
+   ],
+   "text": "Close above the 200-day average, 20-day volatility below 100-day volatility, RSI(2) below 10, VIX close 20 or more; exit when the close is above the 5-day average."
+  },
+  "parameters": {
+   "sma": 200,
+   "vol_ratio_20_100_below": 1.0,
+   "rsi_2_below": 10,
+   "vix_at_least": 20,
+   "exit": "close > SMA5",
+   "stop_loss_pct": 0.1,
+   "take_profit_pct": 0,
+   "max_holding_sessions": 10,
+   "acting_cost_bps_round_trip": 25,
+   "verdict_sample_trades": 500,
+   "checkpoint_trades": 100
+  },
+  "searches": [
+   {
+    "id": "forward-experiment-4",
+    "configurations": 1,
+    "unit": "one frozen rule",
+    "basis": "enumerated",
+    "derivation": "one frozen rule = 1",
+    "reuses": [
+     {
+      "search": "local-sweep-20261110",
+      "all": true
+     }
+    ],
+    "overlap_note": "The rule itself was picked from the 2026-11-10 sweep; the spec says it carries that search's trial count (3,104 configured).",
+    "source": "PR 77",
+    "quote": "Nothing is re-tuned and nothing new is tested on history."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "index_etfs",
+    "symbols": null,
+    "symbol_count": 4,
+    "start": "2026-11-10",
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "out-of-sample",
+    "source": "reports/local-sweep-20261110/forward-experiments.json",
+    "quote": "\"frozen_at\": \"2026-11-10\""
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Tag-and-compare on the ungated discovery rule row: its trades decided with VIX at 20 or more are the sample.",
+   "source": "PR 77",
+   "quote": "Candidate 4: a tag-and-compare on discovery's ungated `rule_4ec6c68526`"
+  },
+  "uncertain": [
+   {
+    "text": "The sweep's own record (2015-2026, 25 bps a side) was +52.8 bps net a trade over 105 trades. That is history the rule was chosen on, not forward evidence.",
+    "source": "reports/local-sweep-20261110/forward-experiments.json",
+    "quote": "\"net_bps\": 52.8,\n     \"oos_trades\": 105"
+   },
+   {
+    "text": "Not expected to reach a verdict inside the project's horizon.",
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "Reading: **only candidate 6 can reach a verdict inside the project's horizon.**"
+   },
+   {
+    "text": "Still open after closures became enforceable: closing it is an operator action.",
+    "source": "PR 107",
+    "quote": "Candidates 1 to 5 are not closed by this change. Closing any of them is an operator action through the new endpoint."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "| 4 | `4ec6c68526` close > SMA200, vol20/vol100 < 1, RSI(2) < 10; exit close > SMA5; VIX ≥ 20 | index ETFs (4) | ~9 | 1.5 | 500 | 100 | ~55 |"
+   },
+   "revisit_if": {
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "A candidate is closed early if, after at least 60 trades, its clustered t of net return at the acting cost is ≤ −2, or the equal-weight series draws down more than 15%"
+   }
+  }
+ }
+}

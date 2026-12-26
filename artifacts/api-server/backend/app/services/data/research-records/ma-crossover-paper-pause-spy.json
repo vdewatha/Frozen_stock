@@ -1,0 +1,123 @@
+{
+ "id": "ma-crossover-paper-pause-spy",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "hand_written_strategies",
+ "title": "Moving-average crossover paused after losing paper trades",
+ "hypothesis": "The moving-average crossover strategy makes money on SPY in paper trading, or can be fixed by other window lengths.",
+ "data": "SPY closed paper trades, own paper trades, start not recorded to end not recorded; Stored SPY price history used for the window experiments, daily bars, start not recorded to end not recorded",
+ "status": "failed",
+ "result": "All 6 closed SPY paper trades lost, so governance paused the strategy. The other window lengths were tested on stored SPY history and all were rejected.",
+ "why": "Its paper win rate was below the minimum threshold.",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Better backtest, enough trades, enough closed paper samples and a human review.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/README.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "trend_following"
+   ],
+   "text": "Fast/slow moving-average crossover on daily SPY bars."
+  },
+  "parameters": {
+   "proposed_windows": [
+    "10/30",
+    "20/50",
+    "50/200"
+   ],
+   "closed_paper_trades": 6
+  },
+  "searches": [
+   {
+    "id": "ma-crossover-improvement-windows",
+    "configurations": null,
+    "unit": "moving-average window pair",
+    "basis": "not recorded",
+    "derivation": null,
+    "reuses": [],
+    "source": ".migration-backup/README.md",
+    "quote": "Proposed experiments are sourced from the existing learning engine, such as `MA 10/30`, `MA 20/50`, and `MA 50/200`"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "SPY closed paper trades",
+    "symbols": [
+     "SPY"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": ".migration-backup/README.md",
+    "quote": "current memory shows `Moving Average Crossover` on SPY with 6 samples, 0.00 win rate, 0.00 profit factor, and 0.40 confidence."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "Stored SPY price history used for the window experiments",
+    "symbols": [
+     "SPY"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": null,
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": ".migration-backup/README.md",
+    "quote": "Verification ran paper-only Moving Average experiments from stored SPY history."
+   }
+  ],
+  "disposition": {
+   "state": "paused",
+   "text": "Paused, not retired. No new parameters were applied.",
+   "source": ".migration-backup/README.md",
+   "quote": "`Moving Average Crossover` remaining paused because it has enough pause evidence and weak win-rate/profit-factor checks"
+  },
+  "uncertain": [
+   {
+    "text": "Six trades is below the 10 samples needed for retirement.",
+    "source": ".migration-backup/README.md",
+    "quote": "retirement did not trigger because it lacks 10 retirement samples"
+   },
+   {
+    "text": "Backtests at this time fell back to synthetic prices when history was too short.",
+    "source": ".migration-backup/README.md",
+    "quote": "with synthetic fallback only when history is insufficient."
+   },
+   {
+    "text": "Until phase 66 a failed market import wrote generated sample prices as if they were real rows, so early results may be unreliable.",
+    "source": ".migration-backup/README.md",
+    "quote": "Removed the dangerous behavior where market import wrote generated sample prices as current market rows."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/README.md",
+    "quote": "All candidates were persisted and rejected by gates such as insufficient historical trade count, low win rate, low profit factor, or low score"
+   },
+   "why": {
+    "source": ".migration-backup/README.md",
+    "quote": "paused `Moving Average Crossover` because its paper win rate was below the minimum threshold."
+   },
+   "revisit_if": {
+    "source": ".migration-backup/README.md",
+    "quote": "Paper gates require backtest improvement, adequate trade count, enough closed paper samples, and human reactivation review"
+   }
+  }
+ }
+}

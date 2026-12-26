@@ -1,0 +1,102 @@
+{
+ "id": "spy-intraday-momentum-paper-replication",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Replication of the SPY noise-band paper, 2016 to April 2024",
+ "hypothesis": "The test pipeline reproduces the published monthly returns of the SPY noise-band rule.",
+ "data": "SPY (replication period), minute bars, 2016-01-04 to 2024-04-30",
+ "status": "passed",
+ "result": "Passed. Monthly returns of the levered headline rule correlate 0.993 with the paper's table over 99 months, with a mean absolute difference of 0.32 points and the same sign in 7 of 7 years. Three of four dated examples hold.",
+ "why": "not recorded",
+ "decided_on": "2026-11-12",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/spy-intraday-momentum-20261112.md"
+  ],
+  "notes": "research_notes/SPY intraday momentum 20261112",
+  "pr": 96
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "The check decides whether the pipeline can be trusted before the held-out period is opened.",
+   "source": "research_notes/SPY intraday momentum 20261112/PREREGISTRATION.md",
+   "quote": "## Replication check (decides whether the pipeline is trusted)"
+  },
+  "signal": {
+   "tags": [
+    "intraday",
+    "momentum",
+    "evaluation_method"
+   ],
+   "text": "Every half hour from 10:00 to 15:30, trade SPY when its price leaves a band around the day's open; band width is the average move from the open at that time over 14 sessions; flat by the close. Headline variant (d) adds volatility-target sizing up to 4x"
+  },
+  "parameters": {
+   "min_monthly_correlation": 0.85,
+   "max_mean_abs_difference_pp": 1.5,
+   "min_years_same_sign": "6 of 7",
+   "min_dated_examples": "3 of 4",
+   "paper_cost_usd_per_share": 0.0045
+  },
+  "searches": [
+   {
+    "id": "spy-intraday-replication-variants",
+    "configurations": 5,
+    "unit": "one variant of the rule on the replication years",
+    "basis": "enumerated",
+    "derivation": "variants (a), (a2), (d), (b), (c) = 5",
+    "reuses": [],
+    "overlap_note": "The five variants (a), (a2), (d), (b), (c) of the same pre-registration; the same variants were then run on the held-out period.",
+    "source": "research_notes/SPY intraday momentum 20261112/PREREGISTRATION.md",
+    "quote": "Every variant on both periods at every cost"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "SPY (replication period)",
+    "symbols": [
+     "SPY"
+    ],
+    "symbol_count": 1,
+    "start": "2016-01-04",
+    "end": "2024-04-30",
+    "kind": "minute_bars",
+    "role": "in-sample",
+    "source": "research_notes/SPY intraday momentum 20261112/replication.md",
+    "quote": "Sessions 2016-01-04 to 2024-04-30: 2095 (15 early closes)."
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "The pipeline was accepted for the held-out run. The rule itself was judged there and failed.",
+   "source": "reports/spy-intraday-momentum-20261112.md",
+   "quote": "So the paper's results are real in its own sample, on independent data."
+  },
+  "uncertain": [
+   {
+    "text": "In these years the long-only rule made +24.7% at 1 bp a side (Sharpe 0.67), but its break-even is only 2.13 bp a side.",
+    "source": "reports/spy-intraday-momentum-20261112.md",
+    "quote": "| (c) | +24.7% | 2.7% | 0.67 | 2.13 bp |"
+   },
+   {
+    "text": "It covers only the last 8 of the paper's 17 years.",
+    "source": "reports/spy-intraday-momentum-20261112.md",
+    "quote": "this covers the last 8 of the paper's 17\nyears."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "research_notes/SPY intraday momentum 20261112/replication.md",
+    "quote": "**Pipeline trusted: YES** (R1 pass, R2 pass)"
+   }
+  }
+ }
+}

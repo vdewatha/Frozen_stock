@@ -1,0 +1,56 @@
+{
+ "id": "desk-bayesian-posterior-verdicts",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Bayesian posterior thresholds for early verdicts",
+ "hypothesis": "A fixed posterior-probability threshold allows an early, safe verdict.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected as a verdict rule: a fixed threshold with repeated looks does not control false positives.",
+ "why": "With a skeptical prior, 20 trades move the estimate only about 17% of the way.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Stop when the posterior chance of improvement passes a fixed level."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Shrinkage across changes was suggested for expectations only, not for verdicts.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "That is a further reason never to read 20-trade results as verdicts."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "a fixed posterior threshold under peek-and-stop does not control false positives"
+   },
+   "why": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "shrinks a 20-trade forward mean only about 17% of the way toward the observed value"
+   }
+  }
+ }
+}

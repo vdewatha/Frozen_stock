@@ -68,7 +68,8 @@ def test_reversion_events_use_the_paper_exit_policy():
     assert set(reversion["barrier"]) <= {"indicator", "vertical", "stop_loss", "stop_loss_gap"}
     assert (reversion["stop_loss_pct"] == 0.10).all() and (reversion["holding_days"] <= 10).all()
     other = events.loc[events["strategy"] == "macd_momentum"]
-    assert (other["take_profit_pct"] == 0.03).all()
+    assert (other["take_profit_pct"] == 0.06).all() and (other["stop_loss_pct"] == 0.03).all()
+    assert 10 < other["holding_days"].max() <= 20
     assert (events["weight"] == events["uniqueness"]).all() and set(events["source"]) == {"replay"}
 
 
@@ -162,6 +163,7 @@ def test_retrain_promotes_a_candidate_and_is_not_due_again_until_new_trades_clos
         assert manifest["trained_at"] == now.isoformat()
         assert manifest["policy"]["min_win_rate"] == 0.0 and manifest["policy"]["objective"] == "total"
         assert set(manifest["strategy_barriers"]) == {"rsi2_pullback", "ibs_mean_reversion"}
+        assert (manifest["barrier"]["take_profit_pct"], manifest["barrier"]["max_holding_days"]) == (0.06, 20)
         bundle = meta_label.load_model(tmp_path / "meta.joblib")
         assert bundle["sha256"] == result["sha256"]
 

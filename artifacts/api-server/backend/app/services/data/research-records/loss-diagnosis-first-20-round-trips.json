@@ -1,0 +1,115 @@
+{
+ "id": "loss-diagnosis-first-20-round-trips",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "learning_loop",
+ "title": "Causes of the first 20 paper round trips",
+ "hypothesis": "Each closed paper trade can be given one cause by comparing it with SPY and its sector ETF over the same hold.",
+ "data": "20 Alpaca paper round trips closed 30 Oct to 5 Nov, own paper trades, 2026-10-30 to 2026-11-05; SPY and the sector ETFs, Alpaca IEX minute bars, minute bars, start not recorded to end not recorded",
+ "status": "inconclusive",
+ "result": "Of 20 trades: 7 signal_wrong, 3 missed_market_move, 1 missed_earnings, 1 missed_sector_move, 1 noise and 7 wins. 11 had clustered stops.",
+ "why": "not recorded",
+ "decided_on": "2026-11-05",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "The market, sector and earnings causes were named as the next experiments, once a cause reaches 3 losses for one strategy.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/loss-learning-20261105.md"
+  ],
+  "notes": null,
+  "pr": 4
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Losses were not explained: only 7 closed trades had a cause, and nothing recorded whether market, sector, earnings or the signal was to blame.",
+   "source": "reports/loss-learning-20261105.md",
+   "quote": "**Losses weren't explained.** Only 7 of the closed trades had been explained (attributed)"
+  },
+  "signal": {
+   "tags": [
+    "attribution"
+   ],
+   "text": "Rule-based cause of each closed trade: earnings, market, sector, news, own signal or noise."
+  },
+  "parameters": {
+   "market_or_sector_fall_pct": 1,
+   "signal_wrong_excess_fall_pct": 1,
+   "noise_below_pct": 0.5,
+   "repeat_min_losses": 3,
+   "repeat_min_share": 0.4,
+   "repeat_window_trades": 20
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "20 Alpaca paper round trips closed 30 Oct to 5 Nov",
+    "symbols": null,
+    "start": "2026-10-30",
+    "end": "2026-11-05",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "These are the 20 Alpaca paper round trips that closed between Oct 30 and Nov 5."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SPY and the sector ETFs, Alpaca IEX minute bars",
+    "symbols": [
+     "SPY",
+     "XLK",
+     "XLF",
+     "XLE",
+     "XLV",
+     "XLY",
+     "XLP",
+     "XLI",
+     "XLU",
+     "XLB",
+     "XLRE",
+     "XLC",
+     "SMH"
+    ],
+    "start": null,
+    "end": null,
+    "kind": "minute_bars",
+    "role": "all",
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "They were replayed with Alpaca IEX\nminute bars for SPY and the sector ETFs:"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Every closed round trip now gets a cause, and causes that repeat become lessons with a proposed experiment.",
+   "source": "reports/loss-learning-20261105.md",
+   "quote": "Every closed\n  round trip gets one cause, measured against SPY and its sector ETF over the same hold:"
+  },
+  "uncertain": [
+   {
+    "text": "All 20 trades used exits that were never backtested, so they do not judge the strategies.",
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "**The exits were never the tested ones.** That's fixed here."
+   },
+   {
+    "text": "Trades held in trial lots were not diagnosed.",
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "Attribution doesn't diagnose trial-lot trades yet (only autotrader round trips)."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 4",
+    "quote": "7 `signal_wrong`, 3 `missed_market_move`, 1 `missed_earnings` (AAPL), 1 `missed_sector_move` (ADBE), 1 `noise`, 7 wins."
+   },
+   "revisit_if": {
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "The repeat tracker will flag them once they\n  reach 3 losses for one strategy."
+   }
+  }
+ }
+}

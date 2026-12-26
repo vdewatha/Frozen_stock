@@ -1,0 +1,126 @@
+{
+ "id": "discovery-single-stock-breakouts",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "breakout",
+ "title": "N-day-high breakouts on today's megacap stocks",
+ "hypothesis": "Single stocks that close at a new N-day high keep rising by more than the stock's own drift.",
+ "data": "single stocks in the 45 paper symbols (today's megacaps) - discovery window (everything before the last 2 years), daily bars, 2000-01-01 to 2024-10-30; single stocks in the 45 paper symbols (today's megacaps) - 2-year holdout, re-read every week, daily bars, 2024-10-30 to 2026-10-30",
+ "status": "failed",
+ "result": "Net expectancy was +99 to +172 bps a trade, but the excess over each stock's own drift was -43 bps [-88, +2].",
+ "why": "The profit is survivorship: the universe is today's winners.",
+ "decided_on": "2026-11-02",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-discovery-20261102.md"
+  ],
+  "notes": null,
+  "pr": 2
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The rule came from a library built from the published anomaly literature.",
+   "source": "reports/strategy-discovery-20261102.md",
+   "quote": "It has 88 hypotheses from the published anomaly\n   literature, each tested on 3 universes, for **264 trials**."
+  },
+  "signal": {
+   "tags": [
+    "breakout",
+    "momentum",
+    "volatility"
+   ],
+   "text": "Buy at a new 50, 100 or 252-day high, with or without calm volatility. Exit below the 50-day average or after 20 or 40 sessions."
+  },
+  "parameters": {
+   "high_lookback_days": [
+    50,
+    100,
+    252
+   ],
+   "calm_volatility_filter": [
+    true,
+    false
+   ],
+   "hold_sessions": [
+    20,
+    40
+   ],
+   "stop_loss_pct": 10,
+   "exit": "close below SMA50"
+  },
+  "searches": [
+   {
+    "id": "discovery-breakouts-single-stocks",
+    "configurations": 12,
+    "unit": "one breakout rule on single stocks",
+    "basis": "enumerated",
+    "derivation": "3 lookbacks x 2 volatility settings x 2 holds = 12",
+    "reuses": [
+     {
+      "search": "discovery-library-264",
+      "all": true
+     }
+    ],
+    "overlap_note": "All 12 are already counted in discovery-library-264.",
+    "source": "artifacts/api-server/backend/app/services/strategy_discovery.py",
+    "quote": "for n, calm, hold in product((50, 100, 252), (True, False), (20, 40)):"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "single stocks in the 45 paper symbols (today's megacaps) - discovery window (everything before the last 2 years)",
+    "symbols": null,
+    "start": "2000-01-01",
+    "end": "2024-10-30",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "single stocks in the 45 paper symbols (today's megacaps) - 2-year holdout, re-read every week",
+    "symbols": null,
+    "start": "2024-10-30",
+    "end": "2026-10-30",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The excess-over-drift check rejected them.",
+   "source": "reports/strategy-discovery-20261102.md",
+   "quote": "so the excess-over-drift check correctly rejects them."
+  },
+  "uncertain": [
+   {
+    "text": "The 2-year holdout (it started 2024-10-30 in the runs of 2026-11-02) is re-read by the weekly Sunday run, so over time it is a sanity check and not a clean test set.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "The holdout is re-read every week, so over time it becomes a sanity check, not a clean test set."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "Net expectancy was +99 to +172 bps, but the\n  universe is today's megacaps (NVDA, AMD, AVGO…). Against each stock's own drift the excess is −43 bps\n  [−88, +2]"
+   },
+   "why": {
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "**Single-stock breakouts look great, and that is survivorship.**"
+   }
+  }
+ }
+}

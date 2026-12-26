@@ -1,0 +1,103 @@
+{
+ "id": "yardstick-core-list-signals",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library",
+ "title": "Nine strategies' signals on the core list against a passive arm",
+ "hypothesis": "The nine live strategies' long-only signals on the 45-name core list beat SPY over the same holds.",
+ "data": "the bot's 45 core names, daily bars, 2015-01-01 to 2026-11-06",
+ "status": "failed",
+ "result": "Pooled since 2015: net +17.0 bps a trade [-1.9, +37.6] at the model, SPY residual -18.0 bps (t -6.0). No single strategy passes. In-sample.",
+ "why": "Before costs the signals bought market drift, not timing.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/yardstick-20261107.md"
+  ],
+  "notes": null,
+  "pr": 46
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "trend_following",
+    "momentum",
+    "mean_reversion",
+    "breakout",
+    "oscillator",
+    "bollinger"
+   ],
+   "text": "All nine live strategies' signals pooled, and each one alone."
+  },
+  "parameters": "not recorded",
+  "searches": [
+   {
+    "id": "nine-live-strategies",
+    "configurations": 9,
+    "unit": "one live strategy",
+    "basis": "enumerated",
+    "derivation": "9 strategy rows plus their pool",
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "The same nine strategies as the liquid-universe check.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "the core list's long-only signals, pooled, 2015+ (and per strategy)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the bot's 45 core names",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "Book-level searches are scored on the live book: today's 45 names, every replayable strategy under its live gates"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "The veto does not touch live strategies.",
+   "source": "reports/yardstick-20261107.md",
+   "quote": "The live strategies are not touched by it: the veto acts only on engine adoptions and new discovery admissions."
+  },
+  "uncertain": [
+   {
+    "text": "The liquidity terciles were not re-run.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "it was not re-run in this session."
+   },
+   {
+    "text": "Windows overlap, today's 45 names flatter the book-level searches, and every post-2015 number had been seen before.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "All windows overlap, today's 45 names flatter the book-level searches (survivorship report), every post-2015 number has been seen before"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "| all strategies pooled | 30876 | +47.9 | +42.9 / +37.9 / +22.9 | +17.0 [-1.9, +37.6] | 4.0 | +22.5 | yes | -3.27%/y (-0.83) | -18.0 (-5.96) |"
+   },
+   "why": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "so before costs the signals bought market drift, not timing."
+   }
+  }
+ }
+}

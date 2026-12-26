@@ -1,0 +1,119 @@
+{
+ "id": "local-sweep-vix-above-20-dip-gate",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_timing_gates",
+ "title": "VIX >= 20 gate on the sweep rules",
+ "hypothesis": "Entering only when the VIX closes at or above 20 on the decision bar raises the net return per trade of close-timed rules, mainly dip-buying rules.",
+ "data": "the 45 paper symbols; test windows only (24 half-years, all used), daily bars, 2015-01-01 to 2026-11-09",
+ "status": "inconclusive",
+ "result": "In sample (2015 to 2026, 11 bps a side) the gate improved 86% of rules by a median of +25.1 bps a trade and kept 41% of trades. On the bot's IBS rule it made +71.7 bps at 11 and +42.9 bps at 25 bps a side (4,368 trades).",
+ "why": "The report does not treat it as proven: the gate was picked with hindsight over the sweep, and on IBS it lost money before 2015 at 25 bps a side.",
+ "decided_on": "2026-11-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Older free data can check one more regime: VIX from 1990 with SPY from 1993 and sector ETFs from 1998.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/local-sweep-20261110.md",
+   "reports/local-sweep-20261110/tables.md",
+   "reports/local-sweep-20261110/forward-experiments.md"
+  ],
+  "notes": null,
+  "pr": 75
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "vix_gate",
+    "market_gate",
+    "dip_buying"
+   ],
+   "text": "Entry allowed only when the CBOE VIX close on the decision bar is 20 or higher (open when the VIX is missing)"
+  },
+  "parameters": {
+   "vix_level": 20,
+   "direction": "above",
+   "fails_open_when_missing": true,
+   "cost_bps_per_side": [
+    11,
+    25
+   ]
+  },
+  "searches": [
+   {
+    "id": "local-sweep-vix-above-20-gate",
+    "configurations": 305,
+    "unit": "one close-timed rule compared with and without the VIX >= 20 gate",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "local-sweep-20261110",
+      "all": true
+     }
+    ],
+    "overlap_note": "Subset of the 3,104 configurations of the 2026-11-10 local sweep; not additional trials. The gate was chosen with hindsight across the whole sweep.",
+    "source": "reports/local-sweep-20261110/tables.md",
+    "quote": "| vix_above_20 | 305 | 25.1 | 34.3 | 86% | 41% | -1.7 pts | 67% |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the 45 paper symbols; test windows only (24 half-years, all used)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-09",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "Everything before 2015-01-01 is the fit window (anchored, expanding); the test period is 24\n  six-month windows 2015H1 → 2026H2 (the last one is 2026-07-01 → 2026-11-09)"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Put into the frozen forward experiments (candidates 4, 5 and 6) instead of being adopted.",
+   "source": "reports/local-sweep-20261110.md",
+   "quote": "4–6 all depend on the VIX ≥ 20 gate, which is the single most-selected parameter in the sweep; a forward test is\n  the only way to find out whether it is a regime (2015–2026 had more fear spikes than 2004–2014) or a fact."
+  },
+  "uncertain": [
+   {
+    "text": "On IBS in 2000-2014 the gate made +20.6 bps at 11 bps a side and -7.5 bps at 25 (6,150 trades).",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "in 2000–2014 it makes +20.6 bps at 11 and\n  **−7.5 bps at 25** (6,150 trades)"
+   },
+   {
+    "text": "The IBS excess over the symbol's own drift (t 3.2 at 11 bps, 1.4 at 25) does not survive the multiple-testing correction.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "the excess-over-drift t\n  (3.2 @11, 1.4 @25) does not survive the correction"
+   },
+   {
+    "text": "The 2026-11-06 VIX-gate report measured the same gate on index ETFs and declined it on total profit.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "The 2026-11-06 VIX-gate report measured the same thing on the index\n  ETFs and declined it on total profit."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "| VIX ≥ 20 | **+25.1** | **86%** | 41% | −1.7 pts | 67% |"
+   },
+   "why": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "that gate was chosen with\nhindsight across 3,000 trials, it keeps only 41% of trades, and for the bot's IBS rule it loses money before 2015 at\n25 bps."
+   },
+   "revisit_if": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "the 1990–1999 VIX history is free and the\n  SPY/sector ETFs exist from 1993/1998, so the gate can be checked on one more regime without new data."
+   }
+  }
+ }
+}

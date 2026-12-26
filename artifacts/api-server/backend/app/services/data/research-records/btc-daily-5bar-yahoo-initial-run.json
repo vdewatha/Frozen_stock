@@ -1,0 +1,108 @@
+{
+ "id": "btc-daily-5bar-yahoo-initial-run",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "crypto_models",
+ "title": "First BTC/USD daily model run (rejected)",
+ "hypothesis": "A logistic regression or random forest on price and volume features predicts the direction of BTC/USD five daily observations ahead better than the training-prevalence baseline.",
+ "data": "BTC/USD daily history from Yahoo Chart, daily bars, start not recorded to end not recorded",
+ "status": "failed",
+ "result": "Holdout Brier score (lower is better): logistic 0.253526, random forest 0.288378, baseline 0.252727. Both models lost to the baseline.",
+ "why": "The run was thrown out as evidence: the numerical library emitted matrix-multiplication warnings, and a later review found the Yahoo parser had shifted dates and let an incomplete candle through.",
+ "decided_on": "2026-09-04",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/docs/BUILD_PROGRESS.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model",
+    "crypto"
+   ],
+   "text": "Logistic regression and random forest probabilities of an up move over 5 daily observations."
+  },
+  "parameters": {
+   "horizon_observations": 5,
+   "model_families": [
+    "logistic_regression",
+    "random_forest"
+   ],
+   "training_rows": 535,
+   "holdout_rows": 136,
+   "run_id": "d7fd19f3ac9e5d236db7dff5a39aefea99920ba1ba23869374a18f419c49878a"
+  },
+  "searches": [
+   {
+    "id": "btc-daily-5bar-families-initial",
+    "configurations": 2,
+    "unit": "model family",
+    "basis": "enumerated",
+    "derivation": "2 model families x 1 horizon = 2 (the prevalence baseline is not counted)",
+    "reuses": [],
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "logistic 0.253526, random forest 0.288378,\nbaseline 0.252727"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "crypto",
+    "universe": "BTC/USD daily history from Yahoo Chart",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": null,
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "contains 535 training rows and 136 holdout rows for a five-observation horizon."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Artifacts were kept for diagnosis only, not registered or promoted.",
+   "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+   "quote": "Artifacts are preserved for\ndiagnosis, not registered or promoted."
+  },
+  "uncertain": [
+   {
+    "text": "The holdout has been looked at and may not be called untouched in later tuning. Its dates are not stated.",
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "The inspected holdout must not subsequently be described as untouched when tuning."
+   },
+   {
+    "text": "The snapshot had wrong dates: BTC midnight bars were converted through the local timezone and an unfinished candle was allowed in.",
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "For BTC midnight bars this shifted\ndates and allowed an incomplete current UTC candle through."
+   },
+   {
+    "text": "The scores are not trading profits.",
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "These scores are not trading profits."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "Both learned models performed worse than the training-prevalence baseline on\nholdout Brier score (lower is better): logistic 0.253526, random forest 0.288378,\nbaseline 0.252727."
+   },
+   "why": {
+    "source": ".migration-backup/docs/BUILD_PROGRESS.md",
+    "quote": "**This initial run is rejected as validation evidence.** Its local numerical\nruntime emitted matrix-multiplication warnings."
+   }
+  }
+ }
+}

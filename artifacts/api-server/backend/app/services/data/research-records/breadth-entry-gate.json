@@ -1,0 +1,72 @@
+{
+ "id": "breadth-entry-gate",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_timing_gates",
+ "title": "No buys while market breadth is weak",
+ "hypothesis": "Skipping new buys while too few S&P 500 members are above their 200-day average improves a strategy that keeps losing in weak breadth.",
+ "data": "not recorded",
+ "status": "collecting",
+ "result": "No experiment ran on real history; the gate ships off.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/lesson-templates-20261106.md"
+  ],
+  "notes": null,
+  "pr": 36
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "Three diagnosed loss causes (sector move, weak breadth, clustered stops) had no experiment, so the engine reported them and never acted.",
+   "source": "reports/lesson-templates-20261106.md",
+   "quote": "three diagnosed lessons (`missed_sector_move`, `weak_breadth_entry`, `clustered_stops`) had no\nexperiment template, so the engine reported them weekly and never acted."
+  },
+  "signal": {
+   "tags": [
+    "breadth",
+    "regime_gate"
+   ],
+   "text": "Share of S&P 500 members above their 200-day average must be at least P%."
+  },
+  "parameters": {
+   "breadth_gate_min_pct": [
+    "off",
+    40,
+    50,
+    60
+   ],
+   "min_priced_members": 100
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted_opt_in",
+   "text": "Built and off. The engine turns it on only if its replay rule passes.",
+   "source": "reports/lesson-templates-20261106.md",
+   "quote": "every new template ships with the gate *off* and the engine turns it only when the rule passes."
+  },
+  "uncertain": [
+   {
+    "text": "The breadth history uses only members that still have prices, so early readings are a survivor's breadth.",
+    "source": "reports/lesson-templates-20261106.md",
+    "quote": "so early readings are a survivor's breadth"
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "reports/lesson-templates-20261106.md",
+    "quote": "No experiment ran on real history in this session: the deployed `history_dir()` is empty and the sector,\nbreadth and cap templates all ship *off*"
+   }
+  }
+ }
+}

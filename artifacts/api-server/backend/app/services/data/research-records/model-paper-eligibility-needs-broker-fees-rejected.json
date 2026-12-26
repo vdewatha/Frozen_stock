@@ -1,0 +1,65 @@
+{
+ "id": "model-paper-eligibility-needs-broker-fees-rejected",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "model_training",
+ "title": "Models no longer need a broker-reported fee on every fill to qualify for paper trading",
+ "hypothesis": "A scheduled model should stay research-only until the broker reports a fee on every fill.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rule replaced. A clean reconciliation plus the paper commission policy is enough for paper trading.",
+ "why": "The paper broker's fill records carry no commission field, so the count of 279 fills with unknown fees can never reach zero.",
+ "decided_on": "2026-12-25",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 138
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": {
+   "text": "No scheduled model could ever be admitted under the rule.",
+   "source": "PR 138",
+   "quote": "Alpaca paper never reports a per-fill fee, so no scheduled model could ever be admitted to paper trading."
+  },
+  "signal": {
+   "tags": [
+    "ml_model",
+    "costs"
+   ],
+   "text": "Admission rule for trained models, not a signal."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Modeled fees and slippage still decide profitability; promotion past the paper canary still needs known costs.",
+   "source": "PR 138",
+   "quote": "Promotion past the paper canary still needs known costs (`calendar_costs`, `broker_costs`)."
+  },
+  "uncertain": [
+   {
+    "text": "Qualified runs will still defer: research runs have already scored the recent months.",
+    "source": "PR 138",
+    "quote": "research runs have already scored the recent months, so qualified runs will defer on the holdout rule until enough untouched sessions accumulate"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 138",
+    "quote": "true when costs are verified, or when the reconciliation is fresh and clean **and** the paper commission policy is ready for the active Alpaca paper account"
+   },
+   "why": {
+    "source": "PR 137",
+    "quote": "it is every fill the account has made: Alpaca paper fill records carry no commission field"
+   }
+  }
+ }
+}

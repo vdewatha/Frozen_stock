@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import AuditLog, MarketPrice, StockPaperBrokerActivity, StockPaperEquitySnapshot
+from app.services.market_data import covering_source
 
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
@@ -61,10 +62,10 @@ def _pct(value: Decimal) -> float:
     return round(float(value * 100), 4)
 
 
-def _close(db: Session, symbol: str, day: date, *, first_on_or_after: bool = False):
+def _close(db: Session, symbol: str, day: date, source: Optional[str], *, first_on_or_after: bool = False):
     """``(price_date, close, adjusted_close)`` nearest ``day``: the last on or before it, or the first on or after."""
     query = select(MarketPrice.price_date, MarketPrice.close, MarketPrice.adjusted_close).where(
-        MarketPrice.symbol == symbol, MarketPrice.close.isnot(None), MarketPrice.close > 0)
+        MarketPrice.symbol == symbol, MarketPrice.source == source, MarketPrice.close.isnot(None), MarketPrice.close > 0)
     if first_on_or_after:
         query = query.where(MarketPrice.price_date >= day).order_by(MarketPrice.price_date, MarketPrice.id.desc())
     else:
@@ -172,8 +173,10 @@ def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> 
     }
     # The opening snapshot is taken during a session, so the index starts from
     # the close before it; with no earlier bar, from the first one after.
-    opening = _close(db, symbol, start_day) or _close(db, symbol, start_day, first_on_or_after=True)
-    closing = _close(db, symbol, today)
+    # Both ends come from one provider: two can be adjusted for different dividends.
+    source = covering_source(db, symbol, start_day, today)
+    opening = _close(db, symbol, start_day, source) or _close(db, symbol, start_day, source, first_on_or_after=True)
+    closing = _close(db, symbol, today, source)
     if opening is None or closing is None or closing[0] <= opening[0]:
         result["benchmark"] = {"status": "unavailable", "reason": f"no {symbol} daily closes cover the period"}
         return result

@@ -1,0 +1,163 @@
+{
+ "id": "news-tone-entry-rules-20261106",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "news",
+ "title": "Twelve news-tone entry rules on the 29 paper stocks",
+ "hypothesis": "News tone can be an entry condition: buy good news in an uptrend, buy a dip on bad news, or buy a gap up on uniformly good news.",
+ "data": "the 29 single stocks of the 45 paper symbols, daily bars, 2000-01-01 to 2026-11-05; Alpaca news on the 29 single stocks, 156,957 focused articles, news, 2015-01-01 to 2026-11-06; the 29 single stocks, last two years, daily bars, 2024-11-05 to 2026-11-05",
+ "status": "failed",
+ "result": "All 12 rejected. Positive news in an uptrend loses 13 to 21 bps a trade over about 3,400 trades. The bad-news dip makes +5 to +28 bps with intervals across zero. The gap-up rule held 20 sessions makes +169 to +186 bps but does not beat holding the same stock.",
+ "why": "Good news is already in the price by the close. The gap-up rule fires on names in their best years, whose own drift is about as large.",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "A leading tone that uses only stories published before the open and drops same-session stories that narrate the move.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/news-entries-20261106.md"
+  ],
+  "notes": null,
+  "pr": 38
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "News only chose which symbols the bot looked at; the question was whether tone can also be a tested entry condition.",
+   "source": "reports/news-entries-20261106.md",
+   "quote": "Can news tone be an entry\ncondition the bot tests like any other rule and, if it survives the fixed gate, trades?"
+  },
+  "signal": {
+   "tags": [
+    "news",
+    "dip_buying",
+    "momentum",
+    "gap"
+   ],
+   "text": "Average tone (−1 to +1) of the session's directional Alpaca stories, on the same or the previous session, combined with the 200-day average, RSI(2) or a gap up of more than 1%."
+  },
+  "parameters": {
+   "positive_news_trend": "tone >= 0.5 with >= 2 stories, close > SMA200, exit above SMA5; tone lag 0 or 1; hold 5 or 10",
+   "negative_news_dip": "tone <= -0.5 and RSI(2) < 10, exit above SMA5; lag 0 or 1; with or without SMA200 trend; hold 10",
+   "post_upgrade_drift": "tone >= 1 and gap > 1%; with or without SMA200 trend; hold 10 or 20",
+   "gate": "strategy_discovery.GATE, unchanged"
+  },
+  "searches": [
+   {
+    "id": "news-tone-entry-candidates",
+    "configurations": 12,
+    "unit": "one news rule with its exit and hold",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "reports/news-entries-20261106.md",
+    "quote": "**None of the 12 news candidates clears the gate; none is `explore`-eligible either.**"
+   },
+   {
+    "id": "discovery-library-in-news-run",
+    "configurations": 342,
+    "unit": "one non-news rule of the discovery library on one universe",
+    "basis": "enumerated",
+    "derivation": "354 trials in the run - 12 news candidates = 342 existing library rows",
+    "reuses": [
+     {
+      "search": "discovery-library-264",
+      "all": true
+     },
+     {
+      "search": "discovery-library-earnings-drift-24",
+      "all": true
+     },
+     {
+      "search": "discovery-library-gap-fill-54",
+      "all": true
+     }
+    ],
+    "overlap_note": "The 342 rows are the existing discovery library, re-run next to the 12 news candidates; they are not new rules.",
+    "source": "reports/news-entries-20261106.md",
+    "quote": "The library grows from 342 to 354 trials for the 45-symbol universe;\n   the deflated Sharpe ratio counts them."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the 29 single stocks of the 45 paper symbols",
+    "symbols": null,
+    "symbol_count": 29,
+    "start": "2000-01-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/news-entries-20261106.md",
+    "quote": "the 29 single stocks of `DEFAULT_PAPER_EXECUTION_SYMBOLS`, yfinance adjusted daily bars 2000 →\n2026-11-05"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "single_stocks",
+    "described_as": "Alpaca news on the 29 single stocks, 156,957 focused articles",
+    "symbols": null,
+    "symbol_count": 29,
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "news",
+    "role": "all",
+    "source": "reports/news-entries-20261106.md",
+    "quote": "Every symbol is covered 2015-01-01 → 2026-11-06."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "single_stocks",
+    "described_as": "the 29 single stocks, last two years",
+    "symbols": null,
+    "symbol_count": 29,
+    "start": "2024-11-05",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/news-entries-20261106.md",
+    "quote": "Holdout 2024-11-05 → 2026-11-05."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Nothing adopted. The 12 rules stay in the discovery library as trials; a named news_tone rule is registered but never seeded.",
+   "source": "reports/news-entries-20261106.md",
+   "quote": "Nothing here adopts anything; the news candidates are trials in the library"
+  },
+  "uncertain": [
+   {
+    "text": "The dip on bad news is positive but not significant; the source says to watch it as the history lengthens.",
+    "source": "reports/news-entries-20261106.md",
+    "quote": "Worth watching as the\n    history lengthens, not a claim of edge."
+   },
+   {
+    "text": "Tone of +1 also catches headlines that only describe the gap, so the gap-up rule is mostly a momentum condition.",
+    "source": "reports/news-entries-20261106.md",
+    "quote": "The rule is therefore mostly \"gapped up and the day's coverage was\nglowing\", a momentum condition on the names that happened to be in their best decade"
+   },
+   {
+    "text": "The run used today's symbol list, not a point-in-time list.",
+    "source": "reports/news-entries-20261106.md",
+    "quote": "today's list (the point-in-time universe setting is for the deployed run;\nthis evaluation ran on the cached 45-symbol history)"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/news-entries-20261106.md",
+    "quote": "All 12 are `rejected`; the deflated Sharpe check fails for every candidate in\nthe library (354 trials)"
+   },
+   "why": {
+    "source": "reports/news-entries-20261106.md",
+    "quote": "Good news is already in the\n    price by the close; buying it the next morning pays the spread for nothing."
+   },
+   "revisit_if": {
+    "source": "reports/news-entries-20261106.md",
+    "quote": "score only stories published before the open (pre-market analyst actions, overnight\n  earnings headlines) and drop same-session keyword stories that narrate the move."
+   }
+  }
+ }
+}

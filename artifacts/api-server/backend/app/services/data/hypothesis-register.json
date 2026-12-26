@@ -1,13 +1,15 @@
 {
   "version": 1,
-  "updated": "2026-11-16",
+  "updated": "2026-12-26",
   "statuses": [
     "passed",
     "failed",
     "inconclusive",
-    "collecting"
+    "collecting",
+    "registered",
+    "rejected"
   ],
-  "about": "One entry per hand-run study. Live sources (forward experiments, the discovery library, the experiment engine) are merged in by app/services/hypothesis_register.py and are not listed here.",
+  "about": "One entry per hand-run study up to 2026-11-14. New studies, and the research details of these entries (why, search counts, data used), are one file each in research-records/; add them with scripts/research_memory.py. Live sources (forward experiments, the discovery library, the experiment engine) are merged in by app/services/hypothesis_register.py and are not listed here.",
   "family_aliases": {
     "earnings_drift": "post_earnings_drift",
     "opening_gap_fill": "gap_fill",
@@ -782,13 +784,16 @@
     "reports/exploration-budget-20261106.md": "engine",
     "reports/feed-hygiene-20261107.md": "data",
     "reports/gate-cost-20261106.md": "engine",
+    "reports/learning-architecture-20261226/": "method",
     "reports/learning-loop-20261111.md": "engine",
     "reports/learning-loop-review-20261027.md": "engine",
     "reports/lesson-templates-20261106.md": "engine",
     "reports/loss-learning-20261105.md": "engine",
+    "reports/market-simulator-20261226/": "data",
     "reports/market-simulator-branches-20261226.md": "engine",
     "reports/market-simulator-fork-20261226.md": "engine",
     "reports/market-simulator-paper-comparison-20261226.md": "engine",
+    "reports/math-verification-20261226.md": "audit",
     "reports/memory-freezes-20261111.md": "operations",
     "reports/news-symbols-20261105.md": "engine",
     "reports/open-source-research-20261028.md": "synthesis",
@@ -802,6 +807,7 @@
     "reports/phase3-rsi2-paper.md": "engine",
     "reports/point-in-time-coverage-20261110.md": "data",
     "reports/profitability-investigation-20261226.md": "audit",
+    "reports/research-memory-20261226.md": "audit",
     "reports/research-worker-audit-20261007.md": "audit",
     "reports/rule-mutation-20261106.md": "engine",
     "reports/self-evolution-roadmap-20261106.md": "synthesis",

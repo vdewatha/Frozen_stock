@@ -1,0 +1,70 @@
+{
+ "id": "alpaca-paper-unpaid-dividends-20261210",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "execution_costs",
+ "title": "The paper broker did not pay a SGOV distribution",
+ "hypothesis": "The paper account's equity includes the dividends its holdings pay.",
+ "data": "SGOV in the passive book, own paper trades, 2026-12-01 to 2026-12-01",
+ "status": "failed",
+ "result": "The SGOV distribution of 2026-12-01 was not paid. The passive book models it at $170.67.",
+ "why": "not recorded",
+ "decided_on": "2026-12-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 127
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Found while tracing the paper account's loss.",
+   "source": "PR 127",
+   "quote": "Follow-up to tracing the paper account's loss on 2026-12-10."
+  },
+  "signal": {
+   "tags": [
+    "passive",
+    "attribution"
+   ],
+   "text": "Broker cash compared with the distribution modelled for the passive book."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "SGOV in the passive book",
+    "symbols": [
+     "SGOV"
+    ],
+    "symbol_count": 1,
+    "start": "2026-12-01",
+    "end": "2026-12-01",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "PR 127",
+    "quote": "Alpaca paper did not pay the SGOV distribution of 2026-12-01"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Modelled unpaid distributions are added to the comparison with the index. The account's own profit stays broker equity.",
+   "source": "PR 127",
+   "quote": "are added to the comparison with the index and shown as `unpaid_distributions`. The account's own profit stays broker equity."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "PR 127",
+    "quote": "Alpaca paper did not pay the SGOV distribution of 2026-12-01 ($170.67 modelled by the passive book), while the index side of the headline includes dividends."
+   }
+  }
+ }
+}

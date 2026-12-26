@@ -1,0 +1,68 @@
+{
+ "id": "desk-intraday-momentum-spy",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "First-to-last half-hour momentum in SPY",
+ "hypothesis": "The first half-hour return predicts the last half-hour return well enough to trade after costs.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: a published SPY version fell from a Sharpe of 1.33 to 0.39 out of sample, and one study found the effect flat in every year of 2022-2026.",
+ "why": "Daily round trips cost about 25% a year at 10 bps, on top of the decay.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "intraday",
+    "momentum"
+   ],
+   "text": "Trade the last half-hour in the direction of the first."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "The whole intraday direction is dropped.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Direction 2 is dropped entirely"
+  },
+  "uncertain": [
+   {
+    "text": "The out-of-sample figure comes from a search snippet; the paper could not be fetched.",
+    "source": "research_notes/Retail bot edge feasibility/intraday_effects.md",
+    "quote": "This is from the search snippet only; SSRN returned 403 on fetch."
+   },
+   {
+    "text": "The research note rated it marginal, not dead.",
+    "source": "research_notes/Retail bot edge feasibility/intraday_effects.md",
+    "quote": "Treat the unconditional SPY signal as decayed, not proven dead."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "fell from a Sharpe of 1.33 to 0.39 out of sample in 2024-2026"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Daily round trips also carry about 25% a year of cost drag at 10 bps."
+   }
+  }
+ }
+}

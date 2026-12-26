@@ -1,0 +1,54 @@
+{
+ "id": "forward-trial-pass-needs-held-benchmark",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "A forward trial no longer passes on positive profit alone",
+ "hypothesis": "Net and gross profit above zero is enough for a forward trial to pass.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected without a test. A trial must now beat a benchmark matched to its lots.",
+ "why": "Before, the benchmark only had to exist; it was never compared.",
+ "decided_on": "2026-12-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 123
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Trial profit against the universe's buy-and-hold return for the time each lot was held."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Replaced by the matched-benchmark rule.",
+   "source": "PR 123",
+   "quote": "each closed lot's entry cost times the universe's buy-and-hold return, for the share of the window the lot was held"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "PR 123",
+    "quote": "A trial passed when net and gross P&L were above zero; the benchmark only had to exist. It now has to beat `benchmark_matched_pnl`"
+   },
+   "why": {
+    "source": "PR 123",
+    "quote": "the benchmark only had to exist"
+   }
+  }
+ }
+}

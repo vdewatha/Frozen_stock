@@ -1,0 +1,145 @@
+{
+ "id": "live-gates-on-widened-universe",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "entry_filters",
+ "title": "SPY, VIX and ADX gates re-tested on the wider S&P 500 names",
+ "hypothesis": "Each live entry gate removes trades that are worse than the ones it keeps, also on names outside the core list.",
+ "data": "point-in-time S&P 500 names with history (45 core plus past members); decisions read on 2015+ and 2020+, daily bars, 2000-01-01 to end not recorded",
+ "status": "inconclusive",
+ "result": "The report says each gate's removed trades are worse than the kept ones in nearly every window and scope. On the core list this holds in every row; on the wider names several of its own rows show removed trades that were slightly better than the kept ones.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/liquid-universe-20261107.md"
+  ],
+  "notes": null,
+  "pr": 41
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "regime_gate",
+    "market_gate",
+    "vix_gate"
+   ],
+   "text": "Existing gates: SPY above its 50-, 20- or 10-day average, VIX below 20, ADX(14) below 20, each on the strategy that uses it."
+  },
+  "parameters": {
+   "spy_sma_gate": {
+    "macd_momentum": 50,
+    "channel_breakout": 20,
+    "trend_pullback": 10,
+    "rsi2_pullback": 50
+   },
+   "vix_below": {
+    "channel_breakout": 20
+   },
+   "adx14_below": {
+    "rsi_mean_reversion": 20,
+    "bollinger_mean_reversion": 20
+   },
+   "scopes": [
+    "core",
+    "lane",
+    "widened"
+   ],
+   "windows": [
+    "2015+",
+    "2020+"
+   ]
+  },
+  "searches": [
+   {
+    "id": "live-gates-widened",
+    "configurations": 7,
+    "unit": "one gate on one strategy, replayed with and without the gate",
+    "basis": "enumerated",
+    "derivation": "SPY gate on 4 strategies + VIX gate on 1 + ADX gate on 2 = 7 gate-strategy pairs; 3 scopes and 2 windows are not counted",
+    "reuses": [
+     {
+      "search": "spy-market-gate-sma",
+      "all": true
+     },
+     {
+      "search": "vix-gate-scorecard-pass",
+      "all": true
+     },
+     {
+      "search": "adx-regime-gate-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "The source calls these the live gates, so they were chosen earlier; how many settings were tried then is not in this report.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "Each gated strategy replayed with and without its gate (expectancy with the extra spread cost)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 names with history (45 core plus past members); decisions read on 2015+ and 2020+",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "707 symbols with history (today's 45 core plus every past S&P 500 member yfinance still serves; 13 without usable history), bars from 2000-01-01"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 names with history (45 core plus past members); decisions read on 2015+ and 2020+",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "707 symbols with history (today's 45 core plus every past S&P 500 member yfinance still serves; 13 without usable history), bars from 2000-01-01"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The gates stay as they are; nothing argues for loosening one.",
+   "source": "reports/liquid-universe-20261107.md",
+   "quote": "Nothing here argues for loosening a gate."
+  },
+  "uncertain": [
+   {
+    "text": "MACD on the lane names since 2015: kept trades −38.3 bps, removed trades −37.2 bps, yet the row is marked as helping.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "| spy_market_gate (SPY above its 50-day average) | macd_momentum | 2015+ | lane | 65141, -38.3 | 84015, -42.6 | 27898, -37.2 | yes |"
+   },
+   {
+    "text": "Trend pullback on the lane names since 2015 is marked as not helped by its SPY gate.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "| spy_market_gate (SPY above its 10-day average) | trend_pullback | 2015+ | lane | 28176, -24.3 | 41984, -24.0 | 22688, -18.6 | no |"
+   },
+   {
+    "text": "RSI(2) keeps a fixed scope, so its gate was not tested on the wider names.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "RSI(2) and IBS keep fixed scopes, so they never trade T1-T3."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "Each gate's removed trades are worse than the ones it keeps, in nearly every window and scope (table 6)."
+   }
+  }
+ }
+}

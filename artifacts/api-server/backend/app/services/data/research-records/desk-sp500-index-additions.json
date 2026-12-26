@@ -1,0 +1,56 @@
+{
+ "id": "desk-sp500-index-additions",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "calendar_flow",
+ "title": "S&P 500 additions",
+ "hypothesis": "Buying stocks added to the S&P 500 between announcement and effective date pays.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: additions earned an insignificant 0.8% in 2010-2020.",
+ "why": "The jump is in the overnight gap the bot cannot buy.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar"
+   ],
+   "text": "Buy after the after-close announcement, sell at the effective date."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped with the other calendar and event trades.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Index-addition, option-expiry, pre-holiday, Treasury-auction, FOMC even-week, leveraged-ETF-flow and ex-day dividend trades are dropped as well."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "S&P additions earned an insignificant 0.8% in 2010-2020"
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/event_calendar_trades.md",
+    "quote": "so the pop is mostly in the overnight gap a daily-bar bot cannot buy before"
+   }
+  }
+ }
+}

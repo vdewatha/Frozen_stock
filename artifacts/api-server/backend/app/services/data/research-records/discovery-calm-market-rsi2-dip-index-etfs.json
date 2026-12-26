@@ -1,0 +1,130 @@
+{
+ "id": "discovery-calm-market-rsi2-dip-index-etfs",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "dip_buying",
+ "title": "Calm-market RSI(2) < 5 dip on index ETFs",
+ "hypothesis": "Dips in an uptrend on index ETFs revert more reliably when short-term volatility is below its norm.",
+ "data": "index ETFs - discovery window (everything before the last 2 years), daily bars, 2000-01-01 to 2024-10-30; index ETFs - 2-year holdout, re-read every week, daily bars, 2024-10-30 to 2026-10-30",
+ "status": "inconclusive",
+ "result": "229 trades, 69.4% wins, +43.7 bps a trade [18.8, 68.6] before the holdout. Holdout: 37 trades, +41.9 bps. Deflated Sharpe 0.12.",
+ "why": "It passed every check except the deflated Sharpe over 264 trials.",
+ "decided_on": "2026-11-02",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Only forward evidence can settle it.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-discovery-20261102.md",
+   "reports/gap-fill-earnings-drift-20261102.md"
+  ],
+  "notes": null,
+  "pr": 2
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The rule came from a library built from the published anomaly literature.",
+   "source": "reports/strategy-discovery-20261102.md",
+   "quote": "It has 88 hypotheses from the published anomaly\n   literature, each tested on 3 universes, for **264 trials**."
+  },
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "mean_reversion",
+    "oscillator",
+    "volatility"
+   ],
+   "text": "Buy when close > 200-day average, 20-day/100-day volatility < 1 and RSI(2) < 5. Exit on a close above the 5-day average."
+  },
+  "parameters": {
+   "trend_sma": 200,
+   "vol_ratio_20_100_max": 1.0,
+   "rsi2_max": 5,
+   "exit": "close above SMA5",
+   "stop_loss_pct": 10,
+   "max_holding_sessions": 10
+  },
+  "searches": [
+   {
+    "id": "discovery-calm-rsi2-index",
+    "configurations": 1,
+    "unit": "one rule on one universe",
+    "basis": "enumerated",
+    "derivation": "1 row = 1",
+    "reuses": [
+     {
+      "search": "discovery-library-264",
+      "all": true
+     }
+    ],
+    "overlap_note": "Already counted in discovery-library-264. It was picked out of those 264.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "| explore | close > SMA200, vol20/vol100 < 1, RSI(2) < 5; exit close > SMA5 | index ETFs | 229 | 69.4 |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "index_etfs",
+    "described_as": "index ETFs - discovery window (everything before the last 2 years)",
+    "symbols": null,
+    "symbol_count": 4,
+    "start": "2000-01-01",
+    "end": "2024-10-30",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "index_etfs",
+    "described_as": "index ETFs - 2-year holdout, re-read every week",
+    "symbols": null,
+    "symbol_count": 4,
+    "start": "2024-10-30",
+    "end": "2026-10-30",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Explore candidates become paper candidates that trade only small tagged exploration orders.",
+   "source": "reports/strategy-discovery-20261102.md",
+   "quote": "New `explore` or `proven` candidates become `rule_<id>` Strategy rows with status `paper_trading_candidate`."
+  },
+  "uncertain": [
+   {
+    "text": "The 2-year holdout (it started 2024-10-30 in the runs of 2026-11-02) is re-read by the weekly Sunday run, so over time it is a sanity check and not a clean test set.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "The holdout is re-read every week, so over time it becomes a sanity check, not a clean test set."
+   },
+   {
+    "text": "The explore tier (every check except the deflated Sharpe) was added after seeing that nothing was proven.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "The explore tier (everything except the deflated\n  Sharpe) was added after seeing that nothing was proven."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "| index ETFs | 229 | 69.4 | +43.7 [18.8, 68.6] | [4.5, 55.7] | +34.2 | 37, +41.9 | 0.12 |"
+   },
+   "why": {
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "**explore** means every check passes except the deflated Sharpe: worth a forward test, not a claim of edge."
+   },
+   "revisit_if": {
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "Only\n  forward evidence can settle that, which is what the explore tier is for."
+   }
+  }
+ }
+}

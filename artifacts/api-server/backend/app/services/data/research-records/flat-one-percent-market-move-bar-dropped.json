@@ -1,0 +1,63 @@
+{
+ "id": "flat-one-percent-market-move-bar-dropped",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "learning_loop",
+ "title": "Loss diagnosis: the flat 1% market-move bar replaced by one that grows with the hold",
+ "hypothesis": "A flat 1% market or sector move is the right bar for blaming a loss on the market, whatever the holding time.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected without a test. The bar now grows with the square root of the sessions held.",
+ "why": "A flat bar called an ordinary fortnight a market move.",
+ "decided_on": "2026-12-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 123
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "attribution"
+   ],
+   "text": "Market or sector move during the hold against a bar that scales with the square root of the sessions held."
+  },
+  "parameters": {
+   "base_bar_pct": 1,
+   "scaling": "square root of sessions held"
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Diagnosis version 3 uses the scaled bar.",
+   "source": "PR 123",
+   "quote": "The diagnosis records `held_sessions` and `move_threshold`."
+  },
+  "uncertain": [
+   {
+    "text": "Older rows keep the old cause, so cause counts mix two definitions.",
+    "source": "PR 123",
+    "quote": "Rows diagnosed earlier keep their v2 cause."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 123",
+    "quote": "The 1% market and sector move bar now grows with the square root of the sessions held."
+   },
+   "why": {
+    "source": "PR 123",
+    "quote": "Flat, it called an ordinary fortnight a market move."
+   }
+  }
+ }
+}

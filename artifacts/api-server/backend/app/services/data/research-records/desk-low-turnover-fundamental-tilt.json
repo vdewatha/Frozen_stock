@@ -1,0 +1,56 @@
+{
+ "id": "desk-low-turnover-fundamental-tilt",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "factor_tilt",
+ "title": "Low-turnover value, profitability and quality tilts",
+ "hypothesis": "A slow fundamental tilt survives costs in large caps.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Deferred, not closed: feasible on costs but slow to verify.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "When the SEC data's filing timestamps are confirmed usable point in time.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "factor"
+   ],
+   "text": "Long-only tilt to value, profitability or quality, rebalanced rarely."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Deferred until SEC filing times are confirmed usable.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "That family is deferred, not closed, until the SEC data's filing timestamps are confirmed usable point in time"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "a low-turnover fundamental tilt is deferred, not closed."
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "until the SEC data's filing timestamps are confirmed usable point in time"
+   }
+  }
+ }
+}

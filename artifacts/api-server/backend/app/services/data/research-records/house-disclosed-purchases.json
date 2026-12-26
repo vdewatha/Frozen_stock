@@ -1,0 +1,102 @@
+{
+ "details_of": "house-disclosed-purchases",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "All three public-information tests ask whether the bot can earn money after costs by reacting to information everyone can see.",
+   "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+   "quote": "The question behind all three: can the bot earn money after costs by reacting to information everyone can\nsee (company filings, politicians' disclosed trades, news)?"
+  },
+  "signal": {
+   "tags": [
+    "politicians",
+    "filings"
+   ],
+   "text": "Buy a stock at the open of the first session after a House member's report disclosing a purchase of it is filed; sell at the close of the 60th session"
+  },
+  "parameters": {
+   "hold_sessions": 60,
+   "entry": "next open after the filing date",
+   "cost_bps_per_side": [
+    25,
+    12.5
+   ],
+   "min_close_usd": 5,
+   "min_median_dollar_volume_usd": 5000000,
+   "t_required": 2.0
+  },
+  "searches": [
+   {
+    "id": "house-disclosed-purchases-primary",
+    "configurations": 1,
+    "unit": "one pre-registered rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+    "quote": "**Rule.** One rule, no selection: every such event."
+   },
+   {
+    "id": "house-disclosed-purchases-reported-cuts",
+    "configurations": 9,
+    "unit": "one alternative hold, entry or subset, reported and not decisive",
+    "basis": "enumerated",
+    "derivation": "20-session hold, 120-session hold, entry one session later, before and since the copy fund, within and later than 15 days, $50,001 or more, several members = 9",
+    "reuses": [],
+    "overlap_note": "Cuts of the primary rule's events. Sales and Senate readings are counted in separate records.",
+    "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+    "quote": "20- and 120-session holds; entry one session later; by year; before and after 2023-02-07"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "1,570 US stocks with a disclosed House purchase (7,391 trades), delisted included; no part was held out",
+    "symbols": null,
+    "symbol_count": 1570,
+    "start": "2016-01-04",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "leaves **7,391 trades in 1,570 stocks**"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "House Clerk periodic transaction reports: 5,317 readable reports, 20,316 stock purchases",
+    "symbols": null,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "filings",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "7,010 reports in the index; 5,317 filed electronically and readable, 1,693 scanned paper reports left out."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Closed. It failed three of four criteria.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "**Result: fail on three of the four criteria.**"
+  },
+  "uncertain": [
+   {
+    "text": "Paper reports (24% of all) are not in the sample, and options are left out.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Paper reports (24% of all) are not in the sample."
+   },
+   {
+    "text": "Three small subsets were ahead of SPY (quick reports, large purchases, several members at once), none distinguishable from zero. Testing them now would be picking from results already seen.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "They were not registered as rules; testing them now\n  would be picking from results already seen."
+   },
+   {
+    "text": "The law restricts some uses of these reports and would need a lawyer's reading before real money.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "that limit would need a lawyer's reading before\nanything traded real money on them."
+   }
+  ]
+ }
+}

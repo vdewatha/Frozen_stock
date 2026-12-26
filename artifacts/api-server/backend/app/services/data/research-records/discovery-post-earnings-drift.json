@@ -1,0 +1,145 @@
+{
+ "id": "discovery-post-earnings-drift",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "post_earnings_drift",
+ "title": "Post-earnings drift in the discovery library (first test)",
+ "hypothesis": "Stocks that beat earnings estimates keep rising over the next 20 or 40 sessions by more than their own drift, after costs.",
+ "data": "single stocks in the 45 paper symbols: EPS surprises, about 100 quarters per stock back to 2002, earnings, 2002-01-01 to 2026-10-30; single stocks in the 45 paper symbols (today's megacaps) - discovery window (everything before the last 2 years), daily bars, 2000-01-01 to 2024-10-30; single stocks in the 45 paper symbols (today's megacaps) - 2-year holdout, re-read every week, daily bars, 2024-10-30 to 2026-10-30",
+ "status": "failed",
+ "result": "All 24 had a positive net expectancy that held after 2015 and in the holdout, for example +215.7 bps [138, 289] for surprise > 0 held 40 sessions. All 24 failed excess over drift.",
+ "why": "The universe is today's megacaps, whose own 25-year drift is huge.",
+ "decided_on": "2026-11-02",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "A fair test needs point-in-time index membership, including stocks that later fell out.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/gap-fill-earnings-drift-20261102.md"
+  ],
+  "notes": null,
+  "pr": 3
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "earnings",
+    "momentum"
+   ],
+   "text": "Buy single stocks after a positive EPS surprise, optionally with a reaction-day return above 2% and a close above the 200-day average."
+  },
+  "parameters": {
+   "eps_surprise_min_pct": [
+    0,
+    5,
+    10
+   ],
+   "reaction_day_return_min_pct": [
+    "none",
+    2
+   ],
+   "trend_filter_sma": [
+    "none",
+    200
+   ],
+   "hold_sessions": [
+    20,
+    40
+   ],
+   "stop_loss_pct": 10
+  },
+  "searches": [
+   {
+    "id": "discovery-library-earnings-drift-24",
+    "configurations": 24,
+    "unit": "one earnings-drift rule on single stocks",
+    "basis": "stated",
+    "derivation": "3 surprise levels x 2 reaction-day settings x 2 trend settings x 2 holds = 24",
+    "reuses": [],
+    "overlap_note": "Added to the 264 rules already counted. The library total of 342 = 264 + these 24 + 54 gap-fill rules. The same 24 are listed in record strategy-discovery-library.",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "`earnings_drift` (24, single stocks only):"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "single stocks in the 45 paper symbols: EPS surprises, about 100 quarters per stock back to 2002",
+    "symbols": null,
+    "start": "2002-01-01",
+    "end": "2026-10-30",
+    "kind": "earnings",
+    "role": "not recorded",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "yfinance has about 100 quarters of EPS surprises per stock,\nback to 2002, each with a New York report time."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "single stocks in the 45 paper symbols (today's megacaps) - discovery window (everything before the last 2 years)",
+    "symbols": null,
+    "start": "2000-01-01",
+    "end": "2024-10-30",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "single stocks in the 45 paper symbols (today's megacaps) - 2-year holdout, re-read every week",
+    "symbols": null,
+    "start": "2024-10-30",
+    "end": "2026-10-30",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No rule was admitted to paper. The weekly job keeps grading them.",
+   "source": "reports/gap-fill-earnings-drift-20261102.md",
+   "quote": "PEAD candidates are admitted only if a future run passes the gate."
+  },
+  "uncertain": [
+   {
+    "text": "The idea was not disproven. It cannot be shown on a universe chosen with hindsight.",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "PEAD is not disproven. It just can't be shown on a universe chosen with hindsight."
+   },
+   {
+    "text": "Reports with an unknown time, a missing or above-500% surprise, or a date collision were dropped.",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "the surprise is missing or above 500%;"
+   },
+   {
+    "text": "The 2-year holdout (it started 2024-10-30 in the runs of 2026-11-02) is re-read by the weekly Sunday run, so over time it is a sanity check and not a clean test set.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "The holdout is re-read every week, so over time it becomes a sanity check, not a clean test set."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "All 24 still fail\n  **excess over drift**: buying these stocks after a beat earns less than holding them on random days."
+   },
+   "why": {
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "The universe is today's megacaps (NVDA, AVGO, LLY…), whose 25-year drift is huge"
+   },
+   "revisit_if": {
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "A fair test needs\n  point-in-time index membership"
+   }
+  }
+ }
+}

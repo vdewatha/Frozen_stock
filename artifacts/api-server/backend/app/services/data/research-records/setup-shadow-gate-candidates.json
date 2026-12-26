@@ -1,0 +1,103 @@
+{
+ "id": "setup-shadow-gate-candidates",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_timing_gates",
+ "title": "Forward record for every candidate gate value",
+ "hypothesis": "Every gate value the bot did not adopt can earn a forward record from the same BUY signals, and one may beat the live value.",
+ "data": "live paper BUY signals from the first cycle after deploy, own paper trades, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "No comparison yet. The first one needs 20 shared decisions and is weeks away.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/setup-shadow-20261106.md"
+  ],
+  "notes": null,
+  "pr": 28
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "An adopted gate is judged only after 20 live trades, which takes months, and the values not adopted earn no record.",
+   "source": "reports/setup-shadow-20261106.md",
+   "quote": "With a handful of paper trades a week that verdict takes months, and the\ncandidate values the engine did *not* adopt earn no record at all."
+  },
+  "signal": {
+   "tags": [
+    "market_gate",
+    "vix_gate",
+    "earnings",
+    "evaluation_method"
+   ],
+   "text": "For each BUY signal, each candidate market, VIX and earnings gate decides allow or block, and the trade is scored once."
+  },
+  "parameters": {
+   "market_gate": [
+    "off",
+    "sma10",
+    "sma20",
+    "sma50"
+   ],
+   "vix_gate": [
+    "off",
+    "below20",
+    "below25",
+    "below30"
+   ],
+   "earnings_blackout_sessions": [
+    0,
+    10,
+    20
+   ],
+   "min_overlapping_decisions": 20,
+   "beats_live_margin_bps": 10,
+   "lookback_sessions": 120
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "live paper BUY signals from the first cycle after deploy",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "not recorded",
+    "source": "reports/setup-shadow-20261106.md",
+    "quote": "The ledger starts with the first cycle after deploy"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "Records and scores only. A better value is adopted only through the unchanged full-history replay rule.",
+   "source": "reports/setup-shadow-20261106.md",
+   "quote": "nothing here places, blocks or exits an order."
+  },
+  "uncertain": [
+   {
+    "text": "Each decision is scored on its own; slots, correlation and sizing are not modelled.",
+    "source": "reports/setup-shadow-20261106.md",
+    "quote": "the slot it would have taken, the\n  correlation with the day's positions and the sizing are not modelled."
+   },
+   {
+    "text": "Stop-width and time-stop candidates are not shadowed.",
+    "source": "reports/setup-shadow-20261106.md",
+    "quote": "they\n  are not shadowed here (the exit autopsy's post-exit path is the evidence for those)."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/setup-shadow-20261106.md",
+    "quote": "the first `beats_live` is\n  weeks away, by design."
+   }
+  }
+ }
+}

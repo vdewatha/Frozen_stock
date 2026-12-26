@@ -1,0 +1,104 @@
+{
+ "id": "local-sweep-walk-forward-selection",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Picking the best past rule and trading it for the next six months",
+ "hypothesis": "The rule with the best in-sample net return keeps earning in the next six-month window.",
+ "data": "the 45 paper symbols (4 index ETFs, 12 sector ETFs, 29 single stocks still listed today), daily bars, 2000-01-03 to 2026-11-09",
+ "status": "failed",
+ "result": "Per family and universe, selection on all history promised +55 bps and realised -0.3 bps a trade at 25 bps a side (30,893 trades). Selection on six months promised +125 and realised -3.6 bps (41,966 trades). At 11 bps the realised figures were +27 and +25 bps.",
+ "why": "In-sample selection overstates the result: about 3 times on the expanding window and 6 times on six months.",
+ "decided_on": "2026-11-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/local-sweep-20261110.md",
+   "reports/local-sweep-20261110/tables.md"
+  ],
+  "notes": null,
+  "pr": 75
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "At each window start, trade the variant with the best in-sample mean net return, chosen on all history so far or on the last six months, over all rules or per family and universe"
+  },
+  "parameters": {
+   "fit_windows": [
+    "anchored expanding from 2000",
+    "trailing 6 months"
+   ],
+   "pools": [
+    "all 3,050 close-timed trials",
+    "best per family x universe (38 pools)"
+   ],
+   "min_trades": {
+    "anchored": 30,
+    "trailing_6m": 10
+   },
+   "windows": 24
+  },
+  "searches": [
+   {
+    "id": "walk-forward-selection-schemes",
+    "configurations": 4,
+    "unit": "one fit window with one selection pool",
+    "basis": "enumerated",
+    "derivation": "2 fit windows x 2 selection pools = 4 (each read at 11 and 25 bps a side)",
+    "tally": "method",
+    "reuses": [],
+    "overlap_note": "Selects among the 3,050 close-timed configurations already counted in the local sweep.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "the best variant by in-sample mean net return is\n  chosen on the expanding window (≥ 30 trades) or on the trailing six months only (≥ 10 trades), and judged on the\n  next window."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the 45 paper symbols (4 index ETFs, 12 sector ETFs, 29 single stocks still listed today)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-03",
+    "end": "2026-11-09",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "2000-01-03 → 2026-11-09 (6,755 sessions), cached locally"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Used as evidence that further rule search on this data is not worthwhile.",
+   "source": "reports/local-sweep-20261110.md",
+   "quote": "the search itself is the problem, and every further trial raises the bar."
+  },
+  "uncertain": [
+   {
+    "text": "The global pick realised +175 bps at 25 bps a side, but it is always a rare earnings-drift rule with 92 trades in 12 years, from the survivorship-biased stock list.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "The global pick is always a rare PEAD rule (1–5 trades a window), so its +197 bps is 92 trades in 12 years."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "| 25 | Trailing 6 months | per family × universe | +125 | **−3.6** | 41,966 | 51% |"
+   },
+   "why": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "selection on the expanding window overstates by 3×, selection on six months by 6×"
+   }
+  }
+ }
+}

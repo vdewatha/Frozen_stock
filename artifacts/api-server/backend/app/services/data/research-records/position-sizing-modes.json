@@ -1,0 +1,102 @@
+{
+ "details_of": "position-sizing-modes",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "Expectancy becomes profit through size, and every scheduled paper buy was sized by one rule.",
+   "source": "reports/position-sizing-20261106.md",
+   "quote": "expectancy becomes profit through size, and every scheduled paper BUY is sized by one rule"
+  },
+  "signal": {
+   "tags": [
+    "position_sizing",
+    "volatility"
+   ],
+   "text": "Position size from the loss at the stop (volatility target), or quarter Kelly from a win probability and the strategy's past payoff ratio; always capped at the fixed fraction."
+  },
+  "parameters": {
+   "volatility_target_risk_pct": [
+    0.25,
+    0.5,
+    1.0
+   ],
+   "kelly_probability": [
+    0.55,
+    0.575,
+    0.6
+   ],
+   "kelly_fraction": 0.25,
+   "min_closed_trades_for_payoff": 30,
+   "fixed_fraction_slot_pct": 5,
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ]
+  },
+  "searches": [
+   {
+    "id": "position-sizing-per-strategy",
+    "configurations": 54,
+    "unit": "one sizing mode setting applied to one strategy",
+    "basis": "enumerated",
+    "derivation": "6 candidates (3 volatility targets + 3 Kelly) x 9 replayable strategies = 54. The report also mentions '63 book arms' without a breakdown.",
+    "reuses": [],
+    "source": "reports/position-sizing-20261106.md",
+    "quote": "`volatility_target` at 0.25% / 0.5% / 1% of equity at risk per trade; `fractional_kelly` with a\nsimulated calibrated probability at 0.55 / 0.575 / 0.60"
+   },
+   {
+    "id": "position-sizing-whole-book",
+    "configurations": 7,
+    "unit": "one sizing mode setting applied to every strategy at once",
+    "basis": "enumerated",
+    "derivation": "6 candidates + the fixed-fraction baseline = 7 table rows",
+    "baseline_arms": 1,
+    "reuses": [],
+    "overlap_note": "Same six mode settings as the per-strategy search, applied to the whole book; information only.",
+    "source": "reports/position-sizing-20261106.md",
+    "quote": "Whole book, every strategy on the arm at once (information only; the rule is per strategy):"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/position-sizing-20261106.md",
+    "quote": "the 2026-11-06 cache of `market-gate-20261106.md` (45 paper symbols, 2000-01-01 → 2026-11-05)"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No mode is switched on for any strategy; the code and per-strategy parameter ship unused.",
+   "source": "reports/position-sizing-20261106.md",
+   "quote": "No candidate was eligible for any of the 9 replayable strategies. **`SIZED_STRATEGIES` in `seed.py` ships\nempty**"
+  },
+  "uncertain": [
+   {
+    "text": "The Kelly arms used a constant simulated probability, so only the payoff side of Kelly was tested.",
+    "source": "reports/position-sizing-20261106.md",
+    "quote": "the simulated probability is a constant, not a per-trade calibrated score, so the Kelly arms test\n  the payoff side of Kelly only"
+   },
+   {
+    "text": "The modes could only shrink positions. Letting them size up is a different, untested experiment.",
+    "source": "reports/position-sizing-20261106.md",
+    "quote": "The modes as\nspecified are therefore a way to size *down* inside the fixed fraction, never up"
+   },
+   {
+    "text": "The live cap (1% of equity) is tighter than the simulated 5% slot.",
+    "source": "reports/position-sizing-20261106.md",
+    "quote": "The paper risk rule sizes a scheduled BUY at\n`max_risk_per_trade` = 1% of equity (the ledger rejects more), not the 5% slot of this replay."
+   }
+  ]
+ }
+}

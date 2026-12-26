@@ -1,0 +1,96 @@
+{
+ "id": "slow-book-four-tranches",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "book_allocation",
+ "title": "Slow book in four weekly tranches, with a three-cycle pass rule",
+ "hypothesis": "The target-weight engine can hold its targets in four monthly tranches: holdings within 1 point, monthly return within 15 bps of a same-weights replay, turnover inside budget.",
+ "data": "the live paper book itself (VOO and SGOV), forward only, own paper trades, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "No verdict yet. The first three complete monthly cycles must each pass; on a failure the engine pauses and holds.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/slow-book-20261107.md"
+  ],
+  "notes": null,
+  "pr": 45
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "It was step 2 of the edge-feasibility build plan.",
+   "source": "reports/slow-book-20261107.md",
+   "quote": "step 2 of the build plan in [Retail bot edge feasibility](Retail%20bot%20edge%20feasibility.md) (\"build the slow book with a passive core\")"
+  },
+  "signal": {
+   "tags": [
+    "allocation",
+    "execution",
+    "evaluation_method"
+   ],
+   "text": "A quarter of the book rebalances on each of the first four Tuesdays of the month with marketable limit orders."
+  },
+  "parameters": {
+   "tranches": 4,
+   "rebalance_weekday": "Tuesday",
+   "rebalance_band": 0.02,
+   "band_widen_factor": 2.0,
+   "turnover_soft": 8,
+   "turnover_hard": 10,
+   "limit_collar_bps": 20,
+   "weight_tolerance": 0.01,
+   "tracking_tolerance_bps": 15,
+   "pass_cycles": 3
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "the live paper book itself (VOO and SGOV), forward only",
+    "symbols": [
+     "VOO",
+     "SGOV"
+    ],
+    "symbol_count": 2,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "not recorded",
+    "source": "reports/slow-book-20261107.md",
+    "quote": "The rule is computed monthly. The first three **complete** monthly cycles (all four tranches rebalanced) must each show:"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Live on paper; a monthly verdict row is recorded.",
+   "source": "reports/slow-book-20261107.md",
+   "quote": "A `cycle_verdict` row records each month. On a failure the engine pauses"
+  },
+  "uncertain": [
+   {
+    "text": "The replay checks implementation only; it is not a benchmark of returns.",
+    "source": "reports/slow-book-20261107.md",
+    "quote": "**The replay is an implementation check, not a benchmark.**"
+   },
+   {
+    "text": "The 1-point check compares with what the engine meant to hold, not with the ideal weights.",
+    "source": "reports/slow-book-20261107.md",
+    "quote": "**\"Within 1 point of target\" is checked against what the engine meant to hold**"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/slow-book-20261107.md",
+    "quote": "The first three **complete** monthly cycles (all four tranches rebalanced) must each show:"
+   }
+  }
+ }
+}

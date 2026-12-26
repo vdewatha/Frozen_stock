@@ -1,0 +1,61 @@
+{
+ "id": "desk-market-on-open-entry-on-paper",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "execution_costs",
+ "title": "Testing market-on-open entries on paper",
+ "hypothesis": "Paper trading can show whether market-on-open orders cut entry cost.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Deferred: Alpaca paper does not simulate the opening auction.",
+ "why": "On one day 59.7% of paper auction orders were cancelled.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "When small live trading begins.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "execution",
+    "costs"
+   ],
+   "text": "Market-on-open against a 9:30 market order, and stop types after the fill."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Deferred until small live trading.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "Real entry cost and protection gap; defer until small live trading"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "Alpaca paper does not simulate the opening auction at all, so any OPG experiment must be scored against the official SIP open rather than paper fills."
+   },
+   "why": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "on one day **59.7% of paper OPG orders were cancelled**"
+   },
+   "revisit_if": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "Until small live trading begins, execution work should be limited to clean benchmarks and honest calibration."
+   }
+  }
+ }
+}

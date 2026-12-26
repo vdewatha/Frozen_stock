@@ -36,7 +36,7 @@ test("the forecast leads with the next date and names what blocks it", () => {
   assert.match(html, /2028-04-04<small class="block">after 319 sessions more of data, through 2028-04-03/);
   assert.match(html, /2026-12-28 to 2028-04-09<small class="block">313 sessions held out · 1252 dates to learn from/);
   assert.match(html, /2029-11-12<small class="block">404 sessions after the one before/);
-  assert.match(html, /Research only<small class="block font-normal">holds out the last 50 usable dates/);
+  assert.match(html, /Research only, started by hand<small class="block font-normal">holds out the last 50 usable dates/);
   assert.match(html, /2024-09-16 to 2026-09-17<\/td><td>Can be bound to a paper trial<small class="block">yahoo_chart · data through 2026-09-11<\/small><\/td><td>manual run<small class="block">succeeded · model 73c35ac8/);
 });
 

@@ -1,0 +1,57 @@
+{
+ "id": "desk-slowing-the-nine-strategies",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library",
+ "title": "Re-running the nine strategies at 40-60 session holds",
+ "hypothesis": "The nine short-horizon strategies work if held for 40 or 60 sessions.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected without a test: slowing signals whose gross equals drift mostly buys more market exposure.",
+ "why": "It would also add trials to a saturated library.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "time_stop",
+    "costs"
+   ],
+   "text": "The nine existing strategies with longer holds."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No trials should be spent on it.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "no trials should be spent re-running the nine existing short-horizon strategies at 40- or 60-session holds"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Slowing signals whose gross already equals drift mostly buys more market exposure"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "while adding trials to a saturated library."
+   }
+  }
+ }
+}

@@ -1,0 +1,58 @@
+{
+ "id": "desk-opening-range-stocks-in-play",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Opening-range breakout on stocks in play",
+ "hypothesis": "A 5-minute opening-range breakout on the most active stocks is tradable with the bot's free data.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Ruled out on data: the selection screens more than 7,000 names in real time, and free data is IEX-only or 15 minutes late.",
+ "why": "Full real-time data costs $99 a month, outside the $0 data budget.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "opening_range",
+    "breakout",
+    "intraday"
+   ],
+   "text": "5-minute opening-range breakout on stocks with unusual volume."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "The whole intraday direction is dropped.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Direction 2 is dropped entirely"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "That rules out the opening-range \"stocks in play\" selection, which screens more than 7,000 names in real time"
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/intraday_effects.md",
+    "quote": "Full real-time consolidated data costs $99/month (Algo Trader Plus), outside the project's $0 data budget."
+   }
+  }
+ }
+}

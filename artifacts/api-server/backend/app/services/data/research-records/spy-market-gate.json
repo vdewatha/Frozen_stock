@@ -1,0 +1,116 @@
+{
+ "details_of": "spy-market-gate",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "The loss diagnosis said 14 of the 26 paper losses so far were market-wide falls, and 23 of 34 trades had stops that hit together.",
+   "source": "reports/market-gate-20261106.md",
+   "quote": "the loss diagnosis says 14 of the 26 paper losses so far (54%) are `missed_market_move`."
+  },
+  "signal": {
+   "tags": [
+    "market_gate",
+    "trend_following",
+    "allocation"
+   ],
+   "text": "No new long while SPY's last completed close is at or below its N-day average; separately, a lower cap on the number of open longs."
+  },
+  "parameters": {
+   "sma_days": [
+    10,
+    20,
+    50
+   ],
+   "total_position_caps": [
+    20,
+    12,
+    8,
+    5
+   ],
+   "adopted": {
+    "macd_momentum": 50,
+    "channel_breakout": 20,
+    "trend_pullback": 10,
+    "rsi2_pullback": 50
+   },
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ],
+   "max_drawdown_ratio": 1.1,
+   "min_confidence": 0.55,
+   "technical_exits": "3% stop, 6% target, 20 sessions",
+   "rsi2_ibs_exits": "10% stop, 10 sessions, indicator exit"
+  },
+  "searches": [
+   {
+    "id": "spy-market-gate-sma",
+    "configurations": 36,
+    "unit": "one strategy with one SPY average length, or ungated",
+    "basis": "enumerated",
+    "derivation": "9 replayed strategies (MACD, Channel Breakout, Trend Pullback, RSI(2), RSI(14), Bollinger, IBS, Ensemble, MA Crossover; Model Predictive Long not tested) x (3 gates + ungated) = 36; 27 are gated",
+    "baseline_arms": 9,
+    "reuses": [],
+    "source": "reports/market-gate-20261106.md",
+    "quote": "Gate N ∈ {10, 20, 50} is eligible for a strategy only if"
+   },
+   {
+    "id": "book-position-cap",
+    "configurations": 4,
+    "unit": "one total cap on open positions for the whole book",
+    "basis": "enumerated",
+    "derivation": "3 tighter caps + the live cap of 20 = 4",
+    "baseline_arms": 1,
+    "reuses": [],
+    "source": "reports/market-gate-20261106.md",
+    "quote": "Caps of 12, 8 and 5 lower per-trade expectancy in every window, so they\nfail the rule."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/market-gate-20261106.md",
+    "quote": "yfinance daily OHLCV, split/dividend adjusted, for the 45 paper symbols, 2000-01-01 → 2026-11-05,"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "A one-time seed step sets the four adopted averages on MACD Momentum, Channel Breakout, Trend Pullback and RSI(2). Other strategies stay ungated. No tighter cap was adopted.",
+   "source": "reports/market-gate-20261106.md",
+   "quote": "**`seed.enable_market_gates`.** A one-time step sets the four adopted values."
+  },
+  "uncertain": [
+   {
+    "text": "All confidence intervals overlap, so no difference is significant on its own.",
+    "source": "reports/market-gate-20261106.md",
+    "quote": "All confidence intervals overlap, so none of these differences is\nstatistically significant on its own."
+   },
+   {
+    "text": "IBS with a 20-day SPY gate helps on full history and since 2020 but fails since 2015.",
+    "source": "reports/market-gate-20261106.md",
+    "quote": "SMA20 helps on full history and 2020+, but 2015+ drops +22.0 → +18.9. It fails by the rule."
+   },
+   {
+    "text": "The report's capped-book finding was corrected the same day: the slot order was wrong; with the live order the gap is −9.9 against +3.4 bps.",
+    "source": "reports/market-gate-20261106.md",
+    "quote": "Under the live order, the gap is smaller: accepted −9.9 vs turned away +3.4 bps over all history."
+   },
+   {
+    "text": "Model Predictive Long could not be tested.",
+    "source": "reports/market-gate-20261106.md",
+    "quote": "Refits a random forest on every bar, so it can't be replayed over 26 years"
+   }
+  ]
+ }
+}

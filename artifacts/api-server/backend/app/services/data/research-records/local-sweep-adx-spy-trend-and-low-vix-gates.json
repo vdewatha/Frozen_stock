@@ -1,0 +1,106 @@
+{
+ "id": "local-sweep-adx-spy-trend-and-low-vix-gates",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_timing_gates",
+ "title": "ADX, SPY-trend and VIX < 20 gates on the sweep rules",
+ "hypothesis": "Entry gates on the ADX regime, on SPY being above its 10-, 20- or 50-day average, or on VIX below 20 raise the net return per trade of close-timed rules.",
+ "data": "the 45 paper symbols; test windows only (24 half-years, all used), daily bars, 2015-01-01 to 2026-11-09",
+ "status": "failed",
+ "result": "At 11 bps a side (2015 to 2026) all eight gates lowered the median rule's net return per trade, by 0.9 to 11.1 bps. VIX < 20 was the worst (-11.1 bps, 18% of rules improved).",
+ "why": "The gates cut drawdown only because they cut exposure.",
+ "decided_on": "2026-11-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/local-sweep-20261110.md",
+   "reports/local-sweep-20261110/tables.md"
+  ],
+  "notes": null,
+  "pr": 75
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "regime_gate",
+    "market_gate",
+    "vix_gate"
+   ],
+   "text": "Eight entry gates: ADX(14) range / not trending / not downtrend / trend up; SPY above its 10-, 20-, 50-day SMA; VIX below 20"
+  },
+  "parameters": {
+   "adx_window": 14,
+   "adx_trend": 25,
+   "adx_range": 20,
+   "spy_sma": [
+    10,
+    20,
+    50
+   ],
+   "vix_below": 20
+  },
+  "searches": [
+   {
+    "id": "local-sweep-eight-other-gates",
+    "configurations": 2422,
+    "unit": "one close-timed rule compared with and without one gate",
+    "basis": "enumerated",
+    "derivation": "rules per gate in the table: 297 + 299 + 305 + 305 + 301 + 305 + 305 + 305 = 2,422",
+    "reuses": [
+     {
+      "search": "local-sweep-20261110",
+      "all": true
+     }
+    ],
+    "overlap_note": "Subset of the 3,104 configurations of the 2026-11-10 local sweep; not additional trials.",
+    "source": "reports/local-sweep-20261110/tables.md",
+    "quote": "| adx_trend_up | 297 | -0.9 | -10.8 | 49% | 18% | -6.0 pts | 31% | | spy_sma10 | 299 | -7.8 | -10.6 | 31% | 40% | -3.3 pts | 30% |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the 45 paper symbols; test windows only (24 half-years, all used)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-09",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "Everything before 2015-01-01 is the fit window (anchored, expanding); the test period is 24\n  six-month windows 2015H1 → 2026H2 (the last one is 2026-07-01 → 2026-11-09)"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No gate was extended to the wider rule set. The report says the ADX and SPY-trend gates adopted on 2026-11-06 do not generalise beyond the strategies they were fitted on; it does not remove them.",
+   "source": "reports/local-sweep-20261110.md",
+   "quote": "The ADX and SPY-trend gates adopted on 2026-11-06\ndo not generalise beyond the strategies they were fitted on."
+  },
+  "uncertain": [
+   {
+    "text": "The best gate per strategy was found by searching nine gates on nine strategies.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "Gates that look good on one strategy were found by searching nine gates × nine strategies."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "| VIX < 20 | −11.1 | 18% | 68% | −1.4 pts | 16% |"
+   },
+   "why": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "Every gate cuts drawdown because it cuts exposure."
+   }
+  }
+ }
+}

@@ -1,0 +1,100 @@
+{
+ "id": "yardstick-regime-allocation-rescore",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "book_allocation",
+ "title": "Regime allocation against a passive arm",
+ "hypothesis": "Weighting strategies by regime or performance makes the live book beat a matched passive arm.",
+ "data": "the bot's 45 core names, daily bars, 2015-01-01 to 2026-11-06",
+ "status": "failed",
+ "result": "All three arms fail. The regime arm made 3.7% a year against 8.6% passive (t -2.6). In-sample.",
+ "why": "The variants move the book by tenths of a point and leave every excess t below +1 at 5 bps.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/yardstick-20261107.md"
+  ],
+  "notes": null,
+  "pr": 46
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "allocation",
+    "regime_gate"
+   ],
+   "text": "Equal, performance-weighted and regime-weighted arms of the live book."
+  },
+  "parameters": {
+   "arms": [
+    "equal",
+    "performance",
+    "regime"
+   ]
+  },
+  "searches": [
+   {
+    "id": "allocation-arms",
+    "configurations": 3,
+    "unit": "one allocation arm",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "regime-allocation-arms",
+      "all": true
+     }
+    ],
+    "overlap_note": "The three arms of the regime-allocation report.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "yes, all three arms on the live book"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the bot's 45 core names",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "Book-level searches are scored on the live book: today's 45 names, every replayable strategy under its live gates"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Re-scoring only.",
+   "source": "reports/yardstick-20261107.md",
+   "quote": "Pure measurement: the experiment engine's `RULE`, the discovery gate and `fixed_20` keep acting on the cost they always used"
+  },
+  "uncertain": [
+   {
+    "text": "Windows overlap, today's 45 names flatter the book-level searches, and every post-2015 number had been seen before.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "All windows overlap, today's 45 names flatter the book-level searches (survivorship report), every post-2015 number has been seen before"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "fails (book 3.7%/y vs 8.6%/y passive, t -2.6; +0.7%/y at 5 bps, t +0.4; residual t -3.5)"
+   },
+   "why": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "move the book's return by tenths of a point and leave every excess t below +1 at 5 bps."
+   }
+  }
+ }
+}

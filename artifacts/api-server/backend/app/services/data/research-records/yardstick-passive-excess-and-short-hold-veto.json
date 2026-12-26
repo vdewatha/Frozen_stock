@@ -1,0 +1,140 @@
+{
+ "id": "yardstick-passive-excess-and-short-hold-veto",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "New yardstick: cost bracket, passive-arm excess and short-hold veto",
+ "hypothesis": "Scored against a volatility-matched SPY/T-bill mix and SPY residuals, with a veto on short holds, the earlier failed searches still fail.",
+ "data": "past and present S&P 500 members (point in time), daily bars, start not recorded to 2026-11-06; the bot's 45 core names, daily bars, 2015-01-01 to 2026-11-06",
+ "status": "passed",
+ "result": "Every search that could be re-run still fails, at the acting cost and at 5 bps a round trip. The net check alone would have got looser.",
+ "why": "Cheap costs turn many net checks positive; the excess check is what holds the candidates out.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "A failed search that passes would mean the gate got looser and must be fixed.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/yardstick-20261107.md",
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": null,
+  "pr": 46
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "The seven failed searches never asked whether the book beat the passive exposure it could have held.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "The seven failures were less seven separate misses than one missing yardstick."
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "costs",
+    "passive"
+   ],
+   "text": "A candidate passes only with a net lower bound above zero, excess over the matched passive arm and SPY residual both at t of 2 or more, and no short-hold veto."
+  },
+  "parameters": {
+   "cost_bracket_bps_round_trip": [
+    5,
+    10,
+    25
+   ],
+   "excess_t_min": 2,
+   "residual_t_min": 2,
+   "veto_median_hold_under_sessions": 20,
+   "veto_gross_floor_bps": 30,
+   "veto_cost_multiple": 3,
+   "veto_planning_cost_bps": 10
+  },
+  "searches": [
+   {
+    "id": "yardstick-rule",
+    "configurations": 1,
+    "unit": "one pre-registered scoring rule",
+    "basis": "stated",
+    "derivation": null,
+    "tally": "method",
+    "reuses": [],
+    "overlap_note": "Re-scores strategies already searched elsewhere; the re-scored candidates are counted in the other yardstick records.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "**Pass-rule verdict: met, as far as the data allowed.**"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "past and present S&P 500 members (point in time)",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": null,
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "704 past and present S&P 500 members from the fja05680 membership file; coverage since 2010 80.9%"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the bot's 45 core names",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "Book-level searches are scored on the live book: today's 45 names, every replayable strategy under its live gates"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The scores are reported beside existing rules. The short-hold veto acts on new engine adoptions and discovery admissions only.",
+   "source": "reports/yardstick-20261107.md",
+   "quote": "it can only block an engine adoption or a new discovery admission"
+  },
+  "uncertain": [
+   {
+    "text": "News entries, liquidity terciles, earnings drift and mutation children were not re-scored.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "## What was not re-run, and why"
+   },
+   {
+    "text": "The passive comparison is harsh for rules that are rarely in the market.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "it makes the excess-vs-passive reading harsh for sparse rules"
+   },
+   {
+    "text": "The point-in-time replay included 18 past members priced on another company's bars. The numbers were not rerun.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "so some of their trades are on another instrument's bars."
+   },
+   {
+    "text": "Windows overlap, today's 45 names flatter the book-level searches, and every post-2015 number had been seen before.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "All windows overlap, today's 45 names flatter the book-level searches (survivorship report), every post-2015 number has been seen before"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "Every search that could be re-run fails its net or its excess-return check under the new yardstick, at the acting cost and at 5 bps a round trip."
+   },
+   "why": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "so the net check alone would have got looser; the excess check is what holds them out, and it fails everywhere."
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "A failed search that now passes means the gate got looser; fix it before step 2"
+   }
+  }
+ }
+}

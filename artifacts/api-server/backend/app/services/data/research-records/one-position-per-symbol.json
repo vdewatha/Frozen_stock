@@ -1,0 +1,81 @@
+{
+ "id": "one-position-per-symbol",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "book_allocation",
+ "title": "One open position per symbol across strategies",
+ "hypothesis": "Letting several strategies hold the same stock at once turns one bad move into several losses.",
+ "data": "first 20 Alpaca paper round trips, own paper trades, 2026-10-30 to 2026-11-05",
+ "status": "passed",
+ "result": "9 of the 20 trades held a symbol that another lot also held (GOOGL x3, META x2, AMD x2, AAPL x2). This is a count, not a backtest of the rule.",
+ "why": "The cycle read pending orders once per symbol, so two strategies could buy the same symbol together.",
+ "decided_on": "2026-11-05",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/news-symbols-20261105.md",
+   "reports/loss-learning-20261105.md"
+  ],
+  "notes": null,
+  "pr": 5
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "In the first 20 paper trades, 9 losses came from holding the same stock more than once.",
+   "source": "reports/news-symbols-20261105.md",
+   "quote": "In the first 20 trades, 9 losses came from holding the same stock more than once at a time\n  (GOOGL ×3; META, AMD and AAPL ×2)."
+  },
+  "signal": {
+   "tags": [
+    "allocation"
+   ],
+   "text": "A BUY is skipped when another strategy already holds the symbol, has a pending buy in it or bought it earlier in the cycle."
+  },
+  "parameters": {
+   "max_positions_per_symbol": 1
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "first 20 Alpaca paper round trips",
+    "symbols": null,
+    "start": "2026-10-30",
+    "end": "2026-11-05",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "These are the 20 Alpaca paper round trips that closed between Oct 30 and Nov 5."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "On by default; a setting turns it off. Exits are unaffected.",
+   "source": "reports/news-symbols-20261105.md",
+   "quote": "`paper_one_position_per_symbol` (default on) turns it off."
+  },
+  "uncertain": [
+   {
+    "text": "The check that it works is forward only: the crowded_symbol flag should stop appearing.",
+    "source": "reports/news-symbols-20261105.md",
+    "quote": "`crowded_symbol` should stop appearing among the contributing loss flags."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "| `crowded_symbol` | 9 (GOOGL ×3, META ×2, AMD ×2, AAPL ×2 held at once) |"
+   },
+   "why": {
+    "source": "reports/news-symbols-20261105.md",
+    "quote": "The cycle reads pending orders once per symbol, so two strategies could each\n  BUY the same symbol in the same cycle."
+   }
+  }
+ }
+}

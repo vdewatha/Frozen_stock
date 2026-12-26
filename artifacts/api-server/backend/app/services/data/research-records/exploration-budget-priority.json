@@ -1,0 +1,75 @@
+{
+ "id": "exploration-budget-priority",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "learning_loop",
+ "title": "Spend learning trades where evidence is scarcest",
+ "hypothesis": "Ranking learning-sized buys by how many trades each strategy still needs brings forward verdicts sooner.",
+ "data": "not recorded",
+ "status": "collecting",
+ "result": "Not backtested, as there is nothing to replay. The check is whether the trades still needed for verdicts fall faster.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Revisit the priority weights when the first verdicts land.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/exploration-budget-20261106.md"
+  ],
+  "notes": null,
+  "pr": 33
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Learning trades went wherever a signal fired, so verdicts waited for months on whichever strategy signalled most.",
+   "source": "reports/exploration-budget-20261106.md",
+   "quote": "waits months for its minimum trade count, and the wait is decided by whichever strategy happens to\nsignal most."
+  },
+  "signal": {
+   "tags": [
+    "allocation",
+    "position_sizing",
+    "evaluation_method"
+   ],
+   "text": "Priority = trades still needed x backtest expectancy factor / (1 + lots in flight); up to double size for candidates far from their minimum."
+  },
+  "parameters": {
+   "session_budget_pct_of_equity": 1,
+   "learning_lot_pct_of_equity": 0.25,
+   "lift_max": 2,
+   "strategy_min_trades": 30,
+   "regime_cell_min_trades": 5
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted",
+   "text": "Live for learning-sized buys only; scheduled entries, exits and caps are untouched.",
+   "source": "reports/exploration-budget-20261106.md",
+   "quote": "It changes the learning-sized BUY decision of the paper\ncycle and nothing else"
+  },
+  "uncertain": [
+   {
+    "text": "With a 1% budget and 0.25% lots the budget binds only on days with five or more eligible learning buys.",
+    "source": "reports/exploration-budget-20261106.md",
+    "quote": "the budget binds only on days with five or more\n  eligible learning BUYs"
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "reports/exploration-budget-20261106.md",
+    "quote": "No backtest: there is nothing to replay. The forward check is the map itself"
+   },
+   "revisit_if": {
+    "source": "reports/exploration-budget-20261106.md",
+    "quote": "Revisit the priority weights when the first verdicts land."
+   }
+  }
+ }
+}

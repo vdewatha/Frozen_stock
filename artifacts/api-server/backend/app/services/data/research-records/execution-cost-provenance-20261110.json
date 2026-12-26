@@ -1,0 +1,109 @@
+{
+ "id": "execution-cost-provenance-20261110",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "execution_costs",
+ "title": "What trading costs are measured and what is assumed",
+ "hypothesis": "Which of the project's cost numbers are measured, and does any measurement justify a cost below the stress case?",
+ "data": "three hand-run paper market-order probes, own paper trades, 2026-09-29 to 2026-10-02",
+ "status": "inconclusive",
+ "result": "Three paper probes paid 0.08 bps (SPY), 1.6 bps (AAPL) and 1.7 bps (MSFT) of spread per round trip, plus $0.07 of fee minimums, about 23 bps on $30. No live cost has ever been measured.",
+ "why": "The probes are a simulator's spread on market orders. They have no fill-rate, latency or auction part, so they cannot replace the assumed costs.",
+ "decided_on": "2026-11-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Update once the host's tables and the fill-rate count are read; a symbol class needs 20 priced fills before its measured cost is used.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/execution-cost-provenance-20261110.md"
+  ],
+  "notes": null,
+  "pr": 75
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Every verdict turns on a cost number, and the local sweep changes most families' result between its two cost cases.",
+   "source": "reports/execution-cost-provenance-20261110.md",
+   "quote": "Every verdict in this project turns on a cost number, and the local sweep\n(`local-sweep-20261110.md`) flips most families between its two scenarios."
+  },
+  "signal": {
+   "tags": [
+    "costs",
+    "execution"
+   ],
+   "text": "Paper fills against the price at decision time, compared with the assumed costs in the replay engines"
+  },
+  "parameters": {
+   "sweep_cost_bps_per_side": [
+    11,
+    25
+   ],
+   "yardstick_brackets_bps_round_trip": [
+    5,
+    10,
+    25
+   ],
+   "published_model": "5 bps + 5% of daily volatility + impact, plus 1 bp fee, per side"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "three hand-run paper market-order probes",
+    "symbols": [
+     "SPY",
+     "AAPL",
+     "MSFT"
+    ],
+    "symbol_count": 3,
+    "start": "2026-09-29",
+    "end": "2026-10-02",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "reports/execution-cost-provenance-20261110.md",
+    "quote": "Three `qa-*` market-order probes of ~$10 each, 2026-09-29, 09-30, 10-02, realised gross −$0.0035"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Both sweep cost cases (11 and 25 bps a side) stay in use.",
+   "source": "reports/execution-cost-provenance-20261110.md",
+   "quote": "Nothing below justifies replacing the stress\ncase with a cheaper number."
+  },
+  "uncertain": [
+   {
+    "text": "The share of scheduled limit entries that fill is not measured.",
+    "source": "reports/execution-cost-provenance-20261110.md",
+    "quote": "**the fill rate of scheduled entries is not measured**"
+   },
+   {
+    "text": "The host's weekly measured cost tables exist but were not read for this report.",
+    "source": "reports/execution-cost-provenance-20261110.md",
+    "quote": "their tables are on the host and were\nnot read here."
+   },
+   {
+    "text": "Alpaca paper fills use the quote with no price improvement, impact or queue, so they overstate the spread and understate the rest.",
+    "source": "reports/execution-cost-provenance-20261110.md",
+    "quote": "paper overstates the spread paid by a live retail order"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/execution-cost-provenance-20261110.md",
+    "quote": "paid 0.08 bps (SPY), 1.6 bps (AAPL) and 1.7 bps (MSFT) of spread per round trip, plus $0.07 of fee minimums\nthat came to about 23 bps on $30 of notional."
+   },
+   "why": {
+    "source": "reports/execution-cost-provenance-20261110.md",
+    "quote": "neither should be replaced by the probes' 0.1–1.7 bps, because those are a simulator's\nspread on market orders with no fill-rate, latency or auction component."
+   },
+   "revisit_if": {
+    "source": "reports/execution-cost-provenance-20261110.md",
+    "quote": "Until a class has 20 priced fills, the yardstick's veto keeps using 10 bps a round trip and every verdict\nkeeps its bracket."
+   }
+  }
+ }
+}
