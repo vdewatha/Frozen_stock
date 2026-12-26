@@ -70,7 +70,8 @@ def test_a_study_on_a_snapshot_names_it_by_id_and_the_view_passes_it_on(db):  # 
     from scripts.research_snapshot import PRESETS
 
     register = hr.load_register()
-    named = {entry["id"]: entry["dataset"] for entry in register["entries"] if entry.get("dataset")}
+    named = {entry["id"]: entry["dataset"] for entry in register["entries"]
+             if entry.get("dataset") and not entry.get("supersedes")}
     assert set(named) == {"dip-rules-full-market", "new-high-breakout-full-market", "earnings-drift", "filings-8k",
                           "house-disclosed-purchases", "news-rules", "spy-intraday-momentum", "stocks-in-play-breakout"}
     for dataset in named.values():
@@ -90,7 +91,7 @@ def test_closed_families_are_the_ones_where_every_study_failed():
     for family in ("post_earnings_drift", "insider_trades", "public_information", "intraday", "breakout", "dip_buying",
                    "gap_fill", "factor_tilt", "news"):
         assert family in closed, family
-    assert closed["intraday"] == ["spy-intraday-momentum", "stocks-in-play-breakout"]
+    assert closed["intraday"] == ["spy-intraday-momentum", "stocks-in-play-breakout-corrected-20261226"]
     # A family with an adopted or unsettled study is not closed.
     assert "market_timing_gates" not in closed and "meta_label" not in closed
     mixed = {"entries": [{"family": "f", "status": "failed", "id": "a"}, {"family": "f", "status": "passed", "id": "b"},
@@ -112,7 +113,10 @@ def test_the_view_says_what_was_tested_and_whether_each_hypothesis_can_trade(db,
     db.flush()
     view = hr.hypothesis_register(db, now=NOW)
     assert view["paper_only"] is True and view["unavailable"] == []
-    assert sum(view["counts"].values()) == len(view["entries"])
+    assert sum(view["counts"].values()) == len([entry for entry in view["entries"] if not entry.get("superseded_by")])
+    # A replaced entry and its correction describe one strategy, so they count once.
+    assert view["can_place_paper_orders"] == sum(entry["can_place_paper_orders"] for entry in view["entries"]
+                                                 if not entry.get("superseded_by"))
     live = [entry for entry in view["entries"] if entry["source"] == "forward_experiment"]
     assert len(live) == 6 and {entry["status"] for entry in live} == {"collecting"}
     # The backfilled record of a frozen experiment describes the live entry instead of standing beside it.

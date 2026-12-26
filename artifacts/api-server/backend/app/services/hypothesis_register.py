@@ -311,7 +311,8 @@ def hypothesis_register(db: Session, *, now: Optional[datetime] = None) -> dict:
     return {
         "as_of": now.isoformat(), "version": register.get("version"), "updated": register.get("updated"),
         "statuses": list(STATUSES), "counts": counts,
-        "can_place_paper_orders": sum(1 for entry in entries if entry["can_place_paper_orders"]),
+        "can_place_paper_orders": sum(1 for entry in entries if entry["can_place_paper_orders"]
+                                      and not entry.get("superseded_by")),
         "closed_families": closed_families(register), "entries": entries, "unavailable": unavailable,
         "searched": searched,
         "note": ("passed means a pre-set rule was met on the data named; it is not a claim of profit. A study on the "

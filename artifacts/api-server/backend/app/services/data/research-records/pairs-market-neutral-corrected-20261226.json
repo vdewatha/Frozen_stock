@@ -1,0 +1,142 @@
+{
+ "id": "pairs-market-neutral-corrected-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": "pairs-market-neutral",
+ "counts_toward_closure": true,
+ "family": "market_neutral",
+ "title": "Sector-hedged reversal (pairs kill test)",
+ "hypothesis": "Hedging each sector-reversal trade with its sector ETF leaves a residual of at least 60 bps a trade.",
+ "data": "point-in-time S&P 500 replay on yfinance bars (74% of past-member days have no bar), 2015+",
+ "status": "failed",
+ "result": "+12.5 bps a trade residual (95% CI +6.3 to +18.6, t 4.0): real, but a fifth of the 60 bps required.",
+ "why": "The residual is real but too small to pay for a two-legged trade, so the market-neutral lane is closed for good.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Not on this universe: the report closes the lane for good and says no further pairs or stat-arb trials should be spent on it. An edge only at VIX 25 or more may not proceed either.",
+ "sources": {
+  "reports": [
+   "reports/pairs-kill-test-20261107.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "new_evidence": null,
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "To learn whether long-only sector reversal failed because of market noise or because there is no residual edge.",
+   "source": "reports/pairs-kill-test-20261107.md",
+   "quote": "The pairs note's deciding question was whether long-only sector reversal failed because of beta noise or because no residual edge exists."
+  },
+  "signal": {
+   "tags": [
+    "pairs",
+    "mean_reversion",
+    "sector",
+    "hedge"
+   ],
+   "text": "Each long sector-reversal trade hedged with 60-session beta times its sector ETF over the same hold."
+  },
+  "parameters": {
+   "entry": "rel_z_5 < -2",
+   "uptrend_filter": [
+    "close > SMA200",
+    "none"
+   ],
+   "beta_window_sessions": 60,
+   "required_residual_bps": 60,
+   "assumed_cost_bps_per_fill": 5,
+   "fills_per_pair": 4
+  },
+  "searches": [
+   {
+    "id": "pairs-kill-test-runs",
+    "configurations": 2,
+    "unit": "one entry rule hedged with the sector ETF",
+    "basis": "enumerated",
+    "derivation": "default rule + 1 variant without the uptrend filter = 2",
+    "reuses": [
+     {
+      "search": "sector-reversal-variants",
+      "configurations": 1
+     }
+    ],
+    "overlap_note": "The default run re-uses the 18,469 trades of the default sector-reversal rule already counted in PR 42 (1 of the 2); only the hedge is new.",
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "On a fail, one variant **without the uptrend filter** goes through the same rule."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 single stocks with a sector benchmark",
+    "symbols": null,
+    "symbol_count": 691,
+    "start": null,
+    "end": null,
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "18,469 trades from 691 single stocks with a sector benchmark, 30 of them on the static map and 661 assigned statistically"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "the same trades, deciding window 2015+",
+    "symbols": null,
+    "symbol_count": 691,
+    "start": "2015-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "The sector-reversal trades were already seen in PR #42. This test only adds the hedge."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The market-neutral lane is closed for good; Stage A of the pairs note is not built.",
+   "source": "reports/pairs-kill-test-20261107.md",
+   "quote": "**Outcome: the market-neutral lane closes for good.**"
+  },
+  "uncertain": [
+   {
+    "text": "The edge concentrates at VIX 25 or above (+48.8 bps since 2015), but that bucket also misses 60 bps and the rule does not let a VIX bucket proceed.",
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "Even that bucket alone misses the 60 bps bar, and the rule does not let an edge confined to a VIX bucket proceed."
+   },
+   {
+    "text": "Entries are long only; a two-sided pairs book was not tested.",
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "It is not a two-sided pairs book: there is no short-stock signal, and no test of whether a relative *rise* reverses."
+   },
+   {
+    "text": "Coverage since 2010 is 80.9% and names Yahoo dropped are missing, so some survivorship remains.",
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "since 2010 is 80.9%, and names Yahoo dropped are missing, so some survivorship remains"
+   },
+   {
+    "text": "Most stocks have a statistically assigned sector ETF, and a wrong assignment adds noise to the hedge.",
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "**661 of the 691 stocks have a statistically assigned sector ETF.**"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "+12.5 bps a trade since 2015, with an entry-date clustered 95% interval of [+6.3, +18.6] (t 4.0)"
+   },
+   "why": {
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "But it is far too small to pay for a two-legged trade, even at the note's optimistic 5 bps a fill."
+   },
+   "revisit_if": {
+    "source": "reports/pairs-kill-test-20261107.md",
+    "quote": "so no further pairs or stat-arb trials should be spent on this universe"
+   }
+  }
+ }
+}

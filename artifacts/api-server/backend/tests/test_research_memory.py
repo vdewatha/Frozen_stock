@@ -78,11 +78,33 @@ def test_every_packaged_record_is_complete_and_quotes_its_source_word_for_word(r
 
 def test_backfilled_records_never_change_what_admission_allows(register):
     alone = json.loads(rm.REGISTER_FILE.read_text(encoding="utf-8"))
-    assert rm.closed_families(register) == rm.closed_families(alone)
+    originals = {entry["id"]: entry.get("supersedes") or entry["id"] for entry in register["entries"]}
+
+    def answer(closure):
+        """The decision and the studies behind it; a correcting record stands for the entry it replaces."""
+        return closure and {**closure, "entries": sorted(originals[name] for name in closure["entries"])}
+
+    closed = {family: sorted(originals[name] for name in ids) for family, ids in rm.closed_families(register).items()}
+    assert closed == {family: sorted(ids) for family, ids in rm.closed_families(alone).items()}
     names = {entry["family"] for entry in register["entries"]} | set(register["family_aliases"])
     for family in names:
-        assert rm.family_closure(family, register=register) == rm.family_closure(family, register=alone), family
+        now, before = (answer(rm.family_closure(family, register=each)) for each in (register, alone))
+        assert now == before, family
     assert all(entry["counts_toward_closure"] is False for entry in register["entries"] if entry.get("origin") == "backfill")
+
+
+def test_the_entries_that_contradicted_their_report_are_corrected_and_kept(register):
+    entries = {entry["id"]: entry for entry in register["entries"]}
+    corrected = [entry for entry in register["entries"] if entry["id"].endswith("-corrected-20261226")]
+    assert len(corrected) == 11
+    for entry in corrected:
+        old = entries[entry["supersedes"]]
+        # The verdict, the family and the searches stand; only the wording that the report contradicts changed.
+        assert all(entry[key] == old[key] for key in ("status", "family", "title", "decided_on", "strategy_types", "sources"))
+        assert entry["research"]["searches"] == old["research"]["searches"] and entry["counts_toward_closure"] is True
+        assert entry["research"]["evidence"]["result"]["quote"] and entry["research"]["evidence"]["why"]["quote"]
+    assert "4 index ETFs" in entries["trend-filter-200-corrected-20261226"]["data"]
+    assert "45 paper symbols" in entries["trend-filter-200"]["data"]  # the old text is still readable
 
 
 def test_the_packaged_counts_add_up_and_do_not_count_a_rule_twice(register):
@@ -245,7 +267,8 @@ def test_a_duplicate_needs_family_signal_settings_and_data_and_says_why():
 def test_packaged_duplicates_and_reruns_are_reported_and_nothing_is_merged(register):
     entries = register["entries"]
     pairs = {(item["a"], item["b"]): item for item in rm.duplicates(entries, register=register)}
-    first = pairs.get(("insider-cluster-buys", "insider-cluster-buys-yfinance-first-check"))
+    first = next((item for names, item in pairs.items() if set(names) == {
+        "insider-cluster-buys-corrected-20261226", "insider-cluster-buys-yfinance-first-check"}), None)
     assert first and first["verdict"] == "possible duplicate" and first["signal"] == "same" and first["parameters"] == "same"
     again = {item["search"]: item for item in rm.reruns(entries)}
     assert again["dip-rules-full-market-20261112"]["counted_in"] == ["local-sweep-20261110"]
@@ -266,7 +289,7 @@ def test_lookup_reads_the_idea_and_the_data_and_says_when_nothing_is_recorded(re
     nothing = rm.lookup("seasonal cocoa futures", register)
     assert nothing["found"] is False and nothing["searched"]["at_most"] == 0
     insider = rm.lookup("buy when insiders buy", register)
-    assert insider["closed_families"] == {"insider_trades": ["insider-cluster-buys"]}
+    assert insider["closed_families"] == {"insider_trades": ["insider-cluster-buys-corrected-20261226"]}
     assert insider["direct"][0]["entry"]["revisit_if"]
 
 

@@ -66,8 +66,8 @@ def test_a_closed_family_needs_new_evidence_named_in_the_register():
     fast = admission.estimate(trades_per_year=2000, symbols=2, per_trade_std_bps=300, rho=0.07)
     closed = admission.decide({"kind": "discovery_rule", "key": "x1", "family": "earnings_drift"}, fast, register=register)
     assert closed["admitted"] is False and closed["decision"] == "refused"
-    assert closed["reasons"] == ["family post_earnings_drift is closed by earnings-drift; a new experiment must name "
-                                 "its new evidence in the hypothesis register"]
+    assert closed["reasons"] == ["family post_earnings_drift is closed by earnings-drift-corrected-20261226; a new "
+                                 "experiment must name its new evidence in the hypothesis register"]
     assert closed["family_closure"]["asked_as"] == "earnings_drift"
     reopened = {**register, "admission_overrides": {"earnings_drift": {"new_evidence": "intraday reaction data"}}}
     again = admission.decide({"kind": "discovery_rule", "key": "x1", "family": "earnings_drift"}, fast, register=reopened)

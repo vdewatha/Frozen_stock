@@ -18,7 +18,7 @@ python3 scripts/research_memory.py check "momentum on sector ETFs"
 
 ## What the register could answer before
 
-It had 30 hand-written entries. It now has 232 records: those 30, with details added, and 202 built from reports, notes and merged pull requests.
+It had 30 hand-written entries. It now holds 232 studies: those 30, with details added, and 202 built from reports, notes and merged pull requests. Eleven of the 30 also have a correcting record, so there are 243 records in all.
 
 | Question | Before | Now |
 |---|---|---|
@@ -166,7 +166,7 @@ A zero means the records ran only rules counted in another family, or tested no 
 
 | Not recorded | Studies, of 232 |
 |---|---:|
-| What would justify another look | 140 |
+| What would justify another look | 141 |
 | Why it was tried | 102 |
 | All dates | 71 |
 | Symbols | 43 |
@@ -178,11 +178,11 @@ Pull request text is quoted, but it is not stored in the repo, so the check cann
 
 Two finished reports are not included because they are not merged into `main`: the decision audit (`claude/decision-pipeline-audit-3c26c7`) and the calculation audit (`claude/math-verification-395f6a`). The profitability report was merged today and is included.
 
-## Problems found, not changed
+## Problems found
 
-**Register entries that do not match their own report.** The text is left as it was. Each needs a decision and a correcting record.
+**Eleven register entries did not match their own report.** Each now has a correcting record (`<entry>-corrected-20261226`) that replaces it in lookups and counts. The original text is kept and marked as replaced. No verdict changed, and every family is open or closed as before.
 
-| Entry | Problem |
+| Entry | What the original says, and what is wrong |
 |---|---|
 | trend-filter-200 | Says 45 symbols; the report used 4 index ETFs |
 | insider-cluster-buys | Says 12,262 events were priced; the deciding check used the 5,799 since 2016 |
@@ -200,7 +200,7 @@ Two finished reports are not included because they are not merged into `main`: t
 
 So the closing rule itself needs a decision before old records are allowed to count.
 
-**Also seen:** the comment in `experiment_engine.py` says the 20-trade rule decides by default, but the setting is now the sequential test.
+**Also seen, not changed:** the comment in `experiment_engine.py` says the 20-trade rule decides by default, but the setting is now the sequential test.
 
 ## How far to trust this
 

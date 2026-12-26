@@ -87,6 +87,8 @@ test("search needs every word, reads the research details, and combines with the
   const mentions = { ...failed, id: "mentions", why: "No relative momentum here." };
   assert.deepEqual(filterEntries([mentions, past], { ...NO_FILTERS, text: "relative momentum" }).map(entry => entry.id), [past.id, "mentions"]);
   assert.deepEqual(ids({ family: "market_timing_gates" }), ["vix-gate"]);
+  const replaced: HypothesisEntry = { ...passed, id: "vix-gate-old", superseded_by: "vix-gate" };
+  assert.deepEqual(filterEntries([replaced, passed], NO_FILTERS).map(entry => entry.id), ["vix-gate", "vix-gate-old"]);
   assert.deepEqual(ids({ outcome: "dropped" }), ["etf-top3-relative-momentum"]);
   assert.deepEqual(ids({ origin: "backfill" }), ["etf-top3-relative-momentum"]);
   assert.deepEqual(ids({ origin: "register", status: "failed" }), ["earnings-drift"]);

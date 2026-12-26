@@ -1,0 +1,139 @@
+{
+ "id": "adx-regime-gate-corrected-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": "adx-regime-gate",
+ "counts_toward_closure": true,
+ "family": "market_timing_gates",
+ "title": "ADX range/trend gate",
+ "hypothesis": "Range strategies do better buying only in a sideways market, trend strategies only in a rising trend.",
+ "data": "yfinance adjusted daily bars for the 45 paper symbols (a current-stock list: survivorship-biased)",
+ "status": "passed",
+ "result": "RSI(14) passes the rule. Bollinger mean reversion misses it by 0.4 bps on full history, and the report calls it borderline. The gate makes RSI(2), IBS and the breakout rule worse.",
+ "why": "The report recommends the gate for RSI(14) and, as borderline, for Bollinger, but switched it on for no strategy. A later report of the same day says both run with it; no record says who switched it on.",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [
+  "rsi_mean_reversion",
+  "bollinger_mean_reversion"
+ ],
+ "revisit_if": "A forward record on the two gated rows; the gate is a row parameter and can be reverted.",
+ "sources": {
+  "reports": [
+   "reports/regime-gate-20261106.md"
+  ],
+  "notes": null,
+  "pr": 8
+ },
+ "caveat": "In-sample on a survivor list; neither row has passed a forward test.",
+ "new_evidence": null,
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "regime_gate",
+    "trend_following",
+    "mean_reversion",
+    "oscillator",
+    "bollinger"
+   ],
+   "text": "Wilder ADX(14) on the stock's last completed daily bar labels the regime (range, neutral, trend up, trend down); a BUY becomes a HOLD when the regime is not allowed."
+  },
+  "parameters": {
+   "adx_period": 14,
+   "trend_adx_min": 25,
+   "range_adx_max": 20,
+   "gates": [
+    "range",
+    "not_trending",
+    "not_downtrend",
+    "trend_up"
+   ],
+   "strategies": [
+    "rsi_mean_reversion",
+    "bollinger_mean_reversion",
+    "rsi2_pullback",
+    "ibs_mean_reversion",
+    "channel_breakout",
+    "trend_pullback"
+   ],
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ],
+   "adopted": "range gate on rsi_mean_reversion and bollinger_mean_reversion"
+  },
+  "searches": [
+   {
+    "id": "adx-regime-gate-variants",
+    "configurations": 22,
+    "unit": "one strategy with one ADX gate, or with no gate",
+    "basis": "stated",
+    "derivation": null,
+    "baseline_arms": 6,
+    "reuses": [],
+    "source": "reports/regime-gate-20261106.md",
+    "quote": "**Variants:** 22 (each strategy with no gate plus 2–3 gates) × 45 symbols = 990 backtests, 29 minutes."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (settings.paper_execution_symbols)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": null,
+    "end": "2026-11-02",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/regime-gate-20261106.md",
+    "quote": "for the 45 symbols in `settings.paper_execution_symbols`, through 2026-11-02."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The gate shipped as opt-in and off. A later report of the same day says RSI(14) and Bollinger run live with the ADX range gate.",
+   "source": "reports/market-gate-20261106.md",
+   "quote": "RSI(14) and Bollinger keep their live ADX `range` gate"
+  },
+  "uncertain": [
+   {
+    "text": "Bollinger strictly fails the fixed rule: its full-history expectancy is 0.4 bps lower with the gate.",
+    "source": "reports/regime-gate-20261106.md",
+    "quote": "Strictly, the rule fails by 0.4 bps on full history"
+   },
+   {
+    "text": "No difference is statistically significant; all confidence intervals overlap.",
+    "source": "reports/regime-gate-20261106.md",
+    "quote": "All confidence intervals overlap; none of these differences is statistically significant."
+   },
+   {
+    "text": "Survivorship-biased symbols, overlapping windows, 22 variants with no multiple-testing correction, and ADX thresholds that were not tuned.",
+    "source": "reports/regime-gate-20261106.md",
+    "quote": "three overlapping windows, 22 variants without a multiple-testing correction, and fixed ADX thresholds\n  (20/25, not tuned)."
+   },
+   {
+    "text": "Trend Pullback with the trend_up gate is much better on full history but worse since 2020; it was kept off, to revisit.",
+    "source": "reports/regime-gate-20261106.md",
+    "quote": "Keep off, revisit | Much better on full history (+2.5 → +31.7) and since 2015 (+8.9 → +14.1), worse since 2020 (−1.2 → −6.8)"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/regime-gate-20261106.md",
+    "quote": "Strictly, the rule fails by 0.4 bps on full history"
+   },
+   "why": {
+    "source": "reports/regime-gate-20261106.md",
+    "quote": "The gate was not switched on for any strategy."
+   },
+   "revisit_if": {
+    "source": "artifacts/api-server/backend/app/services/data/hypothesis-register.json",
+    "quote": "A forward record on the two gated rows; the gate is a row parameter and can be reverted."
+   }
+  }
+ }
+}

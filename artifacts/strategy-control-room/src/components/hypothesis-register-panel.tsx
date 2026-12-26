@@ -98,7 +98,8 @@ export function filterEntries(entries: HypothesisEntry[], filters: HypothesisFil
     && (filters.outcome === "all" || entry.research?.disposition.state === filters.outcome)
     && (filters.origin === "all" || (entry.origin === "backfill") === (filters.origin === "backfill"))
     && (words.length === 0 || words.every(word => searchText(entry).includes(word))));
-  return words.length === 0 ? found : found.sort((a, b) => named(b) - named(a));
+  // A replaced record is kept for history, after every current one.
+  return found.sort((a, b) => Number(Boolean(a.superseded_by)) - Number(Boolean(b.superseded_by)) || (words.length === 0 ? 0 : named(b) - named(a)));
 }
 
 function range(low: number, high: number) {
@@ -153,7 +154,7 @@ export function HypothesisRegisterView({ register, filters = NO_FILTERS, onFilte
         {register.statuses.map(status => <div key={status}><dt>{STATUS_LABEL[status]}</dt><dd>{register.counts[status] ?? 0}</dd></div>)}
         {searched && <div><dt>Configurations searched</dt><dd style={{ textTransform: "none" }}>{range(searched.at_least, searched.at_most)}
           <small>different rules or models{searched.size_not_recorded.length > 0 && `, plus ${searched.size_not_recorded.length} searches of unrecorded size`}</small></dd></div>}
-        <div><dt>Can place paper orders</dt><dd style={{ textTransform: "none" }}>{register.can_place_paper_orders}<small>of {register.entries.length}</small></dd></div>
+        <div><dt>Can place paper orders</dt><dd style={{ textTransform: "none" }}>{register.can_place_paper_orders}<small>of {register.entries.filter(entry => !entry.superseded_by).length}</small></dd></div>
       </dl>
       {register.unavailable.map(item => <p key={item.source} role="alert" className="workspace-error">{label(item.source)} unavailable: {item.error}</p>)}
       {closed.length > 0 && <p className="section-meta">Closed families (every counted study failed; a new proposal must name its new evidence): {closed.map(label).join(", ")}.</p>}
