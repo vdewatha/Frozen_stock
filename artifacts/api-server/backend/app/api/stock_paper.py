@@ -274,6 +274,14 @@ def research_shadow(db: Session = Depends(get_db)) -> dict:
     return shadow_book_view(db)
 
 
+@router.get("/strategy-diversification")
+def strategy_diversification(days: int = 120, db: Session = Depends(get_db)) -> dict:
+    """How far the strategies duplicate each other, from their recorded signals (read-only, research only)."""
+    from app.services.strategy_diversification import diversification_view
+
+    return diversification_view(db, days=days)
+
+
 @router.get("/setup-shadow")
 def setup_shadow(db: Session = Depends(get_db)) -> dict:
     """Every candidate gate value's forward record from the live BUY decisions (read-only)."""
