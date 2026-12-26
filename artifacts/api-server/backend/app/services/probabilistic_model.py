@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 from app.services.feature_pipeline import DEFAULT_FEATURES, generate_features
+from app.services.strategies.base import rsi
 
 
 FEATURE_COLUMNS = [spec.name for spec in DEFAULT_FEATURES]
@@ -20,6 +21,12 @@ class TrainedModelResult:
 
 def build_feature_frame(prices: pd.DataFrame) -> pd.DataFrame:
     frame = generate_features(prices, DEFAULT_FEATURES)
+    # Version 1 of the pipeline leaves RSI undefined when the window has no loss
+    # (its config id is fixed, so it is not changed there).  Use the strategies'
+    # rule: 100 after only gains, 50 after no change.
+    for spec in DEFAULT_FEATURES:
+        if spec.generator == "rsi":
+            frame[spec.name] = frame[spec.name].fillna(rsi(frame["close"], spec.window))
     for horizon in HORIZONS:
         frame[f"future_return_{horizon}d"] = frame["close"].shift(-horizon) / frame["close"] - 1
         returns = frame[f"future_return_{horizon}d"]
@@ -134,8 +141,19 @@ def predict_probabilities(
             "warnings": ["Not enough clean market history for probabilistic modeling."],
         }
 
-    latest_x = latest_candidates.iloc[[-1]][FEATURE_COLUMNS]
     latest_row = latest_candidates.iloc[-1]
+    if latest_row["date"] != feature_frame["date"].iloc[-1]:
+        # Never score an older bar and call it the latest.
+        return {
+            "symbol": symbol,
+            "source": source,
+            "rows_used": len(prices),
+            "latest_features": {},
+            "predictions": [],
+            "walk_forward": [],
+            "warnings": ["The latest bar has an undefined model feature, so there is no current prediction."],
+        }
+    latest_x = latest_candidates.iloc[[-1]][FEATURE_COLUMNS]
     latest_features = {column: round(float(latest_x.iloc[0][column]), 6) for column in FEATURE_COLUMNS}
     predictions: list[dict] = []
     walk_forward: list[dict] = []

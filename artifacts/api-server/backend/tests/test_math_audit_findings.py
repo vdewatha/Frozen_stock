@@ -212,7 +212,6 @@ def test_the_scorecard_benchmark_starts_no_earlier_than_the_account(db):
 
 # --------------------------------------------------------------------- M8
 
-@bug("M8", "a $1-a-share floor makes backtest size and every dollar metric depend on the price level")
 def test_a_backtest_does_not_change_when_a_split_rescales_the_prices():
     from app.services.backtester import BacktestConfig, run_backtest
 
@@ -227,7 +226,6 @@ def test_a_backtest_does_not_change_when_a_split_rescales_the_prices():
 
 # --------------------------------------------------------------------- M9
 
-@bug("M9", "the drift a discovery check subtracts is averaged over the untouched holdout too")
 def test_holdout_prices_do_not_change_a_discovery_check():
     from app.services import strategy_discovery as sd
 
@@ -360,7 +358,6 @@ def test_the_accuracy_reports_total_return_compounds(accuracy):
 
 # ------------------------------------------------- M16 to M20: gauges, labels, monitoring
 
-@bug("M16", "one missing row voids a 200-row average, and an average from before it is used instead")
 def test_one_extra_row_in_one_stock_does_not_change_market_breadth():
     from app.services.market_gauges import breadth_from_closes
 
@@ -402,7 +399,6 @@ class Rows:
         return self.rows
 
 
-@bug("M18", "a feature that was constant in the baseline has no spread, so any change is millions of deviations")
 def test_one_slightly_different_rsi_reading_is_not_a_drift_breach():
     from app.services.stock_monitoring import _distribution_drift
 
@@ -412,7 +408,6 @@ def test_one_slightly_different_rsi_reading_is_not_a_drift_breach():
     assert check["status"] == "clear"
 
 
-@bug("M19", "with ten fills the value reported as the 95th percentile is the ninth, so the worst fill is ignored")
 def test_the_95th_percentile_of_ten_fills_is_the_worst_one():
     from app.services.stock_monitoring import _execution_divergence
 
@@ -422,7 +417,6 @@ def test_the_95th_percentile_of_ten_fills_is_the_worst_one():
     assert out["value"]["p95_adverse_slippage"] == pytest.approx(0.05)
 
 
-@bug("M20", "RSI is undefined after 14 gains in a row, so an older bar is predicted and called the latest")
 def test_the_latest_prediction_is_for_the_latest_bar():
     from app.services.probabilistic_model import predict_probabilities
 
@@ -464,7 +458,6 @@ def test_an_allocation_plan_without_candidates_is_empty(db, monkeypatch):
     assert plan["status"] == "empty" and plan["memory_replay_gate"]["allowed"] and plan["memory_replay_gate"]["scope"] == "global"
 
 
-@bug("M23", "each open trade overwrites the last instead of adding to it")
 def test_current_exposure_adds_up_open_trades(db, monkeypatch):
     from app.models import PaperTrade
 

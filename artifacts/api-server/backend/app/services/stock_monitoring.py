@@ -31,6 +31,7 @@ from app.models.stock_paper import (
     StockPaperPosition,
 )
 from app.services.audit import write_audit_log
+from app.services.drift_statistics import nearest_rank_percentile, standardized_mean_shift
 from app.services.intraday_data import (
     feed_status,
     feed_statuses,
@@ -171,8 +172,7 @@ def _distribution_drift(db: Session) -> list[dict]:
             baseline_values = [row[name] for row in baseline_features if name in row]
             if len(recent_values) < MIN_PREDICTIONS or len(baseline_values) < MIN_PREDICTIONS:
                 continue
-            deviation = pstdev(baseline_values)
-            shifts[name] = abs(mean(recent_values) - mean(baseline_values)) / max(deviation, 1e-9)
+            shifts[name] = standardized_mean_shift(baseline_values, recent_values)
         if not shifts:
             status = "unknown"
             max_shift = None
@@ -346,7 +346,7 @@ def _execution_divergence(db: Session, now: datetime) -> dict:
         reference = float(order.limit_price)
         actual = float(fill.price)
         slippages.append(max(0.0, (actual - reference) / reference) if fill.side == "buy" else max(0.0, (reference - actual) / reference))
-    p95 = sorted(slippages)[max(0, int(len(slippages) * 0.95) - 1)]
+    p95 = nearest_rank_percentile(slippages, 95)
     average = mean(slippages)
     status = "breach" if p95 >= 0.01 else "warning" if p95 >= 0.005 else "clear"
     return _check(

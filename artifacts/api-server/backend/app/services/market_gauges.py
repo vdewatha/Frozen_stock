@@ -104,9 +104,20 @@ def _download(symbols: list[str], period: str) -> pd.DataFrame:
                        threads=True, group_by="column")
 
 
+def own_session_average(closes: pd.DataFrame, window: int = BREADTH_WINDOW) -> pd.DataFrame:
+    """Each name's average over its own last ``window`` closes, on the dates it has one.
+
+    A row that exists only because another name traded (a stray Saturday, a
+    foreign holiday) is not a session of this name.  Averaging over the shared
+    rows would void its average for the next ``window`` rows.
+    """
+    return closes.apply(lambda column: column.dropna().rolling(window, min_periods=window).mean()
+                        .reindex(column.index))
+
+
 def breadth_from_closes(closes: pd.DataFrame) -> dict:
     """Percent of names above their 200-day average, on each name's last close."""
-    sma = closes.rolling(200, min_periods=200).mean()
+    sma = own_session_average(closes)
     last, last_sma = closes.ffill().iloc[-1], sma.ffill().iloc[-1]
     valid = last.notna() & last_sma.notna()
     priced = int(valid.sum())
@@ -285,7 +296,7 @@ def breadth_history(membership, *, loader: Callable[[str], pd.DataFrame], start:
     if not closes:
         return pd.DataFrame(columns=["date", "pct", "priced", "above"])
     table = pd.concat(closes, axis=1).sort_index()
-    sma = table.rolling(BREADTH_WINDOW, min_periods=BREADTH_WINDOW).mean()
+    sma = own_session_average(table)
     member = pd.DataFrame({ticker: membership.mask(ticker, table.index) for ticker in table.columns},
                           index=table.index)
     valid = table.notna() & sma.notna() & member

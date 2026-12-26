@@ -176,12 +176,14 @@ def allocation_plan(db: Session, limit: int = 20) -> dict:
         if not strategy:
             continue
         position = positions_by_id.get(trade.id, {})
-        open_lookup[(trade.symbol, strategy.strategy_type)] = {
-            "paper_trade_id": trade.id,
-            "quantity": float(trade.quantity or 0),
-            "exposure_pct": float(position.get("exposure_pct") or 0),
-            "unrealized_pl": float(position.get("unrealized_pl") or 0),
-        }
+        # One symbol and strategy can hold several open trades: they add up.
+        held = open_lookup.setdefault((trade.symbol, strategy.strategy_type), {
+            "paper_trade_ids": [], "quantity": 0.0, "exposure_pct": 0.0, "unrealized_pl": 0.0})
+        held["paper_trade_id"] = trade.id
+        held["paper_trade_ids"].append(trade.id)
+        held["quantity"] += float(trade.quantity or 0)
+        held["exposure_pct"] += float(position.get("exposure_pct") or 0)
+        held["unrealized_pl"] += float(position.get("unrealized_pl") or 0)
 
     symbol_exposure = {row["key"]: float(row["exposure_pct"]) for row in risk["symbol_exposure"]}
     symbol_limit = float(risk["risk_limits"].get("max_symbol_exposure", 0))
@@ -250,6 +252,7 @@ def allocation_plan(db: Session, limit: int = 20) -> dict:
                 "candidate_status": candidate.get("candidate_status"),
                 "market_regime": candidate.get("market_regime", "unknown"),
                 "paper_trade_id": (open_position or {}).get("paper_trade_id"),
+                "paper_trade_ids": (open_position or {}).get("paper_trade_ids") or [],
                 "rank_score": float(candidate.get("score") or 0),
                 "allocation_score": round(weight, 6),
                 "probability_up": float(candidate.get("probability_up") or 0),
@@ -556,6 +559,7 @@ def _allocation_executor_action(
         current = float(row["current_exposure_pct"] or 0)
         target = float(row["target_exposure_pct"] or 0)
         paper_trade_id = row.get("paper_trade_id")
+        paper_trade_ids = list(row.get("paper_trade_ids") or ([paper_trade_id] if paper_trade_id else []))
         reduce_pct = (current - target) / current if current else 0
         if not paper_trade_id or reduce_pct < MIN_TRIM_PCT:
             return None, {**row, "skip_reason": "Trim amount is below the executor minimum."}
@@ -564,17 +568,20 @@ def _allocation_executor_action(
             "symbol": row["symbol"],
             "strategy": row["strategy"],
             "paper_trade_id": paper_trade_id,
+            "paper_trade_ids": paper_trade_ids,
             "reduce_pct": round(min(max(reduce_pct, 0), 1), 6),
             "dry_run": dry_run,
             "reason": row["reason"],
         }
         if not dry_run:
-            action["result"] = reduce_paper_trade(
+            # The exposure above is the sum over these trades, so each gives up the same share.
+            action["results"] = [reduce_paper_trade(
                 db,
-                int(paper_trade_id),
+                int(trade_id),
                 float(action["reduce_pct"]),
                 "Allocation executor trimmed paper exposure toward score-weighted target.",
-            )
+            ) for trade_id in paper_trade_ids]
+            action["result"] = action["results"][-1]
         return action, None
 
     if recommendation == "add":

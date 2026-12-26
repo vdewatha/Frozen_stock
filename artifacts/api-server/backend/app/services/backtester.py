@@ -346,7 +346,10 @@ def run_backtest(
                 # Size from the floor-cost price; impact is charged after the cap.
                 reference_price = open_ * (1 + config.slippage_bps / 10_000)
                 max_risk_dollars = cash * config.risk_per_trade
-                quantity = max_risk_dollars / max(reference_price * config.stop_loss_pct, 1)
+                # No dollar floor on the loss per share: it would make the size
+                # depend on the price level, so a split would change the result.
+                risk_per_share = reference_price * config.stop_loss_pct
+                quantity = max_risk_dollars / risk_per_share if risk_per_share > 0 else 0.0
                 if config.cost_model != "flat":
                     _sigma, adv = _liquidity(history, config)
                     if adv is not None and quantity > config.max_participation * adv:
