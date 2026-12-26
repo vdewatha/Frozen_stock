@@ -661,9 +661,9 @@ def _pct(value, digits: int = 1) -> str:
 
 def render_markdown(scorecard: dict, *, top: int = 12) -> str:
     lines = ["# Strategy scorecard (generated)", "",
-             "Gate: net win rate >= 80% AND expectancy > 0 AND expectancy bootstrap 95% CI lower bound > 0 "
+             "Gate: expectancy > 0 after costs AND expectancy bootstrap 95% CI lower bound > 0 "
              f"AND >= {MIN_POOLED_TRADES} pooled trades ({MIN_SYMBOL_TRADES} per symbol). "
-             "Robust = also win-rate CI lower bound >= 80% and profit factor >= 1.3.", ""]
+             f"Robust = also profit factor >= {GOAL_PROFIT_FACTOR}. Win rate is reported, not required.", ""]
     for window in scorecard["windows"]:
         rows = [row for row in scorecard["pooled"] if row["window"] == window]
         lines += [f"## Window: {window} (trials = {len(rows)})", "",

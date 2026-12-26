@@ -535,7 +535,6 @@ def test_the_defensive_rules_drawdown_counts_the_first_day():
         ref.max_drawdown_of_returns(list(returns)))
 
 
-@bug("M27", "the report still states an 80% win-rate gate; goal_assessment dropped it on 2026-11-06")
 def test_the_strategy_scorecard_states_the_gate_it_applies():
     from app.services.strategy_scorecard import goal_assessment, render_markdown
 
