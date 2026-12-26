@@ -4,54 +4,59 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { Activity, ArrowRight, Bell, BookOpen, ChartNoAxesCombined, ChevronRight, FlaskConical, Gauge, LayoutDashboard, Menu, RefreshCw, Settings2, ShieldCheck, TrendingUp, Wallet, X } from "lucide-react";
 import { AccessRoleProvider, RoleGate } from "@/components/access-control";
-import { AuditHistoryPanel } from "@/components/audit-history-panel";
-import { BrokerSafetyLab } from "@/components/broker-safety-lab";
-import { PaperVenueGovernancePanel } from "@/components/paper-venue-governance-panel";
-import { DeploymentMonitorPanel } from "@/components/deployment-monitor-panel";
-import { EconomicContextLab } from "@/components/economic-context-lab";
-import { EquityChart } from "@/components/equity-chart";
-import { ExperimentManagerLab } from "@/components/experiment-manager-lab";
-import { MarketLab } from "@/components/market-lab";
-import { IexResearchPanel } from "@/components/iex-research-panel";
-import { DelayedSipPanel } from "@/components/delayed-sip-panel";
-import { MemoryReplayPanel } from "@/components/memory-replay-panel";
-import { ModelLab } from "@/components/model-lab";
-import { ModelPerformanceLab } from "@/components/model-performance-lab";
-import { NewsSentimentLab } from "@/components/news-sentiment-lab";
-import { NotificationCenter } from "@/components/notification-center";
-import { OpportunityRadar } from "@/components/opportunity-radar";
-import { ForwardPaperEvaluationPanel } from "@/components/forward-paper-evaluation-panel";
-import { PredictionScanner } from "@/components/prediction-scanner";
-import { ResearchControlRoom } from "@/components/research-control-room";
-import { ScalpResearchPanel } from "@/components/scalp-research-panel";
-import { ReadinessChecklist } from "@/components/readiness-checklist";
-import { RegimeMonitorLab } from "@/components/regime-monitor-lab";
 import { RiskSettingsPanel } from "@/components/risk-settings-panel";
 import { StatusPill } from "@/components/status-pill";
-import { StockPaperLedgerPanel } from "@/components/stock-paper-ledger-panel";
 import { ShortPilotMonitor, ShortPilotNotice } from "@/components/short-pilot-monitor";
-import { PaperScorecardPanel } from "@/components/paper-scorecard-panel";
-import { WeeklyReportPanel } from "@/components/weekly-report-panel";
-import { LearningScoreboardPanel } from "@/components/learning-scoreboard-panel";
-import { HypothesisRegisterPanel } from "@/components/hypothesis-register-panel";
-import { LearningTracePanel } from "@/components/learning-trace-panel";
-import { LossAlternativesPanel } from "@/components/loss-alternatives-panel";
-import { DecisionReviewPanel } from "@/components/decision-review-panel";
-import { TrainingForecastPanel } from "@/components/training-forecast-panel";
-import { ResearchShadowPanel } from "@/components/research-shadow-panel";
-import { LossFeedbackPanel } from "@/components/loss-feedback-panel";
-import { StockTrainingLab } from "@/components/stock-training-lab";
-import { StockMonitoringPanel } from "@/components/stock-monitoring-panel";
 import { StockRecoveryPanel } from "@/components/stock-recovery-panel";
-import { StockLearningCyclePanel } from "@/components/stock-learning-cycle-panel";
-import { OperationalHardeningPanel } from "@/components/operational-hardening-panel";
-import { LiveOperationsPanel } from "@/components/live-operations-panel";
-import { LivePilotPanel } from "@/components/live-pilot-panel";
-import { LiveMandatePanel } from "@/components/live-mandate-panel";
 import { ApiError, getAuthConfig, getAuthSession, getDashboard, getErrorMessage, setAccessToken, setAuthMode, type AuthSession, type DashboardSnapshot } from "@/lib/api";
 import { workspacePages, resolveWorkspacePage } from "@/lib/workspace-navigation";
 import { PaperOverviewPanel } from "@/components/paper-overview-panel";
+import { lazyPanel, PanelLoader } from "@/components/lazy-panel";
 import "@/components/paper-overview.css";
+
+// Loaded when their section is opened. The overview, the kill switch, the
+// risk limits and recovery stay in the main file: they must not depend on
+// another download.
+const AuditHistoryPanel = lazyPanel(() => import("@/components/audit-history-panel"), "AuditHistoryPanel");
+const BrokerSafetyLab = lazyPanel(() => import("@/components/broker-safety-lab"), "BrokerSafetyLab");
+const PaperVenueGovernancePanel = lazyPanel(() => import("@/components/paper-venue-governance-panel"), "PaperVenueGovernancePanel");
+const DeploymentMonitorPanel = lazyPanel(() => import("@/components/deployment-monitor-panel"), "DeploymentMonitorPanel");
+const EconomicContextLab = lazyPanel(() => import("@/components/economic-context-lab"), "EconomicContextLab");
+const EquityChart = lazyPanel(() => import("@/components/equity-chart"), "EquityChart");
+const ExperimentManagerLab = lazyPanel(() => import("@/components/experiment-manager-lab"), "ExperimentManagerLab");
+const MarketLab = lazyPanel(() => import("@/components/market-lab"), "MarketLab");
+const IexResearchPanel = lazyPanel(() => import("@/components/iex-research-panel"), "IexResearchPanel");
+const DelayedSipPanel = lazyPanel(() => import("@/components/delayed-sip-panel"), "DelayedSipPanel");
+const MemoryReplayPanel = lazyPanel(() => import("@/components/memory-replay-panel"), "MemoryReplayPanel");
+const ModelLab = lazyPanel(() => import("@/components/model-lab"), "ModelLab");
+const ModelPerformanceLab = lazyPanel(() => import("@/components/model-performance-lab"), "ModelPerformanceLab");
+const NewsSentimentLab = lazyPanel(() => import("@/components/news-sentiment-lab"), "NewsSentimentLab");
+const NotificationCenter = lazyPanel(() => import("@/components/notification-center"), "NotificationCenter");
+const OpportunityRadar = lazyPanel(() => import("@/components/opportunity-radar"), "OpportunityRadar");
+const ForwardPaperEvaluationPanel = lazyPanel(() => import("@/components/forward-paper-evaluation-panel"), "ForwardPaperEvaluationPanel");
+const PredictionScanner = lazyPanel(() => import("@/components/prediction-scanner"), "PredictionScanner");
+const ResearchControlRoom = lazyPanel(() => import("@/components/research-control-room"), "ResearchControlRoom");
+const ScalpResearchPanel = lazyPanel(() => import("@/components/scalp-research-panel"), "ScalpResearchPanel");
+const ReadinessChecklist = lazyPanel(() => import("@/components/readiness-checklist"), "ReadinessChecklist");
+const RegimeMonitorLab = lazyPanel(() => import("@/components/regime-monitor-lab"), "RegimeMonitorLab");
+const StockPaperLedgerPanel = lazyPanel(() => import("@/components/stock-paper-ledger-panel"), "StockPaperLedgerPanel");
+const PaperScorecardPanel = lazyPanel(() => import("@/components/paper-scorecard-panel"), "PaperScorecardPanel");
+const WeeklyReportPanel = lazyPanel(() => import("@/components/weekly-report-panel"), "WeeklyReportPanel");
+const LearningScoreboardPanel = lazyPanel(() => import("@/components/learning-scoreboard-panel"), "LearningScoreboardPanel");
+const HypothesisRegisterPanel = lazyPanel(() => import("@/components/hypothesis-register-panel"), "HypothesisRegisterPanel");
+const LearningTracePanel = lazyPanel(() => import("@/components/learning-trace-panel"), "LearningTracePanel");
+const LossAlternativesPanel = lazyPanel(() => import("@/components/loss-alternatives-panel"), "LossAlternativesPanel");
+const DecisionReviewPanel = lazyPanel(() => import("@/components/decision-review-panel"), "DecisionReviewPanel");
+const TrainingForecastPanel = lazyPanel(() => import("@/components/training-forecast-panel"), "TrainingForecastPanel");
+const ResearchShadowPanel = lazyPanel(() => import("@/components/research-shadow-panel"), "ResearchShadowPanel");
+const LossFeedbackPanel = lazyPanel(() => import("@/components/loss-feedback-panel"), "LossFeedbackPanel");
+const StockTrainingLab = lazyPanel(() => import("@/components/stock-training-lab"), "StockTrainingLab");
+const StockMonitoringPanel = lazyPanel(() => import("@/components/stock-monitoring-panel"), "StockMonitoringPanel");
+const StockLearningCyclePanel = lazyPanel(() => import("@/components/stock-learning-cycle-panel"), "StockLearningCyclePanel");
+const OperationalHardeningPanel = lazyPanel(() => import("@/components/operational-hardening-panel"), "OperationalHardeningPanel");
+const LiveOperationsPanel = lazyPanel(() => import("@/components/live-operations-panel"), "LiveOperationsPanel");
+const LivePilotPanel = lazyPanel(() => import("@/components/live-pilot-panel"), "LivePilotPanel");
+const LiveMandatePanel = lazyPanel(() => import("@/components/live-mandate-panel"), "LiveMandatePanel");
 
 const icons = [LayoutDashboard, ChartNoAxesCombined, Wallet, FlaskConical, BookOpen, ShieldCheck, Activity, Settings2];
 const localPaperAuth = import.meta.env.VITE_LOCAL_PAPER_AUTH !== "false";
@@ -112,7 +117,7 @@ function Workspace() {
          {!isOverview && <div className="page-heading"><div><div className="eyebrow">FROZEN STOCK / WORKSPACE</div><h1>{title}</h1><p>{page?.description ?? "This page is not available."}</p></div><button className="icon-button refresh-button" aria-label="Refresh data" title="Refresh data" disabled={isFetching} onClick={() => void client.invalidateQueries()}><RefreshCw size={18} className={isFetching ? "animate-spin" : ""} /></button></div>}
         {page && page.tabs.length > 0 && <nav className="page-tabs" aria-label={`${page.label} sections`}>{page.tabs.map(tab => <Link key={tab.id} href={`${page.path}/${tab.id}`} aria-current={resolved?.section === tab.id ? "page" : undefined} className={resolved?.section === tab.id ? "selected" : ""}>{tab.label}</Link>)}</nav>}
         {error && <div className="workspace-error" role="alert">{getErrorMessage(error, "Workspace unavailable")} <button onClick={() => void refetch()}>Retry</button></div>}
-         {!page ? <Link className="text-link" href="/">Return to overview <ArrowRight size={16} /></Link> : !data ? !error && <div className="loading-grid" aria-label="Loading workspace">{[0, 1, 2].map(i => <div key={i} className="loading-block" />)}</div> : <AccessRoleProvider role={data.session.role}><div className={`page-panels${isOverview ? " ov-page-panels" : ""}`} key={`${page.id}/${resolved?.section}`}><PageContent page={page.id} section={resolved?.section ?? ""} dashboard={data.dashboard} session={data.session} /></div></AccessRoleProvider>}
+         {!page ? <Link className="text-link" href="/">Return to overview <ArrowRight size={16} /></Link> : !data ? !error && <div className="loading-grid" aria-label="Loading workspace">{[0, 1, 2].map(i => <div key={i} className="loading-block" />)}</div> : <AccessRoleProvider role={data.session.role}><div className={`page-panels${isOverview ? " ov-page-panels" : ""}`} key={`${page.id}/${resolved?.section}`}><PanelLoader><PageContent page={page.id} section={resolved?.section ?? ""} dashboard={data.dashboard} session={data.session} /></PanelLoader></div></AccessRoleProvider>}
         <footer className="workspace-footer"><span>Frozen Stock</span><span>{data ? `Snapshot ${new Date(data.dashboard.generated_at).toLocaleString()}` : "Connecting to local service"}</span></footer>
       </main>
     </div>
