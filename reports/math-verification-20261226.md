@@ -9,7 +9,9 @@ Paper only. Nothing was traded, no stored result was changed, no holdout data wa
   have the same exit day and return. With both fixed, all seven gates with enough trades read "earning its keep", including the
   stop-loss guard (−155 bps). Trades withheld by an outage are now counted apart. The next daily report recomputes its whole window.
 * **M1 is approved and fixed** in [vdewatha/Frozen_stock#156](https://github.com/vdewatha/Frozen_stock/pull/156).
-* **15 bugs still need approval.** I would take M17 next. The rest of this report describes the code as reviewed.
+* **M17 is approved and fixed** in the pull request that adds this line. On 2026 prices, 15.8% of 19,790 technical labels were wrong,
+  close to the simulated 14.8%. The filter picks up the corrected labels at its next weekly retrain.
+* **14 bugs still need approval.** The rest of this report describes the code as reviewed.
 
 ## Summary
 

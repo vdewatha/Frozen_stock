@@ -22,6 +22,7 @@ import argparse
 import json
 import sys
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +33,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.config import DEFAULT_PAPER_EXECUTION_SYMBOLS  # noqa: E402
 from app.services import meta_label  # noqa: E402
 from app.services.meta_label_shadow import model_path  # noqa: E402
-from app.services.triple_barrier import BarrierConfig  # noqa: E402
 
 
 def download(data_dir: Path, symbols: list[str], start: str, end: str | None) -> None:
@@ -86,8 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-win-rate", type=float, default=meta_label.DEFAULT_MIN_WIN_RATE)
     parser.add_argument("--min-trades", type=int, default=30)
     parser.add_argument("--objective", default="expectancy", choices=["expectancy", "total"])
-    parser.add_argument("--volatility-scaled", action="store_true", help="1-sigma*sqrt(H) barriers instead of fixed 3%%/3%%")
-    parser.add_argument("--max-holding-days", type=int, default=10)
+    parser.add_argument("--volatility-scaled", action="store_true", help="1-sigma*sqrt(H) barriers instead of the paper bracket")
+    parser.add_argument("--max-holding-days", type=int, default=meta_label.BRACKET_BARRIER.max_holding_days)
     parser.add_argument("--walk-forward-json", type=Path, default=None, help="also run the yearly walk-forward")
     parser.add_argument("--first-test-year", type=int, default=2014)
     parser.add_argument("--no-save", action="store_true")
@@ -98,8 +98,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.download:
         download(args.data_dir, symbols, args.start, args.end)
     prices = load(args.data_dir, symbols)
-    barrier = (BarrierConfig(volatility_scaled=True, max_holding_days=args.max_holding_days)
-               if args.volatility_scaled else BarrierConfig(max_holding_days=args.max_holding_days))
+    barrier = replace(meta_label.BRACKET_BARRIER, volatility_scaled=args.volatility_scaled,
+                      max_holding_days=args.max_holding_days)
     events = meta_label.build_events(prices, prices["SPY"], barrier)
     data_end = max(str(frame["date"].iloc[-1])[:10] for frame in prices.values())
     print(f"events: {len(events)} ({events['t0'].min().date()} .. {events['t0'].max().date()}), data end {data_end}")

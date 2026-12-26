@@ -375,15 +375,13 @@ def test_one_extra_row_in_one_stock_does_not_change_market_breadth():
     assert breadth_from_closes(extra)["pct"] == pytest.approx(clean, abs=2.0)
 
 
-@bug("M17", "labels use a 3%/3%/10-session exit; the technical strategies trade 3%/6%/20 sessions")
 def test_meta_labels_follow_each_strategys_paper_exit():
     from app.services import meta_label
     from app.services.strategies.registry import get_strategy
-    from app.services.triple_barrier import BarrierConfig
 
-    for slug in ("moving_average_crossover", "macd_momentum", "rsi2_pullback", "ibs_mean_reversion"):
+    for slug in meta_label.REPLAYABLE_STRATEGIES:
         policy = get_strategy(slug).exit_policy()
-        label = meta_label.STRATEGY_BARRIERS.get(slug, BarrierConfig())
+        label = meta_label.STRATEGY_BARRIERS.get(slug, meta_label.BRACKET_BARRIER)
         assert label.max_holding_days == policy.max_holding_sessions, slug
         assert (label.stop_loss_pct, label.take_profit_pct) == (policy.stop_loss_pct, policy.take_profit_pct), slug
 
