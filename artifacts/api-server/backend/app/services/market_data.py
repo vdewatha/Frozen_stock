@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from sqlalchemy import func
+from sqlalchemy import and_, case, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -335,7 +335,17 @@ def _fetch_alpaca_daily_prices(symbol: str, period: str, *, feed: str) -> pd.Dat
     return _validated_provider_frame(pd.DataFrame(rows), as_of=end, symbol=symbol)
 
 
+PRICE_VALUE_COLUMNS = ("open", "high", "low", "close", "adjusted_close", "volume")
+
+
 def upsert_prices(db: Session, symbol: str, prices: pd.DataFrame, source: str = "unknown") -> int:
+    """Store daily bars, one per symbol, date and provider.
+
+    ``imported_at`` is when the stored values were first seen.  Importing the
+    same values again keeps it: point-in-time checks compare it with a decision
+    time, and a daily re-import must not make old data look new.  A changed
+    value moves it.
+    """
     symbol = _clean_symbol(symbol)
     if prices.empty:
         return 0
@@ -373,21 +383,28 @@ def upsert_prices(db: Session, symbol: str, prices: pd.DataFrame, source: str = 
                 "adjusted_close": stmt.excluded.adjusted_close,
                 "volume": stmt.excluded.volume,
                 "source": stmt.excluded.source,
-                "imported_at": func.now(),
+                "imported_at": case(
+                    (and_(*(getattr(MarketPrice, column).is_not_distinct_from(getattr(stmt.excluded, column))
+                            for column in PRICE_VALUE_COLUMNS)), MarketPrice.imported_at),
+                    else_=func.now(),
+                ),
             },
         )
         db.execute(stmt)
     else:
-        existing_sources = {
-            (item[0], item[1]): item[2]
-            for item in db.query(MarketPrice.price_date, MarketPrice.source)
-            .add_columns(MarketPrice.id)
-            .filter(MarketPrice.symbol == symbol, MarketPrice.price_date.in_([row["price_date"] for row in rows]))
+        stored = {
+            item.price_date: item
+            for item in db.query(MarketPrice.price_date, MarketPrice.imported_at,
+                                 *(getattr(MarketPrice, column) for column in PRICE_VALUE_COLUMNS))
+            .filter(MarketPrice.symbol == symbol, MarketPrice.source == source,
+                    MarketPrice.price_date.in_([row["price_date"] for row in rows]))
             .all()
         }
         for row in rows:
-            key = (row["price_date"], source)
-            if key in existing_sources:
+            known = stored.get(row["price_date"])
+            if known is not None:
+                if known.imported_at and all(getattr(known, column) == row[column] for column in PRICE_VALUE_COLUMNS):
+                    row = row | {"imported_at": known.imported_at}
                 db.query(MarketPrice).filter(
                     MarketPrice.symbol == symbol,
                     MarketPrice.price_date == row["price_date"],

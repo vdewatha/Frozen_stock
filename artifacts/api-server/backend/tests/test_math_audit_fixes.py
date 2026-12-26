@@ -79,6 +79,159 @@ def test_a_symbol_listed_inside_the_holdout_has_no_drift_to_compare_with():
     assert np.isnan(sd.discovery_drift(close, dates, pd.Timestamp("2025-01-01")))
 
 
+# ----------------------------------------------------------------- M10, M14
+
+def test_a_pending_label_is_reported_but_not_stored(accuracy):
+    early = datetime(2025, 1, 2, 23, tzinfo=UTC)
+    outcome = stock_accuracy.resolve_trial_outcomes(accuracy.db, accuracy.trial.id, as_of=early)[0]
+    assert (outcome.label_status, outcome.reason) == ("unknown", "label_data_incomplete")
+    accuracy.db.commit()
+    assert accuracy.db.query(StockPaperTrialOutcome).count() == 0
+
+
+def test_an_unknown_row_stored_by_the_old_rule_is_kept_and_no_longer_blocks_the_label(accuracy):
+    old = StockPaperTrialOutcome(trial_id=accuracy.trial.id, decision_id=accuracy.decision.id, symbol="SPY",
+                                 label_status="unknown", reason="label_data_incomplete", label_lineage={"old": True})
+    accuracy.db.add(old)
+    accuracy.price(3, 101)
+    accuracy.price(4, 102)
+    evidence = stock_accuracy.build_accuracy_evidence(accuracy.db, accuracy.trial, as_of=LATER)
+    accuracy.db.commit()
+    assert evidence["window"]["sample_count"] == 1 and evidence["data_health"]["status"] == "verified"
+    row = accuracy.db.query(StockPaperTrialOutcome).one()
+    assert (row.id, row.label_status, row.label_lineage) == (old.id, "unknown", {"old": True})
+
+
+def other_provider(accuracy, day, close, adjusted=None):
+    accuracy.db.add(MarketPrice(symbol="SPY", price_date=date(2025, 1, day), close=Decimal(close),
+                                adjusted_close=Decimal(adjusted or close), source="alpaca_sip_daily",
+                                imported_at=datetime(2025, 1, day, 22, tzinfo=UTC)))
+    accuracy.db.flush()
+
+
+def test_a_label_never_takes_its_two_ends_from_different_providers(accuracy):
+    accuracy.price(3, 101)                       # the feature provider stops here
+    other_provider(accuracy, 3, "50")
+    other_provider(accuracy, 4, "55")
+    pending = stock_accuracy.resolve_trial_outcomes(accuracy.db, accuracy.trial.id, as_of=LATER)[0]
+    assert (pending.label_status, pending.realized_return) == ("unknown", None)
+    other_provider(accuracy, 2, "44")            # now the other provider has the whole span
+    outcome = stock_accuracy.resolve_trial_outcomes(accuracy.db, accuracy.trial.id, as_of=LATER)[0]
+    assert outcome.label_lineage["label_provider"] == "alpaca_sip_daily"
+    assert float(outcome.realized_return) == pytest.approx(55 / 44 - 1)
+
+
+def test_the_feature_provider_labels_its_own_decisions(accuracy):
+    for day, close in ((2, "44"), (3, "50"), (4, "55")):
+        other_provider(accuracy, day, close)
+    accuracy.price(3, 101)
+    accuracy.price(4, 102)
+    outcome = stock_accuracy.resolve_trial_outcomes(accuracy.db, accuracy.trial.id, as_of=LATER)[0]
+    assert outcome.label_lineage["label_provider"] == "yfinance"
+    assert float(outcome.realized_return) == pytest.approx(0.02)
+
+
+# --------------------------------------------------------------------- M11
+
+def import_bar(session, close, day=2):
+    market_data.upsert_prices(session, "SPY", pd.DataFrame([{
+        "date": date(2025, 1, day), "open": 100.0, "high": 100.0, "low": 100.0, "close": close,
+        "adjusted_close": close, "volume": 100}]), "yfinance")
+
+
+def check_import_times(session):
+    seen = datetime(2025, 1, 2, 20)
+    import_bar(session, 100.0)
+    session.query(MarketPrice).update({"imported_at": seen})
+    session.commit()
+    import_bar(session, 100.0)
+    session.expire_all()
+    assert session.query(MarketPrice).one().imported_at == seen
+    import_bar(session, 100.5)
+    session.expire_all()
+    row = session.query(MarketPrice).one()
+    assert row.close == Decimal("100.5") and row.imported_at > seen
+
+
+def test_only_a_changed_price_moves_its_import_time(db):
+    check_import_times(db)
+
+
+@pytest.mark.postgres
+def test_only_a_changed_price_moves_its_import_time_on_postgresql(postgres_schema):
+    with Session(postgres_schema.engine) as session:
+        check_import_times(session)
+
+
+def test_a_changed_price_still_withdraws_the_decision(accuracy):
+    accuracy.db.commit()
+    import_bar(accuracy.db, 100.5)
+    outcome = stock_accuracy.resolve_trial_outcomes(accuracy.db, accuracy.trial.id, as_of=LATER)[0]
+    assert outcome.label_status != "resolved" and outcome.realized_return is None
+
+
+def test_a_vintage_does_not_depend_on_whether_the_row_was_reloaded(accuracy):
+    before = stock_accuracy.market_price_vintage([accuracy.feature])
+    accuracy.db.commit()
+    accuracy.db.expire_all()
+    assert stock_accuracy.market_price_vintage([accuracy.feature]) == before
+
+
+# --------------------------------------------------------------------- M12
+
+@pytest.mark.parametrize("manifest, expected", [
+    ({"fee_rate_per_side": 0.0001, "slippage_rate_per_side": 0.0005}, Decimal("0.0006")),
+    ({"fee_rate_per_side": 0.0, "slippage_rate_per_side": 0.0}, Decimal("0")),
+    ({"fee_rate_per_side": 0.0001}, None),       # half a cost is not a known cost
+    ({}, None),
+    ({"cost_assumptions": {"commission_rate": "0.001"}, "fee_rate_per_side": 0.5}, Decimal("0.001")),
+])
+def test_costs_are_known_only_when_the_manifest_has_both(manifest, expected):
+    lineage = {"cost_assumptions": stock_accuracy.manifest_cost_assumptions(manifest)}
+    assert stock_accuracy._cost_rate(SimpleNamespace(lineage=lineage)) == expected
+
+
+# ----------------------------------------------------------------- M13, M18
+
+def decisions(features):
+    return [SimpleNamespace(lineage={"features": row} if row is not None else {"feature_hash": "x"})
+            for row in features]
+
+
+def test_steady_features_are_not_drift():
+    rng = np.random.default_rng(1)
+    rows = decisions([{f"f{i}": float(rng.normal()) for i in range(10)} for _ in range(60)])
+    result = stock_accuracy._drift(rows, [0.55] * 60)
+    assert result["status"] == "stable" and result["score"] < 1 and len(result["feature_shifts"]) == 10
+
+
+def test_drift_is_unknown_when_only_a_hash_was_recorded():
+    result = stock_accuracy._drift(decisions([None] * 60), [0.55] * 60)
+    assert (result["status"], result["reason"]) == ("unknown", "feature_values_not_recorded")
+    assert stock_accuracy._drift(decisions([None] * 60), [0.4] * 30 + [0.7] * 30)["status"] == "degraded"
+
+
+def test_a_varying_baseline_is_still_measured_in_its_own_deviations():
+    rng = np.random.default_rng(2)
+    old, new = rng.normal(5, 1, 90), rng.normal(9, 4, 30)
+    assert standardized_mean_shift(old, new) == pytest.approx(abs(new.mean() - old.mean()) / old.std())
+
+
+@pytest.mark.parametrize("recent, breach", [
+    ([4.8] + [5.0] * 29, False),        # one stray reading
+    ([5.0] * 30, False),
+    ([4.0] * 30, True),                 # the whole window moved
+    ([4.0 + 0.01 * i for i in range(30)], True),
+])
+def test_a_constant_baseline_flags_a_moved_window_but_not_a_stray_reading(recent, breach):
+    assert (standardized_mean_shift([5.0] * 90, recent) >= 3) is breach
+
+
+def test_a_flag_that_was_never_set_may_be_set_once():
+    assert standardized_mean_shift([0.0] * 90, [1.0] + [0.0] * 29) < 1
+    assert standardized_mean_shift([0.0] * 90, [1.0] * 30) > 3
+
+
 # --------------------------------------------------------------------- M16
 
 def test_breadth_history_ignores_rows_a_member_did_not_trade():

@@ -268,7 +268,6 @@ def accuracy():
 LATER = datetime(2027, 1, 6, tzinfo=UTC)
 
 
-@bug("M10", "a decision looked at before its horizon ends is stored as unknown and never looked at again")
 def test_an_unfinished_label_is_resolved_once_its_horizon_passes(accuracy):
     from app.services.stock_accuracy import resolve_trial_outcomes
 
@@ -279,7 +278,6 @@ def test_an_unfinished_label_is_resolved_once_its_horizon_passes(accuracy):
     assert outcome.label_status == "resolved"
 
 
-@bug("M11", "importing the same prices again moves imported_at past the decision")
 def test_importing_identical_prices_does_not_invalidate_a_decision(accuracy):
     from app.services.market_data import upsert_prices
     from app.services.stock_accuracy import resolve_trial_outcomes
@@ -292,17 +290,16 @@ def test_importing_identical_prices_does_not_invalidate_a_decision(accuracy):
     assert outcome.label_status == "resolved"
 
 
-@bug("M12", "a trial copies manifest['cost_assumptions'], a key the trainer never writes")
 def test_the_trainers_costs_reach_the_accuracy_ledger():
     from collections import defaultdict
 
     from app.services import stock_training
-    from app.services.stock_accuracy import _cost_rate
+    from app.services.stock_accuracy import _cost_rate, manifest_cost_assumptions
 
     dataset = SimpleNamespace(snapshot_id="s", dataset_sha256="d", identity_sha256="i",
                               metadata=defaultdict(lambda: "x"))
     manifest = trainer_manifest(stock_training, dataset, fee_rate=0.0001, slippage_rate=0.0005)
-    lineage = {"cost_assumptions": manifest.get("cost_assumptions")}   # stock_forward_trial.approve, verbatim
+    lineage = {"cost_assumptions": manifest_cost_assumptions(manifest)}   # stock_forward_trial.create_trial, verbatim
     assert _cost_rate(SimpleNamespace(lineage=lineage)) == Decimal("0.0006")
 
 
@@ -316,7 +313,6 @@ def trainer_manifest(module, dataset, **rates):
     return build(**{name: known[name] for name in inspect.signature(build).parameters})
 
 
-@bug("M13", "dividing by the spread of both halves together caps the score at about 2, and the alarm needs more than 2")
 def test_a_total_shift_in_every_feature_is_called_drift():
     from app.services.stock_accuracy import _drift
 
@@ -326,7 +322,6 @@ def test_a_total_shift_in_every_feature_is_called_drift():
     assert _drift(decisions, [0.55] * 100)["status"] == "degraded"
 
 
-@bug("M14", "two providers' rows for one day are counted as two sessions")
 def test_a_two_session_label_spans_two_sessions(accuracy):
     from app.services.stock_accuracy import resolve_trial_outcomes
 

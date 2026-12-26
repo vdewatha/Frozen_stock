@@ -1197,6 +1197,9 @@ class ForwardTrialTests(unittest.TestCase):
             self.assertEqual(decision.action, "reject")
             self.assertEqual(decision.rejection_reason, "model_signal_not_qualifying")
             self.assertEqual(db.query(StockPaperOrder).count(), 0)
+            # The drift check compares values, so a hash alone is not enough (audit M13).
+            self.assertEqual(set(decision.lineage["features"]), set(FEATURES))
+            self.assertEqual(decision.lineage["feature_hash"], _hash(decision.lineage["features"]))
 
     def test_prior_session_daily_features_are_rejected_without_order(self):
         with Session(self.engine) as db:
