@@ -531,8 +531,8 @@ def test_declining_one_entry_changes_only_what_follows(dataset, base_run):
                 and row["submitted_at"][:10] == at.date().isoformat()]
 
 
-def test_exits_exempt_from_launch_checks_still_block_buys(dataset, base_run):
-    """During an outage the live path refuses sells too; the named branch lets only sells through."""
+def test_an_outage_stops_buys_and_the_old_branch_stops_sells_too(dataset, base_run):
+    """Live sells pass a failed launch check since 26 December 2026; the named branch restores the old refusal."""
     assert any(row["status"] == "submitted" and row["signal_action"] == "SELL" for row in base_run.decisions)
     outage = evidence.Outage(session_bounds(date(2024, 3, 6))[0], session_bounds(LAST)[1], "test outage")
     config = make_config(outages=(outage,))
@@ -543,35 +543,33 @@ def test_exits_exempt_from_launch_checks_still_block_buys(dataset, base_run):
                 and row["signal_action"] == side]
 
     live = replay(config, dataset)
-    exempt = replay(config, dataset, branch=BRANCHES["exits_skip_launch_checks"])
-    assert sent(live, "BUY") == sent(live, "SELL") == []
-    assert any(row["reason_code"] == "launch_admission" and row["signal_action"] == "SELL" for row in live.decisions)
-    assert sent(exempt, "SELL") and sent(exempt, "BUY") == []
+    before = replay(config, dataset, branch=BRANCHES["exits_wait_for_launch_checks"])
+    assert sent(live, "SELL") and sent(live, "BUY") == []
+    assert sent(before, "SELL") == sent(before, "BUY") == []
+    assert any(row["reason_code"] == "launch_admission" and row["signal_action"] == "SELL" for row in before.decisions)
 
 
-def test_shuffled_ties_only_reorder(dataset):
-    """The seeded tie-break keeps the budget rule and stops favouring the front of the alphabet."""
+def test_ties_by_ticker_restores_the_alphabet():
+    """Live ties move from session to session; the branch always starts at the front of the alphabet."""
     from app.services import exploration_budget
 
     entries = [{"symbol": symbol, "strategy_type": "rule", "news": False, "exploring": True, "price": 100.0}
                for symbol in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF")]
     options = {"equity": Decimal("100000"), "budget": Decimal("1000"), "spent": Decimal("0")}
-    live = exploration_budget.rank_entries(entries, [], **options)
-    firsts = set()
-    for seed in range(12):
-        patches = isolation.Patches()
-        try:
-            BRANCHES["shuffled_ties"].install(patches, seed)
-            mixed = exploration_budget.rank_entries(entries, [], **options)
-        finally:
-            patches.undo()
-        assert mixed.keys() == live.keys()
-        assert sum(row["status"] == "taken" for row in mixed.values()) == sum(
-            row["status"] == "taken" for row in live.values())
-        assert all(key[0] == row["symbol"] for key, row in mixed.items())
-        firsts.add(min(mixed.values(), key=lambda row: row["rank"])["symbol"])
-    assert min(live.values(), key=lambda row: row["rank"])["symbol"] == "AAA" and len(firsts) > 2
-    assert exploration_budget.rank_entries(entries, [], **options) == live
+
+    def firsts():
+        ranked = [exploration_budget.rank_entries(entries, [], session=f"2024-03-{day:02d}", **options)
+                  for day in range(1, 13)]
+        return {min(rows.values(), key=lambda row: row["rank"])["symbol"] for rows in ranked}
+
+    assert len(firsts()) > 2
+    patches = isolation.Patches()
+    try:
+        BRANCHES["ties_by_ticker"].install(patches, 0)
+        assert firsts() == {"AAA"}
+    finally:
+        patches.undo()
+    assert len(firsts()) > 2
 
 
 def test_nothing_in_the_app_imports_the_simulator():

@@ -136,7 +136,7 @@ def _compare(args) -> None:
         ("1-current-settings", "as_live", {}),
         ("2-with-recorded-outages", "as_live", {"outages": PAPER_OUTAGES}),
         ("3-outages-and-settings-of-the-day", "as_live", then),
-        ("4-as-3-with-exits-exempt", "exits_skip_launch_checks", then))]
+        ("4-as-3-with-exits-waiting", "exits_wait_for_launch_checks", then))]
     recorded = compare.recorded_outcomes(args.recorded, start, end)
     for run in run_jobs(jobs, args.workers):
         out = compare.compare(recorded, compare.simulated_outcomes(run["decisions"], run["unfilled"]), symbols=run["symbols"],
@@ -189,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     many = commands.add_parser("experiment", help="a prepared example")
     many.add_argument("--name", required=True, choices=("paper-comparison", "branches"))
     many.add_argument("--recorded", type=Path, help="folder with withheld.csv.gz and trades.csv")
-    many.add_argument("--branches", nargs="+", default=["as_live", "shuffled_ties", "double_costs", "no_friction"])
+    many.add_argument("--branches", nargs="+", default=["as_live", "ties_by_ticker", "double_costs", "no_friction"])
     for command in (one, split, many):
         command.add_argument("--seed", type=int, default=20261226)
         command.add_argument("--workers", type=int, default=3)
