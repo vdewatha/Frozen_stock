@@ -2016,6 +2016,18 @@ def gate_cost_job() -> dict:
 
 
 @celery_app.task
+def research_shadow_book_job() -> dict:
+    """After the close, on the research worker: observe the wider research list. Places no order (research only)."""
+    def work(db):
+        from app.services.research_shadow_book import run_shadow_book
+
+        result = run_shadow_book(db)
+        return {"job": "research_shadow_book_job", **result, "live_authorized": False}
+
+    return _run_job("research_shadow_book_job", work)
+
+
+@celery_app.task
 def setup_shadow_job() -> dict:
     """Daily after the close: score every candidate gate value's hypothetical trades from the recorded BUY decisions (paper only)."""
     def work(db):

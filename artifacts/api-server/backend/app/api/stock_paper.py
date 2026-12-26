@@ -266,6 +266,14 @@ def decision_review(db: Session = Depends(get_db)) -> dict:
     return decision_review_view(db)
 
 
+@router.get("/research-shadow")
+def research_shadow(db: Session = Depends(get_db)) -> dict:
+    """The after-close research shadow book: wider list, frozen picks, scored outcomes (read-only, research only)."""
+    from app.services.research_shadow_book import shadow_book_view
+
+    return shadow_book_view(db)
+
+
 @router.get("/setup-shadow")
 def setup_shadow(db: Session = Depends(get_db)) -> dict:
     """Every candidate gate value's forward record from the live BUY decisions (read-only)."""
