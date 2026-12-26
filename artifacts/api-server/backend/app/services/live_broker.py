@@ -843,6 +843,10 @@ def _live_risk_gate(
     position = db.query(LiveBrokerPosition).filter_by(account_id=account.id, symbol=symbol).one_or_none()
     if side == "sell" and (position is None or quantity > position.quantity):
         raise LiveBrokerError("Live sell exceeds reconciled long inventory")
+    # The position is only as new as the last reconciliation. The flatten makes
+    # this check itself, before it reserves anything.
+    if side == "sell" and not recovery and (earlier := _earlier_sell(db, account, position)):
+        raise LiveBrokerError(f"Live sell could sell the same shares twice: {earlier[1]}")
     positions = db.query(LiveBrokerPosition).filter_by(account_id=account.id).all()
     gross_exposure = sum((abs(row.market_value or Decimal("0")) for row in positions), Decimal("0"))
     pending_exposure = sum((row.quantity * (row.limit_price or row.reference_price) for row in pending if row.side == "buy"), Decimal("0"))
@@ -1148,7 +1152,8 @@ def _earlier_sell(db: Session, account: LiveBrokerAccount, position: LiveBrokerP
     sells = db.query(LiveBrokerOrder).filter_by(
         account_id=account.id, symbol=position.symbol, side="sell",
     ).order_by(LiveBrokerOrder.id.desc()).all()
-    # A reservation of the ordinary order path was never sent, and cannot be in emergency-stop.
+    # A reservation of the ordinary order path was never sent. Dispatch makes this
+    # check again for ordinary sells, and emergency-stop does not dispatch them.
     sells = [row for row in sells if row.submission_attempted_at or row.broker_order_id or row.source == FLATTEN_SOURCE]
     for order in sells:
         if order.status in NONTERMINAL:
