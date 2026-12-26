@@ -797,6 +797,7 @@
     "reports/phase3-exec-robustness.md": "engine",
     "reports/phase3-rsi2-paper.md": "engine",
     "reports/point-in-time-coverage-20261110.md": "data",
+    "reports/profitability-investigation-20261226.md": "audit",
     "reports/research-worker-audit-20261007.md": "audit",
     "reports/rule-mutation-20261106.md": "engine",
     "reports/self-evolution-roadmap-20261106.md": "synthesis",
