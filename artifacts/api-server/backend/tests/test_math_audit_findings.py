@@ -346,7 +346,6 @@ def test_a_two_session_label_spans_two_sessions(accuracy):
     assert outcome.label_lineage["label_end_date"] == "2025-01-04"
 
 
-@bug("M15", "total_return adds the returns that max_drawdown, beside it, compounds")
 def test_the_accuracy_reports_total_return_compounds(accuracy):
     from app.models import StockPaperTrialDecision
     from app.services.stock_accuracy import build_accuracy_evidence
