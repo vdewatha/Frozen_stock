@@ -1,0 +1,125 @@
+{
+ "id": "shadow-rank-v1-historical-replay",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "cross_sectional_ranker",
+ "title": "Shadow book ranking (rank-v1) replayed on the whole market",
+ "hypothesis": "The top tenth by rank-v1 (six-month momentum skipping the last week, one-week reversal, low 20-day volatility) beats the average eligible stock over 5 sessions among the 100 most traded stocks each day.",
+ "data": "8,719 US stock series 2016-2026 with delisted names (the dip-rules whole-market Alpaca SIP daily bar cache); ranked sessions 2017-01-03 to 2026-11-11; no delisting returns",
+ "status": "failed",
+ "result": "Top tenth minus all: +0.03% per 5-session period (t 0.33) over 495 non-overlapping periods; 5 of 10 years positive; sequential test undecided. No universe or hold reaches |t| 2.",
+ "why": "The three classic ingredients carry no reliable return edge in liquid US stocks over this decade; the only stable effect is a shallower dip inside the hold.",
+ "decided_on": "2026-12-26",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Not on this history. The forward shadow book record decides rank-v1; a new ranking needs inputs beyond these three ingredients.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "research_notes/Shadow rank replay 20261226/README.md",
+   "research_notes/Shadow rank replay 20261226/results.json"
+  ],
+  "notes": "research_notes/Shadow rank replay 20261226",
+  "pr": 161
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "To learn in a day whether the shadow book's ranking has any signal, instead of waiting months of forward evenings.",
+   "source": "research_notes/Shadow rank replay 20261226/README.md",
+   "quote": "Does the research shadow book's ranking (rank-v1: equal parts six-month momentum skipping the last week,\none-week reversal and low 20-day volatility) pick stocks that beat the average stock?"
+  },
+  "signal": {
+   "tags": [
+    "cross_sectional",
+    "momentum",
+    "mean_reversion",
+    "low_volatility"
+   ],
+   "text": "Mean of three percentiles across the session's eligible stocks: momentum_126 skipping the last week, minus the 5-day return, minus 20-day volatility; top tenth held from the next open."
+  },
+  "parameters": {
+   "rank_version": "rank-v1",
+   "horizons_sessions": [
+    1,
+    3,
+    5,
+    10,
+    20
+   ],
+   "primary": {
+    "universe": "100 most traded",
+    "horizon": 5,
+    "comparison": "top tenth minus all"
+   },
+   "universes": [
+    "100 most traded",
+    "500 most traded",
+    "all eligible"
+   ],
+   "min_price": 5,
+   "min_median_dollar_volume": 20000000,
+   "round_trip_cost_bps": 25
+  },
+  "searches": [
+   {
+    "id": "shadow-rank-replay-20261226",
+    "configurations": 60,
+    "unit": "one ranking in one universe at one hold",
+    "basis": "enumerated",
+    "derivation": "4 rankings (rank-v1 and its three ingredients alone) x 3 universes x 5 holds = 60; one of them is the test",
+    "reuses": [],
+    "source": "research_notes/Shadow rank replay 20261226/README.md",
+    "quote": "Everything else (3 universes x 5 horizons x 7 comparisons) is description only."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2026-11-12",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "research_notes/Shadow rank replay 20261226/README.md",
+    "quote": "8,719 series including delisted stocks, Alpaca SIP daily bars by as-of date, 2016-01-04 to 2026-11-12."
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "rank-v1 is unchanged and keeps collecting forward sessions in the research shadow book.",
+   "source": "research_notes/Shadow rank replay 20261226/README.md",
+   "quote": "rank-v1 stays frozen as the forward baseline. It is not to be tuned on this history."
+  },
+  "uncertain": [
+   {
+    "text": "A suspected bad price bar distorts the all-eligible 3-session figures; not traced.",
+    "source": "research_notes/Shadow rank replay 20261226/README.md",
+    "quote": "The all-eligible 3-session figures (bottom tenth +1.2%) are driven by what looks like a bad price bar; not\n  traced, since it does not touch the test."
+   },
+   {
+    "text": "The live book's hand-picked list is replaced by the most traded stocks of each day.",
+    "source": "research_notes/Shadow rank replay 20261226/README.md",
+    "quote": "The live book uses a list picked today; this replay uses the most traded stocks on each day instead."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Shadow rank replay 20261226/README.md",
+    "quote": "| Top tenth minus all | +0.03% per period (t 0.33) |"
+   },
+   "why": {
+    "source": "research_notes/Shadow rank replay 20261226/README.md",
+    "quote": "None of the three ingredients alone (momentum, reversal, low volatility) reaches |t| 2 in any universe or hold."
+   },
+   "revisit_if": {
+    "source": "research_notes/Shadow rank replay 20261226/README.md",
+    "quote": "rank-v1 stays frozen as the forward baseline. It is not to be tuned on this history."
+   }
+  }
+ }
+}
