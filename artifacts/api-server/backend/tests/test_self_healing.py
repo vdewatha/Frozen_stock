@@ -265,7 +265,7 @@ def test_an_expired_learning_lease_is_requeued_like_the_recovery_job(db):
     (row,) = _case_rows(db, "expired_learning_lease")
     assert row.message == ("Self-healing found 1 learning scopes are marked running but their worker lease expired "
                            "more than 5 minutes ago without a result, and the minutely recovery job has not "
-                           "requeued them (it waits on the learning queue behind the long jobs): "
+                           "requeued them: "
                            "AAPL/rsi2_pullback; it requeued 1 learning scopes on the learning queue "
                            "(AAPL/rsi2_pullback).")
     assert row.payload["result"]["requeued"] == [{"dispatch_id": expired.id, "scope": "AAPL/rsi2_pullback",

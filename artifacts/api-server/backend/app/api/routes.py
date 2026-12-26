@@ -973,9 +973,10 @@ def resolve_notification_route(notification_id: int, db: Session = Depends(get_d
 @router.post("/system/strategy-learning/retry-failures", status_code=202)
 def retry_strategy_learning_failures() -> dict:
     """Queue the existing bounded retry task for aged learning-scope failures."""
+    from app.tasks.celery_app import LEARNING_FAST_QUEUE
     from app.tasks.jobs import retry_failed_strategy_learning_scopes_job
 
-    task = retry_failed_strategy_learning_scopes_job.apply_async(queue="learning", expires=15 * 60)
+    task = retry_failed_strategy_learning_scopes_job.apply_async(queue=LEARNING_FAST_QUEUE, expires=15 * 60)
     return {"status": "queued", "task_id": task.id, "paper_only": True, "live_authorized": False}
 
 

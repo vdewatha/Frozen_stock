@@ -40,4 +40,4 @@ def test_retry_control_authorization_and_bounded_queue():
                     "paper_only": True,
                     "live_authorized": False,
                 }
-                enqueue.assert_called_once_with(queue="learning", expires=900)
+                enqueue.assert_called_once_with(queue="learning_fast", expires=900)

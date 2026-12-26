@@ -104,14 +104,14 @@ def test_experiment_run_reports_trials_and_blocks_lucky_promotion():
     with patch.object(experiments, "trusted_history", side_effect=history), \
          patch.object(experiments, "propose_parameter_experiments", return_value=proposals), \
          patch("app.services.backtester.run_backtest", side_effect=lambda *a, **k: next(results)) as backtest, \
-         patch.object(experiments, "write_audit_log"), \
+         patch.object(experiments, "write_audit_logs"), \
          patch.object(experiments, "list_strategy_experiments", return_value=[]):
         outcome = experiments.run_strategy_experiments(
             db, symbol="aapl", strategy_slug="moving_average_crossover", apply_promotions=True)
 
     assert benchmark_calls == ["AAPL", "SPY"]
     assert all("benchmark_prices" in call.kwargs for call in backtest.call_args_list)
-    saved = [call.args[0] for call in db.add.call_args_list if hasattr(call.args[0], "decision")]
+    saved = [row for call in db.add_all.call_args_list for row in call.args[0] if hasattr(row, "decision")]
     assert len(saved) == 3
     for experiment in saved:
         summary = experiment.paper_result_summary

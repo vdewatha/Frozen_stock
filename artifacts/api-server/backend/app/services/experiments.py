@@ -7,7 +7,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.models import Strategy, StrategyBacktest, StrategyExperiment
-from app.services.audit import write_audit_log
+from app.services.audit import write_audit_log, write_audit_logs
 from app.services.backtest_statistics import deflated_sharpe_ratio
 from app.services.learning import propose_parameter_experiments
 from app.services.trusted_data import UntrustedMarketData, trusted_history
@@ -22,11 +22,11 @@ def _decimal(value: float) -> Decimal:
     return Decimal(str(round(float(value), 6)))
 
 
-def _save_backtest(db: Session, strategy_id: int, symbol: str, parameters: dict, result: dict) -> StrategyBacktest:
+def _backtest_row(strategy_id: int, symbol: str, parameters: dict, result: dict) -> StrategyBacktest:
     equity_curve = result.get("equity_curve") or []
     test_start = equity_curve[0]["date"] if equity_curve else None
     test_end = equity_curve[-1]["date"] if equity_curve else None
-    row = StrategyBacktest(
+    return StrategyBacktest(
         strategy_id=strategy_id,
         symbol=symbol,
         test_start=datetime.strptime(test_start, "%Y-%m-%d").date() if test_start else None,
@@ -42,9 +42,6 @@ def _save_backtest(db: Session, strategy_id: int, symbol: str, parameters: dict,
         number_of_trades=int(result["number_of_trades"]),
         score=_decimal(result["score"]),
     )
-    db.add(row)
-    db.flush()
-    return row
 
 
 def _sharpe_inputs(result: dict) -> tuple[float, int, float, float]:
@@ -200,10 +197,6 @@ def run_strategy_experiments(
 
     old_result = run_backtest(symbol, strategy_slug, evaluation_prices, config, current_parameters,
                               benchmark_prices=benchmark_prices)
-    old_backtest = _save_backtest(db, strategy_id, symbol, current_parameters, old_result)
-    # Close the transaction before the next CPU-bound experiment. PostgreSQL
-    # may terminate an idle transaction while a long backtest is running.
-    db.commit()
 
     proposals = propose_parameter_experiments(strategy_slug, current_parameters)
     if loss_focus is not None:
@@ -237,9 +230,16 @@ def run_strategy_experiments(
     in_sample_trials = [old_result] + [run[1] for run in candidate_runs]
     validation_trials = [run[2] for run in candidate_runs if run[2] is not None]
 
-    for proposal, new_result, validation_new in candidate_runs:
+    # All results are known: store them together, in one short transaction
+    # (a commit and several reads per candidate were most of a cheap scope).
+    old_backtest = _backtest_row(strategy_id, symbol, current_parameters, old_result)
+    new_backtests = [_backtest_row(strategy_id, symbol, run[0]["new_parameters"], run[1]) for run in candidate_runs]
+    db.add_all([old_backtest, *new_backtests])
+    db.flush()
+    baseline_backtest_id = old_backtest.id
+    audits = []
+    for (proposal, new_result, validation_new), new_backtest in zip(candidate_runs, new_backtests):
         new_parameters = proposal["new_parameters"]
-        new_backtest = _save_backtest(db, strategy_id, symbol, new_parameters, new_result)
         in_sample_dsr = multiple_testing_summary(new_result, in_sample_trials)
         validation_dsr = (
             multiple_testing_summary(validation_new, validation_trials) if validation_new is not None else None
@@ -263,7 +263,7 @@ def run_strategy_experiments(
         summary = {
             "symbol": symbol,
             "source": source,
-            "old_backtest_id": old_backtest.id,
+            "old_backtest_id": baseline_backtest_id,
             "candidate_backtest_id": new_backtest.id,
             "old_score": old_result["score"],
             "new_score": new_result["score"],
@@ -300,24 +300,23 @@ def run_strategy_experiments(
             paper_result_summary=summary,
             decision=decision,
         )
-        db.add(experiment)
-        db.flush()
-        write_audit_log(
-            db,
-            event_type="strategy_experiment",
-            entity_type="strategy_experiment",
-            entity_id=experiment.id,
-            action="run_parameter_comparison",
-            status=decision,
-            message=f"{proposal['experiment_name']}: {reason}",
-            payload=summary,
-        )
         experiments.append(experiment)
+        audits.append({
+            "event_type": "strategy_experiment",
+            "entity_type": "strategy_experiment",
+            "action": "run_parameter_comparison",
+            "status": decision,
+            "message": f"{proposal['experiment_name']}: {reason}",
+            "payload": summary,
+        })
         if decision == "promoted":
-            promoted_candidates[-1] = promoted_candidates[-1][:3] + (experiment.id,)
-        # Each candidate is independent. Persist it before the next
-        # backtest, which may take longer than the database idle timeout.
-        db.commit()
+            promoted_candidates[-1] = promoted_candidates[-1][:3] + (experiment,)
+    db.add_all(experiments)
+    db.flush()
+    promoted_candidates = [(*row[:3], row[3].id) for row in promoted_candidates]
+    if audits:
+        write_audit_logs(db, [audit | {"entity_id": experiment.id} for audit, experiment in zip(audits, experiments)])
+    db.commit()
 
     applied_parameters: Optional[dict] = None
     promoted_candidate: Optional[dict] = None
@@ -348,7 +347,7 @@ def run_strategy_experiments(
         "symbol": symbol,
         "strategy": strategy_slug,
         "source": source,
-        "baseline_backtest_id": old_backtest.id,
+        "baseline_backtest_id": baseline_backtest_id,
         "baseline_score": old_result["score"],
         "applied_parameters": applied_parameters,
         "promoted_candidate": promoted_candidate,

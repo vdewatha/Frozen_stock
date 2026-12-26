@@ -115,7 +115,8 @@ def test_prepared_signal_equals_generate_signal_on_prefixes(slug, parameters, fr
 def test_supported_strategies_are_exactly_the_tested_ones():
     frame = _frame()
     supported = {slug for slug in STRATEGY_REGISTRY if prepared_signals(get_strategy(slug), "TEST", frame)}
-    assert supported == set(PARAMETERS)
+    # The model strategy reuses whole predictions instead: tests/test_model_prediction_cache.py.
+    assert supported == set(PARAMETERS) | {"model_predictive_long"}
 
 
 @pytest.mark.parametrize("required", [1, 2, 15, 50])
