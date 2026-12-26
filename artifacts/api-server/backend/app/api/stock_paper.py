@@ -258,6 +258,14 @@ def loss_alternatives(db: Session = Depends(get_db)) -> dict:
     return loss_alternatives_view(db)
 
 
+@router.get("/decision-review")
+def decision_review(db: Session = Depends(get_db)) -> dict:
+    """Taken trades against the withheld ones, exit timing and each gate's blocked trades (read-only)."""
+    from app.services.decision_review import decision_review_view
+
+    return decision_review_view(db)
+
+
 @router.get("/setup-shadow")
 def setup_shadow(db: Session = Depends(get_db)) -> dict:
     """Every candidate gate value's forward record from the live BUY decisions (read-only)."""
