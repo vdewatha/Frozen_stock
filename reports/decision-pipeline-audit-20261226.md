@@ -1,8 +1,8 @@
 # Decision pipeline audit, 26 December 2026
 
 This audit follows one question from the first price to the last order: **does the code decide what it is meant to
-decide?** It covers commit `f4a4848` and the deployed app as it stood on 26 December 2026. Nothing was changed: no
-application code, setting, order or strategy. Where the money was made and lost is a separate piece of work.
+decide?** It covers commit `f4a4848` and the deployed app as it stood on 26 December 2026. The audit itself changed
+nothing. The owner then chose the first seven fixes, which are now made on this branch (see "What was changed"). Where the money was made and lost is a separate piece of work.
 
 ## Summary in plain language
 
@@ -46,7 +46,34 @@ later data. Limits on cash, position size and short selling are enforced again a
 | 6 | Break ties by something other than the ticker | 6 |
 | 7 | Correct the gate-cost report before anyone acts on it | 7 |
 
-Fixes 2, 4 and 5 relax a check. I recommend them, but they are the owner's decision.
+Fixes 2, 4 and 5 relax a check. The owner approved all seven on 26 December 2026.
+
+## What was changed
+
+The seven fixes are in the code on this branch. **They are not deployed**, so production still behaves as described
+in the findings, and its account stays halted until someone presses Resume or this is published. The findings below
+are left as they were written; their line numbers refer to `f4a4848`.
+
+| Fix | What the app does now | What still stops it |
+|---|---|---|
+| 1 | The "record changed" halt clears after two clean reconciliations in a row, and a critical alert names it | One more odd reply starts the count again. Other kinds of halt are untouched |
+| 2 | A sell passes the launch checks and the kill switch. An exit that was held back stays due until it is sent | The account must be reconciled, the market open, the price fresh, and the sell no larger than the holding |
+| 3 | Any run that did its work closes its job's alert. Four jobs can still block orders: the trading cycle, broker reconciliation, monitoring and the minute-price import | A skipped or failed run leaves the alert open. Every alert that is not a job failure blocks as before |
+| 4 | A strategy's sell may use the broker's own price when the minute feed is late | That price must be at most 15 minutes old and within 2% of the order. Buys and the slow book still need the feed |
+| 5 | A daily-price strategy keeps working after a missing minute | The newest minute must be fresh. Strategies that are not daily-price ones are refused as before |
+| 6 | Ties are settled by a shuffle that is fixed for the day | Every other ranking and limit is the same |
+| 7 | The gate-cost report enters on the right day, uses each rule's own exit, leaves out signals that were bought, and counts outages apart | Two gates that stopped one signal count once in the total |
+
+**Good to know:**
+
+- **The kill switch no longer stops sells.** To stop every order, use the recovery pause, which halts the account.
+- **Late exits may go out on the first cycle after publishing**, for any holding whose exit fired earlier and was
+  never sent. That is the intent of fix 2.
+- **Gate-cost numbers will change** at the next report. Earlier verdicts should not be compared with new ones.
+- **Not fixed, found on the way:** "Previously observed activity missing from broker history" is a separate halt with
+  the same fault as finding 1. Nothing clears it either.
+
+The tests are in `artifacts/api-server/backend/tests/test_decision_pipeline.py`.
 
 ## How to read the evidence
 
@@ -54,8 +81,9 @@ Fixes 2, 4 and 5 relax a check. I recommend them, but they are the owner's decis
 - **Seen live** means the deployed app or its logs show it happening.
 - **Reading** means it rests on reading the code alone.
 
-The folder [decision-pipeline-audit-20261226](decision-pipeline-audit-20261226/) holds the proposed regression tests.
-Each states the correct behaviour, so each fails today. They are not in the test suite. File paths below are relative
+The folder [decision-pipeline-audit-20261226](decision-pipeline-audit-20261226/) holds the proposed regression tests
+for the findings that are still open. Each states the correct behaviour, so each fails today. The tests for fixes 1 to
+7 have moved to the test suite. File paths below are relative
 to `artifacts/api-server/backend/app/`; `S/` stands for `services/`.
 
 ## The pipeline map
@@ -511,14 +539,15 @@ From `artifacts/api-server/backend`:
 PYTHONPATH=. python3.11 -m pytest -p tests.conftest -q --rootdir=. ../../../reports/decision-pipeline-audit-20261226
 ```
 
-Expected on this commit: 34 failed, 1 passed. The one that passes is a demonstration for finding 17.
+Expected now: 17 failed, 1 passed. The one that passes is a demonstration for finding 17. On the audited commit, with
+the tests for fixes 1 to 7 still in the folder, it was 34 failed and 1 passed (`test_results.txt`).
 
 | File | What it shows |
 |---|---|
-| `test_proposed_core.py` | Findings 1, 2, 4 to 7, 12, 13, 16, 17, 23 |
+| `test_proposed_core.py` | Findings 12, 13, 16, 17, 23 |
 | `test_proposed_learning.py` | Findings 8, 9, 10, 18, 19 |
-| `test_proposed_parity.py` | Findings 7, 20, 21 |
-| `test_proposed_inputs.py` | Findings 3, 14, 15 |
+| `test_proposed_parity.py` | Findings 20, 21 |
+| `test_proposed_inputs.py` | Findings 14, 15 |
 | `late_exits.py` | When each December exit was due and sent |
 | `rule_fire_rates.py` | How often each rule signals, and the ticker effect |
 | `log_gate_counts.py`, `log_gaps_by_hour.py` | What blocked the cycle in the deployment logs |

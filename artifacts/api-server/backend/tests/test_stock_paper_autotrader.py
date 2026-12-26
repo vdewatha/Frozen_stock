@@ -125,7 +125,7 @@ def test_cycle_fans_out_symbols_and_strategies_but_keeps_orders_gated():
     assert result["signal_count"] == 2
     assert result["submitted_count"] == 0
     assert result["blocked_count"] == 2
-    assert signal_calls == [("AAPL", "moving_average_crossover"), ("SPY", "moving_average_crossover")]
+    assert sorted(signal_calls) == [("AAPL", "moving_average_crossover"), ("SPY", "moving_average_crossover")]
 
 
 def test_cycle_dispatches_only_after_modern_reservation():

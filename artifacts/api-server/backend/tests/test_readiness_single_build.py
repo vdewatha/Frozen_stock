@@ -101,7 +101,7 @@ def test_a_monitor_block_never_blocks_paper_trading():
 
     sql = str(trading_blocking_critical_filter().compile(dialect=sqlite.dialect(),
                                                            compile_kwargs={"literal_binds": True}))
-    assert "category != 'deployment_monitor'" in sql
+    assert "category NOT IN ('deployment_monitor'" in sql
 
 
 def test_the_deployment_monitor_reports_where_its_readiness_came_from():

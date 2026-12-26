@@ -6,7 +6,6 @@ replaced.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
@@ -16,10 +15,7 @@ from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
 from app.db.base import Base
-from app.models import Asset, MarketPrice, Notification
-from app.services import earnings_calendar, market_events, model_tracking
-from app.services.exchange_sessions import is_nyse_session
-from app.services.notifications import create_notification, trading_blocking_critical_filter
+from app.services import earnings_calendar, market_events
 from app.tasks import jobs
 
 UTC = timezone.utc
@@ -34,51 +30,6 @@ def sessions(monkeypatch):
     monkeypatch.setattr(jobs, "REDIS_LOCKED_JOBS", frozenset())
     yield factory
     engine.dispose()
-
-
-# The normal, healthy results of real scheduled jobs (drift retraining, event logs, revalidation, mandate check,
-# alert digest, macro calendar without a FRED key, trade attribution).
-@pytest.mark.parametrize("healthy", ["clear", "ran", "not_paused", "not_halted", "no_mandate", "queued", "partial", None])
-def test_a_job_that_runs_normally_again_closes_its_own_alert(sessions, healthy):
-    with sessions() as db:
-        create_notification(db, category="scheduled_job", severity="critical", source="some_job", title="x",
-                            message="earlier crash", commit=True)
-    jobs._run_job("some_job", lambda _db: {"status": healthy} if healthy else {})
-    with sessions() as db:
-        left = db.query(Notification).filter(trading_blocking_critical_filter()).count()
-    assert left == 0, f"a healthy run ({healthy}) leaves every order blocked"
-
-
-def _history(db, symbol, bars):
-    db.add(Asset(symbol=symbol, name=symbol, asset_type="stock", is_active=True))
-    day, stored = date.today() - timedelta(days=1), 0
-    while stored < bars:
-        if is_nyse_session(day):
-            price = Decimal(100 + stored % 7)
-            db.add(MarketPrice(symbol=symbol, price_date=day, open=price, high=price + 1, low=price - 1, close=price,
-                               adjusted_close=price, volume=1_000_000 + stored, source="yfinance"))
-            stored += 1
-        day -= timedelta(days=1)
-
-
-def test_one_young_stock_does_not_stop_feature_generation_and_all_trading(sessions, monkeypatch):
-    with sessions() as db:
-        for symbol, bars in (("AAPL", 300), ("NEWIPO", 90), ("XOM", 300)):  # news admits a stock from 60 bars
-            _history(db, symbol, bars)
-        db.commit()
-    trained = []
-    monkeypatch.setattr(model_tracking, "predict_probabilities",
-                        lambda symbol, _prices, _source: trained.append(symbol)
-                        or {"symbol": symbol, "predictions": [], "latest_features": {}})
-    monkeypatch.setattr(jobs, "get_trade_candidate_snapshot",
-                        lambda *_a, **_k: {"candidate_count": 0, "positive_count": 0, "cache_status": "x"})
-    try:
-        jobs.daily_feature_generation()
-    except Exception:
-        pass  # the job raises today; what it leaves behind is the point
-    with sessions() as db:
-        blocking = db.query(Notification).filter(trading_blocking_critical_filter()).count()
-    assert (trained, blocking) == (["AAPL", "XOM"], 0)
 
 
 def test_a_failed_earnings_lookup_is_not_remembered_as_no_earnings():

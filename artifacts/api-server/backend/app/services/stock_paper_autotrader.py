@@ -23,6 +23,7 @@ from app.core.config import settings
 from app.models import RiskRule, Strategy, StrategySignal
 from app.models.stock_paper import StockPaperFill, StockPaperOrder, StockPaperPosition
 from app.services.stock_paper_ledger import (
+    EXIT_BROKER_MARK_MAX_AGE,
     NONTERMINAL_ORDER_STATUSES,
     StockPaperError,
     active_paper_account,
@@ -62,6 +63,7 @@ from app.services.intraday_data import session_bounds
 from app.services.meta_label_shadow import resolve_runtime as resolve_meta_label_runtime
 from app.services.position_sizing import sizing_parameters
 from app.services.sector_ranking import order_symbols
+from app.services.tie_break import shuffle_symbols
 from app.services.stock_paper_signal_batch import generate_cycle_signals
 from app.services.strategy_execution_policy import (
     evaluate_policy_exit,
@@ -1065,7 +1067,7 @@ def _is_sleeve(row) -> bool:
     return is_sleeve(row)
 
 
-EXIT_FALLBACK_PRICE_MAX_AGE = timedelta(minutes=15)
+EXIT_FALLBACK_PRICE_MAX_AGE = EXIT_BROKER_MARK_MAX_AGE  # the reservation accepts the same price
 
 
 def _held_outside_cycle(db: Session, account, symbols: set[str], target_book) -> set[str]:
@@ -1331,6 +1333,11 @@ def _run_signal_cycle(db: Session) -> dict:
         policy = policy_by_type.get(row.strategy_type) if row.strategy_type in cycle_rows else exit_policy_for(row)
         if policy is not None and (policy.indicator_exit or policy.max_holding_sessions):
             policy_rows.append(row)
+    # Symbols take the day's slots in this order (date caps, sector caps, open
+    # positions, budget ties). The list is alphabetical, so on a crowded day
+    # AAPL was always first and XOM never got a turn: a shuffle fixed for the
+    # session gives every ticker the same chance, and every cycle the same order.
+    symbols = shuffle_symbols(symbols, session_key)
     # Phase 0: every strategy signal for every symbol in one batched pass
     # (one data load per symbol, one commit).  Outcomes are the same signal
     # dicts / exceptions the per-pair create_* calls produced.
