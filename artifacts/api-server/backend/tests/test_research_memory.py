@@ -106,7 +106,7 @@ def test_the_sweep_trials_are_individually_searchable():
     trials = rm.load_trials()
     assert len(trials) == 3104 == len({trial["id"] for trial in trials})
     one = next(trial for trial in trials if trial["id"] == "0772422b16:adx_trend_up")
-    assert one["net_bps"] == pytest.approx({"11": 11.08, "25": -16.92}, abs=0.01)
+    assert one["net_bps"] == pytest.approx({"11": 11.084, "25": -16.908}, abs=0.001)
     assert one["trades"] == 17 and one["universe"] == "index_etfs" and "rsi_2 < 5" in one["description"]
     # The sweep's own report counts 48 and 6 trials that beat holding; a t of 1.998 is not 2.
     costs = rm.summarize_trials(trials)["costs"]
