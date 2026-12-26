@@ -9,6 +9,12 @@ from sqlalchemy.engine import make_url
 from app.core.config import settings
 from app.db import schema  # Register the complete FK graph for isolated DB fixtures.
 from app.db.base import Base
+from tests.sqlite_schema_template import SchemaTemplate, skip_disk_sync_for_sqlite
+
+# At import, so it covers unittest setUp methods and module-level engines too.
+schema_template = SchemaTemplate(Base.metadata)
+schema_template.install()
+skip_disk_sync_for_sqlite()
 
 POSTGRES_SKIP_REASON = "Requires PostgreSQL: set DATABASE_URL to an isolated test database"
 

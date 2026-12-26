@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 env:
-  # The two Celery/IEX crash-recovery integration tests start their own
-  # redis-server and take 2-3 minutes each; they run in their own jobs below
+  # The Celery and IEX crash-recovery integration tests start their own
+  # redis-server and kill real processes. The Celery ones take a minute or
+  # more and the IEX one well under a minute. They run in their own jobs below
   # so the sharded suite never waits on them.
   CRASH_RECOVERY_IGNORES: >-
     --ignore=tests/test_celery_worker_crash.py

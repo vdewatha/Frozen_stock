@@ -80,11 +80,22 @@ Each test creates about a hundred tables. A PostgreSQL that syncs every write
 to a slow disk (Docker Desktop on macOS) spends most of a minute per test
 there; a disposable server started with `-c fsync=off` takes seconds.
 
+## Test databases
+
+A test creates its schema with `Base.metadata.create_all(engine)` on a new
+SQLite engine. `tests/conftest.py` makes that fast: the schema is built once per
+pytest process and copied into each brand-new SQLite database
+(`tests/sqlite_schema_template.py`). Any other call, such as `tables=[...]`, a
+`Connection`, a database that already has content, or PostgreSQL, runs
+SQLAlchemy's own `create_all`. A changed model is picked up automatically.
+SQLAlchemy's SQLite connections in the pytest process also run with
+`PRAGMA synchronous=OFF`; subprocesses do not.
+
 ## CI test shards
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite as four
 parallel shards plus two separate jobs for the Celery/IEX crash-recovery
-integration tests, which start their own `redis-server` and take minutes each,
+integration tests, which start their own `redis-server` and kill real processes,
 and the PostgreSQL job described above. The required "Backend tests" check is
 a gate job that passes only when every shard, both crash-recovery jobs and the
 PostgreSQL job passed.
