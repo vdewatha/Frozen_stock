@@ -527,7 +527,6 @@ def test_a_dividend_is_counted_once_whichever_provider_supplied_the_close(sgov):
     assert out["passive_arm"]["return"] == pytest.approx((100.16 + 0.35) / 100.50 - 1, abs=2e-5)
 
 
-@bug("M26", "the curve starts after the first return, so a loss from the first day is missed")
 def test_the_defensive_rules_drawdown_counts_the_first_day():
     from app.services.defensive_sleeve_rule import stats
 
