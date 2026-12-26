@@ -132,7 +132,6 @@ def test_a_discovered_rules_own_exit_is_replayed(db):
 
 # --------------------------------------------------------------------- M5
 
-@bug("M5", "the exit reference is a plain mean over orders; the exit price is weighted by shares")
 def test_exit_slippage_is_zero_when_every_fill_is_at_its_reference(db):
     from app.services import trade_attribution
     from tests.test_paper_trade_scorecard import Ledger, at
