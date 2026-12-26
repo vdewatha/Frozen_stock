@@ -381,11 +381,14 @@ def test_the_stop_rule_asks_for_more_when_there_are_few_months():
     assert thresholds == sorted(thresholds) and thresholds[-1] == pytest.approx(fx.STOP_T, abs=0.01)
     assert all(value < fx.STOP_T for value in thresholds)  # the amendment can only hold a closure back
     # Student t quantile x sqrt(months / (months - 1)): dropping the widening moves every one of these.
-    assert thresholds[:5] == pytest.approx([-19.753, -5.544, -3.818, -2.903, -2.355], abs=0.002)
+    assert thresholds[:5] == pytest.approx([-19.753, -5.544, -3.818, -2.9015, -2.355], abs=0.001)
     assert fx.stop_t_threshold(1) is None and fx.stop_t_threshold(None) is None
     stats = {"trades": 60, "clustered_t": -3.0}
     early, late = (fx.stop_rule(stats | {"months": months}, {"max_drawdown": 0.0}) for months in (3, 12))
     assert not early["triggered"] and late["triggered"]
+    assert early["held_back"] and not late["held_back"]
+    # Under 60 trades the frozen rule is not met either, so nothing is being held back.
+    assert not fx.stop_rule(stats | {"months": 3, "trades": 59}, {"max_drawdown": 0.0})["held_back"]
     assert early["rule"] == fx.TERMS["stop_rule"] and early["frozen_t_threshold"] == -2.0
     assert early["amendment"]["amended_on"] == "2026-12-26"
     # The drawdown limit still closes a candidate however few months there are.
