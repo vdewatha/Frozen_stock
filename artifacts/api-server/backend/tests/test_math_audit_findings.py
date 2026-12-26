@@ -465,11 +465,9 @@ def allocation(db, monkeypatch, *, candidates, positions=(), gate=None):
     return pa.allocation_plan(db)
 
 
-@pytest.mark.xfail(strict=True, raises=UnboundLocalError,
-                   reason="math audit finding M22: the plan returns a loop variable that an empty list never sets")
 def test_an_allocation_plan_without_candidates_is_empty(db, monkeypatch):
     plan = allocation(db, monkeypatch, candidates=[])
-    assert plan["status"] == "empty" and plan["memory_replay_gate"] == {"allowed": True}
+    assert plan["status"] == "empty" and plan["memory_replay_gate"]["allowed"] and plan["memory_replay_gate"]["scope"] == "global"
 
 
 @bug("M23", "each open trade overwrites the last instead of adding to it")
