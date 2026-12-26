@@ -1033,8 +1033,12 @@ def quarter_record(trades: list[dict], *, cost_bps: float, now: datetime) -> dic
             "positive_fraction": round(positive / len(completed), 4) if completed else None}
 
 
-def equal_weight_series(trades: list[dict], frames: Callable, symbols: Iterable[str], *, cost_bps: float) -> dict:
+def equal_weight_series(trades: list[dict], frames: Callable, symbols: Iterable[str], *, cost_bps: float,
+                        since: Optional[str] = None) -> dict:
     """Equal-weight daily return across the candidate's universe (0 when flat), its max drawdown and capital in use.
+
+    ``since`` (ISO date) is the first session of the forward sample; the bars
+    before it are the candidate's history, not days it chose to hold cash.
 
     Entry day: close over the entry price; held days: close to close; exit
     day: the cost-inclusive exit price over the prior close.  The round-trip
@@ -1074,12 +1078,15 @@ def equal_weight_series(trades: list[dict], frames: Callable, symbols: Iterable[
                 "return_pct": None, "max_drawdown": None, "capital_in_use": None}
     portfolio = pd.concat(series, axis=1).fillna(0.0).mean(axis=1).sort_index()
     in_use = pd.concat(held, axis=1).fillna(0.0).mean(axis=1).sort_index()
+    if since is not None:
+        portfolio, in_use = (s.loc[s.index >= pd.Timestamp(since)] for s in (portfolio, in_use))
     equity = np.cumprod(1.0 + portfolio.to_numpy(float))
-    peak = np.maximum.accumulate(equity)
+    peak = np.maximum(np.maximum.accumulate(equity), 1.0)  # a loss on the first session is a drawdown
     drawdown = float(np.max(1.0 - equity / peak)) if len(equity) else 0.0
     return {"series": portfolio, "sessions": int(len(portfolio)), "trades_marked": used,
             "return_pct": round((float(equity[-1]) - 1.0) * 100, 3) if len(equity) else None,
-            "max_drawdown": round(drawdown, 4), "capital_in_use": round(float(in_use.mean()), 4)}
+            "max_drawdown": round(drawdown, 4),
+            "capital_in_use": round(float(in_use.mean()), 4) if len(in_use) else None}
 
 
 def passive_check(trades: list[dict], portfolio: pd.Series, frames: Callable, spy: Optional[pd.DataFrame],
@@ -1180,8 +1187,9 @@ def promotion_criteria(acting_stats: Mapping, quarters: Mapping, series: Mapping
 
 
 def review_block(trades: list[dict], *, frames: Callable, spy, irx, acting: Mapping, measured: Mapping,
-                 symbols: Iterable[str], inputs: Mapping, now: datetime, index: int, verdict_sample: int) -> dict:
-    """Everything the spec reports for one bucket of trades."""
+                 symbols: Iterable[str], inputs: Mapping, now: datetime, index: int, verdict_sample: int,
+                 since: Optional[str] = None) -> dict:
+    """Everything the spec reports for one bucket of trades; ``since`` defaults to the first entry."""
     from app.services import yardstick
 
     cost = float(acting["cost_bps"])
@@ -1195,7 +1203,8 @@ def review_block(trades: list[dict], *, frames: Callable, spy, irx, acting: Mapp
     acting_stats = brackets[f"{cost:g}bps"] if f"{cost:g}bps" in brackets else bucket_stats(trades, cost_bps=cost, frames=frames)
     gross = bucket_stats(trades, cost_bps=0.0)
     quarters = quarter_record(trades, cost_bps=cost, now=now)
-    series = equal_weight_series(trades, frames, symbols, cost_bps=cost)
+    since = since or min((str(t["entry_date"]) for t in trades if t.get("entry_date")), default=None)
+    series = equal_weight_series(trades, frames, symbols, cost_bps=cost, since=since)
     passive = passive_check(trades, series["series"], frames, spy, irx, cost_bps=cost)
     veto = yardstick.veto_cost_bps(measured, classes)
     notionals = [t["notional"] for t in trades if t.get("notional")]
@@ -1277,6 +1286,14 @@ def _closed_status(closure: Mapping, trades: int) -> str:
     return f"closed {str(closure.get('closed_at'))[:10]} ({_kind_text(closure.get('reason_kind'))}), final n = {trades}"
 
 
+def _first_session(registration: Mapping) -> Optional[str]:
+    """The New York date the candidate was registered on: its forward sample cannot start earlier."""
+    from zoneinfo import ZoneInfo
+
+    stamp = _registered_at(registration)
+    return stamp.astimezone(ZoneInfo("America/New_York")).date().isoformat() if stamp else None
+
+
 def build_review(db: Session, *, now: Optional[datetime] = None, loader: Optional[Callable] = None,
                  measured: Optional[Mapping] = None, inputs: Optional[Mapping] = None) -> dict:
     """The live reading of every registered candidate (nothing is written)."""
@@ -1292,10 +1309,12 @@ def build_review(db: Session, *, now: Optional[datetime] = None, loader: Optiona
         inputs = vs.current_inputs(db)
     candidates = []
     pooled_trades: list[dict] = []
+    pooled_since: list[str] = []
     closed = closures(db)
     for registration in registrations(db):
         number = int(registration["candidate"])
         frozen = registration.get("frozen") or {}
+        since = _first_session(registration)
         symbols = list(frozen.get("symbols") or [])
         closure = closed.get(str(registration["sweep_id"]))
         sample = candidate_trades(db, registration, now=now, loader=loader, closure=closure)
@@ -1303,7 +1322,7 @@ def build_review(db: Session, *, now: Optional[datetime] = None, loader: Optiona
         acting = acting_cost(measured, yardstick.classes_of(symbols))
         verdict_sample = int((registration.get("sample") or {}).get("verdict_sample") or VERDICT_SAMPLE.get(number, 800))
         block = review_block(trades, frames=frames, spy=spy, irx=irx, acting=acting, measured=measured, symbols=symbols,
-                             inputs=inputs, now=now, index=number, verdict_sample=verdict_sample)
+                             inputs=inputs, now=now, index=number, verdict_sample=verdict_sample, since=since)
         entry = {"candidate": number, "sweep_id": registration["sweep_id"], "strategy_type": sample.get("strategy_type"),
                  "strategy_id": registration.get("strategy_id"), "mechanism": registration.get("mechanism"),
                  "tag_reading": registration.get("tag_reading"), "row_status": sample.get("row_status"),
@@ -1320,11 +1339,12 @@ def build_review(db: Session, *, now: Optional[datetime] = None, loader: Optiona
                     db, db.get(Strategy, int(strategy_id)) if strategy_id is not None else None)
         if number in POOLED["candidates"]:
             pooled_trades.extend(trades)
+            pooled_since.extend([since] if since else [])
         if registration.get("tag_reading") == "vix_above_20" and number == 6:
             ungated = [t for t in sample["excluded"] if t.get("excluded_because") == "vix_above_20 is False"]
             unknown = [t for t in sample["excluded"] if t.get("excluded_because") == "vix_above_20 is None"]
             ungated_block = review_block(ungated, frames=frames, spy=spy, irx=irx, acting=acting, measured=measured,
-                                         symbols=symbols, inputs=inputs, now=now, index=number, verdict_sample=verdict_sample)
+                                         symbols=symbols, inputs=inputs, now=now, index=number, verdict_sample=verdict_sample, since=since)
             difference = _paired_month_difference(trades, ungated, cost_bps=float(acting["cost_bps"]))
             entry["buckets"] = {"vix_above_20": {k: block[k] for k in ("trades", "acting", "brackets", "quarters",
                                                                        "equal_weight", "passive", "e_process")},
@@ -1343,7 +1363,8 @@ def build_review(db: Session, *, now: Optional[datetime] = None, loader: Optiona
         acting = acting_cost(measured, yardstick.classes_of(symbols))
         pooled = {**POOLED, "candidates": list(POOLED["candidates"]),
                   **review_block(pooled_trades, frames=frames, spy=spy, irx=irx, acting=acting, measured=measured,
-                                 symbols=symbols, inputs=inputs, now=now, index=1, verdict_sample=VERDICT_SAMPLE[1])}
+                                 symbols=symbols, inputs=inputs, now=now, index=1, verdict_sample=VERDICT_SAMPLE[1],
+                                 since=min(pooled_since, default=None))}
     review = {"reviewed_at": now.isoformat(), "spec_sha256": SPEC_SHA256, "report": SPEC_REPORT,
               "acting_cost_rule": TERMS["acting_cost"], "measured_round_trip_bps": dict(measured),
               "e_process_inputs": {k: inputs.get(k) for k in ("as_of", "source", "recorded", "rho")},

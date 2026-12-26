@@ -473,7 +473,7 @@ def build_accuracy_evidence(
         },
         "cost_aware": {
             "sample_count": len(returns),
-            "total_return": sum(returns) if returns else None,
+            "total_return": equity - 1 if returns else None,
             "mean_return": mean(returns) if returns else None,
             "max_drawdown": max_drawdown,
             "costs_known": len(returns) == sample_count,

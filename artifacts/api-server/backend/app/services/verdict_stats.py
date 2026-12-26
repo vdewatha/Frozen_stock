@@ -508,7 +508,8 @@ def paired_stats(frame) -> dict:
     for value, entry in zip(centred, frame["entry_date"].astype(str)):
         sums[entry] = sums.get(entry, 0.0) + value
     var_mean = float(sum(v * v for v in sums.values())) / (n * n)
-    t_stat = mean / math.sqrt(var_mean) if var_mean > 0 else None
+    # One cluster has no spread between clusters: its centred sum is zero up to rounding, and dividing by it gave t of 1e15.
+    t_stat = mean / math.sqrt(var_mean) if len(sums) >= 2 and var_mean > 0 else None
     return {"decisions": n, "clusters": len(sums), "mean_bps": round(mean, 3), "std_bps": round(std, 3),
             "nonzero_share": round(float(np.mean(np.abs(values) > 1e-9)), 4),
             "sharpe": round(mean / std, 6) if std > 0 else None, "skewness": round(skew, 4),

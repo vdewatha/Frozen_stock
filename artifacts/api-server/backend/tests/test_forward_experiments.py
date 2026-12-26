@@ -351,6 +351,11 @@ def test_quarters_count_only_completed_ones_and_the_equal_weight_series_marks_dr
     frames = _flat_frames(["XLK", "XLF", "XLE"])
     series = fx.equal_weight_series(trades[:2], frames.get, ["XLK", "XLF", "XLE"], cost_bps=25.0)
     assert series["trades_marked"] == 2 and series["sessions"] == 400
+    # The forward sample alone: the flat history before it is no part of the return, the drawdown or the capital in use.
+    forward = fx.equal_weight_series(trades[:2], frames.get, ["XLK", "XLF", "XLE"], cost_bps=25.0,
+                                     since=trades[0]["entry_date"])
+    assert forward["sessions"] < series["sessions"] and forward["capital_in_use"] > series["capital_in_use"]
+    assert (forward["return_pct"], forward["max_drawdown"]) == (series["return_pct"], series["max_drawdown"])
     # Three symbols, one held at a time: the book is a third in when it holds.
     assert series["capital_in_use"] > 0 and series["max_drawdown"] > 0
     total = float(np.prod(1 + series["series"].to_numpy()) - 1)

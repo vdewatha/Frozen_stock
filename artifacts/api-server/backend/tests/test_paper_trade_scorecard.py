@@ -222,6 +222,10 @@ class RoundTripTests(ScorecardFixture):
 
     def test_aggregates_goal_benchmark_and_open_marks(self):
         self.build_book()
+        # The account already existed when the window opened, so SPY is measured over all of it.
+        self.db.add(StockPaperEquitySnapshot(account_id=self.account.id, cash=Decimal("10000"), equity=Decimal("10000"),
+                                             buying_power=Decimal("10000"), observed_at=at(13, month=9), raw_payload={}))
+        self.db.commit()
         card = build_scorecard(self.db, days=30, now=NOW, account_id=self.account.id)
         head = card["headline"]
         self.assertEqual((head["trades"], head["wins"], head["losses"]), (4, 2, 2))

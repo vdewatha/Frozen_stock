@@ -10,8 +10,9 @@ count and positive expectancy.  An 80% floor was the original default; no
 validation year reached it out of sample (reports/meta-label-20261028.md), so
 the threshold was always null and the filter never took a trade.
 
-Labels follow each strategy's real paper exit: the 3%/3% bracket for the
-technical strategies, and the 10% stop, no target, 10-session time stop and
+Labels follow each strategy's real paper exit, read from its exit policy: the
+3% stop, 6% target and 20-session time stop for the technical strategies
+(``BRACKET_BARRIER``), and the 10% stop, no target, 10-session time stop and
 indicator exit for RSI(2)/IBS (``STRATEGY_BARRIERS``).  Closed paper round
 trips (``merge_paper_outcomes``) replace the simulated label of the same
 decision with the realised net result and carry extra weight, so the model
@@ -59,7 +60,9 @@ from app.services.meta_label_primary import (
     replay_exit_signals,
     replay_signals,
 )
-from app.services.strategies.base import rsi as compute_rsi
+from app.services.strategies.base import ExitPolicy, rsi as compute_rsi
+from app.services.strategies.short_term_reversion import SHORT_TERM_REVERSION_EXIT_POLICY
+from app.services.strategies.technical import BACKTESTED_BRACKET_EXIT_POLICY
 from app.services.triple_barrier import BarrierConfig, average_uniqueness, label_events
 from app.services.trading_universe import ETF_SYMBOLS, SECTOR_NAMES, sector_group
 
@@ -75,9 +78,17 @@ MARKET_FEATURES = (
 )
 MAX_FEATURE_LOOKBACK = 252
 DEFAULT_MIN_WIN_RATE = 0.0  # profit is the goal; a win-rate floor is opt-in
-# RSI(2)/IBS paper exit policy (SHORT_TERM_REVERSION_EXIT_POLICY): 10% stop, no
-# target, 10 sessions, plus the indicator exit from ``replay_exit_signals``.
-REVERSION_BARRIER = BarrierConfig(take_profit_pct=0.0, stop_loss_pct=0.10, max_holding_days=10)
+
+
+def _paper_barrier(policy: ExitPolicy) -> BarrierConfig:
+    return BarrierConfig(take_profit_pct=policy.take_profit_pct, stop_loss_pct=policy.stop_loss_pct,
+                         max_holding_days=policy.max_holding_sessions)
+
+
+# Taken from the policies the strategies trade with, so the labels cannot fall
+# behind them.  RSI(2)/IBS also exit on ``replay_exit_signals``.
+BRACKET_BARRIER = _paper_barrier(BACKTESTED_BRACKET_EXIT_POLICY)
+REVERSION_BARRIER = _paper_barrier(SHORT_TERM_REVERSION_EXIT_POLICY)
 STRATEGY_BARRIERS: dict[str, BarrierConfig] = {
     "rsi2_pullback": REVERSION_BARRIER,
     "ibs_mean_reversion": REVERSION_BARRIER,
@@ -203,11 +214,11 @@ def build_events(prices_by_symbol: Mapping[str, pd.DataFrame], spy_prices: pd.Da
                  strategy_barriers: Mapping[str, BarrierConfig] | None = None) -> pd.DataFrame:
     """One labelled row per primary BUY (decision on the close of bar t).
 
-    ``barrier`` labels every strategy without an entry in ``strategy_barriers``
-    (default ``STRATEGY_BARRIERS``); strategies with an indicator exit also
+    ``barrier`` (default ``BRACKET_BARRIER``) labels every strategy without an
+    entry in ``strategy_barriers`` (default ``STRATEGY_BARRIERS``); strategies with an indicator exit also
     exit on it.
     """
-    barrier = barrier or BarrierConfig()
+    barrier = barrier or BRACKET_BARRIER
     strategy_barriers = STRATEGY_BARRIERS if strategy_barriers is None else strategy_barriers
     names = feature_names(strategies)
     parts = []
@@ -660,7 +671,7 @@ def fit_final_model(events: pd.DataFrame, config: WalkForwardConfig | None = Non
         "calibration": config.calibration,
         "feature_names": names,
         "strategies": list(strategies),
-        "barrier": (barrier or BarrierConfig()).to_dict(),
+        "barrier": (barrier or BRACKET_BARRIER).to_dict(),
         "strategy_barriers": {slug: STRATEGY_BARRIERS[slug].to_dict() for slug in strategies if slug in STRATEGY_BARRIERS},
         "policy": {"min_win_rate": config.policy.min_win_rate, "min_trades": config.policy.min_trades,
                    "objective": config.policy.objective},
