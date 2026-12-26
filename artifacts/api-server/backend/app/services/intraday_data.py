@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, insert as sa_insert, text, tuple_
+from sqlalchemy import func, insert as sa_insert, text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -48,8 +48,8 @@ def _provider_outage(exc: Exception) -> bool:
     )
 
 
-# Repair slices the provider already answered with nothing new while the
-# market was closed, kept until the next open: {(symbol, start, end): expiry}.
+# Repair slices of finished sessions the provider already answered with nothing
+# new, kept until the next open: {(symbol, start, end): expiry}.
 # In this process only; after a restart each slice is asked for once more.
 _FUTILE_REPAIR_WINDOWS: dict[tuple[str, datetime, datetime], datetime] = {}
 # Answered slices one symbol may step over in one run while looking for a slice not asked for yet.
@@ -389,6 +389,7 @@ def _prepare_bars(bars: list[dict], *, observed_at: datetime, provider: str) -> 
 
 
 BAR_INSERT_CHUNK = 2000  # 13 columns a row stays far below PostgreSQL's 65,535 bind parameters
+BAR_UPDATE_CHUNK = 10_000  # one bind parameter a row
 
 
 def _store_bars(
@@ -431,7 +432,7 @@ def _store_bars(
     # them with one statement: the newest-window poll re-reads an hour of bars
     # per symbol every minute, and row-by-row updates cost ~2,600 round trips
     # a minute across the paper universe.
-    reverified: list[tuple[str, datetime]] = []
+    reverified: list[int] = []
     for symbol in symbols:
         for opened_at, values in sorted(bars_by_symbol[symbol].items()):
             provenance = {
@@ -455,25 +456,20 @@ def _store_bars(
                         and row.exchange_timestamp is not None
                         and _aware_utc(row.exchange_timestamp) == opened_at):
                     if verify_entitlement:
-                        reverified.append((symbol, opened_at))
+                        reverified.append(row.id)
                         set_committed_value(row, "last_verified_at", observed_at)
                     continue
                 for key, value in provenance.items():
                     setattr(row, key, value)
             else:
                 new_rows.append({"symbol": symbol, "timeframe": "1m", "opened_at": opened_at, **provenance})
-    if reverified:
-        reverified_symbols = {symbol for symbol, _ in reverified}
-        condition = (
-            IntradayBar.opened_at.in_([opened_at for _, opened_at in reverified])
-            if len(reverified_symbols) == 1
-            else tuple_(IntradayBar.symbol, IntradayBar.opened_at).in_(reverified)
-        )
+    # Addressed by the primary keys just read (the writer lock keeps those rows
+    # in place). ``(symbol, opened_at) IN (pairs)`` made PostgreSQL plan one OR
+    # branch a pair, so the cost grew with the square of the window: 0.9 s for
+    # 500 pairs, 8.5 s for 2,000, most of every in-session import.
+    for offset in range(0, len(reverified), BAR_UPDATE_CHUNK):
         db.query(IntradayBar).filter(
-            IntradayBar.symbol.in_(sorted(reverified_symbols)),
-            IntradayBar.timeframe == "1m",
-            IntradayBar.provider == provider,
-            condition,
+            IntradayBar.id.in_(reverified[offset:offset + BAR_UPDATE_CHUNK])
         ).update({"last_verified_at": observed_at}, synchronize_session=False)
     if not new_rows:
         return
@@ -530,20 +526,51 @@ def upsert_intraday_bars(
     bar stored under the resolved provider, so a caller can update its own
     view of the stored minutes without querying again.
     """
-    provider, feed_class = _resolve_bar_provenance(provider, feed_class)
     symbol = _symbol(symbol)
-    observed_at = _aware_utc(ingested_at or datetime.now(UTC))
-    prepared = _prepare_bars(bars, observed_at=observed_at, provider=provider)
-    _serialize_bar_writers(db, symbol, provider)
-    _store_bars(db, {symbol: prepared["bars"]}, provider=provider, feed_class=feed_class,
-                observed_at=observed_at, verify_entitlement=verify_entitlement)
-    db.commit()
+    prepared: dict[str, dict] = {}
+    saved = upsert_intraday_bars_many(
+        db, {symbol: bars}, ingested_at=ingested_at, provider=provider, feed_class=feed_class,
+        verify_entitlement=verify_entitlement, prepared=prepared,
+    )
+    provider, _ = _resolve_bar_provenance(provider, feed_class)
     if persisted_minutes is not None and provider == MARKET_DATA_PROVIDER:
-        persisted_minutes.extend(sorted(prepared["bars"]))
+        persisted_minutes.extend(sorted(prepared[symbol]["bars"]))
+    return saved[symbol]
+
+
+def upsert_intraday_bars_many(
+    db: Session,
+    bars_by_symbol: dict[str, list[dict]],
+    *,
+    ingested_at: datetime | None = None,
+    provider: str | None = None,
+    feed_class: str | None = None,
+    verify_entitlement: bool = False,
+    prepared: dict[str, dict] | None = None,
+) -> dict[str, dict]:
+    """``upsert_intraday_bars`` for several symbols in one transaction: all of them are stored, or none.
+
+    ``prepared``, when given, receives each symbol's parsed bars.
+    """
+    provider, feed_class = _resolve_bar_provenance(provider, feed_class)
+    observed_at = _aware_utc(ingested_at or datetime.now(UTC))
+    parsed = {
+        _symbol(symbol): _prepare_bars(bars, observed_at=observed_at, provider=provider)
+        for symbol, bars in bars_by_symbol.items()
+    }
+    _serialize_bar_writers(db, list(parsed), provider)
+    _store_bars(db, {symbol: item["bars"] for symbol, item in parsed.items()}, provider=provider,
+                feed_class=feed_class, observed_at=observed_at, verify_entitlement=verify_entitlement)
+    db.commit()
+    if prepared is not None:
+        prepared.update(parsed)
     return {
-        "rows_imported": len(prepared["bars"]),
-        "duplicate_bars": prepared["duplicate_bars"],
-        "out_of_order": prepared["out_of_order"],
+        symbol: {
+            "rows_imported": len(item["bars"]),
+            "duplicate_bars": item["duplicate_bars"],
+            "out_of_order": item["out_of_order"],
+        }
+        for symbol, item in parsed.items()
     }
 
 
@@ -1054,15 +1081,21 @@ def _fetch_bars_multi(
     return fetched
 
 
-def _futile_repair_windows(observed_at: datetime) -> dict[tuple[str, datetime, datetime], datetime] | None:
-    """The answered repair slices still valid at ``observed_at``; None (and forgotten) while a session is open."""
-    bounds = session_bounds(observed_at.astimezone(NY).date())
-    if bounds is not None and bounds[0] <= observed_at < bounds[1]:
-        _FUTILE_REPAIR_WINDOWS.clear()
-        return None
+def _futile_repair_windows(observed_at: datetime) -> dict[tuple[str, datetime, datetime], datetime]:
+    """The answered repair slices still valid at ``observed_at``; each open forgets the ones before it."""
     for key in [key for key, expiry in _FUTILE_REPAIR_WINDOWS.items() if expiry <= observed_at]:
         del _FUTILE_REPAIR_WINDOWS[key]
     return _FUTILE_REPAIR_WINDOWS
+
+
+def _session_is_over(window_end: datetime, observed_at: datetime) -> bool:
+    """Whether a repair slice belongs to a session whose bars can no longer change.
+
+    While the market is open that is any earlier session; today's own gaps are
+    asked for again on every run, because a late bar can still arrive.
+    """
+    bounds = session_bounds(observed_at.astimezone(NY).date())
+    return bounds is None or not bounds[0] <= observed_at < bounds[1] or window_end <= bounds[0]
 
 
 def _latest_completed_window(observed_at: datetime) -> tuple[datetime, datetime] | None:
@@ -1234,6 +1267,8 @@ def ingest_intraday(
     # back with nothing new is not asked for again until the next open, and
     # the symbol's next unanswered slice is tried instead (before, only its
     # first gap was ever retried). Missing minutes are reported as before.
+    # While the market is open the same holds for the previous session only:
+    # those requests used up the run's 8 s repair allowance every minute.
     futile = _futile_repair_windows(observed_at) if skip_answered_repairs else None
     consecutive_fetch_failures = 0
     provider_down: Exception | None = None
@@ -1422,7 +1457,8 @@ def ingest_intraday(
                         provider=configured_provider,
                         feed_class="iex" if configured_provider == "alpaca_iex" else "sip",
                     )
-                    if futile is not None and window_index > 0 and not new_bars and not newly_verified:
+                    if (futile is not None and window_index > 0 and not new_bars and not newly_verified
+                            and _session_is_over(window_end, observed_at)):
                         futile[(symbol, window_start, window_end)] = next_regular_session_open(observed_at)
                 index.add(datetime.fromisoformat(minute) for minute in newly_verified)
                 verified_no_trade.extend(newly_verified)
@@ -1796,14 +1832,24 @@ def preflight_intraday(
     ingestion = ingest_intraday(
         db, selected + book_only + feed_only, now=observed_at,
         backfill_time_budget_seconds=settings.intraday_backfill_session_time_budget_seconds,
+        # Only the every-minute run; an operator's or a trial's own probe, and
+        # the half-hourly self-healing repair, still ask for every gap.
+        skip_answered_repairs=symbols is None,
     )
     status_started = time.monotonic()
     ingestion_by_symbol = {item["symbol"]: item for item in ingestion["results"]}
+    try:
+        # One read for the whole universe: a symbol at a time was three round
+        # trips each, about 15 s of every in-session run for 50 symbols.
+        statuses = feed_statuses(db, selected, now=observed_at)
+    except Exception:
+        db.rollback()
+        statuses = {}  # each symbol is then asked, and reports its own failure
     results = []
     for symbol in selected:
         imported = ingestion_by_symbol.get(symbol, {})
         try:
-            status = feed_status(db, symbol, now=observed_at)
+            status = statuses.get(symbol) or feed_status(db, symbol, now=observed_at)
             result = {
                 **status,
                 "exchange_timestamp": (

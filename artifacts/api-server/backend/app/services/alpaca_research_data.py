@@ -18,7 +18,7 @@ from app.services.audit import write_audit_log
 from app.services.market_data_audit import compact_payload
 from app.services.trading_universe import intraday_symbols
 from app.services.intraday_data import (
-    ALLOWED_SYMBOLS, NY, _aware_utc, _parse_bar, session_bounds, upsert_intraday_bars,
+    ALLOWED_SYMBOLS, NY, _aware_utc, _parse_bar, session_bounds, upsert_intraday_bars_many,
 )
 
 PROVIDER = "alpaca_iex"
@@ -197,17 +197,15 @@ def collect_iex_research(db: Session, *, now: datetime | None = None) -> dict:
         )
         result = {**base, "status": "unavailable", "failure_class": failure, "results": []}
     else:
-        results = []
-        for symbol in symbols:
-            saved = upsert_intraday_bars(
-                db, symbol, bars[symbol], ingested_at=observed,
-                provider=PROVIDER, feed_class=FEED,
-                # This path is reached only after a successful authenticated
-                # Alpaca data request. Persist that evidence separately from
-                # execution eligibility, which remains false for research.
-                verify_entitlement=True,
-            )
-            results.append({"symbol": symbol, **saved})
+        saved = upsert_intraday_bars_many(
+            db, {symbol: bars[symbol] for symbol in symbols}, ingested_at=observed,
+            provider=PROVIDER, feed_class=FEED,
+            # This path is reached only after a successful authenticated
+            # Alpaca data request. Persist that evidence separately from
+            # execution eligibility, which remains false for research.
+            verify_entitlement=True,
+        )
+        results = [{"symbol": symbol, **saved[symbol]} for symbol in symbols]
         result = {
             **base, "status": "observed" if all(row["rows_imported"] for row in results) else "sparse_or_empty",
             "failure_class": None, "results": results,

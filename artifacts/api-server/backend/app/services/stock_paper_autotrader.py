@@ -62,7 +62,7 @@ from app.services.intraday_data import session_bounds
 from app.services.meta_label_shadow import resolve_runtime as resolve_meta_label_runtime
 from app.services.position_sizing import sizing_parameters
 from app.services.sector_ranking import order_symbols
-from app.services.stock_paper_signal_batch import generate_cycle_signals
+from app.services.stock_paper_signal_batch import CYCLE_FRAMES, generate_cycle_signals
 from app.services.strategy_execution_policy import (
     evaluate_policy_exit,
     exit_leg_percentages,
@@ -308,10 +308,17 @@ def _cycle_reads(db: Session, account_id: int) -> dict | None:
         # next read of it raised ObjectDeletedError and failed the whole cycle
         # (2026-12-07 after the NFLX exit, 2026-12-14 after a cost-probe sell).
         _detach(db, positions)
-        fills = db.query(StockPaperFill).filter_by(account_id=account_id).all()
+        # Plain values, not mapped rows: every commit expired those, and each
+        # fill and order of a held symbol was then read again by itself (148
+        # queries, about 14 s of a 37 s cycle). A stored fill never changes;
+        # an owner a reconciliation gives an order meanwhile is seen next cycle.
+        fills = db.query(
+            StockPaperFill.order_id, StockPaperFill.symbol, StockPaperFill.side, StockPaperFill.quantity,
+            StockPaperFill.filled_at,
+        ).filter_by(account_id=account_id).order_by(StockPaperFill.id).all()
         order_ids = {row.order_id for row in fills if row.order_id is not None}
-        orders = {row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()} \
-            if order_ids else {}
+        orders = {row.id: row for row in db.query(StockPaperOrder.id, StockPaperOrder.strategy_id)
+                  .filter(StockPaperOrder.id.in_(order_ids)).all()} if order_ids else {}
         fills_by_symbol: dict[str, list] = {}
         for fill in fills:
             fills_by_symbol.setdefault(fill.symbol, []).append(fill)
@@ -466,6 +473,10 @@ def _lot_entry_times(db: Session, account_id: int, symbol: str, type_by_id: dict
 
 def _daily_frame(db: Session, symbol: str):
     """Trusted completed daily bars (today's bar is withheld by the importer)."""
+    info = getattr(db, "info", None)
+    frames = info.get(CYCLE_FRAMES) if isinstance(info, dict) else None
+    if isinstance(frames, dict) and symbol in frames:
+        return frames[symbol].copy()  # read moments ago for this cycle's signals
     return trusted_history(db, symbol, require_active=False)[0]
 
 
@@ -1189,12 +1200,14 @@ def run_stock_paper_signal_cycle(db: Session) -> dict:
         return _run_signal_cycle(db)
     info[LAUNCH_GATES_CACHE_ENABLED] = True
     info[CYCLE_READS] = {}
+    info[CYCLE_FRAMES] = {}
     try:
         return _run_signal_cycle(db)
     finally:
         info.pop(LAUNCH_GATES_CACHE_ENABLED, None)
         info.pop(LAUNCH_GATES_CACHE, None)
         info.pop(CYCLE_READS, None)
+        info.pop(CYCLE_FRAMES, None)
 
 
 def _run_signal_cycle(db: Session) -> dict:
@@ -1341,6 +1354,9 @@ def _run_signal_cycle(db: Session) -> dict:
         db, symbols, strategies, meta_label=meta_label, now=now,
         parameter_overrides=feedback["overrides"] or None,
     )
+    # The signals' commit expired every strategy row; one read refreshes them
+    # all, instead of one read a row where each is next used.
+    db.query(Strategy).order_by(Strategy.id).all()
     signals_done = time.perf_counter()
     # Sector-relative ranking: a ranked strategy's same-day BUYs are taken
     # most-negative ``rel_z_5`` first (``sector_ranking``); others keep their place.

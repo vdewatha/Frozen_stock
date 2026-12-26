@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pydantic import ValidationError
@@ -387,8 +387,9 @@ def test_session_preflight_uses_the_smaller_repair_budget_and_reports_timing():
          patch.object(type(settings), "research_alpaca_credentials", lambda self: ("key", "secret")), \
          patch.object(intraday_data, "ingest_intraday", return_value={"results": []}) as ingest, \
          patch.object(intraday_data, "feed_status", side_effect=RuntimeError("no db")), \
+         patch.object(intraday_data, "feed_statuses", side_effect=RuntimeError("no db")), \
          patch.object(intraday_data, "_record_preflight_audit", side_effect=lambda db, result, **_: result):
-        result = intraday_data.preflight_intraday(None, ["SPY"], now=observed)
+        result = intraday_data.preflight_intraday(MagicMock(), ["SPY"], now=observed)
     assert ingest.call_args.kwargs["backfill_time_budget_seconds"] == 8.0
     assert set(result["timing_ms"]) == {"ingest", "status"}
 

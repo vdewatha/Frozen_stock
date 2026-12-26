@@ -35,7 +35,9 @@ from app.models.stock_paper import (
 from app.services.intraday_data import MARKET_DATA_PROVIDER, feed_status, session_bounds
 from app.services.risk import DEFAULT_RISK_RULES, PortfolioState, StrategyState, approve_trade
 from app.services.strategies.registry import get_strategy
-from app.services.trusted_data import UntrustedMarketData, trusted_history, trusted_intraday_observation
+from app.services.trusted_data import (
+    UntrustedMarketData, trusted_history, trusted_intraday_observation, trusted_signal_inputs,
+)
 from app.services.forward_gate_readings import FEATURE_KEY as GATE_READINGS_KEY, gate_readings
 from app.services import alpaca_activity_v2
 
@@ -3396,6 +3398,24 @@ def _resolve_signal_strategy(db: Session, strategy_slug: str, allowed_statuses) 
     return strategy
 
 
+def _resolve_signal_strategies(db: Session, wanted: list[tuple[str, Any]]) -> list[Any]:
+    """``_resolve_signal_strategy`` for several ``(slug, allowed statuses)`` pairs in one query.
+
+    Returns the row, or the ``StockPaperError`` that call raises, in order.
+    """
+    rows = (
+        db.query(Strategy)
+        .filter(Strategy.strategy_type.in_(sorted({slug for slug, _ in wanted})), Strategy.is_active.is_(True))
+        .order_by(Strategy.id)
+        .all()
+    ) if wanted else []
+    return [
+        next((row for row in rows if row.strategy_type == slug and row.current_status in allowed), None)
+        or StockPaperError(f"Unknown strategy: {slug}")
+        for slug, allowed in wanted
+    ]
+
+
 def _load_signal_inputs(db: Session, symbol: str) -> tuple[Any, str, dict]:
     """Load the trusted daily frame and execution observation for one symbol."""
     try:
@@ -3404,6 +3424,18 @@ def _load_signal_inputs(db: Session, symbol: str) -> tuple[Any, str, dict]:
     except UntrustedMarketData as exc:
         raise StockPaperError(str(exc)) from exc
     return prices, source, observation
+
+
+def _load_signal_inputs_many(db: Session, symbols: list[str], frames: dict | None = None) -> dict[str, Any]:
+    """``_load_signal_inputs`` for many symbols in shared reads: its result, or the error it raises, by symbol."""
+    out: dict[str, Any] = {}
+    for symbol, loaded in trusted_signal_inputs(db, symbols, frames=frames).items():
+        if isinstance(loaded, UntrustedMarketData):
+            error = StockPaperError(str(loaded))
+            error.__cause__ = loaded
+            loaded = error
+        out[symbol] = loaded
+    return out
 
 
 def _spy_frame_for_readings(db: Session):

@@ -1,4 +1,4 @@
-"""With the market closed, a repair slice the provider already answered is not asked for again.
+"""A repair slice of a finished session that the provider already answered is not asked for again.
 
 On 2026-12-21, 11 of 48 symbols had minutes the IEX feed cannot fill (runs
 without a trade too long to mark as no-trade). Every closed-hours import
@@ -6,7 +6,9 @@ fetched and stored the same slice for each of them again and got the same
 answer: about 17 s of each 26 s run, some 220 runs a night. These tests pin
 that an answered slice is skipped until the next open, that the symbol's
 other gaps are still tried once, and that the missing minutes are reported
-exactly as before.
+exactly as before. While the market is open the same holds for the previous
+session's slices (they took the whole 8 s repair allowance of every run);
+today's gaps are asked for every minute.
 """
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
@@ -32,7 +34,8 @@ MONDAY_IN_SESSION = datetime(2026, 9, 14, 15, 0, 30, tzinfo=UTC)
 # Two forty-minute runs on Friday with no print on the feed: too long to mark as no-trade.
 GAPS = ((datetime(2026, 9, 11, 15, 0, tzinfo=UTC), datetime(2026, 9, 11, 15, 40, tzinfo=UTC)),
         (datetime(2026, 9, 11, 17, 0, tzinfo=UTC), datetime(2026, 9, 11, 17, 40, tzinfo=UTC)))
-SYMBOLS = ["FULL", "GAPPY"]
+MONDAY_GAP = (datetime(2026, 9, 14, 13, 35, tzinfo=UTC), datetime(2026, 9, 14, 13, 55, tzinfo=UTC))
+SYMBOLS = ["FULL", "GAPPY", "TODAY"]
 
 
 def bar(opened_at: datetime) -> dict:
@@ -42,7 +45,8 @@ def bar(opened_at: datetime) -> dict:
 def window(symbol, start, end):
     rows, cursor = [], start
     while cursor < end:
-        if not (symbol == "GAPPY" and any(gap_start <= cursor < gap_end for gap_start, gap_end in GAPS)):
+        gaps = {"GAPPY": GAPS, "TODAY": (MONDAY_GAP,)}.get(symbol, ())
+        if not any(gap_start <= cursor < gap_end for gap_start, gap_end in gaps):
             rows.append(bar(cursor))
         cursor += MINUTE
     return rows
@@ -138,7 +142,7 @@ def test_without_the_option_every_run_still_asks(feed):
     assert len({row["symbol"]: row for row in result["results"]}["GAPPY"]["missing_intervals"]) == 220
 
 
-def test_the_skip_lasts_until_the_next_open_and_is_forgotten_in_session(feed):
+def test_the_skip_lasts_until_the_next_open(feed):
     engine, asked = feed
     _runs(engine, asked, AFTER_CLOSE, 30, skip_answered_repairs=True)
     remembered = dict(intraday_data._FUTILE_REPAIR_WINDOWS)
@@ -147,10 +151,45 @@ def test_the_skip_lasts_until_the_next_open_and_is_forgotten_in_session(feed):
     per_run, result = _runs(engine, asked, MONDAY_BEFORE_OPEN, 3, skip_answered_repairs=True)
     assert all(not requests for requests in per_run), per_run
     assert {row["symbol"]: row for row in result["results"]}["GAPPY"]["status"] == "incomplete"
-    # Once a session is open nothing is skipped and nothing is remembered.
-    per_run, _ = _runs(engine, asked, MONDAY_IN_SESSION, 2, skip_answered_repairs=True)
-    assert not intraday_data._FUTILE_REPAIR_WINDOWS
+    # The open forgets them: Friday's gaps are asked for once more.
+    per_run, _ = _runs(engine, asked, MONDAY_IN_SESSION, 3, skip_answered_repairs=True)
     assert any(request[0] == "GAPPY" and request[1] < FRIDAY_CLOSE for requests in per_run for request in requests)
+
+
+def test_in_session_only_the_finished_sessions_slices_are_skipped(feed):
+    """Friday's unfillable gaps used up the repair allowance of every in-session minute."""
+    engine, asked = feed
+    per_run, result = _runs(engine, asked, MONDAY_IN_SESSION, 40, skip_answered_repairs=True)
+    friday = [[slice_ for slice_ in requests if slice_[0] == "GAPPY"] for requests in per_run]
+    today = [[slice_ for slice_ in requests if slice_[0] == "TODAY"] for requests in per_run]
+    assert any(friday) and not any(friday[-10:]), friday
+    # Today's gap may still be filled by a late bar: asked for on every run, never remembered.
+    assert all(today), today
+    assert {symbol for symbol, _, _ in intraday_data._FUTILE_REPAIR_WINDOWS} == {"GAPPY"}
+    assert all(end <= FRIDAY_CLOSE for _, _, end in intraday_data._FUTILE_REPAIR_WINDOWS)
+    # What is reported does not change: the gap minutes are still missing.
+    missing = {row["symbol"]: row["missing_intervals"] for row in result["results"]}
+    assert len(missing["GAPPY"]) == 80
+    assert set(missing["TODAY"]) >= {(MONDAY_GAP[0] + index * MINUTE).isoformat() for index in range(20)}
+
+
+def test_the_in_session_run_uses_the_option_but_an_explicit_probe_does_not(feed):
+    engine, _ = feed
+    seen = []
+
+    def ingest(db, symbols, **kwargs):
+        seen.append(kwargs["skip_answered_repairs"])
+        return {"results": []}
+
+    with patch.object(intraday_data, "ingest_intraday", side_effect=ingest), \
+            patch.object(type(settings), "research_alpaca_credentials", lambda self: ("key", "secret")), \
+            patch.object(intraday_data, "_feed_only_symbols", return_value=[]), \
+            patch.object(intraday_data, "_book_only_symbols", return_value=[]), \
+            patch.object(settings, "active_paper_broker", "alpaca_paper"), \
+            Session(engine) as db:
+        intraday_data.collect_scheduled_intraday(db, None, now=MONDAY_IN_SESSION)
+        intraday_data.preflight_intraday(db, SYMBOLS, now=MONDAY_IN_SESSION)
+    assert seen == [True, False]
 
 
 def test_a_remembered_slice_expires_at_the_open_it_was_kept_for():

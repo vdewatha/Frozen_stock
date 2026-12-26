@@ -1,13 +1,15 @@
 """Fail-closed market data boundary for persisted models and paper execution."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
+from sqlalchemy import func
 
 from app.models import Asset, IntradayBar
 from app.services.market_data import get_price_histories, get_price_history
 from app.services.intraday_data import (
     feed_status,
+    feed_statuses,
     MARKET_DATA_PROVIDER,
     MARKET_DATA_FEED_CLASS,
 )
@@ -58,6 +60,10 @@ def trusted_intraday_observation(db, symbol: str, *, now: datetime | None = None
     )
     if row is None:
         raise UntrustedMarketData("Intraday feed has no eligible completed observation.")
+    return _observation(row, status)
+
+
+def _observation(row, status: dict) -> dict:
     return {
         "provider": row.provider,
         "feed_class": row.feed_class,
@@ -125,6 +131,72 @@ def _validated_and_adjusted(prices: pd.DataFrame, minimum: int) -> pd.DataFrame:
             prices[column] = pd.to_numeric(prices[column], errors="coerce") * factor
         prices["adjustment_policy"] = "yahoo_adjusted_close_factor"
     return prices
+
+
+def trusted_signal_inputs(
+    db, symbols: list[str], *, now: datetime | None = None, frames: dict | None = None,
+) -> dict[str, tuple | UntrustedMarketData]:
+    """``(*trusted_history(db, symbol, require_active=False), trusted_intraday_observation(db, symbol))``
+    for many symbols at one instant, or the ``UntrustedMarketData`` those calls raise.
+
+    Every decision is made by the single-symbol functions' own checks; only the
+    reads are shared: four queries per 25 symbols and four for the feed instead
+    of seven a symbol. ``frames``, when given, receives every trusted daily
+    frame, also those of symbols whose intraday feed is not ready.
+    """
+    now = now or datetime.now(timezone.utc)
+    symbols = list(dict.fromkeys(symbol.strip().upper() for symbol in symbols))
+    out: dict[str, tuple | UntrustedMarketData] = {}
+    histories: dict[str, tuple] = {}
+    for symbol, (prices, source) in get_price_histories(db, symbols, 260).items():
+        try:
+            histories[symbol] = (_validated_and_adjusted(prices, 60), source)
+        except UntrustedMarketData as exc:
+            out[symbol] = exc
+    if frames is not None:
+        frames.update({symbol: prices for symbol, (prices, _source) in histories.items()})
+    statuses = feed_statuses(db, list(histories), now=now)
+    ready: dict[str, dict] = {}
+    for symbol in histories:
+        try:
+            ready[symbol] = validate_intraday_readiness(db, symbol, now=now, status=statuses.get(symbol))
+        except UntrustedMarketData as exc:
+            out[symbol] = exc
+    newest = _newest_observed_bars(db, ready)
+    for symbol, status in ready.items():
+        try:
+            observation = (_observation(newest[symbol], status) if symbol in newest
+                           else trusted_intraday_observation(db, symbol, now=now))
+            out[symbol] = (*histories[symbol], observation)
+        except UntrustedMarketData as exc:
+            out[symbol] = exc
+    return out
+
+
+def _newest_observed_bars(db, statuses: dict[str, dict]) -> dict[str, IntradayBar]:
+    """The newest stored bar of each symbol, in one read; a ready feed has one no older than its status names."""
+    observed = [status["exchange_timestamp"] for status in statuses.values() if status.get("exchange_timestamp")]
+    if not observed:
+        return {}
+    scope = (
+        IntradayBar.symbol.in_(list(statuses)),
+        IntradayBar.timeframe == "1m",
+        IntradayBar.provider == MARKET_DATA_PROVIDER,
+        IntradayBar.feed_class == MARKET_DATA_FEED_CLASS,
+    )
+    latest = (
+        db.query(IntradayBar.symbol.label("symbol"), func.max(IntradayBar.opened_at).label("opened_at"))
+        .filter(*scope, IntradayBar.opened_at >= min(observed) - timedelta(days=1))
+        .group_by(IntradayBar.symbol)
+        .subquery()
+    )
+    return {
+        row.symbol: row
+        for row in db.query(IntradayBar)
+        .join(latest, (IntradayBar.symbol == latest.c.symbol) & (IntradayBar.opened_at == latest.c.opened_at))
+        .filter(*scope)
+        .all()
+    }
 
 
 def daily_history_checks(db, symbols: list[str], limit: int = 260, minimum: int = 60) -> dict[str, dict]:

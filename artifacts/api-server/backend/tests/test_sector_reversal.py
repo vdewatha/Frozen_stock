@@ -249,7 +249,7 @@ def test_the_signal_batch_records_rank_and_value_for_a_ranked_strategy(monkeypat
     buy = StrategySignalResult(action="BUY", probability_up=0.6, probability_down=0.4, confidence=0.7, reason="x",
                                features={})
     persisted = []
-    monkeypatch.setattr(batch.ledger, "_resolve_signal_strategy", lambda db, t, scope: row)
+    monkeypatch.setattr(batch.ledger, "_resolve_signal_strategies", lambda db, wanted: [row for _ in wanted])
     monkeypatch.setattr(batch, "_prefetch_inputs", lambda db, symbols: {s: (frames[s], "test", {"close": 1}) for s in symbols})
     monkeypatch.setattr(batch, "_generate", lambda *args: StrategySignalResult(**{**buy.__dict__, "features": {}}))
     monkeypatch.setattr(batch, "symbol_scope_for", lambda row: None)
