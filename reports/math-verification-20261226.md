@@ -98,6 +98,7 @@ M3's timing and the backtest/paper mismatches were first reported in `decision-p
 * `triple_barrier.py`: a missing opening price on a time-limit exit gives an empty return labelled as a loss. The trusted price loader rejects such rows first.
 * `experiment_admission.py`: years to a verdict are rounded before the 2-year limit, so 2.04 passes.
 * `engine_audit.py` `multiple_testing`: an experiment without setups or rows would subtract one trial. None of the 27 saved experiments is like that.
+* `meta_label_primary.py`: the replayed RSI(2) exit differs from the live one only on exact ties, 9 of 60,000 simulated bars.
 * `backtest_statistics.py` `newey_west_t`: with no lags it is described as the ordinary t but is 1% higher at 50 observations.
 
 ## Judgement calls
@@ -122,6 +123,7 @@ Trading measures:
 * **Accuracy** scores close-to-close moves before costs; the model predicts open-to-open moves after costs. Labels differ on 6.1% of simulated rows.
 * **`max_risk_per_trade`** means position size in one place and loss at the stop in another.
 * **Daily return of the passive book** adds half of the day's deposits to its base: 111.8 bps against 103.6 on invested money in a simulated funding month.
+* **A deposit on the account's first day** counts as profit in the headline, because only its date is stored. A later deposit is handled correctly.
 * **Splits during a holding period** are not handled in round trips or in the book's daily return.
 
 ## What to recompute
@@ -181,4 +183,4 @@ Sortino ratio (only backtests have them).
 
 * `tests/math_reference.py`: independent formulas, never imported by the app.
 * `tests/test_math_audit_reference.py`: 24 passing tests, app against reference.
-* `tests/test_math_audit_findings.py`: 29 expected failures covering the 27 bugs.
+* `tests/test_math_audit_findings.py`: 29 expected failures covering the 27 bugs. The fixes pull request turns 10 of them into passing tests.
