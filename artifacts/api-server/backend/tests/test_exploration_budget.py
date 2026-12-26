@@ -149,8 +149,9 @@ def test_entries_are_taken_in_priority_order_until_the_budget_is_spent():
         # lot (2.5 shares rounded down to 2, 200), with 50 left: not another lot.
         decisions = xb.rank_entries(entries, items, equity=Decimal("100000"), budget=Decimal("750"), spent=Decimal("0"))
     by_rank = sorted(decisions.values(), key=lambda row: row["rank"])
-    assert [(row["symbol"], row["status"]) for row in by_rank] == [
-        ("NVDA", "taken"), ("MSFT", "taken"), ("QQQ", "skipped"), ("AAPL", "skipped")]
+    assert [row["status"] for row in by_rank] == ["taken", "taken", "skipped", "skipped"]
+    assert [row["symbol"] for row in by_rank][1::2] == ["MSFT", "AAPL"]
+    assert {by_rank[0]["symbol"], by_rank[2]["symbol"]} == {"NVDA", "QQQ"}  # equal: the session's shuffle decides
     # The rich, far-from-minimum entry is lifted to 2x; each lot in flight
     # discounts the next lot of the same strategy, so MSFT (scarce, 28 x 1 / 1)
     # outranks the second rich entry (27 x 2 / 2).
@@ -267,11 +268,12 @@ def test_the_cycle_takes_learning_buys_in_priority_order_and_skips_the_rest_with
     # A learning lot at 100 is 2.5 shares rounded down to 2 (200). 1% of
     # 100,000 = 1,000 would take all three; 0.5% takes two of the three.
     result, reserve = _cycle(["AAPL", "MSFT", "NVDA"], budget_fraction=0.005)
-    by_symbol = {row["symbol"]: row for row in result["results"]}
-    assert by_symbol["AAPL"]["status"] == "submitted" and by_symbol["MSFT"]["status"] == "submitted"
-    assert by_symbol["NVDA"]["status"] == "skipped" and by_symbol["NVDA"]["reason"] == xb.SKIP_REASON
-    assert by_symbol["NVDA"]["exploration"]["status"] == "skipped" and by_symbol["NVDA"]["exploration"]["rank"] == 3
-    assert by_symbol["AAPL"]["exploration"]["status"] == "taken" and by_symbol["AAPL"]["exploration"]["multiplier"] == 1.0
+    # Equal candidates: the session's shuffle picks which two, not the alphabet.
+    first, second, last = sorted(result["results"], key=lambda row: row["exploration"]["rank"])
+    assert first["status"] == "submitted" and second["status"] == "submitted"
+    assert last["status"] == "skipped" and last["reason"] == xb.SKIP_REASON
+    assert last["exploration"]["status"] == "skipped" and last["exploration"]["rank"] == 3
+    assert first["exploration"]["status"] == "taken" and first["exploration"]["multiplier"] == 1.0
     assert reserve.call_count == 2 and result["submitted_count"] == 2
     assert all(call.kwargs["source"] == EXPLORATION_SOURCE for call in reserve.call_args_list)
     summary = result["exploration_budget"]
@@ -279,8 +281,8 @@ def test_the_cycle_takes_learning_buys_in_priority_order_and_skips_the_rest_with
     assert summary["taken"] == 2 and summary["skipped"] == 1 and summary["ranked"] == 3
     # The fake ledger has no attribution tables: every entry still ranks
     # against its strategy item, which then needs its full minimum.
-    assert by_symbol["NVDA"]["exploration"]["items"] == ["strategy:macd_momentum"]
-    assert by_symbol["NVDA"]["exploration"]["trades_needed"] == xb.STRATEGY_MIN_TRADES - 2
+    assert last["exploration"]["items"] == ["strategy:macd_momentum"]
+    assert last["exploration"]["trades_needed"] == xb.STRATEGY_MIN_TRADES - 2
 
 
 def test_the_cycle_lifts_a_far_candidate_with_a_positive_backtest_to_twice_the_learning_size():
@@ -348,15 +350,16 @@ def test_the_plan_is_recorded_once_per_picture_and_feeds_the_views(db, monkeypat
         # 300 covers one learning lot (200; the 2x lift at 500 is withheld), not two.
         decisions = xb.rank_entries([_entry("AAPL", "rule_ibs"), _entry("MSFT", "rule_ibs")], items,
                                     equity=Decimal("100000"), budget=Decimal("300"), spent=Decimal("0"))
+    taken, skipped = (row["symbol"] for row in sorted(decisions.values(), key=lambda row: row["rank"]))
     plan = xb.ExplorationPlan(session="2026-11-06", budget=Decimal("300"), spent_before=Decimal("0"),
                               decisions=decisions, evidence={"as_of": NOW.isoformat(), "items": items})
-    results = [{"symbol": "AAPL", "strategy": "rule_ibs", "status": "submitted"},
-               {"symbol": "MSFT", "strategy": "rule_ibs", "status": "skipped", "reason": xb.SKIP_REASON}]
+    results = [{"symbol": taken, "strategy": "rule_ibs", "status": "submitted"},
+               {"symbol": skipped, "strategy": "rule_ibs", "status": "skipped", "reason": xb.SKIP_REASON}]
     assert xb.record_plan(db, plan, results, NOW) is True
     assert xb.record_plan(db, plan, results, NOW + timedelta(minutes=1)) is False  # same picture, same session
     row = xb.latest_plan_row(db)
-    assert row.payload["taken"][0]["symbol"] == "AAPL" and row.payload["taken"][0]["outcome"] == "submitted"
-    assert row.payload["skipped"][0]["symbol"] == "MSFT" and row.payload["evidence"]["items"][0]["key"] == "strategy:rule_ibs"
+    assert row.payload["taken"][0]["symbol"] == taken and row.payload["taken"][0]["outcome"] == "submitted"
+    assert row.payload["skipped"][0]["symbol"] == skipped and row.payload["evidence"]["items"][0]["key"] == "strategy:rule_ibs"
 
     view = xb.exploration_budget_view(db, now=NOW)
     assert view["budget"]["fraction"] == 0.01 and view["budget"]["session"] == "2026-11-06"
@@ -365,7 +368,7 @@ def test_the_plan_is_recorded_once_per_picture_and_feeds_the_views(db, monkeypat
     needed = [row["trades_until_verdict"] for row in view["next_verdicts"]]
     assert needed == sorted(needed) and view["next_verdicts"][0]["kind"] == "regime"
     assert next(row for row in view["next_verdicts"] if row["key"] == "strategy:rule_ibs")["trades_until_verdict"] == 30
-    assert view["today"]["taken"][0]["symbol"] == "AAPL" and view["today"]["skipped"][0]["symbol"] == "MSFT"
+    assert view["today"]["taken"][0]["symbol"] == taken and view["today"]["skipped"][0]["symbol"] == skipped
     assert view["latest_cycle"]["session"] == "2026-11-06" and view["paper_only"] is True
 
     from app.services import learning_scoreboard as board

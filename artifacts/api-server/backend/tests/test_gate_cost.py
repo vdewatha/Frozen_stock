@@ -38,11 +38,11 @@ def _trade(session, **extra):
 
 # ------------------------------------------------------------------ scoring
 
-def test_blocked_trade_is_scored_from_the_next_open_under_the_tested_exits():
+def test_blocked_trade_is_scored_from_its_own_sessions_open_under_the_tested_exits():
     rising = _frame(100 + np.arange(40) * 0.5)
     scored = gc.score_trade(_trade(rising["date"][5]), rising, BRACKET)
     assert scored["status"] == "scored"
-    assert scored["entry_date"] == rising["date"][6] and scored["decision_date"] == rising["date"][5]
+    assert scored["entry_date"] == rising["date"][5] and scored["decision_date"] == rising["date"][4]
     assert scored["barrier"] == "take_profit" and scored["win"]
     assert 0.055 < scored["net_return"] < scored["gross_return"] <= 0.061  # costs on both sides
     assert scored["exit_plan"] == {"stop_loss_pct": 0.03, "take_profit_pct": 0.06, "max_holding_sessions": 20,
@@ -92,10 +92,10 @@ def test_intraday_opening_print_replaces_the_daily_open_when_known():
 def test_open_trades_are_split_from_scored_ones():
     frame = _frame(np.full(40, 100.0))
     still_open = gc.score_trade(_trade(frame["date"][30]), frame, BRACKET)
-    assert still_open["status"] == "open" and still_open["sessions_elapsed"] == 8
-    assert still_open["entry_date"] == frame["date"][31]
+    assert still_open["status"] == "open" and still_open["sessions_elapsed"] == 9
+    assert still_open["entry_date"] == frame["date"][30]
     last = gc.score_trade(_trade(frame["date"][39]), frame, BRACKET)
-    assert last["status"] == "open" and "next open" in last["why"]
+    assert last["status"] == "open" and last["entry_date"] == frame["date"][39] and last["sessions_elapsed"] == 0
     missing_bar = gc.score_trade(_trade("2026-11-30"), frame, BRACKET)
     assert missing_bar["status"] == "open" and "not stored" in missing_bar["why"]
     assert gc.score_trade(_trade("2026-01-05"), frame, BRACKET)["status"] == "unscorable"

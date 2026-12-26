@@ -1,0 +1,123 @@
+{
+ "reservations": [
+  [
+   "2024-09-16",
+   "2026-09-17"
+  ],
+  [
+   "2026-10-05",
+   "2026-12-28"
+  ]
+ ],
+ "usable_dates": 1245,
+ "last_session": "2026-12-23",
+ "horizon_sessions": 2520,
+ "last 20% (today) / qualified runs only": {
+  "qualified": [
+   {
+    "run": "2028-04-04",
+    "holdout_sessions": 313
+   },
+   {
+    "run": "2029-11-12",
+    "holdout_sessions": 394
+   },
+   {
+    "run": "2031-11-14",
+    "holdout_sessions": 495
+   },
+   {
+    "run": "2034-05-19",
+    "holdout_sessions": 621
+   }
+  ],
+  "research_runs": 0,
+  "first_research": []
+ },
+ "last 20% (today) / research shares the lane": {
+  "qualified": [],
+  "research_runs": 42,
+  "first_research": [
+   {
+    "run": "2027-03-19",
+    "holdout_sessions": 50
+   },
+   {
+    "run": "2027-06-14",
+    "holdout_sessions": 50
+   }
+  ]
+ },
+ "fixed 126 / qualified runs only": {
+  "qualified": [
+   {
+    "run": "2027-07-09",
+    "holdout_sessions": 126
+   },
+   {
+    "run": "2028-01-20",
+    "holdout_sessions": 126
+   },
+   {
+    "run": "2028-08-03",
+    "holdout_sessions": 126
+   },
+   {
+    "run": "2029-02-15",
+    "holdout_sessions": 126
+   }
+  ],
+  "research_runs": 0,
+  "first_research": []
+ },
+ "fixed 126 / research shares the lane": {
+  "qualified": [],
+  "research_runs": 42,
+  "first_research": [
+   {
+    "run": "2027-03-19",
+    "holdout_sessions": 50
+   },
+   {
+    "run": "2027-06-14",
+    "holdout_sessions": 50
+   }
+  ]
+ },
+ "fixed 60 / qualified runs only": {
+  "qualified": [
+   {
+    "run": "2027-04-05",
+    "holdout_sessions": 60
+   },
+   {
+    "run": "2027-07-14",
+    "holdout_sessions": 60
+   },
+   {
+    "run": "2027-10-20",
+    "holdout_sessions": 60
+   },
+   {
+    "run": "2028-01-28",
+    "holdout_sessions": 60
+   }
+  ],
+  "research_runs": 0,
+  "first_research": []
+ },
+ "fixed 60 / research shares the lane": {
+  "qualified": [],
+  "research_runs": 42,
+  "first_research": [
+   {
+    "run": "2027-03-19",
+    "holdout_sessions": 50
+   },
+   {
+    "run": "2027-06-14",
+    "holdout_sessions": 50
+   }
+  ]
+ }
+}

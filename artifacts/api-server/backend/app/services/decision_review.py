@@ -6,7 +6,7 @@ a model.
 
 1. **Did we buy the right stock?**  On each session a trade was opened, the
    app also saw other BUY signals and withheld them.  ``gate_cost`` replays
-   every withheld BUY from the next open under its strategy's tested exits,
+   every withheld BUY from that session's open under its strategy's tested exits,
    with costs.  Here the trades taken on a session are set against the
    average of that session's withheld BUYs in other symbols.
 2. **Did we reject a better opportunity?**  The same comparison, counted by

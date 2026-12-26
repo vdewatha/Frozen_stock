@@ -46,7 +46,10 @@ def test_book_prices_from_a_bar_under_an_hour_old(db):  # noqa: F811
 def test_only_the_book_gets_the_allowance():
     source = (ledger.__file__)
     text = open(source).read()
-    assert text.count("source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order") == 2
+    # One shared check, asked when an order is reserved and again when it is sent.
+    assert text.count("source == TARGET_WEIGHT_SOURCE and _late_feed_acceptable_for_book_order") == 1
+    assert text.count("_late_feed_acceptable_for_book_order(") == 2  # its definition and that one use
+    assert text.count("    _require_order_market_data(db, account, source=") == 2
 
 
 # 2026-12-08, 12-09, 12-15: "no fresh reference price for SGOV" on the hourly
