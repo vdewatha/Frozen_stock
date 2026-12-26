@@ -37,6 +37,14 @@ def test_long_halt_alerts_only_in_market_hours():
     assert uptime.evaluate(short, MARKET)["halted"] is False
 
 
+def test_halt_alert_names_what_holds_trading():
+    halted = attempt(tradable=False, halted_for_seconds=3600, recovery_status="resumable",
+                     account_status="halted", halt_sources=["account"])
+    text = uptime.summary([halted])
+    assert "account=halted" in text and "held_by=account" in text
+    assert "held_by=none" in uptime.summary([attempt()])  # an older deployment sends no halt_sources
+
+
 @pytest.mark.parametrize("code,body,expected", [
     (404, None, []),  # deployment predates the heartbeat route
     (401, {"detail": "Authenticated identity required"}, []),
