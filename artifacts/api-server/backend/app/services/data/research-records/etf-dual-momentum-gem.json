@@ -1,0 +1,110 @@
+{
+ "id": "etf-dual-momentum-gem",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "trend_following_sleeve",
+ "title": "Dual momentum (GEM) across SPY, VEU and AGG",
+ "hypothesis": "Switching monthly between US stocks, foreign stocks and bonds on 12-month momentum adds return or diversification.",
+ "data": "GEM ETFs, daily bars, 2008-07-01 to 2026-10-31",
+ "status": "failed",
+ "result": "2015-2026: 7.1% a year, Sharpe 0.39, drawdown -33.7%, monthly correlation 0.83 with SPY. In-sample.",
+ "why": "It is a US-equity position with a slow exit and adds no independent bets.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "momentum",
+    "relative_strength",
+    "allocation"
+   ],
+   "text": "Hold the stronger of SPY and VEU if SPY's 12-month return beats T-bills, else AGG."
+  },
+  "parameters": {
+   "lookback_days": 252,
+   "cost_bps_per_side": [
+    0,
+    5,
+    25
+   ]
+  },
+  "searches": [
+   {
+    "id": "gem-rule",
+    "configurations": 1,
+    "unit": "one rule",
+    "basis": "enumerated",
+    "derivation": "1 rule",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "\"GEM 12m (SPY/VEU/AGG)\": (sig_gem, ME),"
+   },
+   {
+    "id": "gem-rebalance-offsets",
+    "configurations": 5,
+    "unit": "one other rebalance day",
+    "basis": "enumerated",
+    "derivation": "offsets 3, 6, 9, 12, 15 = 5; offset 0 is the main run",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "for off in range(0, 16, 3):"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "GEM ETFs",
+    "symbols": [
+     "SPY",
+     "VEU",
+     "AGG",
+     "BIL"
+    ],
+    "symbol_count": 4,
+    "start": "2008-07-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "for win in [(\"2008-07-01\", \"2026-10-31\"), (\"2015-01-01\", \"2026-10-31\")]:"
+   }
+  ],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped with top-k rotation and levered risk parity.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "GEM, top-k rotation and levered risk parity are dropped"
+  },
+  "uncertain": [
+   {
+    "text": "The backtest was not pre-registered.",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "It was not pre-registered."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "GEM 12m made 7.1%/yr, Sharpe 0.39, max DD -33.7%, with a monthly correlation of 0.83 to SPY."
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "GEM is essentially a US-equity lane with a slow exit. It would not add independent bets to an equity book."
+   }
+  }
+ }
+}

@@ -1,0 +1,67 @@
+{
+ "id": "announcement-blackout",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "entry_filters",
+ "title": "No buys before Fed, CPI and jobs releases",
+ "hypothesis": "New buys should be skipped in the session before a Fed decision, CPI or the jobs report, and on Fed day until 14:30 ET.",
+ "data": "not recorded",
+ "status": "inconclusive",
+ "result": "Switched on by default. The PR reports checks of the data feeds only; it gives no return test of the rule.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/lesson-templates-20261106.md"
+  ],
+  "notes": null,
+  "pr": 12
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar",
+    "market_gate"
+   ],
+   "text": "Dates of Fed decisions, CPI and jobs reports; new BUYs are skipped the session before each release and on Fed day until 14:30 ET."
+  },
+  "parameters": {
+   "events": [
+    "Fed rate decision",
+    "CPI",
+    "jobs report"
+   ],
+   "blocked": "session before each release; Fed day until 14:30 ET"
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted",
+   "text": "On by default, account-wide. Exits are never blocked and a missing calendar never blocks a trade.",
+   "source": "PR 12",
+   "quote": "New BUYs are skipped the session before each release, and on Fed day until 14:30 ET. Exits are never blocked."
+  },
+  "uncertain": [
+   {
+    "text": "It could not be replayed: there was no history of market events, so macro_event_in_hold had no experiment.",
+    "source": "reports/lesson-templates-20261106.md",
+    "quote": "| `macro_event_in_hold` | flag | **none yet** | `announcement_blackout` (account-wide setting, no per-strategy knob) | `market_events` has no replay history |"
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "PR 12",
+    "quote": "Setting: `MARKET_EVENT_BLACKOUT_ENABLED` (on by default)."
+   }
+  }
+ }
+}

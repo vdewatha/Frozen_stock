@@ -1,0 +1,72 @@
+{
+ "id": "sector-etf-trend-gate",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_timing_gates",
+ "title": "No buys while the stock's sector ETF is falling",
+ "hypothesis": "Skipping new buys while the stock's sector ETF is at or below its N-day average improves a strategy that keeps losing to sector moves.",
+ "data": "not recorded",
+ "status": "collecting",
+ "result": "No experiment ran on real history; the gate ships off.",
+ "why": "not recorded",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/lesson-templates-20261106.md"
+  ],
+  "notes": null,
+  "pr": 36
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "Three diagnosed loss causes (sector move, weak breadth, clustered stops) had no experiment, so the engine reported them and never acted.",
+   "source": "reports/lesson-templates-20261106.md",
+   "quote": "three diagnosed lessons (`missed_sector_move`, `weak_breadth_entry`, `clustered_stops`) had no\nexperiment template, so the engine reported them weekly and never acted."
+  },
+  "signal": {
+   "tags": [
+    "sector",
+    "regime_gate",
+    "trend_following"
+   ],
+   "text": "The sector ETF's last completed close against its N-day average."
+  },
+  "parameters": {
+   "sector_gate_sma_days": [
+    "off",
+    10,
+    20,
+    50
+   ]
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted_opt_in",
+   "text": "Built and off. The engine turns it on only if its replay rule passes.",
+   "source": "reports/lesson-templates-20261106.md",
+   "quote": "every new template ships with the gate *off* and the engine turns it only when the rule passes."
+  },
+  "uncertain": [
+   {
+    "text": "Only the 45-symbol list has a sector mapping; past index members replay ungated.",
+    "source": "reports/lesson-templates-20261106.md",
+    "quote": "the\n  point-in-time universe's past members have no sector mapping and replay ungated"
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "reports/lesson-templates-20261106.md",
+    "quote": "No experiment ran on real history in this session: the deployed `history_dir()` is empty and the sector,\nbreadth and cap templates all ship *off*"
+   }
+  }
+ }
+}

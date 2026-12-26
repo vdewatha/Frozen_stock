@@ -1,0 +1,53 @@
+{
+ "id": "desk-short-horizon-index-breakouts",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "breakout",
+ "title": "Short-horizon breakouts on index products",
+ "hypothesis": "Short-term breakouts on index products keep paying.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: short-term trends have stopped paying since about 2009.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "breakout",
+    "trend_following"
+   ],
+   "text": "Short-lookback breakout or trend entries on index ETFs."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "No further trials.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "PEAD in large caps, Heston-Sadka seasonality, unconditional pre-FOMC drift, classic [0,+3] turn-of-month, short-horizon breakouts on index products, 13F, Reddit and backfilled Google Trends should receive no further trials."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "\"short-term trends have ceased to deliver reliable returns\" since about 2009"
+   }
+  }
+ }
+}

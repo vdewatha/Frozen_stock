@@ -1,0 +1,57 @@
+{
+ "id": "desk-short-horizon-single-stock-searches",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library_sweep",
+ "title": "No new 1-20 session long-only single-stock searches",
+ "hypothesis": "Searching for more 1-20 session long-only single-stock rules will find an edge.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Closed: the report finds no demonstrated edge there and expects none from more searching.",
+ "why": "The turnover buys drift, not timing.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "universe",
+    "costs"
+   ],
+   "text": "Any new long-only single-stock rule family with a 1-20 session hold."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "New search families of this kind end.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "New 1-20 session long-only single-stock search families end."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Frozen_stock has no demonstrated edge in its current space, and more searching there will not produce one."
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "The bot's own replays show the problem is missing timing value, not bad luck or a missing feature."
+   }
+  }
+ }
+}

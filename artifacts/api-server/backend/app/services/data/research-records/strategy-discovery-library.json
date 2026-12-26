@@ -1,0 +1,174 @@
+{
+ "id": "strategy-discovery-library",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library",
+ "title": "Automated strategy discovery library (264, then 342 trials)",
+ "hypothesis": "A library of long-only daily rules from the published anomaly literature contains at least one rule that passes the fixed gate, including the deflated Sharpe over all trials.",
+ "data": "45 paper symbols (today's megacaps and ETFs; survivorship-biased) - discovery window (everything before the last 2 years), daily bars, 2000-01-01 to 2024-10-30; 45 paper symbols (today's megacaps and ETFs; survivorship-biased) - 2-year holdout, re-read every week, daily bars, 2024-10-30 to 2026-10-30",
+ "status": "failed",
+ "result": "0 of 264 rules were proven and 2 reached the explore tier. After 78 more trials it was still 0 of 342 proven and the same 2 explore.",
+ "why": "All 264 failed the deflated Sharpe and 258 failed the excess over the symbol's own drift. The explore rules' annual Sharpe of 0.4 to 0.5 is below the 0.72 that luck alone gives over 264 trials.",
+ "decided_on": "2026-11-02",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Only forward evidence can settle whether the explore rules have an edge.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-discovery-20261102.md",
+   "reports/gap-fill-earnings-drift-20261102.md"
+  ],
+  "notes": null,
+  "pr": 2
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "None of the hand-written strategies had a net edge, so tuning them could not grow profit. The bot needed to look for new families.",
+   "source": "PR 2",
+   "quote": "None of them has a net edge that survives costs and selection, so tuning them can't grow profit. This PR lets the bot look for new families."
+  },
+  "signal": {
+   "tags": [
+    "mean_reversion",
+    "dip_buying",
+    "momentum",
+    "breakout",
+    "calendar",
+    "bollinger",
+    "gap",
+    "volatility"
+   ],
+   "text": "Declarative daily-bar rules: pullbacks in an uptrend, N-day lows, down streaks, turn of the month, Bollinger lows, weekly reversals, breakouts, gap-down recoveries and calm-market dips."
+  },
+  "parameters": {
+   "min_trades": 100,
+   "min_trades_since_2015": 30,
+   "min_deflated_sharpe": 0.95,
+   "holdout_years": 2,
+   "min_holdout_trades": 20,
+   "max_admitted_per_run": 3,
+   "max_live": 10,
+   "schedule": "Sunday 10:00 New York time"
+  },
+  "searches": [
+   {
+    "id": "discovery-library-264",
+    "configurations": 264,
+    "unit": "one rule on one universe",
+    "basis": "stated",
+    "derivation": "88 hypotheses x 3 universes = 264",
+    "by_family": {
+     "bollinger_low": 24,
+     "breakout": 36,
+     "calm_market_dip": 12,
+     "dip_buying": 72,
+     "gap_down_recovery": 24,
+     "n_day_low": 36,
+     "pullback_in_uptrend": 24,
+     "turn_of_month": 36
+    },
+    "by_family_note": "Split by family counted from the ungated rules of the same library in reports/local-sweep-20261110/candidates.csv.gz (296 close-timed rules less 24 earnings and 8 sector rules).",
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "configurations": null
+     }
+    ],
+    "overlap_note": "Some ideas (RSI(2) < 5 and < 10 dips) resemble the scorecard rules. The report does not say how many repeat.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "It has 88 hypotheses from the published anomaly\n   literature, each tested on 3 universes, for **264 trials**."
+   },
+   {
+    "id": "discovery-library-earnings-drift-24",
+    "configurations": 24,
+    "unit": "one earnings-drift rule on single stocks",
+    "basis": "stated",
+    "derivation": "3 surprise levels x 2 reaction-day settings x 2 trend settings x 2 holds = 24",
+    "reuses": [],
+    "overlap_note": "First addition to the library. The 342 total stated afterwards = the 264 already counted + these 24 + the 54 gap-fill rules. The same 24 are listed in record discovery-post-earnings-drift.",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "`earnings_drift` (24, single stocks only):"
+   },
+   {
+    "id": "discovery-library-gap-fill-54",
+    "configurations": 54,
+    "unit": "one opening-gap-fill rule on one universe",
+    "basis": "stated",
+    "derivation": "3 gap sizes x 3 filters x 2 stops = 18 per universe; x 3 universes = 54",
+    "reuses": [],
+    "overlap_note": "Second addition, same change. The 342 total includes the 264 already counted and the 24 earnings rules. The same 54 are listed in register entry opening-gap-fill.",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "`opening_gap_fill` (18 per universe, 54 in all):"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased) - discovery window (everything before the last 2 years)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2024-10-30",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased) - 2-year holdout, re-read every week",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2024-10-30",
+    "end": "2026-10-30",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The weekly job re-grades the library and may admit explore rules as small tagged paper exploration orders only.",
+   "source": "reports/strategy-discovery-20261102.md",
+   "quote": "That status means small, tagged exploration orders only, and promotion still needs the normal forward-trial\n     gates."
+  },
+  "uncertain": [
+   {
+    "text": "The 2-year holdout (it started 2024-10-30 in the runs of 2026-11-02) is re-read by the weekly Sunday run, so over time it is a sanity check and not a clean test set.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "The holdout is re-read every week, so over time it becomes a sanity check, not a clean test set."
+   },
+   {
+    "text": "The explore tier (every check except the deflated Sharpe) was added after seeing that nothing was proven.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "The explore tier (everything except the deflated\n  Sharpe) was added after seeing that nothing was proven."
+   },
+   {
+    "text": "The two explore rules give about 25 trades a year, so forward evidence takes months.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "Expect about 25 explore trades a year from the two candidates, so the forward evidence will take months."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "**Proven: 0 of 342. Explore: 2**, the same two as before"
+   },
+   "why": {
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "Their annualised Sharpe of 0.4–0.5 doesn't beat the 0.72 that luck alone would produce across 264 trials."
+   },
+   "revisit_if": {
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "Only\n  forward evidence can settle that, which is what the explore tier is for."
+   }
+  }
+ }
+}

@@ -1,0 +1,67 @@
+{
+ "id": "model-vs-equal-probability-baseline-rejected",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "model_training",
+ "title": "The model-against-baseline figure compares with one stock, not a market",
+ "hypothesis": "The model-vs-baseline figure on Overview shows whether the model picks better trades.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected without a test as a fair comparison. Three same-day comparisons were added instead. The PR states no measured figure for them.",
+ "why": "Most of the gap comes from trades the two do not share.",
+ "decided_on": "2026-12-25",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 139
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": {
+   "text": "The baseline's single position lands on whichever symbol sorts first.",
+   "source": "PR 139",
+   "quote": "gives every stock the same probability, so its single position lands on whichever symbol sorts first"
+  },
+  "signal": {
+   "tags": [
+    "ml_model",
+    "evaluation_method"
+   ],
+   "text": "The model's pick minus the equal-weight average of every stock it could have bought that day."
+  },
+  "parameters": {
+   "minimum_pairs_for_a_verdict": 30
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "A read-only diagnostic over stored holdout predictions. No admission, promotion or risk rule reads it.",
+   "source": "PR 139",
+   "quote": "No admission, promotion or risk rule reads it. The untouched-holdout rule is unchanged."
+  },
+  "uncertain": [
+   {
+    "text": "The comparison needs the stored prediction file; earlier runs may have none.",
+    "source": "PR 139",
+    "quote": "If that file is not on disk for an earlier run, Overview says the comparison is unavailable until the next training run."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 139",
+    "quote": "That is one stock, not a market, and most of the gap between the two is trades they do not share."
+   },
+   "why": {
+    "source": "PR 139",
+    "quote": "most of the gap between the two is trades they do not share"
+   }
+  }
+ }
+}

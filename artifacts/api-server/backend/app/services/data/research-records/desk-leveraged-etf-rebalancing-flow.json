@@ -1,0 +1,57 @@
+{
+ "id": "desk-leveraged-etf-rebalancing-flow",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Leveraged-ETF end-of-day flow",
+ "hypothesis": "Predictable leveraged-ETF rebalancing at the close can be traded.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: the effect is intraday, shrinking and reverses overnight.",
+ "why": "A daily-bar bot cannot take the last 30 minutes.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "intraday",
+    "calendar"
+   ],
+   "text": "Trade with or against leveraged-ETF closing flows."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped with six other calendar and event trades.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "leveraged-ETF-flow and ex-day dividend trades are dropped as well."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/event_calendar_trades.md",
+    "quote": "Intraday, shrinking, reverses overnight, and duplicates the existing RSI(2)/IBS bounce logic. Skip."
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/event_calendar_trades.md",
+    "quote": "A daily-bar bot using next-open fills cannot take the last-30-minute leg."
+   }
+  }
+ }
+}

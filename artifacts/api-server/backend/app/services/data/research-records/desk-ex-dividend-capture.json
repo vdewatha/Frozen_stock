@@ -1,0 +1,56 @@
+{
+ "id": "desk-ex-dividend-capture",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "calendar_flow",
+ "title": "Ex-dividend day capture",
+ "hypothesis": "Buying before the ex-date to collect the dividend pays.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: overnight capture lost 1.4% to 1.9% a year net in S&P 500 names, 2008-2025.",
+ "why": "The gap between the drop and the dividend is smaller than spread plus overnight risk.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar"
+   ],
+   "text": "Buy at the close before the ex-date, sell after."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped with the other calendar and event trades.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Index-addition, option-expiry, pre-holiday, Treasury-auction, FOMC even-week, leveraged-ETF-flow and ex-day dividend trades are dropped as well."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/event_calendar_trades.md",
+    "quote": "Ex-day dividend capture is dead after costs in the S&P 500 (2008-2025 out-of-sample: -1.4% to -1.9% a year net)."
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/event_calendar_trades.md",
+    "quote": "is smaller than spread plus overnight risk for large caps"
+   }
+  }
+ }
+}

@@ -1,0 +1,102 @@
+{
+ "id": "per-symbol-rsi2-winners-selection",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "win_rate_target",
+ "title": "Picking the symbols where RSI(2) wins 80%",
+ "hypothesis": "Some single symbol reaches the 80% win-rate goal with a strategy variant, so the bot could trade only that symbol.",
+ "data": "45 paper symbols (today's megacaps and ETFs; survivorship-biased), daily bars, 1993-01-01 to 2026-10-27",
+ "status": "failed",
+ "result": "Only 2 of about 3,000 cells pass: GOOGL after 2020 with RSI(2) < 5, on 27 to 28 trades and about 85% wins.",
+ "why": "It is the best of about 1,200 tries on 28 trades, with a deflated Sharpe of 0.08 to 0.10. The same variant wins 77% to 78% on GOOGL after 2015.",
+ "decided_on": "2026-10-28",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-scorecard-20261028.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "The owner wanted to win 8 trades out of 10 while still making money after costs.",
+   "source": "reports/strategy-scorecard-20261028.md",
+   "quote": "owner's goal of **winning 8 trades out of 10 while still making money after costs**"
+  },
+  "signal": {
+   "tags": [
+    "mean_reversion",
+    "evaluation_method"
+   ],
+   "text": "Every scorecard variant scored separately on every symbol; the passing cells are GOOGL with RSI(2) < 5."
+  },
+  "parameters": {
+   "min_trades_per_symbol": 20,
+   "goal_net_win_rate_pct": 80,
+   "rsi2_entry_threshold": 5,
+   "time_stop_sessions": [
+    5,
+    10
+   ]
+  },
+  "searches": [
+   {
+    "id": "scorecard-per-symbol-cells",
+    "configurations": 1215,
+    "unit": "variant x symbol cell",
+    "basis": "stated",
+    "derivation": "the report gives variants x symbols (about 1,200); 27 x 45 = 1,215",
+    "tally": "symbol_cells",
+    "reuses": [],
+    "overlap_note": "These are the same 27 to 28 scorecard variants split by symbol, not new rules. The report also speaks of about 3,000 cells over the three windows.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "Their deflated Sharpe is 0.08–0.10\nafter 1,215+ trials, which is what selection noise looks like."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "1993-01-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "from each symbol's first bar\n(1993 for SPY and most megacaps; XLRE 2015, XLC 2018) to 2026-10-27"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Per-symbol results may be meta-model features, never symbol whitelists.",
+   "source": "reports/strategy-scorecard-20261028.md",
+   "quote": "**Use per-symbol \"it works on GOOGL\" results only as meta-model features, never as symbol whitelists.**"
+  },
+  "uncertain": [
+   {
+    "text": "Near misses sit in high-momentum megacaps over short windows, where survivorship bias is strongest.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "which is where survivorship\n  bias in today's universe is strongest."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "2 of about 3,000 (GOOGL, post-2020, RSI(2) < 5, 27–28 trades)."
+   },
+   "why": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "It is the\n  best of 1,200 lottery tickets on 28 trades"
+   }
+  }
+ }
+}

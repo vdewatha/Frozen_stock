@@ -1,0 +1,81 @@
+{
+ "id": "broad-technical-strategies-to-shadow",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library",
+ "title": "Seven broad technical strategies and RSI(2) stocks stop trading",
+ "hypothesis": "The seven broad technical strategies and RSI(2)'s stock leg should record signals without trading.",
+ "data": "not recorded",
+ "status": "inconclusive",
+ "result": "They stop trading and keep recording signals. This report gives no test of its own for the move.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/slow-book-20261107.md"
+  ],
+  "notes": null,
+  "pr": 45
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "It was step 2 of the edge-feasibility build plan.",
+   "source": "reports/slow-book-20261107.md",
+   "quote": "step 2 of the build plan in [Retail bot edge feasibility](Retail%20bot%20edge%20feasibility.md) (\"build the slow book with a passive core\")"
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "allocation"
+   ],
+   "text": "MA crossover, MACD, ensemble, RSI(14), Bollinger, channel breakout, trend pullback, and RSI(2) on its 29 single stocks."
+  },
+  "parameters": {
+   "strategies": [
+    "MA crossover",
+    "MACD",
+    "ensemble",
+    "RSI(14)",
+    "Bollinger",
+    "channel breakout",
+    "trend pullback"
+   ],
+   "rsi2_shadow_symbols": 29,
+   "rsi2_still_trading_at_the_time": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA"
+   ]
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "shadow",
+   "text": "A one-time step moves them to shadow; paused or retired rows stay as they are.",
+   "source": "reports/slow-book-20261107.md",
+   "quote": "A one-time seed step (`slow_book_shadow` governance rows) moves MA crossover, MACD, ensemble, RSI(14), Bollinger, channel breakout and trend pullback to `shadow`."
+  },
+  "uncertain": [
+   {
+    "text": "MACD and MA crossover had already been retired by the 2026-10-28 scorecard, so the step does not act on them.",
+    "source": "reports/slow-book-20261107.md",
+    "quote": "MACD and MA crossover were already retired by the 2026-10-28 scorecard"
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "reports/slow-book-20261107.md",
+    "quote": "The seven broad technical strategies and RSI(2)'s stock leg stop trading and keep recording signals."
+   }
+  }
+ }
+}

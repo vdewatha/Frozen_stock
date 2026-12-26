@@ -1,0 +1,137 @@
+{
+ "id": "verdict-inputs-pit-replay",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Per-trade spread, tails and same-day correlation of nine live strategies",
+ "hypothesis": "The forward verdict's sizing assumptions (2% per-trade standard deviation, no same-day correlation) match the bot's own trades.",
+ "data": "point-in-time S&P 500 members (yfinance bars), daily bars, 2000-01-01 to end not recorded",
+ "status": "inconclusive",
+ "result": "Per-trade standard deviation is 410-440 bps for the technical strategies and 266-272 bps for RSI(2) and IBS, not the assumed 200. Same-date residual correlation is 0.07.",
+ "why": "Most outcomes are specific to the stock: removing SPY over the same hold takes away only about 10% of the spread.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Rerun on the bot's ledger once each strategy has at least 30 closed paper trades.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/verdict-inputs-20261107.md",
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": null,
+  "pr": 43
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "It sets every threshold of the forward verdict, so it had to be measured before building the new judge.",
+   "source": "reports/verdict-inputs-20261107.md",
+   "quote": "measure the inputs every threshold of the forward verdict depends on, before building the always-valid judge on assumed ones."
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "stops_and_exits",
+    "regime_gate"
+   ],
+   "text": "Net per-trade returns of nine live strategies, and paired differences between each gate or exit candidate and the live setup."
+  },
+  "parameters": {
+   "loss_bound_bps_technical": 1600,
+   "loss_bound_bps_reversion": 1100,
+   "variance_bound_bps_technical": 450,
+   "variance_bound_bps_reversion": 300,
+   "same_date_rho": 0.07,
+   "technical_stop_pct": 3,
+   "technical_target_pct": 6,
+   "technical_max_hold_sessions": 20,
+   "reversion_stop_pct": 10
+  },
+  "searches": [
+   {
+    "id": "gate-and-exit-template-candidates",
+    "configurations": 162,
+    "unit": "one gate or exit candidate for one strategy",
+    "basis": "enumerated",
+    "derivation": "9 strategies x 18 candidates each = 162 (63 experiments = 9 strategies x 7 templates)",
+    "by_family": {
+     "entry_filters": 18,
+     "exits_and_stops": 36,
+     "market_timing_gates": 108
+    },
+    "by_family_note": "Counted from the rows of section 3: market, VIX, sector and breadth gates 27 each; earnings blackout, stop width and time stop 18 each.",
+    "reuses": [
+     {
+      "search": "spy-market-gate-sma",
+      "configurations": null
+     },
+     {
+      "search": "vix-gate-scorecard-pass",
+      "configurations": null
+     },
+     {
+      "search": "adx-regime-gate-variants",
+      "configurations": null
+     }
+    ],
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "gate and exit template (63 experiments, 18 candidates per strategy)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 members (yfinance bars)",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "on the point-in-time S&P 500 universe (707 symbols, membership mask), 2000-01-01 onward, published cost model"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The measured constants are what the verdict code reads: loss bounds 1600 / 1100 bps, variance bounds 450 / 300 bps, correlation 0.070.",
+   "source": "reports/verdict-inputs-20261107.md",
+   "quote": "The research behind the always-valid verdict (`app/services/verdict_stats.py`) sized its tests on an assumed 2% per-trade std and no correlation; these are the measured values the verdict code now reads."
+  },
+  "uncertain": [
+   {
+    "text": "18 past members were priced on another company's bars because their tickers were reused. The figures were not rerun.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "passed the cost filter and stayed in every figure. `point_in_time_universe.coverage()` now rejects those histories before a replay; this report's numbers were not rerun."
+   },
+   {
+    "text": "The values are from a replay, not the bot's own ledger, which could not be reached.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "The bot's own ledger was not reachable from this machine (and held no adoption at the last engine audit), so every value is from a replay"
+   },
+   {
+    "text": "79,000 replayed trades with impossible losses, from corrupt bars, were dropped before measuring.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "79k replayed trades across all setups (up to 1.7k per strategy baseline) were cost-model artifacts"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "**Per-trade std is about twice the research's assumption**: 410-440 bps net for the technical strategies"
+   },
+   "why": {
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "SPY over the same hold removes only ~10% of it (sector ETFs almost nothing more): these are mostly idiosyncratic outcomes."
+   },
+   "revisit_if": {
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "once the strategies have at least 30 closed paper trades each."
+   }
+  }
+ }
+}

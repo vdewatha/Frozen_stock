@@ -1,0 +1,63 @@
+{
+ "id": "desk-daily-weekly-ml-and-deep-networks",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "cross_sectional_ranker",
+ "title": "Daily or weekly ML rankers and deep networks",
+ "hypothesis": "A daily or weekly ML ranker, or a deep network, makes money in large caps after costs.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: daily S&P 500 ML has hovered around zero after costs since 2010.",
+ "why": "In the 500 largest stocks a weekly strategy's gross spread is about the size of its own trading cost.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model",
+    "cross_sectional"
+   ],
+   "text": "Cross-sectional ML with daily or weekly rebalancing; LSTM, CNN or transformer models."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped; one 20-session pooled ranker run was kept.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "as are daily and weekly ML variants and deep networks."
+  },
+  "uncertain": [
+   {
+    "text": "No post-2015 large-cap net-of-cost study was found either way.",
+    "source": "research_notes/Retail bot edge feasibility/cross_sectional_ml.md",
+    "quote": "No post-2015 US S&P 500 or Russell 1000 net-of-cost cross-sectional ML study was found or verified."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Daily S&P 500 ML has hovered around zero after costs since 2010"
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/cross_sectional_ml.md",
+    "quote": "in the 500 largest US stocks the weekly strategy's gross spread is about the same size as its own trading cost assumption"
+   }
+  }
+ }
+}

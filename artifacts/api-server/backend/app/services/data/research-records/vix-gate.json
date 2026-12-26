@@ -1,0 +1,134 @@
+{
+ "details_of": "vix-gate",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "The loss review's most common missed cause was a market-wide move, so the fear gauge was tested as an entry filter.",
+   "source": "PR 18",
+   "quote": "The loss review's most common missed cause is a market-wide move."
+  },
+  "signal": {
+   "tags": [
+    "vix_gate",
+    "volatility",
+    "breakout",
+    "mean_reversion"
+   ],
+   "text": "CBOE VIX close dated on the last completed daily bar; a BUY passes only when the VIX is below a level, at or above a level, or not rising fast."
+  },
+  "parameters": {
+   "gates": [
+    "below 20",
+    "below 25",
+    "below 30",
+    "above 20",
+    "not_rising"
+   ],
+   "vix_rise_pct": 10,
+   "vix_rise_days": 5,
+   "max_stale_days": 5,
+   "strategies": [
+    "rsi2_pullback",
+    "ibs_mean_reversion",
+    "channel_breakout",
+    "rsi_mean_reversion",
+    "bollinger_mean_reversion",
+    "trend_pullback"
+   ],
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ],
+   "adopted": "channel_breakout: VIX below 20, on top of its SPY-20 gate"
+  },
+  "searches": [
+   {
+    "id": "vix-gate-scorecard-pass",
+    "configurations": 36,
+    "unit": "one strategy with one VIX gate, or with no gate, on all 45 symbols",
+    "basis": "stated",
+    "derivation": null,
+    "baseline_arms": 6,
+    "reuses": [],
+    "source": "reports/vix-gate-20261106.md",
+    "quote": "**Variants:** 36 (6 strategies × none, below 20/25/30, above 20, not_rising) × 45 symbols = 1,620 backtests,"
+   },
+   {
+    "id": "vix-gate-live-setup-pass",
+    "configurations": null,
+    "unit": "one strategy in its live setup with one VIX gate",
+    "basis": "not recorded",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "vix-gate-scorecard-pass",
+      "configurations": null
+     }
+    ],
+    "overlap_note": "The report gives only 'over 40 gated variants' for both passes together. The first pass has 30 gated variants (36 less 6 ungated), so the live pass has more than 10. It re-tests strategies and gates of the first pass on their live setup. The table prints 7 gated live rows.",
+    "source": "reports/vix-gate-20261106.md",
+    "quote": "Over 40 gated variants were tested across the two passes without a multiple-testing correction"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (settings.paper_execution_symbols)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": null,
+    "end": "2026-11-02",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/vix-gate-20261106.md",
+    "quote": "for the 45 symbols in `settings.paper_execution_symbols`, through 2026-11-02."
+   },
+   {
+    "asset": "other",
+    "universe": "CBOE VIX index closes",
+    "symbols": [
+     "^VIX"
+    ],
+    "symbol_count": 1,
+    "start": "1990-01-02",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/vix-gate-20261106.md",
+    "quote": "VIX: yfinance `^VIX` daily closes from 1990-01-02 (9,283 days)."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "On for Channel Breakout only: buy only when the VIX is below 20, on top of its SPY-trend gate.",
+   "source": "reports/vix-gate-20261106.md",
+   "quote": "**Answer:** turn it on for Channel Breakout only (VIX < 20, on top of its SPY-trend gate)."
+  },
+  "uncertain": [
+   {
+    "text": "IBS with VIX at or above 20 nearly doubles profit per trade and was refused only on drawdown since 2015 (18.2% to 20.5%).",
+    "source": "reports/vix-gate-20261106.md",
+    "quote": "**IBS is the closest call.** It nearly doubles profit per trade, and total profit is up in every window."
+   },
+   {
+    "text": "RSI(2) with VIX at or above 20 makes +64 bps a trade but about 70% fewer trades, so less money in total.",
+    "source": "reports/vix-gate-20261106.md",
+    "quote": "With VIX >= 20 it wins 69% of trades at +64 bps each\n  with a third of the drawdown, but it trades about 70% less, so it makes less money in total."
+   },
+   {
+    "text": "More than 40 gated variants were tested with no multiple-testing correction and round thresholds that were not tuned.",
+    "source": "reports/vix-gate-20261106.md",
+    "quote": "Over 40 gated variants were tested across the two passes without a multiple-testing correction, with round\n  thresholds (20/25/30) that were not tuned."
+   },
+   {
+    "text": "Every gated confidence interval overlaps the ungated one; the adoption is not a proven edge.",
+    "source": "reports/vix-gate-20261106.md",
+    "quote": "Every gated CI overlaps its ungated CI. Treat \"turn on\" as \"no evidence against, and the mechanism makes\n  sense\", not as a proven edge."
+   }
+  ]
+ }
+}

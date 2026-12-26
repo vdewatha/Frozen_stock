@@ -1,0 +1,95 @@
+{
+ "id": "any-stock-any-day-baseline-vs-spy",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "A random liquid US stock lagged SPY after costs, 2016-2026",
+ "hypothesis": "How does an eligible stock bought on any day and held 20 or 60 sessions do against SPY after costs?",
+ "data": "8,719 US stock series with delisted names; close >= $5 and median $5M a day, daily bars, 2016-01-04 to 2026-11-11",
+ "status": "inconclusive",
+ "result": "Held 60 sessions: +2.42% after costs and -1.19% against SPY (t -2.91). Held 20 sessions: +0.65% and -0.59%. A rule has to beat that drag before it beats SPY.",
+ "why": "SPY is weighted towards the largest companies, which beat the average stock over these years.",
+ "decided_on": "2026-11-14",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/public-information-tests-20261114.md"
+  ],
+  "notes": "research_notes/Public information tests 20261114",
+  "pr": 100
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Added after the 8-K result to explain it; not part of any rule.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "(This comparison was added after the result, to explain it; it is not part of the rule.)"
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "passive",
+    "cross_sectional"
+   ],
+   "text": "Any eligible stock, every 5th session, bought at the next open and held 20 or 60 sessions"
+  },
+  "parameters": {
+   "hold_sessions": [
+    20,
+    60
+   ],
+   "sampling": "every 5th session",
+   "cost_bps_per_side": 25
+  },
+  "searches": [
+   {
+    "id": "any-stock-baseline",
+    "configurations": 2,
+    "unit": "one hold length",
+    "basis": "enumerated",
+    "derivation": "holds of 20 and 60 sessions = 2",
+    "reuses": [],
+    "overlap_note": "Also computed for 2016-2021 alone (20 sessions: -0.35% against SPY, t -0.79).",
+    "source": "research_notes/Public information tests 20261114/test2_congress/baseline_any_stock_day.json",
+    "quote": "\"period\": \"decisions 2016-01-04 on, every 5th session\", \"cost_a_side\": 0.0025,"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "described_as": "8,719 US stock series with delisted names; close >= $5 and median $5M a day",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "All three use about 8,700 US stocks from 2016 to 2026 with delisted stocks included"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Used to explain the filings and politicians results.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "**One fact explains most of the first two results.**"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Any eligible stock bought on any day and held 60 sessions made\n+2.42% after costs and lagged SPY by 1.19% (t −2.91); held 20 sessions, +0.65% and −0.59%."
+   },
+   "why": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Over these years SPY, which is weighted towards the\nlargest companies, beat the average stock."
+   }
+  }
+ }
+}

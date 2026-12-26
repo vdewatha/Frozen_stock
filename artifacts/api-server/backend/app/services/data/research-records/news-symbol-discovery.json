@@ -1,0 +1,112 @@
+{
+ "id": "news-symbol-discovery",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "news",
+ "title": "Add stocks in the news to the trading list",
+ "hypothesis": "Companies with at least two focused stories and a positive tone are worth letting the existing strategies trade at learning size.",
+ "data": "Alpaca news items of the last 24 hours, read on 2026-11-05, news, start not recorded to 2026-11-05; Alpaca news items of the last 30 hours, read when the tone reader was corrected, news, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "Counts only, no returns. Scoring analyst notes by rating action cut candidates from 27 to 7. A later fix requires two directional stories; on that day's news it admits 0 symbols, against 10 with one story.",
+ "why": "not recorded",
+ "decided_on": "2026-11-05",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "After a few weeks compare news_wrong losses with wins on news-found trades; if those trades lose more often than the core symbols, the news scoring is what to fix.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/news-symbols-20261105.md",
+   "reports/news-entries-20261106.md"
+  ],
+  "notes": null,
+  "pr": 5
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": {
+   "text": "The bot could never pick a new symbol: it traded a fixed list of 45 ETFs and megacaps.",
+   "source": "reports/news-symbols-20261105.md",
+   "quote": "**The bot could never pick a new symbol.** It only traded `paper_execution_symbols`, a fixed list of 45 ETFs and\n  megacaps."
+  },
+  "signal": {
+   "tags": [
+    "news",
+    "universe"
+   ],
+   "text": "Average tone of a company's focused Alpaca news over 24 hours, with analyst notes scored by rating action, ranked by tone times story count."
+  },
+  "parameters": {
+   "lookback_hours": 24,
+   "min_articles": 2,
+   "min_tone": 0.25,
+   "min_directional_stories": 2,
+   "max_symbols": 8,
+   "admit_days": 3,
+   "min_price_usd": 5,
+   "min_dollar_volume_usd": 20000000,
+   "min_daily_bars": 60,
+   "entry_size_pct_of_equity": 0.25
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "Alpaca news items of the last 24 hours, read on 2026-11-05",
+    "symbols": null,
+    "start": "2026-11-04",
+    "end": "2026-11-05",
+    "kind": "news",
+    "role": "not recorded",
+    "source": "reports/news-symbols-20261105.md",
+    "quote": "| News items, last 24 hours | 300 |"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "Alpaca news items of the last 30 hours, read when the tone reader was corrected",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "news",
+    "role": "not recorded",
+    "source": "PR 7",
+    "quote": "**Live check (read-only, last 30 hours of Alpaca news, 600 items):**"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "On by default. News chooses which symbols the strategies look at, not whether to buy, and entries are learning-sized.",
+   "source": "reports/news-symbols-20261105.md",
+   "quote": "The strategies still decide every entry. News chooses which symbols they look at, not whether to buy."
+  },
+  "uncertain": [
+   {
+    "text": "The tone reader misread real news: MCHP was admitted at +1.0 on a guidance cut. It was corrected on 2026-11-06.",
+    "source": "PR 7",
+    "quote": "**MCHP was admitted at +1.0** on \"guided Q3 below forecasts… shares fell… analysts cut price targets\"."
+   },
+   {
+    "text": "Whether news-found trades beat the core symbols was not known yet; the local database had no closed attributions.",
+    "source": "reports/news-entries-20261106.md",
+    "quote": "**News selection has not earned an entry role yet.** The local database has no closed attributions to\n  compare news-found trades with the core universe"
+   },
+   {
+    "text": "The sector cap and the sector loss cause do not apply to discovered symbols.",
+    "source": "reports/news-symbols-20261105.md",
+    "quote": "Each one is its own sector group, so the sector cap and the\n  sector part of the loss diagnosis don't apply to them."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 7",
+    "quote": "With two directional stories required, the new scoring admits **0** symbols."
+   },
+   "revisit_if": {
+    "source": "reports/news-symbols-20261105.md",
+    "quote": "after a few weeks, compare `news_wrong` against `edge` on news-found trades."
+   }
+  }
+ }
+}

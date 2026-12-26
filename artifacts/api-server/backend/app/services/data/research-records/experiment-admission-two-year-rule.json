@@ -1,0 +1,79 @@
+{
+ "id": "experiment-admission-two-year-rule",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "New experiments must be able to reach a verdict within two years",
+ "hypothesis": "A power estimate made before the start can tell which experiments will never decide, and matches the time-to-verdict table written into the frozen spec.",
+ "data": "not recorded",
+ "status": "passed",
+ "result": "The estimate gives 47.1, 17.8, 66.7, 55.6, 10.1 and 2.2 years for candidates 1 to 6, against the spec's 45, 18, 65, 55, 10 and 2.",
+ "why": "A rule needs roughly 430 to 680 trades for its verdict, so most slow rules are refused.",
+ "decided_on": "2026-11-16",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "A closed family is admitted again only when the register records the new evidence.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 111
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Five of the six frozen experiments cannot answer soon enough, and nothing checked that before they started.",
+   "source": "PR 111",
+   "quote": "They collect honest observations, but five of them cannot answer the project's question soon enough. Nothing checked that before they started, and nothing would stop the next one."
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Trades needed for a one-sided t of 2 on a 30 bps effect, times the design effect, divided by the expected trade rate."
+  },
+  "parameters": {
+   "max_years": 2,
+   "t_required": 2,
+   "effect_floor_bps": 30,
+   "compute_minutes_per_run": 60
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted",
+   "text": "Applied to discovery, the experiment engine and any later frozen spec. The six existing candidates are grandfathered.",
+   "source": "PR 111",
+   "quote": "The 2026-11-10 spec is grandfathered; its six candidates keep their original terms and nothing here closes them."
+  },
+  "uncertain": [
+   {
+    "text": "Inputs are on the favourable side, so passing does not mean the experiment will decide in time.",
+    "source": "PR 111",
+    "quote": "The inputs are on the favourable side (the smaller measured deviation, the measured same-date correlation), so a refusal means the experiment cannot decide in time even then."
+   },
+   {
+    "text": "A strategy with no closed trade has no known rate and is admitted with that noted.",
+    "source": "PR 111",
+    "quote": "A strategy with no closed trade has no rate: it is admitted with that noted."
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "PR 111",
+    "quote": "| 6 | ~2 | 2.2 by sample, 2.0 by its own two-year clock |"
+   },
+   "why": {
+    "source": "PR 111",
+    "quote": "With the measured inputs a rule needs roughly 430 to 680 trades for its verdict, so most slow rules will be refused."
+   },
+   "revisit_if": {
+    "source": "PR 111",
+    "quote": "its family is not closed in the hypothesis register, unless the register records the new evidence"
+   }
+  }
+ }
+}

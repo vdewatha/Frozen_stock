@@ -1,0 +1,86 @@
+{
+ "id": "backtester-metric-audit-20261007",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Audit of how the strategy backtester measures risk and skill",
+ "hypothesis": "The backtester and its experiment scores measure strategy risk and profit correctly.",
+ "data": "not recorded",
+ "status": "inconclusive",
+ "result": "Drawdown and Sharpe had ignored losses on the first bar: a fall from $100,000 to $80,000 could show 0% drawdown. This was fixed and now shows 20%. Results stored earlier were not recalculated.",
+ "why": "The first marked value was used as the start instead of the starting capital.",
+ "decided_on": "2026-10-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-evaluation-audit-20261007.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Static review of drawdown, Sharpe, Sortino, win rate, fills and baselines in the strategy backtester."
+  },
+  "parameters": {
+   "reviewed": [
+    "backtester",
+    "parameter experiments",
+    "research trainers v1-v3",
+    "walk-forward evaluation",
+    "offline simulator"
+   ]
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted",
+   "text": "The starting-capital fix was made. The other findings were only documented.",
+   "source": "reports/strategy-evaluation-audit-20261007.md",
+   "quote": "Remaining findings were documented rather than changing research selection policy or persisted metric contracts in this focused fix."
+  },
+  "uncertain": [
+   {
+    "text": "Backtests stored before the fix keep the wrong risk figures.",
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "Existing stored results are not recalculated."
+   },
+   {
+    "text": "Sortino uses a nonstandard formula and is not comparable with published figures.",
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "This metric should not be compared directly with conventional Sortino figures"
+   },
+   {
+    "text": "With no losing trades the profit factor is hardcoded to 3.0.",
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "With wins and no losses, profit factor is hardcoded to 3.0 rather than reported as undefined/unbounded."
+   },
+   {
+    "text": "Stops and targets are checked only at the open, so intraday hits are missed.",
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "intrabar high/low crossings do not trigger them."
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "a fully invested account falling from $100,000 to $80,000 on its first evaluated bar reported **0% maximum drawdown**"
+   },
+   "why": {
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "Previously, the first marked value became the starting point"
+   }
+  }
+ }
+}

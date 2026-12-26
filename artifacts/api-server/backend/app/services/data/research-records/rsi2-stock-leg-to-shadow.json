@@ -1,0 +1,74 @@
+{
+ "id": "rsi2-stock-leg-to-shadow",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "short_horizon_reversion",
+ "title": "RSI(2)'s 29-stock leg loses capital",
+ "hypothesis": "RSI(2) on 29 single stocks has evidence that does not depend on today's stock list.",
+ "data": "29 single stocks of the paper list, daily bars, start not recorded to end not recorded",
+ "status": "failed",
+ "result": "RSI(2)'s live scope (4 index ETFs and 29 of today's stocks) made +16.6 bps a trade [-5, +37]. The stocks were picked from today's list, so the figure keeps that bias. The stock leg has no unbiased record.",
+ "why": "The scope adds 29 of today's stocks, which supply 85% of its candidates.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "One run on the 707-name point-in-time universe that passes step 4's rule.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "oscillator",
+    "dip_buying",
+    "universe"
+   ],
+   "text": "RSI(2) pullback entries on 29 of today's single stocks."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "single_stocks",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "That scope adds 29 of today's single stocks, which supply 85% of its candidates"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "It joins the seven technical strategies in shadow.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "RSI(2)'s 29-stock leg joins them, since its positive record is on today's list"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "so the figure keeps the selection survivorship the scope study itself flagged"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "That scope adds 29 of today's single stocks, which supply 85% of its candidates"
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "returns only if one run on the 707-name point-in-time universe passes step 4's rule."
+   }
+  }
+ }
+}

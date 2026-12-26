@@ -1,0 +1,100 @@
+{
+ "details_of": "filings-8k",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "All three public-information tests ask whether the bot can earn money after costs by reacting to information everyone can see.",
+   "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+   "quote": "The question behind all three: can the bot earn money after costs by reacting to information everyone can\nsee (company filings, politicians' disclosed trades, news)?"
+  },
+  "signal": {
+   "tags": [
+    "filings",
+    "momentum",
+    "mean_reversion"
+   ],
+   "text": "Buy at the open of the second session after an 8-K with a given item, sell at the close 20 sessions later; after any filing, only after a +5% reaction against SPY, or only after a -5% reaction"
+  },
+  "parameters": {
+   "items": 25,
+   "signals": [
+    "any",
+    "up: reaction >= +5%",
+    "down: reaction <= -5%"
+   ],
+   "hold_sessions": 20,
+   "cost_bps_per_side": [
+    25,
+    12.5
+   ],
+   "min_trades": 300,
+   "selection_t": 3.2,
+   "held_out_t": 2.0,
+   "excluded": "filings with Item 2.02 (earnings)"
+  },
+  "searches": [
+   {
+    "id": "filings-8k-signals",
+    "configurations": 75,
+    "unit": "one 8-K item type with one signal",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+    "quote": "**Candidates: 25 items × 3 signals = 75.**"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "described_as": "8,719 US stock series with delisted names; close >= $5 and median $5M a day",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-01",
+    "end": "2021-12-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+    "quote": "**Discovery: decisions from 2016-01-01 to 2021-12-31.**"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SEC Form 8-K filings from 10,239 issuers (685,204 filings, 186,225 usable events)",
+    "symbols": null,
+    "symbol_count": 10239,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "filings",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "685,204 filings since 2016 from 10,239 issuers; 188,173 are earnings announcements and were left out;"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Closed. No signal was selected and the held-out period was not opened.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "**Fail.** None of 75 signals selected; held-out period not opened"
+  },
+  "uncertain": [
+   {
+    "text": "49 of the 75 signals had too few trades to judge; for those the answer is 'not testable here', not 'no effect'.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "49 of the 75 signals had too few trades to be judged in 2016-2021"
+   },
+   {
+    "text": "The text and size of the filing were not read; only the type of event was tested.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "The filing's text and size\nwere not read"
+   },
+   {
+    "text": "Item 1.05 (cybersecurity incidents) exists only since December 2023, so it has no discovery data.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Item 1.05 (cybersecurity incidents) only exists since December 2023."
+   }
+  ]
+ }
+}

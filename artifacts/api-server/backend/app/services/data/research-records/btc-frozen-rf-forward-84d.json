@@ -1,0 +1,125 @@
+{
+ "id": "btc-frozen-rf-forward-84d",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "crypto_models",
+ "title": "84-day frozen random-forest forward experiment on BTC/USD",
+ "hypothesis": "A random forest trained once on the pinned 2025 data beats the logistic champion and four simple accounts in 84 days of forward paper trading, at both cost levels.",
+ "data": "Kraken BTC/USD hourly, forward window, hourly bars, 2026-09-11 to 2026-12-04",
+ "status": "collecting",
+ "result": "No result is recorded in this document. The worker was scheduled and no forward observation was due yet.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "If it fails or is inconclusive, diagnose the cause and freeze a new separate experiment.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model",
+    "crypto"
+   ],
+   "text": "Calibrated random-forest probability of a positive net 24-hour return: enter at 0.60 or more with positive expected net return, exit at 0.40 or less or after 24 hours."
+  },
+  "parameters": {
+   "trees": 120,
+   "min_leaf": 5,
+   "seed": 42,
+   "horizon_hours": 24,
+   "entry_probability": 0.6,
+   "exit_probability": 0.4,
+   "starting_cash_usd": 10000,
+   "max_entry_usd": 100,
+   "costs_per_side": [
+    "0.8% fee + 0.1% slippage",
+    "1% fee + 0.2% slippage"
+   ],
+   "window_days": 84,
+   "experiment_id": "839a038a817d6e62fcf7632bd265b91244c656ddd547c189a826a71c8e5ae7c8"
+  },
+  "searches": [
+   {
+    "id": "btc-frozen-rf-challenger",
+    "configurations": 1,
+    "unit": "fixed random-forest configuration (run at two cost profiles)",
+    "basis": "enumerated",
+    "derivation": "1 fixed random forest, no parameter search; the champion was counted in the v3 training",
+    "reuses": [
+     {
+      "search": "btc-v3-family-choice",
+      "all": true
+     }
+    ],
+    "overlap_note": "Random forest was already evaluated on the 2025 data in the v3 training and diagnostics.",
+    "source": ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md",
+    "quote": "- RF: 120 trees, minimum leaf size 5, random seed 42, one fitting thread."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "crypto",
+    "universe": "Kraken BTC/USD hourly, forward window",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": "2026-09-11",
+    "end": "2026-12-04",
+    "kind": "hourly_bars",
+    "role": "out-of-sample",
+    "source": ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md",
+    "quote": "- Frozen window: September 11, 2026 00:00 UTC through December 4, 2026 00:00 UTC (84 days)."
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "The challenger is trained once and frozen. No live trading is allowed by a pass.",
+   "source": ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md",
+   "quote": "The challenger is trained once, then frozen; continuously changing it would invalidate this comparison."
+  },
+  "uncertain": [
+   {
+    "text": "Both cost profiles must pass every check: 95% hourly coverage, at least 100 completed round trips, positive net result, profit factor of at least 1.2, drawdown of at most 10% and better equity than champion, cash, buy-and-hold, trend and mean reversion.",
+    "source": ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md",
+    "quote": "- At least 100 completed simulated ML round trips."
+   },
+   {
+    "text": "Too few trades is inconclusive, and gates will not be lowered to create trades.",
+    "source": ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md",
+    "quote": "Insufficient observations or trades is inconclusive, including a model that never passes the entry gate."
+   },
+   {
+    "text": "Fills are an hourly close proxy, not exchange fills.",
+    "source": ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md",
+    "quote": "Orders only fill at a subsequent, consecutive observed close proxy."
+   },
+   {
+    "text": "Two earlier exports of the challenger exist but were not used.",
+    "source": ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md",
+    "quote": "Two earlier reserialized exports remain preserved in the candidate parent directories, but are not in the experiment pins and are never used by this worker."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md",
+    "quote": "- Initial verified worker status: `scheduled` at September 10 23:29 UTC. No forward observations were due yet."
+   },
+   "revisit_if": {
+    "source": ".migration-backup/docs/FROZEN_FORWARD_EXPERIMENT.md",
+    "quote": "If the checkpoint fails or is inconclusive, diagnose the recorded cause and propose a new, separately frozen experiment."
+   }
+  }
+ }
+}

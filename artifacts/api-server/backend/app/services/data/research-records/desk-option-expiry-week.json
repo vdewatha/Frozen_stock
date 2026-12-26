@@ -1,0 +1,56 @@
+{
+ "id": "desk-option-expiry-week",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "calendar_flow",
+ "title": "Option-expiration week",
+ "hypothesis": "Large caps earn more in option-expiration weeks.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: the evidence is pre-2008 and has faded.",
+ "why": "Twelve events a year are too few to judge forward.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar"
+   ],
+   "text": "Hold SPY or large caps in the third-Friday week."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped with the other calendar and event trades.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Index-addition, option-expiry, pre-holiday, Treasury-auction, FOMC even-week, leveraged-ETF-flow and ex-day dividend trades are dropped as well."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/event_calendar_trades.md",
+    "quote": "Pre-2008 large-cap evidence, faded since, poor on expiration Friday, 0DTE-era unknown."
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/event_calendar_trades.md",
+    "quote": "Evidence rate: 12 a year (4 triple witchings). Too slow to judge forward within months."
+   }
+  }
+ }
+}

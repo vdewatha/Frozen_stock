@@ -1,0 +1,106 @@
+{
+ "details_of": "sector-reversal",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "Short-term reversal against the stock's sector was described as the best-documented surviving short-horizon edge in liquid large caps.",
+   "source": "reports/sector-reversal-20261107.md",
+   "quote": "does short-term reversal measured against the stock's sector (the best-documented surviving short-horizon edge in liquid large caps) pay after costs"
+  },
+  "signal": {
+   "tags": [
+    "mean_reversion",
+    "sector",
+    "relative_strength",
+    "oscillator"
+   ],
+   "text": "Buy a stock above its 200-day average whose 5-day move (rel_z_5) or 2-day RSI (rel_rsi_2) relative to its sector ETF is very low; exit on recovery."
+  },
+  "parameters": {
+   "entry": [
+    "rel_z_5<-2",
+    "rel_z_5<-1.5",
+    "rel_rsi_2<5",
+    "rel_rsi_2<10"
+   ],
+   "exit": [
+    "hysteresis",
+    "relative_recovered"
+   ],
+   "trend_filter": "close > SMA200",
+   "time_stop_sessions": 10,
+   "stop_pct": 10,
+   "default_rule": "rel_z_5<-2/hysteresis"
+  },
+  "searches": [
+   {
+    "id": "sector-reversal-variants",
+    "configurations": 8,
+    "unit": "one entry threshold with one exit rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "Trials counted: 17 (8 sector-reversal variants + 3 book orders x 3 strategies)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 single stocks with a sector benchmark",
+    "symbols": null,
+    "symbol_count": 691,
+    "start": "2000-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "Bars 2000-01-01 to 2026-11-06, holdout from 2024-11-06"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "same stocks, holdout part of the same sample",
+    "symbols": null,
+    "symbol_count": 691,
+    "start": "2024-11-06",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "holdout from 2024-11-06"
+   }
+  ],
+  "disposition": {
+   "state": "paused",
+   "text": "The strategy row was created paused after the gate rejected it; its variants stay in weekly discovery.",
+   "source": "reports/sector-reversal-20261107.md",
+   "quote": "`sector_reversal` is **created paused** (gate tier `rejected`"
+  },
+  "uncertain": [
+   {
+    "text": "The modelled cost of about 33 bps a round trip decides the verdict; no paper cost calibration existed.",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "Its ~33 bps round trip on S&P 500 names is the whole verdict here"
+   },
+   {
+    "text": "The two ideas from the research report not tested here are variants without the uptrend filter and a stronger effect after market declines.",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "Two things the report mentions were not tested: variants *without* the uptrend filter (\"optionally only in an uptrend\"; every variant here keeps close > SMA200), and Hameed & Mian's \"stronger after market declines\" condition."
+   },
+   {
+    "text": "Past members got a sector by correlation, not by their official classification of the day.",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "past members by correlation, not by their GICS code of the day"
+   },
+   {
+    "text": "Today's 30 names flatter the rule: +14.6 bps net since 2015 against −12.4 bps on the 661 past members.",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "gross / +14.6 bps net since 2015 (785 trades) against +19.4 / -12.4 bps on the 661 past members (9,426 trades)"
+   }
+  ]
+ }
+}

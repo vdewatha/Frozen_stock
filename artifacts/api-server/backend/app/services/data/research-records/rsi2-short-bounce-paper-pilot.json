@@ -1,0 +1,98 @@
+{
+ "id": "rsi2-short-bounce-paper-pilot",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "short_selling",
+ "title": "Automated RSI(2) short pilot on Alpaca paper",
+ "hypothesis": "The RSI(2) short-bounce rule can be traded on a separate paper account, with entries allowed all session long.",
+ "data": "not recorded",
+ "status": "inconclusive",
+ "result": "No trade result is recorded in this document.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "artifacts/api-server/backend/docs/paper-short-pilot.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "short_selling",
+    "oscillator",
+    "mean_reversion",
+    "stops_and_exits"
+   ],
+   "text": "Same RSI(2) short-bounce signal from the previous session, but new entries are allowed throughout the regular session."
+  },
+  "parameters": {
+   "entry_rsi_above": 90,
+   "sma_sessions": 200,
+   "cover_rsi": 50,
+   "max_hold_sessions": 5,
+   "stop_pct": 3,
+   "symbols_allowed": [
+    "AAPL",
+    "MSFT",
+    "QQQ",
+    "SPY"
+   ],
+   "max_order_usd": 1000,
+   "max_gross_usd": 3000,
+   "version": "rsi2_short_bounce_full_session_v2"
+  },
+  "searches": [
+   {
+    "id": "rsi2-short-bounce-v2-pilot",
+    "configurations": null,
+    "unit": "rule configuration",
+    "basis": "not recorded",
+    "derivation": null,
+    "reuses": [],
+    "source": "artifacts/api-server/backend/docs/paper-short-pilot.md",
+    "quote": "the opening-only historical results do not validate this timing change."
+   }
+  ],
+  "data_used": [],
+  "disposition": {
+   "state": "adopted_opt_in",
+   "text": "Built as an opt-in pilot with simulated money. Both switches are off by default.",
+   "source": "artifacts/api-server/backend/docs/paper-short-pilot.md",
+   "quote": "Both are off by default."
+  },
+  "uncertain": [
+   {
+    "text": "The all-day entry timing was not backtested; earlier results cover entries at the open only.",
+    "source": "artifacts/api-server/backend/docs/paper-short-pilot.md",
+    "quote": "the opening-only historical results do not validate this timing change."
+   },
+   {
+    "text": "Borrow costs and full fees are not verified.",
+    "source": "artifacts/api-server/backend/docs/paper-short-pilot.md",
+    "quote": "pilot does **not** claim complete per-fill fees, borrow costs, verified all-in\naccounting, or profitability."
+   },
+   {
+    "text": "The stop is watched by the app and is not a guaranteed fill.",
+    "source": "artifacts/api-server/backend/docs/paper-short-pilot.md",
+    "quote": "The stop is monitored by the app, not a guaranteed broker-side\nstop fill"
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "artifacts/api-server/backend/docs/paper-short-pilot.md",
+    "quote": "Nothing here deploys the worker, establishes profitability, or makes the fixed\nstrategy self-modifying."
+   }
+  }
+ }
+}

@@ -1,0 +1,56 @@
+{
+ "id": "desk-large-cap-pead",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "post_earnings_drift",
+ "title": "Post-earnings drift in large caps",
+ "hypothesis": "Large caps keep drifting after earnings surprises.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: absent in large stocks since 2006.",
+ "why": "The factor's t falls from 2.18 to 1.43 once microcaps are excluded.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "earnings"
+   ],
+   "text": "Buy after a positive surprise."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "No further trials.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "PEAD in large caps, Heston-Sadka seasonality, unconditional pre-FOMC drift, classic [0,+3] turn-of-month, short-horizon breakouts on index products, 13F, Reddit and backfilled Google Trends should receive no further trials."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "For large stocks, PEAD has been absent since 2006"
+   },
+   "why": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "the drift factor's t-statistic falls from 2.18 to **1.43 once microcaps are excluded**"
+   }
+  }
+ }
+}

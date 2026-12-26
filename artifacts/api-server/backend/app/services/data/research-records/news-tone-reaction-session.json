@@ -1,0 +1,102 @@
+{
+ "id": "news-tone-reaction-session",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "news",
+ "title": "News tone matches the same-day move but is priced by the next open",
+ "hypothesis": "The reader's tone agrees with the stock's move against SPY on the session a story first trades.",
+ "data": "8,254 US stocks with news, delisted included; the whole period, nothing held out, daily bars, 2016-01-04 to 2026-11-11; Alpaca news archive: 2,401,049 stories, 2,116,581 naming one to three companies, news, 2016-01-01 to 2026-11-11",
+ "status": "inconclusive",
+ "result": "With the fixed reader a positive story went with +1.81% against SPY that session and a negative one with -2.79%, over 1.36 million story-stock pairs. The news rules, which can only buy at the next open, still lost to SPY.",
+ "why": "Much of the move comes before the story is written, and nothing is left by the next open.",
+ "decided_on": "2026-11-14",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/public-information-tests-20261114.md"
+  ],
+  "notes": "research_notes/Public information tests 20261114",
+  "pr": 100
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Registered as a check on whether the reader's tone matches the market's on the day.",
+   "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+   "quote": "does the reader's tone match the market's on the day?"
+  },
+  "signal": {
+   "tags": [
+    "news"
+   ],
+   "text": "Stock return minus SPY over a story's own session, by the reader's tone"
+  },
+  "parameters": {
+   "readers": [
+    "fixed",
+    "live"
+   ]
+  },
+  "searches": [
+   {
+    "id": "news-tone-reaction",
+    "configurations": 2,
+    "unit": "one reader version",
+    "basis": "enumerated",
+    "derivation": "fixed reader and live reader = 2",
+    "tally": "method",
+    "reuses": [],
+    "source": "research_notes/Public information tests 20261114/news_rules.py",
+    "quote": "``reaction`` (reported, not decisive) compares each story's tone with the stock's move against SPY over the\n  story's own session"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "8,254 US stocks with news, delisted included; the whole period, nothing held out",
+    "symbols": null,
+    "symbol_count": 8254,
+    "start": "2016-01-04",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "1,802,583 story-stock pairs land on one of 8,254\nstocks in the price data"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "Alpaca news archive: 2,401,049 stories, 2,116,581 naming one to three companies",
+    "symbols": null,
+    "symbol_count": 8254,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "news",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Every story in Alpaca's archive from 2016-01-01 to 2026-11-11: 2,401,049 stories."
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Not a return anyone could have traded.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "it is a\n  check that the reader reads the market's direction, not a return anyone could have traded."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "a stock with\n  a story the fixed reader calls positive moved +1.81% against SPY on average and was up on 62% of such days"
+   },
+   "why": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Much of that move comes before the story is written"
+   }
+  }
+ }
+}

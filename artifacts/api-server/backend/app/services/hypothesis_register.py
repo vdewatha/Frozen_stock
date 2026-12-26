@@ -8,10 +8,12 @@ when it is decided next, whether it can place a paper order today, and what
 new evidence would justify looking again.
 
 ``app/services/data/hypothesis-register.json`` holds one entry per hand-run
-study (a test, ``tests/test_hypothesis_register.py``, fails when a report in
-``reports/`` is neither in an entry nor on the file's ``not_hypotheses``
-list, so a new study cannot be written up without being registered).
-``hypothesis_register`` merges that file with the live sources:
+study, and ``app/services/data/research-records/`` one file per study added
+since (``research_memory`` reads both; its docstring has the rules).  A test,
+``tests/test_hypothesis_register.py``, fails when a report in ``reports/`` or a
+folder in ``research_notes/`` is neither cited by an entry nor on the file's
+``not_hypotheses`` list, so a new study cannot be written up without being
+registered.  ``hypothesis_register`` merges the files with the live sources:
 
 * the frozen forward experiments (``forward_experiments.registrations`` and
   ``closures``): ``collecting`` until closed; a stop-rule or failed-verdict
@@ -27,14 +29,14 @@ approved forward evidence exists.  An entry that names no row cannot place
 an order: it is research only.
 
 ``closed_families`` is what a new proposal is checked against: a family in
-which every registered study failed.  Read-only; paper only.
+which every registered study failed.  Records added from old reports (the
+2026-12-26 backfill) are shown and searched but do not count toward it.
+Read-only; paper only.
 """
 from __future__ import annotations
 
-import json
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Mapping, Optional
 
 from sqlalchemy import select
@@ -42,64 +44,16 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import AuditLog, Strategy
+# The register's files are read by a module that needs only the standard
+# library, so the offline lookup (scripts/research_memory.py) and the app read
+# the same thing.  These names stay importable from here.
+from app.services.research_memory import (  # noqa: F401
+    REGISTER_FILE, REQUIRED, STATUSES, closed_families, count_searches, family_closure, load_reference, load_register,
+    superseded)
 
 logger = logging.getLogger(__name__)
 UTC = timezone.utc
-REGISTER_FILE = Path(__file__).with_name("data") / "hypothesis-register.json"
-STATUSES = ("passed", "failed", "inconclusive", "collecting")
-REQUIRED = ("id", "family", "title", "hypothesis", "data", "status", "result", "why", "decided_on", "revisit_if",
-            "sources", "strategy_types")
 EXPLORING_STATUSES = frozenset({"paper_trading_candidate", "research"})
-
-
-def load_register(path: Path = REGISTER_FILE) -> dict:
-    """The packaged register, checked: unique ids, known statuses, every required field present."""
-    register = json.loads(path.read_text())
-    seen: set[str] = set()
-    for entry in register.get("entries") or []:
-        missing = [key for key in REQUIRED if key not in entry]
-        if missing:
-            raise ValueError(f"hypothesis register entry {entry.get('id')!r} is missing {', '.join(missing)}")
-        if entry["status"] not in STATUSES:
-            raise ValueError(f"hypothesis register entry {entry['id']!r} has unknown status {entry['status']!r}")
-        if entry["id"] in seen:
-            raise ValueError(f"hypothesis register id {entry['id']!r} is used twice")
-        if not (entry["sources"] or {}).get("reports"):
-            raise ValueError(f"hypothesis register entry {entry['id']!r} names no report")
-        seen.add(entry["id"])
-    return register
-
-
-def closed_families(register: Optional[Mapping] = None) -> dict[str, list[str]]:
-    """``{family: [entry ids]}`` for every family in which each registered study failed."""
-    register = register or load_register()
-    by_family: dict[str, list[Mapping]] = {}
-    for entry in register["entries"]:
-        by_family.setdefault(entry["family"], []).append(entry)
-    return {family: [entry["id"] for entry in entries] for family, entries in sorted(by_family.items())
-            if all(entry["status"] == "failed" for entry in entries)}
-
-
-def family_closure(family: Optional[str], *, register: Optional[Mapping] = None) -> Optional[dict]:
-    """Whether a proposal's family is closed, and the new evidence recorded for it, if any.
-
-    ``family`` may be a register family or a name another part of the app
-    uses for it (``family_aliases``: the discovery library's names).  A closed
-    family takes a new experiment only when ``admission_overrides`` records
-    the evidence that justifies one.  None when the family is unknown to the
-    register: nothing has been established about it.
-    """
-    if not family:
-        return None
-    register = register or load_register()
-    resolved = (register.get("family_aliases") or {}).get(family, family)
-    entries = [entry["id"] for entry in register["entries"] if entry["family"] == resolved]
-    if not entries:
-        return None
-    override = (register.get("admission_overrides") or {}).get(family) or (
-        register.get("admission_overrides") or {}).get(resolved) or {}
-    return {"family": resolved, "asked_as": family, "closed": resolved in closed_families(register), "entries": entries,
-            "new_evidence": override.get("new_evidence")}
 
 
 # ------------------------------------------------------------- paper orders
@@ -145,7 +99,11 @@ def row_ability(row: Optional[Strategy], *, blocked: Mapping[int, str], evidence
     return {**out, "can_place": False, "detail": f"status {status}: no entries"}
 
 
-def _orders(types: list[str], rows: Mapping[str, Strategy], *, blocked: Mapping[int, str], evidence: set[int]) -> dict:
+def _orders(types: list[str], rows: Mapping[str, Strategy], *, blocked: Mapping[int, str], evidence: set[int],
+            backfilled: bool = False) -> dict:
+    if not types and backfilled:
+        return {"can_place": False, "linked": False, "rows": [],
+                "detail": "not linked to a strategy row: this record describes past research"}
     if not types:
         return {"can_place": False, "detail": "research only: no strategy row", "rows": []}
     abilities = [{"strategy_type": slug, **row_ability(rows.get(slug), blocked=blocked, evidence=evidence)}
@@ -280,6 +238,31 @@ def _live(name: str, build) -> tuple[list[dict], Optional[dict]]:
 
 # ------------------------------------------------------------------ the view
 
+def _shown(entry: Mapping) -> Optional[dict]:
+    """The research details the panel shows: every fact and its source, without the quoted words (they are in the repo)."""
+    research = entry.get("research")
+    if not research:
+        return None
+    lists = load_reference().get("universes") or {}
+
+    def fact(item) -> Optional[dict]:
+        return {"text": item["text"], "source": item["source"]} if isinstance(item, Mapping) and item.get("text") else None
+
+    return {
+        "kind": research["kind"], "tried_because": fact(research["tried_because"]), "signal": research["signal"]["text"],
+        "parameters": research["parameters"] if isinstance(research["parameters"], Mapping) else None,
+        "searches": [{"id": item["id"], "configurations": item["configurations"], "unit": item["unit"],
+                      "tally": item.get("tally", "configurations"),
+                      "counted_in": [reuse["search"] for reuse in item.get("reuses") or [] if reuse.get("all")]}
+                     for item in research["searches"]],
+        "data_used": [{**{key: item.get(key) for key in ("asset", "symbols", "start", "end", "kind", "role")},
+                       "universe": (lists.get(item.get("universe")) or {}).get("title") or item.get("universe")}
+                      for item in research["data_used"]],
+        "disposition": {"state": research["disposition"]["state"], "text": research["disposition"].get("text")},
+        "uncertain": [shown for shown in map(fact, research["uncertain"]) if shown],
+    }
+
+
 def hypothesis_register(db: Session, *, now: Optional[datetime] = None) -> dict:
     """``GET /stock-paper/hypothesis-register``: every hypothesis, its verdict and whether it can trade (read-only)."""
     from app.services import forward_experiments as fx
@@ -299,9 +282,14 @@ def hypothesis_register(db: Session, *, now: Optional[datetime] = None) -> dict:
         unavailable.append({"source": "forward_experiment_closures", "error": f"{exc.__class__.__name__}: {exc}"[:200]})
     evidence = _approved_evidence(db, [row.id for row in strategies if row.current_status == "paper_trading_active"], now)
     entries = []
+    replaced = superseded(register["entries"])
+    # A record that describes a live entry (a frozen forward experiment) lends it its research facts.
+    described = {entry["live_id"]: entry for entry in register["entries"] if entry.get("live_id")}
     for entry in register["entries"]:
-        orders = _orders(entry["strategy_types"], rows_by_type, blocked=blocked, evidence=evidence)
-        entries.append({**entry, "source": "report", "dataset": entry.get("dataset"),
+        orders = _orders(entry["strategy_types"], rows_by_type, blocked=blocked, evidence=evidence,
+                         backfilled=entry.get("origin") == "backfill")
+        entries.append({**entry, "source": "report", "dataset": entry.get("dataset"), "research": _shown(entry),
+                        "superseded_by": replaced.get(entry["id"]),
                         "can_place_paper_orders": orders["can_place"], "paper_orders": orders})
     for name, build in (
         ("forward_experiments", lambda: _forward_entries(db, rows_by_id, blocked=blocked, evidence=evidence)),
@@ -312,12 +300,20 @@ def hypothesis_register(db: Session, *, now: Optional[datetime] = None) -> dict:
         entries.extend(built)
         if problem:
             unavailable.append(problem)
-    counts = {status: sum(1 for entry in entries if entry["status"] == status) for status in STATUSES}
+    live = {entry["id"] for entry in entries if entry["source"] != "report"}
+    entries = [entry for entry in entries if not (entry["source"] == "report" and entry.get("live_id") in live)]
+    for entry in entries:
+        if entry["source"] != "report" and entry["id"] in described:
+            entry["research"] = _shown(described[entry["id"]])
+    counts = {status: sum(1 for entry in entries if entry["status"] == status and not entry.get("superseded_by"))
+              for status in STATUSES}
+    searched = count_searches(register["entries"])
     return {
         "as_of": now.isoformat(), "version": register.get("version"), "updated": register.get("updated"),
         "statuses": list(STATUSES), "counts": counts,
         "can_place_paper_orders": sum(1 for entry in entries if entry["can_place_paper_orders"]),
         "closed_families": closed_families(register), "entries": entries, "unavailable": unavailable,
+        "searched": searched,
         "note": ("passed means a pre-set rule was met on the data named; it is not a claim of profit. A study on the "
                  "45 current symbols is survivorship-biased, and its caveat says so."),
         "paper_only": True, "live_authorized": False,

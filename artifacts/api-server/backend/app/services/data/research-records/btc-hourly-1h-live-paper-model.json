@@ -1,0 +1,107 @@
+{
+ "id": "btc-hourly-1h-live-paper-model",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "crypto_models",
+ "title": "Hourly BTC/USD logistic model bound to a live paper trial",
+ "hypothesis": "A model trained on about 30 days of hourly Kraken candles predicts the next hour of BTC/USD well enough to trade when its probability reaches 0.6.",
+ "data": "Kraken BTC/USD completed hourly candles, hourly bars, start not recorded to end not recorded",
+ "status": "inconclusive",
+ "result": "Held-out Brier score (lower is better): logistic 0.252702, random forest 0.265052, baseline 0.249389. Neither model beats the baseline. At startup there were 0 forward decisions and 0 completed paper trades.",
+ "why": "not recorded",
+ "decided_on": "2026-09-04",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   ".migration-backup/docs/LIVE_PAPER_EXPERIMENT.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model",
+    "crypto"
+   ],
+   "text": "Frozen logistic model probability of the next hourly move: buy at 0.6 or more, sell at 0.4 or less, otherwise hold."
+  },
+  "parameters": {
+   "horizon_hours": 1,
+   "buy_probability": 0.6,
+   "sell_probability": 0.4,
+   "max_entry_notional_usd": 100,
+   "starting_cash_usd": 10000,
+   "modeled_fee_per_side": "1%",
+   "model_families": [
+    "logistic_regression",
+    "random_forest"
+   ],
+   "run_id": "13756b0d8209b08f39676aa5f45f1c2d3bbd2a4a7b537eda22499e0b3af68b65"
+  },
+  "searches": [
+   {
+    "id": "btc-hourly-1h-families",
+    "configurations": 2,
+    "unit": "model family",
+    "basis": "enumerated",
+    "derivation": "2 model families x 1 horizon = 2 (the prevalence baseline is not counted)",
+    "reuses": [],
+    "source": ".migration-backup/docs/LIVE_PAPER_EXPERIMENT.md",
+    "quote": "- Logistic Brier0.252702; random forest0.265052; baseline0.249389 (lower is better)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "crypto",
+    "universe": "Kraken BTC/USD completed hourly candles",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": null,
+    "kind": "hourly_bars",
+    "role": "holdout",
+    "source": ".migration-backup/docs/LIVE_PAPER_EXPERIMENT.md",
+    "quote": "720 verified completed hourly Kraken candles;534 training rows,\n  134 held-out rows, one-hour prediction horizon."
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "The frozen logistic model was bound to a capped, nonqualifying Kraken paper trial with no automatic promotion.",
+   "source": ".migration-backup/docs/LIVE_PAPER_EXPERIMENT.md",
+   "quote": "only the frozen logistic\n  numeric model is currently bound to forward paper observations."
+  },
+  "uncertain": [
+   {
+    "text": "No forward result is recorded in this document.",
+    "source": ".migration-backup/docs/LIVE_PAPER_EXPERIMENT.md",
+    "quote": "At startup:0 genuine forward decisions,0 completed paper trades,0 positive trades."
+   },
+   {
+    "text": "Thresholds were not lowered to force trades.",
+    "source": ".migration-backup/docs/LIVE_PAPER_EXPERIMENT.md",
+    "quote": "No thresholds\n  were lowered to force a trade."
+   },
+   {
+    "text": "Several winning paper trades would still not prove a reliable edge.",
+    "source": ".migration-backup/docs/LIVE_PAPER_EXPERIMENT.md",
+    "quote": "Even several positive trades do not\nestablish reliable profitability."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": ".migration-backup/docs/LIVE_PAPER_EXPERIMENT.md",
+    "quote": "- Logistic Brier0.252702; random forest0.265052; baseline0.249389 (lower is better).\n  Neither model beats the baseline."
+   }
+  }
+ }
+}

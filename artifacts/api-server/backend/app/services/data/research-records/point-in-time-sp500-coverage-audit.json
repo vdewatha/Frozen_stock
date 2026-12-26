@@ -1,0 +1,131 @@
+{
+ "id": "point-in-time-sp500-coverage-audit",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "universe_selection",
+ "title": "Is the free point-in-time S&P 500 universe good enough?",
+ "hypothesis": "The repo's point-in-time S&P 500 universe (public membership file plus yfinance bars) is good enough to re-test earnings drift and breakouts on past members.",
+ "data": "S&P 500 members on or after 2000-01-01: 1,096 tickers, 593 of them past-only, daily bars, 2000-01-01 to 2026-11-10; S&P 500 membership file: 1,209 tickers, other, 1996-01-02 to 2026-08-18; earnings dates for the 715 tickers with bars and a random 40 of the 381 past members without, earnings, start not recorded to end not recorded",
+ "status": "failed",
+ "result": "Not sufficient in any year. 74% of past-member days have no bar, only 120 of 593 past members have a usable history, and none of 28 bankruptcies does. The earlier 80.9% coverage figure reproduces, but it averages current members (95-100%) with past members (14-23% before 2011, never above 55%).",
+ "why": "yfinance drops delisted names and serves other companies' bars on reused tickers. The five 'corrupt' names are ticker reuse.",
+ "decided_on": "2026-11-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Delisted bars and an earnings-date source covering delisted names. Until then the honest scope is breakouts only, 2010 onward, on current plus still-listed past members.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/point-in-time-coverage-20261110.md"
+  ],
+  "notes": null,
+  "pr": 76
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The audit was asked for before any earnings-drift or breakout re-test on past members.",
+   "source": "PR 76",
+   "quote": "requested before any PEAD/breakout re-test on past members"
+  },
+  "signal": {
+   "tags": [
+    "universe",
+    "evaluation_method"
+   ],
+   "text": "Share of index-member days with a genuine price bar and usable earnings dates, split into current and past members"
+  },
+  "parameters": {
+   "module_min_rows": 60,
+   "membership_source": "fja05680/sp500",
+   "earnings_limit_rows": 100,
+   "no_history_earnings_sample": 40
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "S&P 500 members on or after 2000-01-01: 1,096 tickers, 593 of them past-only",
+    "symbols": null,
+    "symbol_count": 1096,
+    "start": "2000-01-01",
+    "end": "2026-11-10",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "one ticker on one NYSE trading day (SPY's calendar, 6,755 days 2000-01-01 to 2026-11-10)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "S&P 500 membership file: 1,209 tickers",
+    "symbols": null,
+    "symbol_count": 1209,
+    "start": "1996-01-02",
+    "end": "2026-08-18",
+    "kind": "other",
+    "role": "all",
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "1,262 rows, 1,209 tickers, 1996-01-02 to 2026-08-18."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "earnings dates for the 715 tickers with bars and a random 40 of the 381 past members without",
+    "symbols": null,
+    "symbol_count": 755,
+    "start": null,
+    "end": null,
+    "kind": "earnings",
+    "role": "all",
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "for the 715 tickers with bars and a random 40 of the 381 past members without any"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "No past-member re-test was run on this data. The audit recommends a ticker identity check first.",
+   "source": "reports/point-in-time-coverage-20261110.md",
+   "quote": "a ticker-identity check before any bar is used"
+  },
+  "uncertain": [
+   {
+    "text": "The replay drops any trade still open when a price history ends, so a bankruptcy's last trades vanish.",
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "The replay also drops any trade still open when a history ends, so a bankruptcy's last trades vanish."
+   },
+   {
+    "text": "Earlier point-in-time results since 2026-11-06 include trades on reused tickers.",
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "trades on these names that did not hit the cost cap stayed in every point-in-time result since 2026-11-06"
+   },
+   {
+    "text": "Earnings dates for delisted members are missing: 34 of 40 sampled names return nothing.",
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "**34 return nothing**"
+   },
+   {
+    "text": "The membership file is about three months stale (last change 2026-08-18).",
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "so it lags today by almost three months"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "**Not sufficient as it stands, in any year.**"
+   },
+   "why": {
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "**the ticker now belongs to another instrument and yfinance serves that instrument's bars on the old member's dates.**"
+   },
+   "revisit_if": {
+    "source": "reports/point-in-time-coverage-20261110.md",
+    "quote": "about two days of engineering once a delisted-bar source and an earnings-date source are licensed"
+   }
+  }
+ }
+}

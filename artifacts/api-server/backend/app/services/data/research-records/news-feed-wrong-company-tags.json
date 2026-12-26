@@ -1,0 +1,84 @@
+{
+ "id": "news-feed-wrong-company-tags",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "news",
+ "title": "The fiscal.ai news source often tags the wrong company",
+ "hypothesis": "Stories in Alpaca's news feed are about the US company whose ticker they carry.",
+ "data": "2026 story-stock pairs on US stocks (162,464 fiscal.ai, 179,593 Benzinga), news, 2026-01-01 to 2026-11-11",
+ "status": "inconclusive",
+ "result": "About 8.6% of fiscal.ai stories that reach a US stock are about another company (95% range 7.3% to 9.9%), against about 0.2% for Benzinga. fiscal.ai joined on 2026-04-29 and has supplied more than half of all stories since.",
+ "why": "The source tags foreign companies with their home ticker, which in the US often belongs to an unrelated company.",
+ "decided_on": "2026-11-14",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/public-information-tests-20261114.md"
+  ],
+  "notes": "research_notes/Public information tests 20261114",
+  "pr": 100
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Found outside the plan. Stories tagged with another company's ticker turned up while labelling the audit sample.",
+   "source": "research_notes/Public information tests 20261114/LABELLING.md",
+   "quote": "Some stories carry a ticker that is not the company the story is about"
+  },
+  "signal": {
+   "tags": [
+    "news"
+   ],
+   "text": "Share of story-stock pairs whose story names neither the company nor its ticker, by source, with 60 misses per source read by hand"
+  },
+  "parameters": {
+   "sources": [
+    "fiscal.ai",
+    "benzinga"
+   ],
+   "hand_read_misses_per_source": 60
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "2026 story-stock pairs on US stocks (162,464 fiscal.ai, 179,593 Benzinga)",
+    "symbols": null,
+    "start": "2026-01-01",
+    "end": "2026-11-11",
+    "kind": "news",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "11.7% of `fiscal.ai` pairs (19,014\nof 162,464) and 12.2% of Benzinga pairs (21,926 of 179,593)"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "A guard (count a story only when it mentions the company) was proposed, not built, in this study.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "is the proposed next change; it is not built\nhere."
+  },
+  "uncertain": [
+   {
+    "text": "8.6% is a floor: a wrong story that shares a name word with the US company passes the test.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "That is a floor: a wrong story whose company shares a name word with\nthe US one passes the test."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "**So about 8.6% of the `fiscal.ai` stories that reach a US stock are about another company (95% range 7.3% to\n9.9%), against about 0.2% for Benzinga.**"
+   },
+   "why": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "It covers companies\nlisted abroad and tags them with their home-market ticker, which in the US often belongs to an unrelated\ncompany"
+   }
+  }
+ }
+}

@@ -1,0 +1,1015 @@
+{
+ "version": 1,
+ "about": "What the research records refer to: symbol lists, sweep files, recorded holdouts, live jobs that keep reading history, and the words the lookup reads as one idea. Read by app/services/research_memory.py.",
+ "universes": {
+  "paper_45": {
+   "title": "the bot's 45 paper symbols (4 index ETFs, 12 sector ETFs, 29 single stocks still listed today)",
+   "symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA",
+    "XLK",
+    "XLF",
+    "XLE",
+    "XLV",
+    "XLY",
+    "XLP",
+    "XLI",
+    "XLU",
+    "XLB",
+    "XLRE",
+    "XLC",
+    "SMH",
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "AMZN",
+    "GOOGL",
+    "META",
+    "TSLA",
+    "AVGO",
+    "JPM",
+    "V",
+    "MA",
+    "UNH",
+    "XOM",
+    "LLY",
+    "COST",
+    "HD",
+    "PG",
+    "JNJ",
+    "ABBV",
+    "MRK",
+    "PEP",
+    "KO",
+    "BAC",
+    "WMT",
+    "NFLX",
+    "AMD",
+    "CRM",
+    "ORCL",
+    "ADBE"
+   ]
+  },
+  "index_etfs": {
+   "title": "4 index ETFs",
+   "symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA"
+   ]
+  },
+  "sector_etfs": {
+   "title": "12 sector ETFs",
+   "symbols": [
+    "XLK",
+    "XLF",
+    "XLE",
+    "XLV",
+    "XLY",
+    "XLP",
+    "XLI",
+    "XLU",
+    "XLB",
+    "XLRE",
+    "XLC",
+    "SMH"
+   ]
+  },
+  "single_stocks": {
+   "title": "the 29 single stocks of the paper list",
+   "symbols": [
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "AMZN",
+    "GOOGL",
+    "META",
+    "TSLA",
+    "AVGO",
+    "JPM",
+    "V",
+    "MA",
+    "UNH",
+    "XOM",
+    "LLY",
+    "COST",
+    "HD",
+    "PG",
+    "JNJ",
+    "ABBV",
+    "MRK",
+    "PEP",
+    "KO",
+    "BAC",
+    "WMT",
+    "NFLX",
+    "AMD",
+    "CRM",
+    "ORCL",
+    "ADBE"
+   ]
+  },
+  "sp500_members_since_2000": {
+   "title": "S&P 500 members since 2000, delisted ones where yfinance still serves them",
+   "members": {
+    "file": "reports/point-in-time-coverage-20261110/coverage_per_ticker.csv",
+    "column": "ticker",
+    "superset": true
+   },
+   "note": "The studies loaded 628 to 720 of these 1,096 tickers and did not list which, so any one of them is possibly used."
+  },
+  "us_stocks_2016_2026": {
+   "title": "8,719 US stock series with delisted names (SEC filer map, Alpaca bars)",
+   "members": {
+    "file": "research_notes/Dip rules full market 20261112/identity.csv.gz",
+    "column": "ticker",
+    "kept": "kept"
+   }
+  },
+  "research_shadow_100": {
+   "title": "the 100 stocks of the research shadow book",
+   "symbols": [
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "AVGO",
+    "ORCL",
+    "CRM",
+    "ADBE",
+    "AMD",
+    "INTC",
+    "CSCO",
+    "QCOM",
+    "MU",
+    "PLTR",
+    "SNOW",
+    "TWLO",
+    "ENPH",
+    "GOOGL",
+    "META",
+    "NFLX",
+    "DIS",
+    "T",
+    "VZ",
+    "PINS",
+    "AMZN",
+    "TSLA",
+    "HD",
+    "MCD",
+    "NKE",
+    "SBUX",
+    "GM",
+    "F",
+    "ABNB",
+    "ETSY",
+    "CROX",
+    "PG",
+    "KO",
+    "PEP",
+    "WMT",
+    "COST",
+    "MDLZ",
+    "KR",
+    "CELH",
+    "LLY",
+    "UNH",
+    "JNJ",
+    "MRK",
+    "ABBV",
+    "PFE",
+    "TMO",
+    "ISRG",
+    "GILD",
+    "MRNA",
+    "DXCM",
+    "EXEL",
+    "JPM",
+    "BAC",
+    "WFC",
+    "GS",
+    "MS",
+    "V",
+    "MA",
+    "SCHW",
+    "C",
+    "COIN",
+    "SOFI",
+    "CAT",
+    "BA",
+    "GE",
+    "UPS",
+    "HON",
+    "DE",
+    "UNP",
+    "LMT",
+    "DAL",
+    "UBER",
+    "AAL",
+    "XOM",
+    "CVX",
+    "COP",
+    "SLB",
+    "OXY",
+    "EOG",
+    "DVN",
+    "RIG",
+    "LIN",
+    "FCX",
+    "NEM",
+    "NUE",
+    "DOW",
+    "CLF",
+    "NEE",
+    "DUK",
+    "SO",
+    "AEP",
+    "VST",
+    "AMT",
+    "PLD",
+    "O",
+    "SPG",
+    "EQIX"
+   ]
+  }
+ },
+ "earliest_possible": [
+  {
+   "asset": "us_equity",
+   "kind": "own_paper_trades",
+   "start": "2026-06-01",
+   "note": "The first trades this project recorded, in the retired local simulator, are from June 2026.",
+   "source": "reports/paper-results-audit-20261027.md",
+   "quote": "Legacy local simulator (June 2026, retired code"
+  },
+  {
+   "asset": "us_equity",
+   "kind": "news",
+   "start": "2015-01-01",
+   "note": "The news archive the project reads starts in January 2015.",
+   "source": "reports/news-entries-20261106.md",
+   "quote": "Alpaca's archive starts 2015-01"
+  }
+ ],
+ "trial_files": [
+  {
+   "search": "local-sweep-20261110",
+   "file": "reports/local-sweep-20261110/candidates.csv.gz",
+   "sha256": "f071a5b6802a6fa00eb63708f96c460ed5d505643376fd678d976154f4c0bba1",
+   "note": "3,104 trials at two cost levels, one row each. The hash is of the file as committed with the sweep (pull request 75)."
+  }
+ ],
+ "holdouts": [
+  {
+   "name": "Governed stock model, first reserved holdout",
+   "state": "reserved",
+   "scope": "the scheduled training symbols (not listed in the source)",
+   "asset": "us_equity",
+   "universe": null,
+   "symbols": null,
+   "start": "2024-09-16",
+   "end": "2026-09-17",
+   "note": "Reserved in the production table stock_holdout_reservations. The source does not say which run reserved it or whether it was scored. Ordinary replays read the same dates, so it is untouched only for governed stock models.",
+   "source": "PR 146",
+   "quote": "holdouts 2024-09-16 to 2026-09-17 and 2026-10-05 to 2026-12-28"
+  },
+  {
+   "name": "Governed stock model, second reserved holdout",
+   "state": "reserved",
+   "scope": "the scheduled training symbols (not listed in the source)",
+   "asset": "us_equity",
+   "universe": null,
+   "symbols": null,
+   "start": "2026-10-05",
+   "end": "2026-12-28",
+   "note": "Same table. It blocks the next model that could be bound to a paper trial until 2028-04-04.",
+   "source": "PR 146",
+   "quote": "holdouts 2024-09-16 to 2026-09-17 and 2026-10-05 to 2026-12-28"
+  },
+  {
+   "name": "Company event filings (8-K)",
+   "state": "not opened",
+   "scope": "company event filings of US stocks and what followed them",
+   "asset": "us_equity",
+   "universe": "us_stocks_2016_2026",
+   "symbols": null,
+   "start": "2022-01-01",
+   "end": "2026-11-11",
+   "kind": "filings",
+   "note": "No signal was selected, so the held-out filings were never scored. The prices of the same stocks and dates were read by the House, news and dip-rule tests, so under the holdout rule only the filings themselves are fresh.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "None of 75 signals selected; held-out period not opened"
+  },
+  {
+   "name": "SPY intraday momentum",
+   "state": "used",
+   "scope": "SPY one-minute bars",
+   "asset": "us_equity",
+   "universe": null,
+   "symbols": [
+    "SPY"
+   ],
+   "start": "2024-05-01",
+   "end": "2026-11-11",
+   "note": "Opened once for the verdict on 2026-11-12.",
+   "source": "reports/spy-intraday-momentum-20261112.md",
+   "quote": "Held-out period: 2024-05-01 to 2026-11-11, 636 sessions."
+  },
+  {
+   "name": "Stocks in play breakout",
+   "state": "used",
+   "scope": "one-minute and five-minute bars of US stocks",
+   "asset": "us_equity",
+   "universe": null,
+   "symbols": null,
+   "start": "2024-01-02",
+   "end": "2026-11-11",
+   "note": "Opened once for the verdict on 2026-11-12.",
+   "source": "reports/stocks-in-play-breakout-20261112.md",
+   "quote": "2024-01-02 to 2026-11-11 (719 sessions the paper's authors never saw)."
+  },
+  {
+   "name": "Strategy discovery, rolling two years",
+   "state": "used",
+   "scope": "the 45 paper symbols",
+   "asset": "us_equity",
+   "universe": "paper_45",
+   "symbols": null,
+   "start": "2024-10-30",
+   "end": "2026-10-30",
+   "note": "Read again every week and moved forward each time, so it is a sanity check and not a fresh test.",
+   "source": "reports/gap-fill-earnings-drift-20261102.md",
+   "quote": "The holdout starts 2024-10-30."
+  },
+  {
+   "name": "Sector reversal",
+   "state": "used",
+   "scope": "point-in-time S&P 500 single stocks",
+   "asset": "us_equity",
+   "universe": "sp500_members_since_2000",
+   "symbols": null,
+   "start": "2024-11-06",
+   "end": "2026-11-06",
+   "note": "Eight variants were read on it.",
+   "source": "reports/sector-reversal-20261107.md",
+   "quote": "holdout from 2024-11-06"
+  },
+  {
+   "name": "First stock model challenger",
+   "state": "used",
+   "scope": "AAPL, MSFT, QQQ, SPY daily bars",
+   "asset": "us_equity",
+   "universe": null,
+   "symbols": [
+    "AAPL",
+    "MSFT",
+    "QQQ",
+    "SPY"
+   ],
+   "start": null,
+   "end": null,
+   "note": "Evaluated once. The dates are not stated; the whole set runs 2024-09-30 to 2026-09-25.",
+   "source": "deploy/paper/VALIDATION.md",
+   "quote": "The reserved final holdout was evaluated once."
+  },
+  {
+   "name": "BTC/USD hourly 2025",
+   "state": "used",
+   "scope": "BTC/USD hourly",
+   "asset": "crypto",
+   "universe": null,
+   "symbols": [
+    "BTC/USD"
+   ],
+   "start": null,
+   "end": null,
+   "note": "The final 1,691 rows of the 2025 set. The dates are not stated.",
+   "source": ".migration-backup/docs/GAP_REPAIR_20260906.md",
+   "quote": "1,691 final-test rows after warmup/purging."
+  }
+ ],
+ "ongoing_use": [
+  {
+   "name": "live job: weekly strategy discovery",
+   "asset": "us_equity",
+   "universe": "paper_45",
+   "start": "2000-01-01",
+   "kind": "daily_bars",
+   "note": "Sundays 10:00 New York. Its two-year holdout rolls forward and is read again every run.",
+   "source": "artifacts/api-server/backend/app/services/strategy_discovery.py",
+   "quote": "The holdout is re-read on every run"
+  },
+  {
+   "name": "live job: weekly experiment engine",
+   "asset": "us_equity",
+   "universe": "paper_45",
+   "start": "2000-01-01",
+   "kind": "daily_bars",
+   "note": "Sundays 12:00 New York, when a loss lesson plans an experiment.",
+   "source": "artifacts/api-server/backend/app/core/config.py",
+   "quote": "experiment_engine_history_start: str = \"2000-01-01\""
+  },
+  {
+   "name": "live job: weekly experiment engine (S&P 500 members)",
+   "asset": "us_equity",
+   "universe": "sp500_members_since_2000",
+   "start": "2000-01-01",
+   "kind": "daily_bars",
+   "note": "The engine also replays every past member that still has history.",
+   "source": "artifacts/api-server/backend/app/core/config.py",
+   "quote": "replay every past S&P 500 member that still has history"
+  },
+  {
+   "name": "live job: meta-label filter training",
+   "asset": "us_equity",
+   "universe": "paper_45",
+   "start": "2008-06-01",
+   "kind": "daily_bars",
+   "note": "Checked nightly; retrains on history from 2008 to the newest bar.",
+   "source": "artifacts/api-server/backend/app/core/config.py",
+   "quote": "meta_label_history_start: str = \"2008-06-01\""
+  },
+  {
+   "name": "live job: governed stock model training",
+   "asset": "us_equity",
+   "universe": null,
+   "start": null,
+   "kind": "daily_bars",
+   "note": "Weekdays 11:15 and 13:15 New York, on the default symbols; a deployment may override them (not checked).",
+   "source": "artifacts/api-server/backend/app/core/config.py",
+   "quote": "stock_learning_default_symbols: list[str] = [\"AAPL\", \"MSFT\", \"QQQ\", \"SPY\"]",
+   "symbols": [
+    "AAPL",
+    "MSFT",
+    "QQQ",
+    "SPY"
+   ]
+  },
+  {
+   "name": "live job: per-symbol model refit",
+   "asset": "us_equity",
+   "universe": null,
+   "start": "2024-09-01",
+   "kind": "daily_bars",
+   "note": "Reads the newest 420 daily bars of every active asset; the asset list is in the database and not recorded here. The start is the earliest day 420 sessions could reach back to from the first run this project could have made (first commit 2026-09-10, about 20 months of sessions, rounded down).",
+   "source": "artifacts/api-server/backend/app/services/model_tracking.py",
+   "quote": "trusted_history(db, symbol, 420, minimum=140)"
+  },
+  {
+   "name": "live job: research shadow book",
+   "asset": "us_equity",
+   "universe": "research_shadow_100",
+   "start": "2025-06-16",
+   "kind": "daily_bars",
+   "note": "Weekdays 18:20 New York, from the first evening after 2026-12-26. It loads 560 calendar days first (the start here is 560 days before 2026-12-28), then ranks and scores 100 stocks every session. Extra symbols can be configured (not checked).",
+   "source": "artifacts/api-server/backend/app/services/research_shadow_book.py",
+   "quote": "HISTORY_DAYS = 560          # first import: about 385 sessions"
+  }
+ ],
+ "concepts": [
+  {
+   "name": "momentum and trend",
+   "kind": "idea",
+   "terms": [
+    "momentum",
+    "trend following",
+    "trend",
+    "relative strength",
+    "rotation",
+    "moving average",
+    "macd",
+    "time series momentum",
+    "tsmom",
+    "dual momentum",
+    "golden cross"
+   ],
+   "families": [
+    "trend_following_sleeve"
+   ],
+   "tags": [
+    "momentum",
+    "trend_following",
+    "relative_strength"
+   ],
+   "trial_families": [
+    "breakout_momentum",
+    "hand:macd_momentum",
+    "hand:moving_average_crossover",
+    "hand:trend_pullback"
+   ]
+  },
+  {
+   "name": "breakout",
+   "kind": "idea",
+   "terms": [
+    "breakout",
+    "new high",
+    "channel breakout",
+    "donchian",
+    "52 week high"
+   ],
+   "families": [
+    "breakout"
+   ],
+   "tags": [
+    "breakout"
+   ],
+   "trial_families": [
+    "breakout_momentum",
+    "hand:channel_breakout"
+   ]
+  },
+  {
+   "name": "dip buying and mean reversion",
+   "kind": "idea",
+   "terms": [
+    "dip",
+    "dip buying",
+    "mean reversion",
+    "reversion",
+    "reversal",
+    "oversold",
+    "rsi",
+    "rsi2",
+    "ibs",
+    "bollinger",
+    "pullback",
+    "weekly drop",
+    "down days",
+    "down close"
+   ],
+   "families": [
+    "dip_buying",
+    "short_horizon_reversion",
+    "sector_reversal"
+   ],
+   "tags": [
+    "dip_buying",
+    "mean_reversion",
+    "oscillator",
+    "bollinger"
+   ],
+   "trial_families": [
+    "bollinger_low",
+    "calm_market_dip",
+    "down_streak",
+    "n_day_low",
+    "pullback_in_uptrend",
+    "weekly_reversal",
+    "sector_reversal",
+    "hand:bollinger_mean_reversion",
+    "hand:ibs_mean_reversion",
+    "hand:rsi2_pullback",
+    "hand:rsi_mean_reversion"
+   ]
+  },
+  {
+   "name": "gaps",
+   "kind": "idea",
+   "terms": [
+    "gap",
+    "gap fill",
+    "opening gap",
+    "gap down"
+   ],
+   "families": [
+    "gap_fill"
+   ],
+   "tags": [
+    "gap"
+   ],
+   "trial_families": [
+    "opening_gap_fill",
+    "gap_down_recovery"
+   ]
+  },
+  {
+   "name": "earnings",
+   "kind": "idea",
+   "terms": [
+    "earnings",
+    "earning",
+    "pead",
+    "post earnings",
+    "earnings drift",
+    "earnings surprise"
+   ],
+   "families": [
+    "post_earnings_drift",
+    "earnings_announcement_premium"
+   ],
+   "tags": [
+    "earnings"
+   ],
+   "trial_families": [
+    "earnings_drift"
+   ]
+  },
+  {
+   "name": "news",
+   "kind": "idea",
+   "terms": [
+    "news",
+    "headline",
+    "sentiment",
+    "news tone"
+   ],
+   "families": [
+    "news"
+   ],
+   "tags": [
+    "news"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "insider purchases",
+   "kind": "idea",
+   "terms": [
+    "insider",
+    "form 4",
+    "insider buying"
+   ],
+   "families": [
+    "insider_trades"
+   ],
+   "tags": [
+    "insider"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "politicians' trades",
+   "kind": "idea",
+   "terms": [
+    "congress",
+    "senate",
+    "politician",
+    "house disclosure",
+    "pelosi"
+   ],
+   "families": [],
+   "tags": [
+    "politicians"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "company filings",
+   "kind": "idea",
+   "terms": [
+    "8 k",
+    "8k",
+    "filing",
+    "13f"
+   ],
+   "families": [
+    "public_information"
+   ],
+   "tags": [
+    "filings"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "calendar effects",
+   "kind": "idea",
+   "terms": [
+    "calendar",
+    "turn of month",
+    "month end",
+    "seasonality",
+    "holiday",
+    "fomc",
+    "option expiry",
+    "dividend",
+    "ex dividend"
+   ],
+   "families": [
+    "calendar_flow",
+    "ex_dividend"
+   ],
+   "tags": [
+    "calendar"
+   ],
+   "trial_families": [
+    "turn_of_month"
+   ]
+  },
+  {
+   "name": "factors",
+   "kind": "idea",
+   "terms": [
+    "factor",
+    "value stocks",
+    "quality",
+    "low volatility stocks",
+    "fundamental tilt"
+   ],
+   "families": [
+    "factor_tilt"
+   ],
+   "tags": [
+    "factor"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "pairs and market neutral",
+   "kind": "idea",
+   "terms": [
+    "pairs",
+    "pair",
+    "market neutral",
+    "stat arb",
+    "statistical arbitrage",
+    "long short"
+   ],
+   "families": [
+    "market_neutral"
+   ],
+   "tags": [
+    "pairs"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "machine learning models",
+   "kind": "idea",
+   "terms": [
+    "machine learning",
+    "ml",
+    "model",
+    "ranker",
+    "neural",
+    "deep learning",
+    "random forest",
+    "gradient boosting",
+    "logistic"
+   ],
+   "families": [
+    "cross_sectional_ranker",
+    "model_training",
+    "meta_label"
+   ],
+   "tags": [
+    "ml_model",
+    "meta_label"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "intraday",
+   "kind": "idea",
+   "terms": [
+    "intraday",
+    "opening range",
+    "minute bars",
+    "overnight",
+    "scalp",
+    "scalping",
+    "vwap",
+    "close to open"
+   ],
+   "families": [
+    "intraday"
+   ],
+   "tags": [
+    "intraday",
+    "opening_range"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "market regime gates",
+   "kind": "idea",
+   "terms": [
+    "regime",
+    "vix",
+    "market gate",
+    "trend filter",
+    "adx",
+    "regime filter",
+    "breadth",
+    "calm market"
+   ],
+   "families": [
+    "market_timing_gates"
+   ],
+   "tags": [
+    "regime_gate",
+    "market_gate",
+    "vix_gate",
+    "breadth"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "position sizing",
+   "kind": "idea",
+   "terms": [
+    "position sizing",
+    "sizing",
+    "kelly",
+    "volatility target",
+    "vol target",
+    "lot size"
+   ],
+   "families": [
+    "position_sizing"
+   ],
+   "tags": [
+    "position_sizing"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "allocation between strategies",
+   "kind": "idea",
+   "terms": [
+    "allocation",
+    "book allocation",
+    "capital allocation",
+    "performance weighting"
+   ],
+   "families": [
+    "book_allocation"
+   ],
+   "tags": [
+    "allocation"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "stops and exits",
+   "kind": "idea",
+   "terms": [
+    "stop",
+    "stop loss",
+    "exit",
+    "take profit",
+    "trailing stop",
+    "time stop",
+    "bracket"
+   ],
+   "families": [
+    "exits_and_stops"
+   ],
+   "tags": [
+    "stops_and_exits",
+    "time_stop"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "hedging and shorting",
+   "kind": "idea",
+   "terms": [
+    "hedge",
+    "hedging",
+    "inverse etf",
+    "short selling",
+    "shorting",
+    "short"
+   ],
+   "families": [
+    "inverse_etf_hedge",
+    "short_selling"
+   ],
+   "tags": [
+    "hedge",
+    "short_selling"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "passive core",
+   "kind": "idea",
+   "terms": [
+    "passive",
+    "buy and hold",
+    "index fund",
+    "spy t bill",
+    "static blend"
+   ],
+   "families": [
+    "passive_core"
+   ],
+   "tags": [
+    "passive"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "trading costs",
+   "kind": "idea",
+   "terms": [
+    "cost",
+    "slippage",
+    "spread",
+    "execution",
+    "fill price"
+   ],
+   "families": [
+    "execution_costs"
+   ],
+   "tags": [
+    "costs",
+    "execution"
+   ],
+   "trial_families": []
+  },
+  {
+   "name": "sector ETFs",
+   "kind": "data",
+   "terms": [
+    "sector etf",
+    "sector fund",
+    "xlk",
+    "xle",
+    "xlf"
+   ],
+   "universes": [
+    "sector_etfs"
+   ],
+   "trial_universes": [
+    "sector_etfs"
+   ]
+  },
+  {
+   "name": "index ETFs",
+   "kind": "data",
+   "terms": [
+    "index etf",
+    "spy",
+    "qqq",
+    "iwm",
+    "dia"
+   ],
+   "universes": [
+    "index_etfs"
+   ],
+   "trial_universes": [
+    "index_etfs"
+   ]
+  },
+  {
+   "name": "single stocks",
+   "kind": "data",
+   "terms": [
+    "single stock",
+    "large cap",
+    "megacap",
+    "mega cap"
+   ],
+   "universes": [
+    "single_stocks"
+   ],
+   "trial_universes": [
+    "single_stocks"
+   ]
+  },
+  {
+   "name": "S&P 500 members",
+   "kind": "data",
+   "terms": [
+    "s p 500",
+    "sp500",
+    "point in time"
+   ],
+   "universes": [
+    "sp500_members_since_2000"
+   ],
+   "trial_universes": []
+  },
+  {
+   "name": "the whole US market",
+   "kind": "data",
+   "terms": [
+    "whole market",
+    "full market",
+    "small cap",
+    "all us stock",
+    "delisted"
+   ],
+   "universes": [
+    "us_stocks_2016_2026"
+   ],
+   "trial_universes": []
+  },
+  {
+   "name": "crypto",
+   "kind": "data",
+   "terms": [
+    "crypto",
+    "bitcoin",
+    "btc",
+    "ethereum"
+   ],
+   "universes": [],
+   "trial_universes": []
+  }
+ ]
+}

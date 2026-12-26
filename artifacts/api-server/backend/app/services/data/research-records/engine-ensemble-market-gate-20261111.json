@@ -1,0 +1,118 @@
+{
+ "id": "engine-ensemble-market-gate-20261111",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_timing_gates",
+ "title": "SPY trend gate on the Ensemble strategy (engine's first local run)",
+ "hypothesis": "Buying Ensemble signals only while SPY is above its 10, 20 or 50-day mean raises net expectancy.",
+ "data": "point-in-time S&P 500 members plus the paper list, daily bars, 2000-01-01 to end not recorded",
+ "status": "failed",
+ "result": "No gate qualified. The ungated strategy made -22.1 bps a trade.",
+ "why": "Every gate lowered net expectancy.",
+ "decided_on": "2026-11-11",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/learning-loop-20261111.md"
+  ],
+  "notes": "research_notes/Learning loop 20261111",
+  "pr": 86
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "The engine's first complete run, made locally to show that a loss lesson can become a test. The losses that triggered it were made up for a throwaway database.",
+   "source": "reports/learning-loop-20261111.md",
+   "quote": "The script builds a throwaway database with six shadow strategies, one frozen row and 14 clustered market-down losses, then runs the engine unfaked."
+  },
+  "signal": {
+   "tags": [
+    "trend_following",
+    "market_gate"
+   ],
+   "text": "Ensemble strategy entries, allowed only while SPY is above its N-day mean."
+  },
+  "parameters": {
+   "market_gate_sma": [
+    0,
+    10,
+    20,
+    50
+   ]
+  },
+  "searches": [
+   {
+    "id": "engine-ensemble-market-gate-20261111-search",
+    "configurations": 4,
+    "unit": "one setting of the gate or cap",
+    "basis": "enumerated",
+    "derivation": "no gate + SPY means of 10, 20 and 50 days = 4",
+    "baseline_arms": 1,
+    "reuses": [],
+    "source": "research_notes/Learning loop 20261111/engine_e2e.out.txt",
+    "quote": "baseline trades 111000 exp_bps -22.1 dd 0.3563 | 2015+ -14.28 | 2020+ -18.95"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 members plus the paper list",
+    "symbols": null,
+    "symbol_count": 628,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/learning-loop-20261111.md",
+    "quote": "**Universe:** point in time, 628 symbols since 2000."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 members plus the paper list",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/learning-loop-20261111.md",
+    "quote": "**Universe:** point in time, 628 symbols since 2000."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Four experiments ran and none was adopted.",
+   "source": "PR 86",
+   "quote": "Nothing was adopted."
+  },
+  "uncertain": [
+   {
+    "text": "The run used empty strategy parameters, so it is a smoke test of the path, not the production verdict.",
+    "source": "reports/learning-loop-20261111.md",
+    "quote": "**The local run used empty strategy parameters**, not the live rows' adopted gates, so its numbers are a smoke test of the path, not the production verdict."
+   },
+   {
+    "text": "The engine has no untouched holdout; its out-of-sample window is the most recent two years, already seen.",
+    "source": "artifacts/api-server/backend/app/services/yardstick.py",
+    "quote": "the engine\n   has no pristine holdout, so this is the most recent evidence, not an unseen\n   one"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/learning-loop-20261111.md",
+    "quote": "| Ensemble market gate | −22.1 bps | none | Every gate lowers expectancy |"
+   },
+   "why": {
+    "source": "reports/learning-loop-20261111.md",
+    "quote": "Every gate lowers expectancy |"
+   }
+  }
+ }
+}

@@ -1,0 +1,95 @@
+{
+ "details_of": "new-high-breakout-full-market",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Four settings of this rule were step-down survivors of the sweep at 11 bps a side, on stocks that are all still listed.",
+   "source": "research_notes/Dip rules full market 20261112/PREREGISTRATION.md",
+   "quote": "The sweep's step-down correction at 11 bps named six survivors"
+  },
+  "signal": {
+   "tags": [
+    "breakout",
+    "momentum",
+    "market_gate",
+    "regime_gate"
+   ],
+   "text": "Buy when the close is the highest of the last 50 closes; exit below the 50-day mean"
+  },
+  "parameters": {
+   "high_lookback": 50,
+   "exit_sma": 50,
+   "stop_pct": 10,
+   "time_stop_sessions": 40,
+   "gates": [
+    "none",
+    "adx_not_downtrend",
+    "spy_sma10",
+    "spy_sma50"
+   ],
+   "cost_bps_per_side": [
+    25,
+    11
+   ],
+   "t_required": 2.5
+  },
+  "searches": [
+   {
+    "id": "new-high-breakout-full-market-20261112",
+    "configurations": 4,
+    "unit": "the breakout rule with one gate setting",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "local-sweep-20261110",
+      "all": true
+     }
+    ],
+    "overlap_note": "All four settings come from the 2026-11-10 local sweep (3,104 configured trials), where they were step-down survivors at 11 bps on 29 survivor stocks.",
+    "source": "research_notes/Dip rules full market 20261112/PREREGISTRATION.md",
+    "quote": "HB has four settings, so for HB the t in\ncriterion 1 must be ≥ 2.50 (Bonferroni over four, one-sided 5%)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "described_as": "8,719 US stocks (SEC insider-filing ticker map), 3,559 since delisted; close >= $5 and median $5M a day",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "Alpaca `feed=sip` daily bars, raw and `adjustment=all`, 2016-01-04 to 2026-11-11."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The breakout family is closed.",
+   "source": "reports/dip-rules-full-market-20261112.md",
+   "quote": "The breakout family is closed."
+  },
+  "uncertain": [
+   {
+    "text": "No delisting returns. 728 trades of the ungated rule stopped trading during the hold and exited at the last close.",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "Breakout (no gate): 728 cases, mostly take-overs during the 40-session hold"
+   },
+   {
+    "text": "The excess over own drift (-271 bps) overstates the shortfall for volatile stocks. The excess over SPY (-95 to -100 bps) is the measure to rely on.",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "So the excess over SPY is the measure to rely on, and it is −95 to −100 bps."
+   },
+   {
+    "text": "One decade, mostly rising.",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "One decade, 2016–2026, mostly a rising market."
+   }
+  ]
+ }
+}

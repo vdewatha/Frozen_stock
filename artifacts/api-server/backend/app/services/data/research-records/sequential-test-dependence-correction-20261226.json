@@ -1,0 +1,111 @@
+{
+ "id": "sequential-test-dependence-correction-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "The sequential test corrected for results that run in streaks",
+ "hypothesis": "Dividing the trade count by a dependence factor keeps false verdicts near 5% when consecutive results are correlated.",
+ "data": "10,000 simulated histories of 400 trades with no edge, other, start not recorded to end not recorded",
+ "status": "passed",
+ "result": "False verdicts at correlations 0, 0.2, 0.4 and 0.6 fall from 2.7, 10.5, 27.7 and 55.3% to 2.0, 3.6, 3.5 and 2.9%.",
+ "why": "The trade count is divided by a dependence factor that is never below 1.",
+ "decided_on": "2026-12-26",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 143
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Without the correction, no-edge histories with a correlation of 0.4 gave false verdicts 27.7% of the time.",
+   "source": "PR 143",
+   "quote": "| 0.4 | 27.7% | 3.5% |"
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "ml_model"
+   ],
+   "text": "The mixture likelihood-ratio test with the trade count shrunk for serial correlation."
+  },
+  "parameters": {
+   "simulated_histories": 10000,
+   "trades_per_history": 400,
+   "correlations": [
+    0,
+    0.2,
+    0.4,
+    0.6
+   ],
+   "bartlett_max_lag": 8,
+   "minimum_effective_trades": 30
+  },
+  "searches": [
+   {
+    "id": "sequential-test-dependence-simulation",
+    "configurations": 2,
+    "unit": "one version of the test",
+    "basis": "enumerated",
+    "derivation": "uncorrected + corrected = 2",
+    "tally": "method",
+    "reuses": [],
+    "overlap_note": "The uncorrected test is the one from PR 142.",
+    "source": "PR 143",
+    "quote": "| Correlation between consecutive results | Before | After |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "other",
+    "universe": "10,000 simulated histories of 400 trades with no edge",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "other",
+    "role": "all",
+    "source": "PR 143",
+    "quote": "Simulated with no real edge (10,000 histories of 400 trades, read after every trade)"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The corrected test is used for the model evidence and, since PR 144, the decision review. It stays diagnostic.",
+   "source": "PR 143",
+   "quote": "A verdict needs 30 effective trades, not 30 trades."
+  },
+  "uncertain": [
+   {
+    "text": "The correlation of the bot's own trades is unknown; no model has stored predictions yet.",
+    "source": "PR 143",
+    "quote": "The correlation of our own trades is unknown: no model has stored predictions yet."
+   },
+   {
+    "text": "It costs power: with an edge of 0.2 standard deviations a trade the median verdict comes after 186 trades, was 173.",
+    "source": "PR 143",
+    "quote": "the median verdict comes after 186 trades (was 173)"
+   },
+   {
+    "text": "With 1,500-trade histories false verdicts stay between 2.9% and 4.7%.",
+    "source": "PR 143",
+    "quote": "With 1,500-trade histories the corrected test stays between 2.9% and 4.7%."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 143",
+    "quote": "| 0.6 | 55.3% | 2.9% |"
+   },
+   "why": {
+    "source": "PR 143",
+    "quote": "The trade count is divided by a dependence factor before the test uses it"
+   }
+  }
+ }
+}

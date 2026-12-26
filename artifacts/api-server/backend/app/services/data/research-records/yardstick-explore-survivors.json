@@ -1,0 +1,116 @@
+{
+ "id": "yardstick-explore-survivors",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "dip_buying",
+ "title": "The two explore-tier dip rules against a passive arm",
+ "hypothesis": "The calm-market dip on index ETFs and the weekly reversal on sector ETFs beat a volatility-matched SPY/T-bill mix.",
+ "data": "index ETFs and sector ETFs, daily bars, start not recorded to 2026-11-06",
+ "status": "failed",
+ "result": "Both clear the net check (+44.9 and +65.2 bps a trade) but not SPY: residuals are -13.2 bps (t -2.7) and -7.6 bps (t -0.6).",
+ "why": "Their books trail the risk-matched passive arm by 1.5-1.8 points a year.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/yardstick-20261107.md"
+  ],
+  "notes": null,
+  "pr": 46
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "mean_reversion",
+    "sector",
+    "evaluation_method"
+   ],
+   "text": "131a87e5c1: RSI(2) dip in an uptrend with calm volatility on index ETFs. c8e129d06c: 5-day drop below -5% in an uptrend on sector ETFs."
+  },
+  "parameters": {
+   "rules": [
+    "131a87e5c1",
+    "c8e129d06c"
+   ]
+  },
+  "searches": [
+   {
+    "id": "two-explore-survivors",
+    "configurations": 2,
+    "unit": "one library rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "discovery-library-264",
+      "all": true
+     }
+    ],
+    "overlap_note": "Both are among the 362 library rules re-scored in the same report.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "**The two `explore` survivors fail the new excess check.**"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "index ETFs and sector ETFs",
+    "symbols": [
+     "SPY",
+     "QQQ",
+     "IWM",
+     "DIA",
+     "XLK",
+     "XLF",
+     "XLE",
+     "XLV",
+     "XLY",
+     "XLP",
+     "XLI",
+     "XLU",
+     "XLB",
+     "XLRE",
+     "XLC",
+     "SMH"
+    ],
+    "start": null,
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "data through 2026-11-06, the published cost model"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "They stay admitted: the veto never retires an admitted rule.",
+   "source": "reports/yardstick-20261107.md",
+   "quote": "They are already admitted, so the veto does not retire them"
+  },
+  "uncertain": [
+   {
+    "text": "Their deflated Sharpe is 0.0 at 422 trials.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "Their deflated Sharpe is 0.0 at 422 trials."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "but against SPY their residuals are -13.2 bps (t -2.7) and -7.6 bps (t -0.6)"
+   },
+   "why": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "their books trail the risk-matched arm by 1.5-1.8 points a year"
+   }
+  }
+ }
+}

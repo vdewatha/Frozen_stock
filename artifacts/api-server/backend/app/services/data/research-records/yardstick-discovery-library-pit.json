@@ -1,0 +1,139 @@
+{
+ "id": "yardstick-discovery-library-pit",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library_sweep",
+ "title": "Discovery library re-scored on the point-in-time S&P 500",
+ "hypothesis": "Some of the 362 library rules beat costs and a volatility-matched passive arm on the point-in-time S&P 500.",
+ "data": "past and present S&P 500 members (point in time), daily bars, start not recorded to 2026-11-06",
+ "status": "failed",
+ "result": "0 of 362 pass. 16 clear the net check at the model cost and 158 at 5 bps, but none clears the excess check (best SPY-residual t +1.92); 177 are vetoed for short holds.",
+ "why": "No candidate beats SPY over the same holds; the lower cost levels only make net returns positive.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/yardstick-20261107.md"
+  ],
+  "notes": null,
+  "pr": 46
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "breakout",
+    "mean_reversion",
+    "gap",
+    "calendar",
+    "sector",
+    "news",
+    "earnings",
+    "evaluation_method"
+   ],
+   "text": "The discovery library's 15 rule families (dips, down streaks, breakouts, gap fills, turn of month, sector reversal and others)."
+  },
+  "parameters": {
+   "families": 15,
+   "cost_bracket_bps_round_trip": [
+    5,
+    10,
+    25
+   ]
+  },
+  "searches": [
+   {
+    "id": "discovery-library-362",
+    "configurations": 362,
+    "unit": "one library rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "discovery-library-264",
+      "all": true
+     },
+     {
+      "search": "discovery-library-earnings-drift-24",
+      "all": true
+     },
+     {
+      "search": "discovery-library-gap-fill-54",
+      "all": true
+     },
+     {
+      "search": "sector-reversal-variants",
+      "all": true
+     },
+     {
+      "search": "news-tone-entry-candidates",
+      "all": true
+     }
+    ],
+    "overlap_note": "Re-scores the existing discovery library (422 trials including mutation children). 36 of the 362 (12 news, 24 earnings drift) fired no trade in this run.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "yes, the 362 library candidates on the point-in-time S&P 500 (no mutation children: they live in the host's trial ledger)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "past and present S&P 500 members (point in time)",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": null,
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "704 past and present S&P 500 members from the fja05680 membership file; coverage since 2010 80.9%"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Pure re-scoring; the discovery gate was not changed by it.",
+   "source": "reports/yardstick-20261107.md",
+   "quote": "Pure measurement: the experiment engine's `RULE`, the discovery gate and `fixed_20` keep acting on the cost they always used"
+  },
+  "uncertain": [
+   {
+    "text": "News and earnings candidates had no data here and fired no trade.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "the 12 news candidates in the library therefore fire no trade in this run"
+   },
+   {
+    "text": "Sparse rules look very poor against a passive arm: several 11-47 trade ETF rules show t below -7.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "several 11-47 trade ETF rules show t below -7"
+   },
+   {
+    "text": "The gross check behind the veto reads the discovery holdout.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "OOS gross is the gross per trade over the last two years (book stage) or the discovery holdout (point-in-time stage), the veto's window."
+   },
+   {
+    "text": "The point-in-time replay included 18 past members priced on another company's bars. The numbers were not rerun.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "so some of their trades are on another instrument's bars."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "**fails**: 0 of 362 pass both checks, at the model or at 5 bps"
+   },
+   "why": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "The per-trade SPY residual is scale-free, and it fails for every candidate on its own (best t +1.92)"
+   }
+  }
+ }
+}

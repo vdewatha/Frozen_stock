@@ -1,0 +1,178 @@
+{
+ "id": "always-valid-e-process-judge",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Always-valid e-process judge against the 20-trade rule",
+ "hypothesis": "A betting e-process on paired differences, with an e-LOND confirmation level and a 120-trade cap, judges adopted changes better than the 20-trade revert rule.",
+ "data": "point-in-time S&P 500 replay's own paired differences, bootstrapped by entry date (2,000 simulated changes per effect and class), daily bars, 2000-01-01 to end not recorded; 322 adoptions re-decided every second year and judged on later trades, daily bars, 2008-01-01 to end not recorded",
+ "status": "failed",
+ "result": "The e-process never keeps a bad change but reverts 98% of null changes and 53-69% of good ones (one trade per date), and all 322 replayed adoptions.",
+ "why": "The worst-case loss bound is 5-10 times the paired spread, which limits how fast the process can grow, and same-day clusters shrink 120 trades to few observations.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "A looser cap (keep unless the bound is below -50 bps, or 240 trades) would be a new pre-registered decision; more trades and one trade per date also help.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/verdict-replay-20261107.md",
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": null,
+  "pr": 43
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "The research report ranked replaying past verdicts under three judges second, because the 20-trade rule looked like a coin flip.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "The second experiment is an offline replay of every past adopt and revert decision."
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Four judges run on the same trades: the 20-trade rule (fixed_20), a betting e-process, a 110-trade O'Brien-Fleming design, and a Catoni process."
+  },
+  "parameters": {
+   "harm_alpha": 0.1,
+   "bet_truncation_c": 0.75,
+   "trade_cap": 120,
+   "keep_if_lower_bound_above_bps": -10,
+   "obrien_fleming_max_trades": 110,
+   "obrien_fleming_looks": 5,
+   "fixed_rule_trades": 20,
+   "effects_bps": [
+    -50,
+    -25,
+    -10,
+    0,
+    10,
+    25,
+    50
+   ]
+  },
+  "searches": [
+   {
+    "id": "four-verdict-judges",
+    "configurations": 4,
+    "unit": "one judging rule",
+    "basis": "enumerated",
+    "derivation": "fixed_20, e_process, obf_110, e_catoni = 4 rules",
+    "tally": "method",
+    "reuses": [],
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "| Rule | Keep | Revert | Undecided |"
+   },
+   {
+    "id": "replayed-adoptions-stream-c",
+    "configurations": 78,
+    "unit": "one distinct (strategy, template, candidate) adoption",
+    "basis": "enumerated",
+    "derivation": "322 adoption rows in the report's table over nine start years; 78 distinct strategy/template/candidate combinations",
+    "reuses": [
+     {
+      "search": "gate-and-exit-template-candidates",
+      "all": true
+     }
+    ],
+    "overlap_note": "Replays the engine's existing gate and exit templates (the 18 candidates per strategy of the verdict-inputs replay). No new rules were tried.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "322 adoptions (every second year from 2008, each (strategy, template) decided on the history before the date)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 replay's own paired differences, bootstrapped by entry date (2,000 simulated changes per effect and class)",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "on the point-in-time S&P 500 universe (707 symbols, membership mask), 2000-01-01 onward"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 replay's own paired differences, bootstrapped by entry date (2,000 simulated changes per effect and class)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "on the point-in-time S&P 500 universe (707 symbols, membership mask), 2000-01-01 onward"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "322 adoptions re-decided every second year and judged on later trades",
+    "symbols": null,
+    "start": "2008-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "322 adoptions (every second year from 2008, each (strategy, template) decided on the history before the date), judged forward by all three rules"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "322 adoptions re-decided every second year and judged on later trades",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2008-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "322 adoptions (every second year from 2008, each (strategy, template) decided on the history before the date), judged forward by all three rules"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "It is recorded beside the acting verdict. The 20-trade rule stays in charge.",
+   "source": "reports/verdict-replay-20261107.md",
+   "quote": "**Decision: shadow mode, `experiment_verdict_method = \"fixed_20\"` stays the default.**"
+  },
+  "uncertain": [
+   {
+    "text": "The bot's ledger could not be reached, so no real adoption was re-judged.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "so there is nothing to re-judge yet; streams B and C stand in. Rerun with `--database-url` on the host."
+   },
+   {
+    "text": "No valid method reads a 25 bps effect in 120 trades.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "At the measured inputs no valid method reads +/-25 bps in 120 trades; the choices are about which error to pay."
+   },
+   {
+    "text": "The replay rows still contain the corrupt-bar trades, mostly on both sides of each comparison.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "The engine's replay rows (and the decisions in `reports/verdict-replay-20261107.md`, experiment 3) still contain them, mostly on both sides of each comparison."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "It reverts 98% of null changes and 53-69% of good ones (one trade per date), and every one of the 322 replayed adoptions (stream C)."
+   },
+   "why": {
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "The loss bound B (1100-1600 bps) is 5-10x the paired std"
+   },
+   "revisit_if": {
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "Not built: the cap rule is the research's, and changing it is a new pre-registered decision."
+   }
+  }
+ }
+}

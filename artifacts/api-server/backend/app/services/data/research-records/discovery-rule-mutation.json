@@ -1,0 +1,200 @@
+{
+ "id": "discovery-rule-mutation",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library",
+ "title": "Breed new rules from the near-misses of the rule library",
+ "hypothesis": "The weekly discovery can grow its own rule library by small random edits of near-passing rules, without the search inflating its evidence.",
+ "data": "point-in-time S&P 500 plus today's 45 paper symbols; 13 past members had no usable file, daily bars, 2000-01-01 to 2026-11-05; same universe, last two years, daily bars, 2024-11-01 to 2026-11-05",
+ "status": "inconclusive",
+ "result": "Nothing is proven: the deflated Sharpe ratio is 0.0 for every rule at 382 and at 422 trials. 8 of 40 children beat their parent in-sample in run 1 and 5 of 40 in run 2. The best run-1 child had a higher in-sample result (69.1 against 44.8 bps) but a weaker holdout (+10.2 against +34.9 bps).",
+ "why": "Every rule ever tried is charged, so the bar only rises as the search goes on.",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/rule-mutation-20261106.md"
+  ],
+  "notes": null,
+  "pr": 37
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": {
+   "text": "Weekly discovery tested a fixed library and had never found a proven rule.",
+   "source": "reports/rule-mutation-20261106.md",
+   "quote": "Weekly strategy discovery tests a fixed library of rule hypotheses against a gate fixed in advance\nand has never found a `proven` rule (last result: 0 proven, 2 explore)."
+  },
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "mean_reversion",
+    "oscillator",
+    "sector",
+    "evaluation_method"
+   ],
+   "text": "Children of two parent dip rules made by shifting a threshold, adding or dropping a condition, or swapping the exit or universe. Parents: calm-market RSI(2) dip on index ETFs and a 5-day 5% fall on sector ETFs."
+  },
+  "parameters": {
+   "operators": [
+    "shift_threshold",
+    "add_condition",
+    "drop_condition",
+    "swap_exit",
+    "change_universe"
+   ],
+   "parents_max": 10,
+   "children_per_run": 40,
+   "stale_runs_to_pause": 3,
+   "budget_seconds": 300,
+   "parent_rules": [
+    "dist_sma_200 > 0 and vol_ratio_20_100 < 1 and rsi_2 < 5; exit dist_sma_5 > 0 (index ETFs)",
+    "dist_sma_200 > 0 and ret_5 < -0.05; exit dist_sma_5 > 0 (sector ETFs)"
+   ]
+  },
+  "searches": [
+   {
+    "id": "discovery-library-point-in-time",
+    "configurations": 342,
+    "unit": "one library rule on one universe",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "discovery-library-264",
+      "all": true
+     },
+     {
+      "search": "discovery-library-earnings-drift-24",
+      "all": true
+     },
+     {
+      "search": "discovery-library-gap-fill-54",
+      "all": true
+     }
+    ],
+    "overlap_note": "The existing discovery library, re-run. Run 2 evaluated 351 rows: the same 342 plus 9 children of run 1, which were not charged again.",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "| Library candidates | 342 (114 hypotheses x 3 universes, earnings family on single stocks only) |"
+   },
+   {
+    "id": "rule-mutation-run-1",
+    "configurations": 40,
+    "unit": "one new child rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "| Trials charged to every deflated Sharpe | 382 (342 + 40 children) |"
+   },
+   {
+    "id": "rule-mutation-run-2",
+    "configurations": 40,
+    "unit": "one new child rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "overlap_note": "40 new children on top of run 1; the cumulative count of 422 includes the 342 library rows and run 1's 40 children.",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "422 (every one of the 40 new children was a new hash; run 1's set is a subset)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 plus today's 45 paper symbols; 13 past members had no usable file",
+    "symbols": null,
+    "symbol_count": 720,
+    "start": "2000-01-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "## 2. One real run (2026-11-06, point-in-time universe, history 2000-01-01 to 2026-11-05)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 plus today's 45 paper symbols; 13 past members had no usable file",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "## 2. One real run (2026-11-06, point-in-time universe, history 2000-01-01 to 2026-11-05)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "same universe, last two years",
+    "symbols": null,
+    "symbol_count": 720,
+    "start": "2024-11-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "| Holdout (2024-11 to 2026-11) | 36 trades, +34.9 bps | 24 trades, +10.2 bps |"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "same universe, last two years",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2024-11-01",
+    "end": "2026-11-05",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "| Holdout (2024-11 to 2026-11) | 36 trades, +34.9 bps | 24 trades, +10.2 bps |"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Three children per run were admitted as explore candidates in a scratch ledger. The mutation step is on by default in weekly discovery; paper trades decide.",
+   "source": "reports/rule-mutation-20261106.md",
+   "quote": "The admission stays `explore`: the forward paper trades decide."
+  },
+  "uncertain": [
+   {
+    "text": "'Better than its parent' is an in-sample comparison.",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "**\"Better than its parent\" is an in-sample comparison** on the discovery window"
+   },
+   {
+    "text": "The holdout is read on every run, so it is not a pristine test set.",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "The holdout is read every run, so it\n  is a sanity check, not a pristine test set, as before."
+   },
+   {
+    "text": "The two runs used a scratch database and did not touch the paper account.",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "SQLite in a scratchpad; nothing touched the paper\naccount."
+   },
+   {
+    "text": "The children are close relatives of two parents, and siblings can take several paper slots.",
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "so the parent pool is small and the children are close relatives."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "**No edge is claimed.** Every candidate, parent or child, fails the deflated Sharpe at 382 trials, as every\n  library row did at 342."
+   },
+   "why": {
+    "source": "reports/rule-mutation-20261106.md",
+    "quote": "Charging the cumulative count means the bar only rises as the search continues"
+   }
+  }
+ }
+}

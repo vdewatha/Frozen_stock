@@ -1,0 +1,139 @@
+{
+ "id": "exploration-lane-evidence-speed",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "universe_selection",
+ "title": "How much faster a wider exploration lane would gather evidence, and how many slots it needs",
+ "hypothesis": "A wider universe and more lane slots cut the weeks each strategy needs to reach 30 effective trades.",
+ "data": "point-in-time S&P 500 replay, 2020+ book simulation, daily bars, 2020-01-01 to end not recorded",
+ "status": "inconclusive",
+ "result": "The median technical strategy needs 29.0 weeks on the core book against 10.4 weeks with all terciles. Most of the gain comes from T1. The slot rule picks 30 slots.",
+ "why": "T2 and T3 add little because the lane's 4 lots per session and 40 slots bind first.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "If a strategy with a point-in-time edge appears, rerun this check.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/liquid-universe-20261107.md"
+  ],
+  "notes": null,
+  "pr": 41
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The experiment also asked how much sooner each strategy would reach 30 effective trades.",
+   "source": "reports/liquid-universe-20261107.md",
+   "quote": "how much sooner would each strategy reach 30 effective trades?"
+  },
+  "signal": {
+   "tags": [
+    "universe",
+    "evaluation_method"
+   ],
+   "text": "Simulated live book plus exploration lane; weeks to 30 effective trades per strategy, using same-date correlation to discount trades."
+  },
+  "parameters": {
+   "breadths": [
+    "core",
+    "core+T1",
+    "core+T1+T2",
+    "core+T1+T2+T3"
+   ],
+   "lane_slots": [
+    "20",
+    "30",
+    "40",
+    "60",
+    "80",
+    "unbounded"
+   ],
+   "lane_lots_per_session": 4,
+   "entries_per_strategy_and_sector_per_date": 3
+  },
+  "searches": [
+   {
+    "id": "lane-breadth",
+    "configurations": 4,
+    "unit": "one universe breadth at 40 lane slots",
+    "basis": "enumerated",
+    "derivation": "core, core+T1, core+T1+T2, core+T1+T2+T3 = 4; the measure is speed of evidence, not profit",
+    "tally": "method",
+    "reuses": [],
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "| median (technical) | 29.0 | 10.8 | 11.1 | 10.4 |"
+   },
+   {
+    "id": "lane-slots-on-t1",
+    "configurations": 6,
+    "unit": "one lane slot count on core+T1",
+    "basis": "enumerated",
+    "derivation": "5 slot counts + unbounded = 6; the measure is speed of evidence, not profit",
+    "tally": "method",
+    "reuses": [],
+    "overlap_note": "The 40-slot core+T1 case is also one of the 4 breadths above.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "Pre-registered slot rule: the smallest of 20, 30, 40, 60, 80 within 10% of the unbounded median (10.8 weeks): 30"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 replay, 2020+ book simulation",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2020-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "## 5. Time to 30 effective trades per breadth (2020+ book simulation)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 replay, 2020+ book simulation",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2020-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "## 5. Time to 30 effective trades per breadth (2020+ book simulation)"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The lane is closed, so the 30-slot answer is not applied; the default stays 40.",
+   "source": "reports/liquid-universe-20261107.md",
+   "quote": "30; not applied while the lane is closed (default stays 40)."
+  },
+  "uncertain": [
+   {
+    "text": "The simulation is an evidence-rate estimate, not a P&L forecast.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "it is an evidence-rate estimate, not a P&L forecast"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "The median technical strategy needs 29.0 weeks to 30 effective trades on the core book alone, against 10.4 with the lane on core+T1+T2+T3."
+   },
+   "why": {
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "T2 and T3 add little, because the lane's 4 lots per session and its 40 slots bind first."
+   },
+   "revisit_if": {
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "If a strategy with a point-in-time edge appears (the discovery library judges candidates point in time since PR #30), the lane is ready behind the setting: rerun this check."
+   }
+  }
+ }
+}

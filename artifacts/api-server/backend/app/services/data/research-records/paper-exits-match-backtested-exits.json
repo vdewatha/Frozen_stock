@@ -1,0 +1,102 @@
+{
+ "id": "paper-exits-match-backtested-exits",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "exits_and_stops",
+ "title": "Trade on paper the exits that were backtested",
+ "hypothesis": "Paper results can only judge a strategy if paper uses the same stop, target, time stop and sell rule as the backtest.",
+ "data": "20 Alpaca paper round trips closed 30 Oct to 5 Nov, own paper trades, 2026-10-30 to 2026-11-05",
+ "status": "passed",
+ "result": "All 20 paper trades had untested exits. The tested exits need about a 38% win rate to break even; the paper exits needed more than 50%.",
+ "why": "With the wrong exits, a loss said something about the exits and not about the strategy.",
+ "decided_on": "2026-11-05",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/loss-learning-20261105.md"
+  ],
+  "notes": null,
+  "pr": 4
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The older strategies were scored with one exit plan and traded with another, so paper results could neither confirm nor refute the backtest.",
+   "source": "reports/loss-learning-20261105.md",
+   "quote": "so paper results could neither confirm nor refute the backtest."
+  },
+  "signal": {
+   "tags": [
+    "stops_and_exits",
+    "time_stop"
+   ],
+   "text": "3% stop, 6% target and 20-session time stop, with SELL signals recorded but not acted on."
+  },
+  "parameters": {
+   "tested": {
+    "stop_pct": 3,
+    "target_pct": 6,
+    "time_stop_sessions": 20,
+    "sell_signal_exit": false
+   },
+   "old_paper": {
+    "stop_pct": 3,
+    "target_pct": 3,
+    "time_stop_sessions": null,
+    "sell_signal_exit": true
+   },
+   "strategies": [
+    "MA crossover",
+    "MACD",
+    "RSI mean reversion",
+    "Bollinger",
+    "channel breakout",
+    "trend pullback",
+    "ensemble",
+    "model-predictive"
+   ]
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "20 Alpaca paper round trips closed 30 Oct to 5 Nov",
+    "symbols": null,
+    "start": "2026-10-30",
+    "end": "2026-11-05",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "These are the 20 Alpaca paper round trips that closed between Oct 30 and Nov 5."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Eight older strategies now declare the backtested exit plan; RSI(2) and IBS keep their own.",
+   "source": "reports/loss-learning-20261105.md",
+   "quote": "The eight older strategies declare `BACKTESTED_BRACKET_EXIT_POLICY`: 3% stop, 6% target,\n  20-session time stop, `sell_signal_exit=False`."
+  },
+  "uncertain": [
+   {
+    "text": "Open positions kept their old exits, so early results mix both plans.",
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "Existing open positions keep the legs they were opened with."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "break-even win rate: about 38% under the tested exits, above 50% plus costs under the paper exits;"
+   },
+   "why": {
+    "source": "reports/loss-learning-20261105.md",
+    "quote": "A loss told us about the exits, not the\n    strategy."
+   }
+  }
+ }
+}

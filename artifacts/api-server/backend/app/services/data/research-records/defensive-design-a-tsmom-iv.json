@@ -1,0 +1,160 @@
+{
+ "id": "defensive-design-a-tsmom-iv",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "trend_following_sleeve",
+ "title": "Defensive design A (TSMOM-IV)",
+ "hypothesis": "Taking 20% of equity from the T-bill leg for Design A (TSMOM-IV) raises the passive arm's Sharpe with at most 2 extra points of drawdown, at 11 and 25 bps a side, in both the 2008-07+ and 2015+ windows.",
+ "data": "ETF adjusted closes used for the frozen designs and the SPY/BIL arm (full ETF list not in this report); window 2008-07 to latest, daily bars, 2008-07-01 to 2026-11-06; same ETF price file; window 2015 to latest, a sub-window of the first, daily bars, 2015-01-01 to 2026-11-06",
+ "status": "failed",
+ "result": "Fails. 2008-07+ passes (Sharpe 0.600 to 0.648 at 11 bps, 0.620 at 25 bps), but in 2015+ the arm's Sharpe falls from 0.683 to 0.665 at 11 bps and 0.634 at 25 bps, with 1.6 extra points of drawdown.",
+ "why": "Its gain over a same-risk static arm came from 2008-09. Since 2015 a static arm with 3 more points of SPY matches its return with a higher Sharpe and a shallower drawdown.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "The rule is re-decided once: on 2029-11-07, or at the first SPY close more than 20% below its peak since the decision.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/defensive-sleeve-20261107.md"
+  ],
+  "notes": null,
+  "pr": 49
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "It was step 3 of the edge-feasibility build plan: settle whether a defensive sleeve gets funded.",
+   "source": "reports/defensive-sleeve-20261107.md",
+   "quote": "step 3 of the build plan in [Retail bot edge feasibility](Retail%20bot%20edge%20feasibility.md) (\"Settle the defensive sleeve\")"
+  },
+  "signal": {
+   "tags": [
+    "trend_following",
+    "momentum",
+    "allocation"
+   ],
+   "text": "Design A, TSMOM-IV, frozen as the ETF note (Q7) defines it; the report does not repeat its lookbacks or its ETF list. Signal at one close, traded at the next close."
+  },
+  "parameters": {
+   "tranches": 4,
+   "tranche_size": 0.25,
+   "rebalance": "monthly",
+   "sessions_before_month_end": [
+    0,
+    5,
+    10,
+    15
+   ],
+   "cost_bps_per_side": [
+    11,
+    25
+   ],
+   "slice_of_equity": [
+    0.1,
+    0.2,
+    0.3
+   ],
+   "deciding_slice": 0.2,
+   "arm_equity_weight": [
+    0.2,
+    0.5
+   ],
+   "deciding_arm": "20% SPY / 80% BIL",
+   "max_extra_drawdown_points": 2
+  },
+  "searches": [
+   {
+    "id": "defensive-design-a-slices",
+    "configurations": 6,
+    "unit": "this design at one slice size in one passive arm",
+    "basis": "enumerated",
+    "derivation": "1 design x 3 slices x 2 arms = 6",
+    "reuses": [
+     {
+      "search": "defensive-slice-grid",
+      "all": true
+     }
+    ],
+    "overlap_note": "These 6 are half of the 12 already counted in search defensive-slice-grid on the register entry defensive-sleeve.",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "The 10% and 30% slices tell the same story. Every 2015+ slice of either design lowers the Sharpe at both costs under both arms."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "ETF adjusted closes used for the frozen designs and the SPY/BIL arm (full ETF list not in this report); window 2008-07 to latest",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbols_note": "Listed in research_notes/Retail bot edge feasibility/etf_rotation.md (Q7), where the two designs are defined.",
+    "start": "2008-07-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "That must hold at both costs and in both windows (2008-07-01 to latest, and 2015-01-01 to latest)."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "same ETF price file; window 2015 to latest, a sub-window of the first",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbols_note": "Listed in research_notes/Retail bot edge feasibility/etf_rotation.md (Q7), where the two designs are defined.",
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "adjusted closes through **2026-11-06**, which is the latest session"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "Runs beside the passive arm as a zero-capital shadow that places no orders.",
+   "source": "reports/defensive-sleeve-20261107.md",
+   "quote": "Design A (TSMOM-IV) now runs beside it as a zero-capital shadow. The shadow places no orders"
+  },
+  "uncertain": [
+   {
+    "text": "The shadow's fills are hypothetical and follow the book's Tuesday tranches, not the backtest's schedule.",
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "**The shadow trades on the book's Tuesdays, not on the backtest's month-end offsets.**"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "| A, TSMOM-IV | 11 bps | 2015+ | 0.683 | **0.665** | −7.1% | −8.7% | +1.6 pts | **fail** |"
+   },
+   "why": {
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "Since 2015, a static arm with 3 more points of SPY matches the A slice's return with a higher Sharpe and a shallower drawdown."
+   },
+   "revisit_if": {
+    "source": "reports/defensive-sleeve-20261107.md",
+    "quote": "The job fires the trigger once, on the first of: the due date, or a SPY close more than 20% below that peak."
+   }
+  }
+ }
+}

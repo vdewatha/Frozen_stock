@@ -1,0 +1,100 @@
+{
+ "details_of": "opening-gap-fill",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "gap",
+    "intraday",
+    "mean_reversion"
+   ],
+   "text": "Buy at the open after a gap down, target the prior close, stop below entry, else exit at the same day's close."
+  },
+  "parameters": {
+   "gap_min_pct": [
+    -0.3,
+    -0.5,
+    -1
+   ],
+   "gap_floor_pct": -3,
+   "filter": [
+    "none",
+    "uptrend",
+    "calm volatility"
+   ],
+   "stop_loss_pct": [
+    1,
+    3
+   ],
+   "target": "prior close",
+   "hold": "same session"
+  },
+  "searches": [
+   {
+    "id": "discovery-library-gap-fill-54",
+    "configurations": 54,
+    "unit": "one opening-gap-fill rule on one universe",
+    "basis": "stated",
+    "derivation": "3 gap sizes x 3 filters x 2 stops = 18 per universe; x 3 universes = 54",
+    "reuses": [],
+    "overlap_note": "Added to the 264 rules already counted. The library total of 342 = 264 + 24 earnings rules + these 54. The same 54 are listed in record strategy-discovery-library.",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "`opening_gap_fill` (18 per universe, 54 in all):"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased) - discovery window (everything before the last 2 years)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2024-10-30",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased) - 2-year holdout, re-read every week",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2024-10-30",
+    "end": "2026-10-30",
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "2000 → 2026-10-30. The holdout\nstarts 2024-10-30."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Open-timed rules are graded each week but never admitted to paper.",
+   "source": "reports/gap-fill-earnings-drift-20261102.md",
+   "quote": "open-timed candidates are graded and reported (`paper_executable: false`) but never admitted."
+  },
+  "uncertain": [
+   {
+    "text": "The cost model charges about 27 bps a round trip on ETFs, which is pessimistic for SPY. Even at zero cost there was nothing to earn.",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "The cost model charges about 27 bps round trip on ETFs, which is pessimistic for SPY."
+   },
+   {
+    "text": "The idea was dropped unless 1-minute data shows a narrower setup.",
+    "source": "reports/gap-fill-earnings-drift-20261102.md",
+    "quote": "Drop the idea unless 1-minute data shows a narrower setup."
+   },
+   {
+    "text": "The 2-year holdout (it started 2024-10-30 in the runs of 2026-11-02) is re-read by the weekly Sunday run, so over time it is a sanity check and not a clean test set.",
+    "source": "reports/strategy-discovery-20261102.md",
+    "quote": "The holdout is re-read every week, so over time it becomes a sanity check, not a clean test set."
+   }
+  ]
+ }
+}

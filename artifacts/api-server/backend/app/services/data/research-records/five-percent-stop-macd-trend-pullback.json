@@ -1,0 +1,126 @@
+{
+ "id": "five-percent-stop-macd-trend-pullback",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "exits_and_stops",
+ "title": "Wider 5% stop for MACD and Trend Pullback",
+ "hypothesis": "Replacing the 3% stop with a 5% stop improves MACD Momentum and Trend Pullback.",
+ "data": "point-in-time S&P 500 replay, daily bars, 2000-01-01 to end not recorded",
+ "status": "passed",
+ "result": "The only two of 15 engine-rule adoptions that also clear the multiplicity hurdle: MACD t 7.2 (paired gain +9.3 bps) and Trend Pullback t 3.2 (+4.8 bps). In-sample.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/verdict-replay-20261107.md",
+   "reports/verdict-inputs-20261107.md"
+  ],
+  "notes": null,
+  "pr": 43
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "stops_and_exits",
+    "trend_following",
+    "momentum"
+   ],
+   "text": "Stop width 5% instead of 3% on the live setup, scored as the paired gain per replayed decision."
+  },
+  "parameters": {
+   "stop_pct": [
+    2,
+    3,
+    5
+   ]
+  },
+  "searches": [
+   {
+    "id": "stop-width-two-strategies",
+    "configurations": 4,
+    "unit": "one stop width for one strategy",
+    "basis": "enumerated",
+    "derivation": "2 strategies x 2 alternative stops (2%, 5%) = 4",
+    "reuses": [
+     {
+      "search": "gate-and-exit-template-candidates",
+      "all": true
+     }
+    ],
+    "overlap_note": "Four of the 162 template candidates already counted in the verdict-inputs replay.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "| macd_momentum | stop_width | stop5 | 135497 | 72.0% | +9.3 | 339 | 1569 | 0.011 |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 replay",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "Every adoption the engine's rule makes on today's full-history point-in-time replay (gate and exit templates, live setups)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 replay",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "Every adoption the engine's rule makes on today's full-history point-in-time replay (gate and exit templates, live setups)"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "The report changed no strategy.",
+   "source": "reports/verdict-replay-20261107.md",
+   "quote": "Paper only; nothing here changed a strategy."
+  },
+  "uncertain": [
+   {
+    "text": "MACD still loses with the wider stop: -44.1 bps a trade against -49.8 in the engine replay.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "| macd_momentum | stop_width | stop5 | -49.8 | -44.1 | 5.7 | 103322 |"
+   },
+   {
+    "text": "Trend Pullback reaches only +1.8 bps a trade with the wider stop.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "| trend_pullback | stop_width | stop5 | -9.2 | +1.8 | 11.1 | 46117 |"
+   },
+   {
+    "text": "The deflated Sharpe is not above 0.95 for either; both pass on the t-statistic alone.",
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "| +9.3 | 339 | 7.19 | 0.000 | pass | yes |"
+   },
+   {
+    "text": "18 past members were priced on another company's bars because their tickers were reused. The figures were not rerun.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "passed the cost filter and stayed in every figure. `point_in_time_universe.coverage()` now rejects those histories before a replay; this report's numbers were not rerun."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/verdict-replay-20261107.md",
+    "quote": "Two pass: the 5% stop for MACD (t 7.2) and for Trend Pullback (t 3.2)."
+   }
+  }
+ }
+}

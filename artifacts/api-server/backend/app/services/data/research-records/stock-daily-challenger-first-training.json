@@ -1,0 +1,114 @@
+{
+ "id": "stock-daily-challenger-first-training",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "model_training",
+ "title": "First trained stock model on AAPL, MSFT, QQQ and SPY",
+ "hypothesis": "A model trained on two years of daily bars of four symbols predicts better than the baseline on a reserved final holdout.",
+ "data": "AAPL, MSFT, QQQ, SPY from the yahoo_chart fallback, daily bars, 2024-09-30 to 2026-09-25; Reserved final holdout of that set (dates not stated), daily bars, start not recorded to end not recorded",
+ "status": "failed",
+ "result": "On the holdout the logistic model scored a Brier of 0.25847 against 0.24887 for the baseline, and a log loss of 0.71082 against 0.69088. Lower is better, so it lost on both.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "deploy/paper/VALIDATION.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model"
+   ],
+   "text": "Selected logistic model on daily bars of four symbols; the horizon and features are not stated here."
+  },
+  "parameters": {
+   "selected_family": "logistic_regression",
+   "costs_or_horizon": "not recorded",
+   "challenger_id": "2ac334e33951af066bdc22d3866697f601804e65fae4e726060b8f0a46f88aa1",
+   "training_job": "719aaf1c-ecc7-4a4f-b6a6-3b38d759d14f"
+  },
+  "searches": [
+   {
+    "id": "stock-challenger-families",
+    "configurations": null,
+    "unit": "model configuration",
+    "basis": "not recorded",
+    "derivation": null,
+    "reuses": [],
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "The selected logistic model's holdout Brier score was approximately 0.2585"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "AAPL, MSFT, QQQ, SPY from the yahoo_chart fallback",
+    "symbols": [
+     "AAPL",
+     "MSFT",
+     "QQQ",
+     "SPY"
+    ],
+    "symbol_count": 4,
+    "start": "2024-09-30",
+    "end": "2026-09-25",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "through the real `yahoo_chart` fallback (1,996 rows,\n2024-09-30 through 2026-09-25)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "Reserved final holdout of that set (dates not stated)",
+    "symbols": [
+     "AAPL",
+     "MSFT",
+     "QQQ",
+     "SPY"
+    ],
+    "symbol_count": 4,
+    "start": null,
+    "end": null,
+    "kind": "daily_bars",
+    "role": "holdout",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "The reserved final holdout was evaluated once."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "It stayed a challenger. No binding, promotion or order was created.",
+   "source": "deploy/paper/VALIDATION.md",
+   "quote": "The model remained a challenger; no binding, promotion, order, or live authority\nwas created."
+  },
+  "uncertain": [
+   {
+    "text": "The holdout is used up: it was evaluated once.",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "The reserved final holdout was evaluated once."
+   },
+   {
+    "text": "Adjusted Yahoo prices are not point-in-time evidence.",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "adjusted Yahoo prices are not point-in-time corporate-action evidence."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "`did_not_beat_baseline`: model Brier score 0.25847 versus baseline 0.24887,\nand log loss 0.71082 versus 0.69088 (lower is better)."
+   }
+  }
+ }
+}

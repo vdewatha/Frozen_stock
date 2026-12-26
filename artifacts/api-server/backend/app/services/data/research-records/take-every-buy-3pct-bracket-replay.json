@@ -1,0 +1,134 @@
+{
+ "id": "take-every-buy-3pct-bracket-replay",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "hand_written_strategies",
+ "title": "Taking every hand-written BUY with the 3%/3% bracket",
+ "hypothesis": "Taking every BUY of the seven hand-written strategies with the live 3% target, 3% stop and 10-bar limit makes money after costs.",
+ "data": "45 paper symbols (today's megacaps and ETFs; survivorship-biased), daily bars, 2008-06-01 to 2026-10-27; 45 paper symbols (today's megacaps and ETFs; survivorship-biased), daily bars, 2009-01-01 to 2026-10-30",
+ "status": "failed",
+ "result": "2014 to 2026: 62,361 trades, 51.3% wins, -0.09% a trade [-0.20, +0.03]. From 2020: 50.5% wins, -0.13% a trade.",
+ "why": "not recorded",
+ "decided_on": "2026-10-28",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/meta-label-20261028.md",
+   "reports/meta-label-learning-20261102.md"
+  ],
+  "notes": null,
+  "pr": 1
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "It was the baseline (current behaviour) for the meta-label filter.",
+   "source": "reports/meta-label-20261028.md",
+   "quote": "Taking every primary BUY (the current behaviour) loses money after costs"
+  },
+  "signal": {
+   "tags": [
+    "trend_following",
+    "mean_reversion",
+    "breakout",
+    "stops_and_exits"
+   ],
+   "text": "Every BUY bar of the seven strategies at default parameters, entered at the next open."
+  },
+  "parameters": {
+   "take_profit_pct": 3,
+   "stop_loss_pct": 3,
+   "max_holding_bars": 10
+  },
+  "searches": [
+   {
+    "id": "take-every-buy-seven-strategies",
+    "configurations": 7,
+    "unit": "one strategy at default parameters, pooled",
+    "basis": "enumerated",
+    "derivation": "7 named strategies = 7",
+    "reuses": [],
+    "overlap_note": "The entries are the seven strategies of the 28-variant scorecard. Only the exits differ (3%/3%/10 bars instead of 3%/6%/20 days).",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "`macd_momentum`, `moving_average_crossover`, `rsi_mean_reversion`,\n  `bollinger_mean_reversion`, `channel_breakout`, `trend_pullback` and `ensemble`, all at default\n  parameters."
+   },
+   {
+    "id": "take-every-buy-nine-strategies",
+    "configurations": 9,
+    "unit": "one strategy at default parameters, pooled",
+    "basis": "enumerated",
+    "derivation": "7 original strategies + RSI(2) + IBS = 9",
+    "reuses": [
+     {
+      "search": "take-every-buy-seven-strategies",
+      "configurations": 7
+     },
+     {
+      "search": "scorecard-28-variants",
+      "configurations": 2
+     }
+    ],
+    "overlap_note": "Seven repeat take-every-buy-seven-strategies. RSI(2) and IBS use the seeded settings already in the scorecard.",
+    "source": "reports/meta-label-learning-20261102.md",
+    "quote": "`buy_consensus` still counts the original seven strategies"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2008-06-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "with yfinance adjusted daily bars from 2008-06 to 2026-10-27"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2009-01-01",
+    "end": "2026-10-30",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/meta-label-learning-20261102.md",
+    "quote": "## Out-of-sample results (real data, 45 symbols, 2009–2026, yearly purged walk-forward)"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "It served as the baseline row. With RSI(2) and IBS added, taking every BUY gave -3.3 bps a trade on 83,722 trades.",
+   "source": "reports/meta-label-learning-20261102.md",
+   "quote": "| take every BUY | 2014+ | 83,722 | 53.7 | −3.3 [−14.5, 7.7] | 0.98 |"
+  },
+  "uncertain": [
+   {
+    "text": "The universe is today's megacap list, which flatters every row.",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "This is **today's**\n  megacap list, so there is survivorship bias that flatters every row below."
+   },
+   {
+    "text": "Portfolio limits such as the sector cap and the maximum number of positions were not modelled.",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "No portfolio-level caps (sector cap, max positions) are modelled."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/meta-label-20261028.md",
+    "quote": "| 2014–2026 | take every primary BUY | 62,361 | 51.3% (49.5–53.1) | −0.09% (−0.20, +0.03) | 0.94 |"
+   }
+  }
+ }
+}

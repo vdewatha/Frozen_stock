@@ -1,0 +1,95 @@
+{
+ "id": "sequential-test-monte-carlo",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Simulated stopping times of sequential tests",
+ "hypothesis": "Always-valid or group-sequential tests reach a verdict sooner than a fixed sample for edges of 50-100 bps.",
+ "data": "simulated Student-t(3) returns, 2% standard deviation, other, start not recorded to end not recorded",
+ "status": "inconclusive",
+ "result": "The mixture SPRT stopped at a median of about 85 trades for a +50 bps edge and 22 trades for +100 bps; it falsely stopped in 1.5-2.1% of null runs.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Measure the real paired-difference variance before fixing the test settings.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Mixture SPRT, a betting confidence sequence and O'Brien-Fleming / Pocock designs on simulated fat-tailed trade returns."
+  },
+  "parameters": {
+   "per_trade_std_pct": 2,
+   "replications": 4000,
+   "max_trades_group_sequential": [
+    110,
+    600
+   ],
+   "looks": 5,
+   "alpha_one_sided": 0.05
+  },
+  "searches": [
+   {
+    "id": "sequential-designs",
+    "configurations": null,
+    "unit": "one test design and tuning",
+    "basis": "not recorded",
+    "derivation": null,
+    "tally": "method",
+    "reuses": [],
+    "source": "research_notes/Frozen stock research priorities/sequential_testing_online_fdr.md",
+    "quote": "mSPRT (tau = 30-100 bps) falsely stopped by 600 trades in 1.5-2.1% of runs."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "other",
+    "universe": "simulated Student-t(3) returns, 2% standard deviation",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "other",
+    "role": "not recorded",
+    "source": "research_notes/Frozen stock research priorities/sequential_testing_online_fdr.md",
+    "quote": "numpy, 4,000 replications, Student-t(3) per-trade returns scaled to the stated std, so fat-tailed"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Used as arithmetic behind the proposed verdict design; not a test on market data.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "These are in-house simulations under stationary returns and a perfect shadow pairing, not literature results."
+  },
+  "uncertain": [
+   {
+    "text": "Later measurement found the real per-trade spread is about twice the 2% simulated here.",
+    "source": "reports/verdict-inputs-20261107.md",
+    "quote": "**Per-trade std is about twice the research's assumption**"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "For a true +50 bps edge, its median stop was about **85 trades**. For +100 bps the median was about **22 trades**."
+   },
+   "revisit_if": {
+    "source": "research_notes/Frozen stock research priorities/sequential_testing_online_fdr.md",
+    "quote": "Real paired-difference variance from the bot's shadow data should be measured before the lambda grid and caps are finalized."
+   }
+  }
+ }
+}

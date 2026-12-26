@@ -1,0 +1,120 @@
+{
+ "id": "buy-signals-vs-random-stock-same-day",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "hand_written_strategies",
+ "title": "The bot's buy signals against a random stock on the same day",
+ "hypothesis": "The buy signals the bot passed over pick better stocks than a random stock from its own list, bought the same day with the same exits.",
+ "data": "the bot's own paper fills and withheld signals, own paper trades, 2026-09-29 to 2026-12-24; the bot's 45 paper symbols, daily bars, start not recorded to 2026-12-24",
+ "status": "failed",
+ "result": "The signals did 0.05% worse than a random stock before costs (range -0.30% to +0.25%). No strategy is shown to add value; trend_pullback was worse in 8 of 8 weeks.",
+ "why": "There was no measurable edge in the signals, so the filters are not throwing one away.",
+ "decided_on": "2026-12-26",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Another 40 sessions of recorded signals with the lower bound above the 0.31% cost.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/profitability-investigation-20261226.md"
+  ],
+  "notes": null,
+  "pr": 148
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "attribution",
+    "momentum",
+    "mean_reversion"
+   ],
+   "text": "Each withheld BUY replayed next to every other listed stock on the same day with the same exits."
+  },
+  "parameters": {
+   "signals": 913,
+   "weeks": 8,
+   "strategies_tested": 8
+  },
+  "searches": [
+   {
+    "id": "forward-signals-by-strategy",
+    "configurations": 8,
+    "unit": "one live strategy's withheld signals",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "The strategies are the bot's existing ones; no new rule was tried.",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "With eight strategies\ntested, p must be below about 0.006 to count."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "the bot's own paper fills and withheld signals",
+    "symbols": null,
+    "start": "2026-09-29",
+    "end": "2026-12-24",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "279 broker fills, 2026-09-29 to 2026-12-24 (cost-calibration and status endpoints)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the bot's 45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": null,
+    "end": "2026-12-24",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "Yahoo daily bars, and 5-minute bars from 28 October"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "The report recommends requiring a strategy to beat a random stock on the same day before it gets paper orders again; that is not decided.",
+   "source": "reports/profitability-investigation-20261226.md",
+   "quote": "**3. Require a strategy to beat a random stock on the same day, after costs, before it gets paper orders again.**"
+  },
+  "uncertain": [
+   {
+    "text": "All of it is one falling and partly recovering market.",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "* **One market.** An 11% fall and a partial rebound. Nothing here describes a calm or rising market."
+   },
+   {
+    "text": "bollinger_mean_reversion did best (+1.29%, p = 0.09) and is not proven.",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "| bollinger_mean_reversion | 63 | +1.29% [−0.30%, +2.88%], p = 0.09 | best; not proven |"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "| Signal against a random listed stock, same day and exits, before costs (913) | **−0.05% [−0.30%, +0.25%]** |"
+   },
+   "why": {
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "So the filters are not throwing away a hidden edge;"
+   },
+   "revisit_if": {
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "Another 40 sessions with the lower bound above the 0.31% cost would do it."
+   }
+  }
+ }
+}

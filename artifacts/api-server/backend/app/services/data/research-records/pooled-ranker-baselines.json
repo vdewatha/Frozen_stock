@@ -1,0 +1,149 @@
+{
+ "id": "pooled-ranker-baselines",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "cross_sectional_ranker",
+ "title": "Ridge, 12-1 momentum and composite rank baselines",
+ "hypothesis": "A simpler ranking (ridge on the same features, 12-1 momentum, or a momentum/low-volatility/52-week-high composite) passes the same rule and could ship in the ranker's place.",
+ "data": "point-in-time S&P 500 names with history; hyperparameter training, daily bars, 2000-01-01 to 2009-12-31; same names; hyperparameter validation, daily bars, 2010-01-01 to 2014-12-31; same names; 2015-2017 veto window, daily bars, 2015-01-01 to 2017-12-31",
+ "status": "failed",
+ "result": "None passes. The 2018-2026 IC t-statistics are 0.79 (ridge), 0.05 (momentum) and −0.46 (composite), against a bar of 3.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/pooled-ranker-20261107.md",
+   "reports/pooled-ranker-20261107.json"
+  ],
+  "notes": null,
+  "pr": 47
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": {
+   "text": "They were run as baselines for the pooled ranker.",
+   "source": "reports/pooled-ranker-20261107.md",
+   "quote": "This is one offline run of a pooled price-and-volume ranker on the point-in-time S&P 500, plus three baselines, judged by the build plan's pass rule."
+  },
+  "signal": {
+   "tags": [
+    "cross_sectional",
+    "momentum",
+    "volatility",
+    "factor",
+    "ml_model"
+   ],
+   "text": "Ridge on the 25 ranker features; 12-1 momentum rank; mean rank of 12-1 momentum, low 60-day volatility and closeness to the 52-week high."
+  },
+  "parameters": {
+   "ridge_alpha": [
+    0.1,
+    10,
+    1000
+   ],
+   "ridge_alpha_chosen": 1000,
+   "momentum": "12-1",
+   "composite_volatility_sessions": 60,
+   "enter_rank": 25,
+   "exit_rank": 75,
+   "label_sessions": 20
+  },
+  "searches": [
+   {
+    "id": "pooled-ranker-baseline-models",
+    "configurations": 3,
+    "unit": "one baseline model judged on 2015-2026",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "pooled-ranker-models",
+      "all": true
+     }
+    ],
+    "overlap_note": "These 3 are part of the 4 models counted in search pooled-ranker-models on the register entry pooled-ranker. The ridge alphas are counted in its tuning grid.",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "None of the three baselines passes either."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 names with history; hyperparameter training",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2000-01-01",
+    "end": "2009-12-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Trained on 2000-2009 (purged and embargoed), validated on 2010-2014 dates whose label ends before 2015."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "same names; hyperparameter validation",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2010-01-01",
+    "end": "2014-12-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Frozen on pre-2015 data only."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "same names; 2015-2017 veto window",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2015-01-01",
+    "end": "2017-12-31",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Retrained each January on an expanding window from 2000."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "same names; primary window 2018-2026",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2018-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "yfinance adjusted daily OHLCV, $0 cost, through 2026-11-06 (the cache used for the yardstick, 704 past and present members with history)"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No baseline would ship in place of the ranker.",
+   "source": "reports/pooled-ranker-20261107.md",
+   "quote": "No baseline passes, so none would ship in the ranker's place."
+  },
+  "uncertain": [
+   {
+    "text": "The numbers are upper bounds because delisted names without history are missing.",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Their absence flatters the universe's survivors"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "| 1 IC t >= 3 | fail (0.79) | fail (0.05) | fail (-0.46) |"
+   }
+  }
+ }
+}
