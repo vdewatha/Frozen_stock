@@ -872,11 +872,16 @@ def _record_no_trade_many(
         if db.bind is not None and db.bind.dialect.name == "postgresql":
             # Concurrent collectors may verify the same minute; the first
             # durable verification wins and the rest are idempotent no-ops.
-            db.execute(
-                pg_insert(IntradayNoTradeInterval)
-                .values(pending)
-                .on_conflict_do_nothing(constraint="uq_intraday_no_trade_provider")
-            )
+            # In chunks, like the bars: 12 columns a row pass PostgreSQL's
+            # 65,535 bind parameters at 5,462 quiet minutes, which one
+            # catch-up window reaches from about 300 symbols. The whole batch
+            # then failed and was stored again symbol by symbol.
+            for offset in range(0, len(pending), BAR_INSERT_CHUNK):
+                db.execute(
+                    pg_insert(IntradayNoTradeInterval)
+                    .values(pending[offset:offset + BAR_INSERT_CHUNK])
+                    .on_conflict_do_nothing(constraint="uq_intraday_no_trade_provider")
+                )
         else:
             db.add_all(IntradayNoTradeInterval(**values) for values in pending)
     return created
