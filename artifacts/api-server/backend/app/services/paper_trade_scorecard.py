@@ -691,7 +691,9 @@ def build_scorecard(db: Session, *, days: int = 30, now: Optional[datetime] = No
             "unmarked_positions": sum(1 for row in open_rows if row["unrealized_pnl"] is None),
             "note": "Marks use the last reconciled broker position price; not included in trade statistics.",
         },
-        "benchmark": benchmark_comparison(db, window_start, now, bot_pnl=bot_pnl, start_equity=start_equity),
+        # No earlier than the first recorded equity: the account cannot be compared with days before it existed.
+        "benchmark": benchmark_comparison(db, max([window_start, *snapshots.times[:1]]), now, bot_pnl=bot_pnl,
+                                          start_equity=start_equity),
         "books": book_lines(db, closed=closed, open_rows=open_rows, lots=rebuilt["lots"],
                             window_start=window_start, now=now),
         "trades": closed[-RECENT_TRADES:][::-1],

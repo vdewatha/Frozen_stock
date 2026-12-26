@@ -203,7 +203,6 @@ def test_the_scorecard_benchmark_uses_one_price_history(db):
 
 # --------------------------------------------------------------------- M7
 
-@bug("M7", "SPY is measured from before the account existed")
 def test_the_scorecard_benchmark_starts_no_earlier_than_the_account(db):
     from app.services.paper_trade_scorecard import build_scorecard
 
