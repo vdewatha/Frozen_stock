@@ -442,7 +442,6 @@ def test_the_latest_prediction_is_for_the_latest_bar():
 
 # --------------------------------------------- M21 to M27: books, risk views, older code
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="math audit finding M21: abs() is applied to a generator")
 def test_live_exposure_is_the_sum_of_absolute_positions(db):
     from app.models.live_broker import LiveBrokerAccount
     from app.services.live_operations import _metrics
