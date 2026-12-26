@@ -18,7 +18,7 @@ from app.services import stock_learning_cycle as cycles
 from app.services.learning_evidence import (
     calendar_history, learning_status, ledger_evidence, prior_session, trade_comparison,
 )
-from app.services.stock_training_jobs import run_stock_training_job, StockTrainingError
+from app.services.stock_training_jobs import create_stock_training_job, run_stock_training_job, StockTrainingError
 from app.tasks.celery_app import celery_app
 
 NOW = datetime(2026, 9, 8, 15, 15, tzinfo=timezone.utc)
@@ -68,7 +68,7 @@ def test_schedule_and_session_guards(book):
             request(db)
 
 
-def test_research_retry_through_real_training_and_holdout(book):
+def test_research_run_is_not_scheduled_and_its_training_path_still_works(book):
     db, account = book
     seed(db)
     assert calendar_history(db, ["SPY", "QQQ"], LAST, "yahoo_chart")[0] is None
@@ -87,15 +87,23 @@ def test_research_retry_through_real_training_and_holdout(book):
             expected = build_forecast(db, now=NOW)
         assert expected["status"] == "ok" and expected["provider"] == "yahoo_chart"
         assert expected["research"]["eligible_now"] and expected["qualified"]["eligible_now"]
+        # The scheduled run stops here: its score would use up dates the next bindable model needs.
         cycle2, duplicate = request(db)
         assert cycle2 == cycle and not duplicate
-        assert cycle.status == "queued", cycle.last_reason
+        assert (cycle.status, cycle.stage) == ("deferred", "preflight") and "fresh dates" in cycle.last_reason
+        db.commit()
+        assert not request(db)[1]  # asked again at the day's second slot, not remembered as done
+        for untouched in (StockTrainingJob, StockHoldoutReservation, StockDatasetSnapshot):
+            assert db.query(untouched).count() == 0
+        # Research runs made before that rule, or by hand, keep working: train one and attach it to the cycle.
+        job, _ = create_stock_training_job(db, symbols=["SPY"], cutoff_at=LAST, provider="yahoo_chart",
+                                           horizon_bars=5, actor="researcher")
+        cycle.training_job_id, cycle.snapshot_id = job.id, job.snapshot_id
+        cycle.status, cycle.stage = "queued", "training"
         assert cycle.gates["paper_ledger"]["status"] == "fail"
         assert cycle.provider == "yahoo_chart" and cycle.cutoff_date == LAST
         assert db.get(StockDatasetSnapshot, cycle.snapshot_id).metadata_json["binding_eligible"] is False
         db.commit()
-        assert request(db)[1]
-        assert db.query(StockTrainingJob).count() == 1
         result = run_stock_training_job(db, cycle.training_job_id)
         assert result["status"] == "succeeded", db.get(StockTrainingJob, cycle.training_job_id).failure_detail
         cycles.sync_cycle_from_training_job(db, cycle.training_job_id)
@@ -165,7 +173,7 @@ def test_research_retry_through_real_training_and_holdout(book):
         # Once reserved, the same history is blocked for both kinds of model until new sessions arrive.
         with patch.object(settings, "stock_learning_default_symbols", ["SPY"]):
             after = build_forecast(db, now=NOW)
-        assert after["reservations"][0]["kind"] == "research" and after["reservations"][0]["trigger"] == "scheduled"
+        assert after["reservations"][0]["kind"] == "research" and after["reservations"][0]["trigger"] == "manual"
         assert after["research"]["blocked_by"] == [dates.id] and after["qualified"]["blocked_by"] == [dates.id]
         assert after["research"]["runs"][0]["sessions_to_wait"] > 50
         assert after["qualified"]["runs"][0]["sessions_to_wait"] > after["research"]["runs"][0]["sessions_to_wait"]
@@ -173,9 +181,9 @@ def test_research_retry_through_real_training_and_holdout(book):
         assert 50 <= (LAST - dates.period_start.date()).days < 100
         assert account.accounting_verified is False and account.costs_known is False
         # A second daily run is not a second chance to score the same outcomes.
-        from app.services.stock_training_jobs import create_stock_training_job
-        blocked, _ = create_stock_training_job(db, symbols=["SPY"], cutoff_at=NOW.date(),
-            provider="yahoo_chart", horizon_bars=5, actor="scheduler", trigger="scheduled")
+        with patch("app.services.stock_training_jobs._now", return_value=NOW):
+            blocked, _ = create_stock_training_job(db, symbols=["SPY"], cutoff_at=NOW.date(),
+                provider="yahoo_chart", horizon_bars=5, actor="scheduler", trigger="scheduled")
         assert blocked.status == "deferred" and "holdout" in blocked.queue_error
         assert db.query(StockHoldoutReservation).count() == 1
 
@@ -281,8 +289,20 @@ def test_policy_ready_run_is_qualified_not_research_only(book):
           patch.object(cycles, "_scheduler_health", return_value={"healthy": True}),
           patch.object(cycles, "_readiness_history_gate", return_value={"status": "pass"}),
           patch("app.services.stock_training_jobs._now", return_value=NOW)):
+        # The morning attempt comes before the ledger qualifies. It must not cost the qualified run its dates.
+        with patch("app.services.broker.stock_paper_broker_status",
+                   return_value={"paper_execution": {"ready": False}}):
+            early, _ = request(db)
+        assert early.status == "deferred" and early.evidence["research_only"] is True
+        assert db.query(StockHoldoutReservation).count() == 0
+        db.commit()
+        from app.services.training_forecast import build_forecast
+        with patch.object(settings, "stock_learning_default_symbols", ["SPY"]):
+            window = build_forecast(db, now=NOW)["qualified"]["holdout_if_run_now"]
         cycle, _ = request(db)
-        assert cycle.status == "queued", cycle.last_reason
+        assert cycle.status == "queued" and cycle.cycle_id != early.cycle_id, cycle.last_reason
+        held = db.query(StockHoldoutReservation).one()
+        assert (held.period_start.date().isoformat(), held.period_end.date().isoformat()) == (window["start"], window["end"])
         assert cycle.evidence["research_only"] is False
         assert account.accounting_verified is False and account.costs_known is False
         gate = cycle.gates["paper_ledger"]

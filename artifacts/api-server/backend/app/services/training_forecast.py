@@ -6,7 +6,9 @@ last 50 dates for a research-only one (``stock_training.holdout_boundary``).
 A new holdout may not overlap any earlier reservation that shares a symbol
 (``stock_training_jobs._reserve_holdout``).  So the scheduled run is deferred
 until enough new sessions exist for a holdout that starts after every earlier
-one ends, and the wait for a bindable model grows with the history.
+one ends, and the wait for a bindable model grows with the history.  Automated
+runs never train a research-only model, because its score would use up dates
+the next bindable one needs; the research lane shows what a person could start.
 
 This report applies those same two rules to today's stored prices and
 reservations, then to the calendar ahead, one session at a time, and says on
@@ -35,7 +37,8 @@ UTC = timezone.utc
 SCHEDULED_HORIZON = 5
 MAX_SESSIONS_AHEAD = 2520  # ten years
 SCOPE = ("Forecast of the holdout rule only, from stored prices and reservations. It assumes every coming "
-         "session adds a bar for each symbol and that no other run reserves a holdout first. The day's feed, "
+         "session adds a bar for each symbol and that no other run reserves a holdout first. Research-only runs "
+         "are never scheduled; one started by hand would push the other date back. The day's feed, "
          "reconciliation and ledger checks still apply. Nothing here reserves, trains or changes a rule.")
 
 

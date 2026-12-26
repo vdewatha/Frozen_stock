@@ -341,6 +341,13 @@ def _dataset_from_record(row: StockDatasetSnapshot) -> StockDataset:
     return StockDataset(row.snapshot_id, row.dataset_sha256, metadata["identity_sha256"], observations, metadata)
 
 
+# A date scored by any model can never again be an untouched holdout, so only a
+# person may spend fresh dates on a model that cannot be bound to a paper trial.
+FRESH_DATES_KEPT = (
+    "Research-only run not started: scoring it would use up fresh dates the next bindable model needs"
+)
+
+
 def _reserve_holdout(db: Session, dataset: StockDataset, job_id: str) -> StockHoldoutReservation:
     dates = pd.to_datetime(dataset.observations["date"], utc=True, errors="raise").sort_values().unique()
     if len(dates) < 30:
@@ -379,7 +386,7 @@ def _reserve_holdout(db: Session, dataset: StockDataset, job_id: str) -> StockHo
 def create_stock_training_job(
     db: Session, *, symbols: list[str], horizon_bars: int, actor: str, cutoff_at: date,
     provider: str = "yfinance", trigger: str = "manual", seed: int = 42,
-    require_nonbinding: bool = False, through_session: date | None = None,
+    through_session: date | None = None,
 ) -> tuple[StockTrainingJob, bool]:
     if type(horizon_bars) is not int or not 1 <= horizon_bars <= 252 or type(seed) is not int:
         raise StockTrainingError("A supported integer horizon and seed are required")
@@ -428,8 +435,8 @@ def create_stock_training_job(
             dataset = _dataset_from_record(snapshot)
     except (UnverifiedStockDataset, OSError, ValueError) as exc:
         raise StockTrainingError(f"Verified dataset snapshot rejected: {_error(exc)}") from exc
-    if require_nonbinding and dataset.metadata.get("binding_eligible") is not False:
-        raise StockTrainingError("Research requires a strictly nonbinding historical snapshot")
+    if automated and dataset.metadata.get("binding_eligible") is False:
+        raise StockTrainingError(FRESH_DATES_KEPT)
     dedupe_key = hashlib.sha256(_canonical({
         "snapshot_id": snapshot.snapshot_id, "horizon_bars": horizon_bars, "seed": seed,
     })).hexdigest()
