@@ -335,10 +335,12 @@ def test_a_filled_sell_is_not_repeated_before_positions_are_read_again(db):
     assert _outcomes(result) == {"SPY": "sold"}
 
 
-def test_a_cancelled_sell_waits_for_positions_to_be_read_again(db):
-    # A cancelled order may have filled in part, so the held quantity is not known.
+@pytest.mark.parametrize("ending", ["reject", "cancel"])
+def test_a_closed_sell_waits_for_positions_to_be_read_again(db, ending):
+    # A cancelled order may have filled in part, and a rejection may be wrong,
+    # so the held quantity is not known.
     gateway = _reconciled(db, {"SPY": ("2", "100")})
-    gateway.on_submit["SPY"] = "cancel"
+    gateway.on_submit["SPY"] = ending
     _flatten(db, gateway)
     result = _flatten(db, gateway)
     assert gateway.sent("SPY") == [Decimal("2")]

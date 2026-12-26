@@ -1071,8 +1071,9 @@ def _earlier_sell(db: Session, account: LiveBrokerAccount, position: LiveBrokerP
         if order.status in NONTERMINAL:
             return order, f"sell order #{order.id} for {format(order.quantity.normalize(), 'f')} is not confirmed closed at the broker ({order.status})"
     for order in sells:
-        if order.submission_attempted_at is None or order.status == "rejected":
+        if order.submission_attempted_at is None:
             continue
+        # A rejected sell counts too: only the broker's own list proves that nothing was sold.
         sent_at = max(_utc(value) for value in (order.submission_attempted_at, order.submitted_at) if value)
         if account.source_timestamp is None or sent_at >= _utc(account.source_timestamp):
             return order, f"positions were not read again since sell order #{order.id} ({order.status}); reconcile first"
