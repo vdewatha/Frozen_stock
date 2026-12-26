@@ -1,0 +1,11 @@
+with 8 thin symbols
+symbols 48 thin 8 latency 1.5 s; repaired liquid symbols 39 of 39
+minutes until gap-free: median 19 max 43 | 10 slowest [31, 32, 33, 34, 35, 37, 38, 39, 40, 43]
+requests/run mean 6 total requests 450 on yesterday 295 for thin symbols (unfillable) 411
+first symbols of each run (run: requests,symbols): [(6, 5, 0, 2), (6, 2, 4, 5), (6, 2, 4, 5), (6, 2, 4, 5), (6, 2, 4, 5), (6, 2, 3, 5), (6, 2, 4, 5), (6, 2, 4, 5)]
+
+with none
+symbols 48 thin 0 latency 1.5 s; repaired liquid symbols 47 of 47
+minutes until gap-free: median 4 max 8 | 10 slowest [7, 7, 7, 7, 7, 8, 8, 8, 8, 8]
+requests/run mean 0.6266666666666667 total requests 47 on yesterday 0 for thin symbols (unfillable) 0
+first symbols of each run (run: requests,symbols): [(6, 6, 0, 0), (6, 6, 0, 0), (6, 6, 0, 0), (6, 6, 0, 0), (6, 6, 0, 0), (6, 6, 0, 0), (6, 6, 0, 0), (5, 5, 0, 0)]

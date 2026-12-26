@@ -434,7 +434,8 @@ def test_sector_cap_counts_same_cycle_entries_and_can_be_disabled():
     result, reserve = _cycle(db, symbols, {symbol: "BUY" for symbol in symbols})
     assert reserve.call_count == 3
     skipped = [row["symbol"] for row in result["results"] if row.get("status") == "skipped"]
-    assert skipped == ["NVDA"]
+    bought = {call.kwargs["symbol"] for call in reserve.call_args_list}
+    assert len(skipped) == 1 and set(skipped) == set(symbols) - bought  # which one is the day's shuffle
     with patch.object(settings, "paper_max_positions_per_sector", 0):
         _result, reserve = _cycle(_ModelDb([_MA], {}), symbols, {symbol: "BUY" for symbol in symbols})
     assert reserve.call_count == 4

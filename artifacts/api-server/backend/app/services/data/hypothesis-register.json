@@ -773,6 +773,7 @@
     "reports/Retail bot edge feasibility.md": "synthesis",
     "reports/backtest-realism-20261027.md": "method",
     "reports/cost-calibration-20261106.md": "measurement",
+    "reports/decision-pipeline-audit-20261226.md": "audit",
     "reports/drift-retraining-20261106.md": "engine",
     "reports/engine-audit-20261106.md": "engine",
     "reports/event-logs-20261107.md": "data",
