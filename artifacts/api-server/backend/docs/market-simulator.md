@@ -16,6 +16,8 @@ From `artifacts/api-server/backend`:
 PYTHONPATH=. python scripts/run_market_simulator.py run --start 2024-08-01 --end 2024-08-16 --out /tmp/simulation
 ```
 
+That takes under a minute. A full year takes about 15 minutes per branch.
+
 | Command | What it does |
 |---|---|
 | `run` | One replay. `--branch` picks a named alternative; `--dataset recent` uses 2026 prices |
@@ -45,7 +47,7 @@ It **cannot** tell you:
 - that a rule makes money. The history is used up, and the stock list was chosen with hindsight;
 - what an order would really have paid. Spreads, slippage and fill chances are assumptions;
 - how the app behaves when a server, database or job fails. Outages can only be scripted in;
-- what an older version of the code did. It runs today's code on past days.
+- what an older version of the code did, unless you check out that version. It runs the code it sits beside.
 
 ## What runs for real
 
@@ -91,7 +93,7 @@ Every secret setting is blank and `.env` is never read. The run refuses to start
 | Earnings blackout | **Not replayed.** There is no record of which dates were known on a past day, so the gate passes |
 | Exploration lane, news names and target-weight book | **Not replayed.** Their inputs were not kept |
 | Meta-label model | **Not replayed.** No trained model is loaded |
-| Minute-feed checks | Live code, but the simulated feed has no gaps, so a missing minute never silences a stock |
+| Minute-feed checks | Live code, but the simulated feed has no gaps and is never late |
 | Fed, inflation and jobs dates | Live code with dates kept in the repository. Inflation and jobs dates end in November 2026 |
 | VIX and SPY gates | Live code with published closes only |
 | Price inside a day | Five-minute bars from 28 October 2026. Before that the price stays at the day's open until the close |
@@ -108,7 +110,7 @@ All are fields of `ExecutionAssumptions` and are written to the manifest.
 | Fee per fill | 1 basis point | The replay cost model's fee |
 | Normal delay | 2 seconds | Assumed |
 | Long delay | 2% of orders, 180 seconds | Assumed |
-| Rejected | 2% of orders | Assumed. Paper had 6 rejections among its latest 62 limit buys |
+| Rejected | 2% of orders | Assumed, and lower than paper: 6 of its latest 62 limit buys were rejected |
 | Partial first fill | 3% of orders | Assumed |
 | Largest share of volume | 1% | Assumed |
 | Resting limit order fills | 91% when only daily bars exist | 51 of the latest 56 accepted limit buys on paper |
@@ -124,13 +126,15 @@ All are fields of `ExecutionAssumptions` and are written to the manifest.
 | Branch | One difference from the live code |
 |---|---|
 | `as_live` | None |
-| `exits_skip_launch_checks` | Sells are exempt from the launch checks (audit finding 2) |
-| `shuffled_ties` | Ties for the learning budget are drawn by lot, not by ticker (audit finding 6) |
+| `exits_wait_for_launch_checks` | A failed launch check refuses sells too, as before 26 December 2026 (audit finding 2) |
+| `ties_by_ticker` | Ties go to the first ticker in the alphabet, as before 26 December 2026 (audit finding 6) |
 | `double_costs` | Spread, slippage and fee doubled |
 | `no_friction` | No costs, delays, rejections or partial fills. Not achievable; a reference point |
 | `decline_entry(...)` | One chosen entry is refused |
 
-Known faults of the live path are replayed as they are. A correction is always a named branch.
+`as_live` always replays the code as it is, faults included. Anything else is a named branch. The first version of the
+simulator had the two fixes above as branches named `exits_skip_launch_checks` and `shuffled_ties`. Then
+vdewatha/Frozen_stock#151 made them live, so the old behaviour became the branch.
 
 ## Limits from missing data
 
