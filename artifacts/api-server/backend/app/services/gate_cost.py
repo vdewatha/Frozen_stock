@@ -12,12 +12,17 @@ stopped trades up.
    VIX or regime gate, the earnings or announcement blackout, the
    one-position-per-symbol rule, ...) and deduplicated to one
    ``(symbol, strategy, session, gate)`` per session, since the cycle records
-   the same block again every time the picture changes.
+   the same block again every time the picture changes.  A signal that was
+   bought later the same session was not blocked and is left out.  A BUY held
+   back by an outage (``OUTAGE_GATES``) says nothing about a gate: it is
+   counted under ``outages`` and never scored.
 2. **Counterfactual.**  The blocked trade is replayed the way the backtester
-   would have executed it: entry at the next session's open, then the
+   would have executed it: a BUY withheld today was decided on the last
+   completed bar before today, so it enters at today's open, then the
    strategy's own tested exit plan (``strategy_execution_policy
    .exit_policy_for``: 3% stop / 6% target / 20 sessions for the technical
-   strategies, 10% stop / 10 sessions / indicator exit for RSI(2) and IBS)
+   strategies, 10% stop / 10 sessions / indicator exit for RSI(2), IBS and
+   the discovered rules, each with its own exit condition)
    over the stored daily bars, with ``triple_barrier.label_events`` costs on
    both sides.  A trade still inside its horizon is ``open``, not scored.
 3. **Verdict per gate and per strategy.**  Blocked, scored and open counts,
@@ -35,7 +40,7 @@ here places, blocks or exits an order.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
@@ -71,6 +76,8 @@ ENGINE_GATES = {"market_gate": "costly_market_gate", "vix_gate": "costly_vix_gat
 LESSON_TEXT = ("The {gate} gate stopped {scored} trades that, taken with the strategy's tested exits, "
                "averaged {mean_bps:+.1f} bps net: the gate forfeits more than it saves.")
 PROPOSAL_TEXT = "Replay the strategy with the gate off against its current setup under the pre-registered rule."
+# Reasons that are a stop in service, not a judgement on the signal.
+OUTAGE_GATES = frozenset({"launch_admission", "account_not_reconciled", "no_reference_price", "idempotency_key"})
 # Risk-rule bracket a policy leg of ``None`` falls back to (``stock_paper_autotrader``).
 DEFAULT_STOP = 0.03
 DEFAULT_TAKE = 0.03
@@ -145,8 +152,14 @@ def _outcome_rows(db: Session, start: datetime, end: datetime) -> list[AuditLog]
 
 
 def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
-    """One blocked BUY per ``(symbol, strategy, session, gate)`` from the outcome rows, oldest first."""
+    """One blocked BUY per ``(symbol, strategy, session, gate)`` from the outcome rows, oldest first.
+
+    A signal an order was sent for in the same session is not a blocked trade,
+    whatever held it back before or after (the opening buffer, then "already
+    holds it").
+    """
     seen: set[tuple] = set()
+    bought: set[tuple] = set()
     out = []
     for row in rows:
         payload = row.payload or {}
@@ -157,6 +170,8 @@ def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
             stamp = _utc(row.created_at)
         session = _session_date(stamp)
         for outcome in payload.get("outcomes") or []:
+            if outcome.get("status") == "submitted":
+                bought.add((str(outcome.get("symbol")).upper(), str(outcome.get("strategy")), session.isoformat()))
             gate = outcome_gate(outcome)
             if gate is None or not outcome.get("symbol") or not outcome.get("strategy"):
                 continue
@@ -167,7 +182,7 @@ def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
             out.append({"symbol": key[0], "strategy": key[1], "session": key[2], "gate": gate,
                         "reason": outcome.get("reason"), "mode": outcome.get("mode"),
                         "observed_at": _utc(stamp).isoformat()})
-    return out
+    return [trade for trade in out if (trade["symbol"], trade["strategy"], trade["session"]) not in bought]
 
 
 # ------------------------------------------------------------------ scoring
@@ -241,13 +256,33 @@ def intraday_open(db: Session, symbol: str, session: date) -> Optional[float]:
     return float(row.open)
 
 
+def _decision_index(trade: Mapping, dates: np.ndarray) -> tuple[Optional[int], Optional[dict]]:
+    """``(position of the decision bar, None)``, or ``(None, why it cannot be replayed yet)``.
+
+    A trade names its ``decision_bar`` (the completed bar the signal was made
+    on) or the ``session`` its BUY was withheld in, whose decision bar is the
+    last one before it.
+    """
+    bar = trade.get("decision_bar")
+    known = np.flatnonzero(dates <= bar) if bar else np.flatnonzero(dates < trade["session"])
+    if not len(known):
+        return None, {"status": "unscorable", "why": "no daily bar for the decision"}
+    t = int(known[-1])
+    if bar and dates[t] != bar:
+        return None, {"status": "open", "why": "the decision's daily bar is not stored yet", "sessions_elapsed": 0}
+    if not bar and t + 1 < len(dates) and dates[t + 1] != trade["session"]:
+        return None, {"status": "unscorable", "why": "no daily bar for the session"}
+    return t, None
+
+
 def score_trade(trade: Mapping, frame: Optional[pd.DataFrame], policy: Any, *,
                 exit_signals: Optional[np.ndarray] = None, entry_open: Optional[float] = None) -> dict:
-    """Replay one blocked BUY from the next open under the strategy's exit plan.
+    """Replay one blocked BUY from the open after its decision bar, under the strategy's exit plan.
 
-    ``trade["session"]`` is the session the BUY was withheld in; the decision
-    bar is that session's bar (the last completed bar the paper cycle could
-    have acted on by its close) and the entry is the next bar's open.
+    ``trade["session"]`` is the session the BUY was withheld in: decided on
+    the bar before it and entered at that session's open.  A caller that knows
+    the bar the signal was made on passes ``trade["decision_bar"]`` instead;
+    the entry is the next bar's open (``_decision_index``).
     ``entry_open`` replaces the stored daily open when an intraday opening
     print is known.  Returns the trade with ``status`` ``scored`` /
     ``open`` / ``unscorable`` and, when scored, the path and net return.
@@ -258,19 +293,15 @@ def score_trade(trade: Mapping, frame: Optional[pd.DataFrame], policy: Any, *,
     if frame is None or frame.empty:
         return out | {"status": "unscorable", "why": "no daily bars"}
     dates = frame["date"].astype(str).to_numpy()
-    on_or_before = np.flatnonzero(dates <= trade["session"])
-    if not len(on_or_before):
-        return out | {"status": "unscorable", "why": "no daily bar on or before the session"}
-    t = int(on_or_before[-1])
-    if dates[t] != trade["session"]:
-        # The session's bar is not stored yet (the import lags): nothing to enter from.
-        return out | {"status": "open", "why": "the session's daily bar is not stored yet", "sessions_elapsed": 0}
+    t, problem = _decision_index(trade, dates)
+    if problem is not None:
+        return out | problem
     config = barrier_for(policy)
     out["exit_plan"] = {"stop_loss_pct": config.stop_loss_pct, "take_profit_pct": config.take_profit_pct,
                         "max_holding_sessions": config.max_holding_days,
                         "indicator_exit": bool(getattr(policy, "indicator_exit", False))}
     if t + 1 >= len(frame):
-        return out | {"status": "open", "why": "the next open has not happened yet", "sessions_elapsed": 0}
+        return out | {"status": "open", "why": "the entry session's daily bar is not stored yet", "sessions_elapsed": 0}
     replay = frame
     if entry_open is not None and math.isfinite(entry_open) and entry_open > 0:
         replay = frame.copy()
@@ -297,27 +328,37 @@ def score_trade(trade: Mapping, frame: Optional[pd.DataFrame], policy: Any, *,
     }
 
 
-def _policy_by_type(db: Session) -> dict[str, Any]:
+def _row_by_type(db: Session) -> dict[str, Strategy]:
+    """One row per strategy type, the active one when a type has several."""
+    rows = db.query(Strategy).order_by(Strategy.id).all()
+    rows.sort(key=lambda row: (getattr(row, "current_status", "") != "paper_trading_active", row.id))
+    out: dict[str, Strategy] = {}
+    for row in rows:
+        out.setdefault(row.strategy_type, row)
+    return out
+
+
+def _policy_by_type(rows: Mapping[str, Strategy]) -> dict[str, Any]:
     from app.services.strategy_execution_policy import exit_policy_for
 
     policies: dict[str, Any] = {}
-    rows = db.query(Strategy).order_by(Strategy.id).all()
-    # Prefer the active row's parameters when a strategy type has several rows.
-    rows.sort(key=lambda row: (getattr(row, "current_status", "") != "paper_trading_active", row.id))
-    for row in rows:
-        if row.strategy_type in policies:
-            continue
+    for strategy_type, row in rows.items():
         try:
-            policies[row.strategy_type] = exit_policy_for(row)
+            policies[strategy_type] = exit_policy_for(row)
         except Exception:
-            policies[row.strategy_type] = None
+            policies[strategy_type] = None
     return policies
 
 
-def _exit_signals(frame: pd.DataFrame, strategy_type: str) -> Optional[np.ndarray]:
+def _exit_signals(frame: pd.DataFrame, strategy_type: str, parameters: Optional[Mapping] = None) -> Optional[np.ndarray]:
+    """Per-bar indicator exit: a discovered rule's own condition, else the fixed replica of the strategy."""
     from app.services import meta_label_primary as primary
+    from app.services.strategies import rules
 
     try:
+        rule = (parameters or {}).get("rule")
+        if rule is not None:
+            return np.asarray(rules.exit_signals(frame, rules.validate_rule(rule)), dtype=bool) if rule.get("exit") else None
         signals = primary.replay_exit_signals(frame, strategy_type)
     except Exception as exc:
         logger.info("gate cost: indicator exit unavailable for %s: %s", strategy_type, exc)
@@ -330,7 +371,8 @@ def score_trades(db: Session, trades: list[dict], *, loader: Optional[Callable] 
     """Score every blocked trade; bars are loaded once per symbol, exits once per (symbol, strategy)."""
     loader = loader or (lambda symbol: daily_frame(db, symbol))
     opens = opens or (lambda symbol, session: intraday_open(db, symbol, session))
-    policies = dict(policies) if policies is not None else _policy_by_type(db)
+    rows = _row_by_type(db)
+    policies = dict(policies) if policies is not None else _policy_by_type(rows)
     frames: dict[str, Optional[pd.DataFrame]] = {}
     exits: dict[tuple[str, str], Optional[np.ndarray]] = {}
     out = []
@@ -342,14 +384,14 @@ def score_trades(db: Session, trades: list[dict], *, loader: Optional[Callable] 
         policy = policies.get(trade["strategy"])
         key = (symbol, trade["strategy"])
         if key not in exits:
-            exits[key] = _exit_signals(frame, trade["strategy"]) if (
+            exits[key] = _exit_signals(frame, trade["strategy"], getattr(rows.get(trade["strategy"]), "parameters", None)) if (
                 frame is not None and getattr(policy, "indicator_exit", False)) else None
         entry_session = None
         if frame is not None:
             dates = frame["date"].astype(str).to_numpy()
-            after = np.flatnonzero(dates > trade["session"])
-            if len(after):
-                entry_session = date.fromisoformat(str(dates[after[0]]))
+            decided, _problem = _decision_index(trade, dates)
+            if decided is not None and decided + 1 < len(dates):
+                entry_session = date.fromisoformat(str(dates[decided + 1]))
         entry_open = opens(symbol, entry_session) if entry_session is not None else None
         out.append(score_trade(trade, frame, policy, exit_signals=exits[key], entry_open=entry_open))
     return out
@@ -425,19 +467,24 @@ def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: O
     as_of = last_completed_session(now)
     first = sessions_back(as_of, max(sessions - 1, 0))
     start = datetime.combine(first, datetime.min.time(), ET)
-    blocked = blocked_trades(_outcome_rows(db, start, now))
+    withheld = blocked_trades(_outcome_rows(db, start, now))
+    outages = Counter(trade["gate"] for trade in withheld if trade["gate"] in OUTAGE_GATES)
+    blocked = [trade for trade in withheld if trade["gate"] not in OUTAGE_GATES]
     scored = score_trades(db, blocked, loader=loader, policies=policies, opens=opens)
+    # A signal two gates stopped is one trade in the totals, and one in each gate.
+    signals = {(trade["symbol"], trade["strategy"], trade["session"]): trade for trade in scored}
     totals = aggregate(scored, min_scored=min_scored)
     stored = scored[-MAX_STORED_TRADES:]
     return {
         "as_of": as_of.isoformat(), "generated_at": now.isoformat(),
         "window": {"sessions": sessions, "first_session": first.isoformat(), "last_session": as_of.isoformat()},
         "min_scored": min_scored,
-        "totals": summarise(scored, min_scored=min_scored),
+        "totals": summarise(signals.values(), min_scored=min_scored),
+        "outages": {"withheld": sum(outages.values()), "by_reason": dict(outages.most_common())},
         **totals,
         "trades": stored, "trades_truncated": len(scored) - len(stored),
-        "method": ("Each withheld BUY is replayed from the next session's open under the strategy's tested exit "
-                   "plan over stored daily bars, with volatility-scaled costs on both sides (triple_barrier). "
+        "method": ("Each withheld BUY is replayed from the open of the session it was withheld in, under the "
+                   "strategy's own tested exits, over stored daily bars, with volatility-scaled costs on both sides (triple_barrier). "
                    "Trades still inside their horizon are open, not scored."),
         "paper_only": True, "mutates_strategy_state": False,
     }
