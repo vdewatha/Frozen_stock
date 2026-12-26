@@ -176,7 +176,7 @@ A zero means the records ran only rules counted in another family, or tested no 
 
 Pull request text is quoted, but it is not stored in the repo, so the check cannot confirm those quotes offline.
 
-Two finished reports are not included because they are not merged into `main`: the decision audit (`claude/decision-pipeline-audit-3c26c7`) and the calculation audit (`claude/math-verification-395f6a`). The profitability report was merged today and is included.
+The calculation audit (`claude/math-verification-395f6a`) is not included because it is not merged into `main`. The decision audit and the learning-architecture simulations were merged while this was in review. They are listed as pages that test no trading idea, and have no study record. The profitability report was merged today and is included.
 
 ## Problems found
 
