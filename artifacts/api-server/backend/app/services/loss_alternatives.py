@@ -3,7 +3,7 @@
 ``loss_diagnosis`` says why a trade lost.  This module asks the next question:
 on the session the losing trade was opened, the paper cycle also saw other BUY
 signals and withheld them (a gate, a cap, the one-position rule).
-``gate_cost`` already replays every withheld BUY from the next open under the
+``gate_cost`` already replays every withheld BUY from that session's open under the
 strategy's tested exits, with costs.  Here each loss is joined to the withheld
 BUYs of its own entry session, so the report can say, loss by loss, which of
 the trades the app passed over would have made money.
@@ -49,7 +49,7 @@ ALTERNATIVE_KEYS = ("symbol", "strategy", "gate", "reason", "status", "entry_dat
                     "net_return", "win")
 METHOD = ("Each losing trade is matched to the BUY signals the app saw and withheld on the session the losing "
           "trade was opened, leaving out the losing trade's own symbol. Each withheld BUY is replayed from the "
-          "next session's open under its strategy's tested exits, with costs (the gate-cost report). The best "
+          "open of that session under its strategy's tested exits, with costs (the gate-cost report). The best "
           "alternative of a day is hindsight; the average of all of them is the honest comparison.")
 
 

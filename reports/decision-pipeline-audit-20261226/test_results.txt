@@ -1,0 +1,43 @@
+== core
+E       AssertionError: still halted: Broker activity immutable fields changed; refusing corrupted evidence
+E       AssertionError: exit not sent: [('blocked', 'Stock paper order blocked by stale/unavailable market data: stale')]
+E       AssertionError: blocked: Scheduled paper execution blocked by launch admission: Unresolved critical notifications require operator review
+E       AssertionError: execution_status is ready but every strategy is refused: Missing completed regular-session intervals; paper decisions are blocked.
+        vix_gate.set_vix_history({})  # the download failed
+E       AssertionError: the cached BUY is still served although VIX 15 blocks it
+E       AssertionError: bought with VIX unknown: {'vix': None, 'vix_date': None, 'vix_change_pct': None, 'reason': 'vix_unavailable', 'gate': 'above', 'level': 20.0, 'allowed': True}
+E       AssertionError: ['apple', 'coca-cola', 'mastercard', 'unitedhealth', 'visa'] became ['coca-cola', 'mastercard', 'unitedhealth', 'visa', 'walmart']
+E       AssertionError: one bought signal became 2 blocked trades: ['time_of_day', 'no_pyramiding']
+E       AssertionError: replayed from 2026-12-15
+E       AssertionError: sold at -4%: loss from average entry reached the 3.00% stop
+E       Failed: DID NOT RAISE UntrustedMarketData
+E       AssertionError: every BUY is taken without a budget: ['taken', 'taken', 'taken', 'taken', 'taken']
+12 failed, 1 passed, 2 warnings in 2.21s
+== learning
+E       AssertionError: {'moving_average_crossover': 'retired -> paper_trading_candidate', 'rsi_mean_reversion': 'shadow -> paper_trading_candidate', 'macd_momentum': 'retired -> paper_trading_candidate', 'ensemble': 'shadow -> paper_trading_candidate', ...}
+E       NameError: name 'broker' is not defined
+E       AssertionError: {'model.prediction_distribution': 'breach', 'model.input_features': 'breach'}
+E       AssertionError: none of the 5 order-placing strategies may trade a symbol outside the core list
+E       AssertionError: Paper risk controls are missing, disabled, or the kill switch is active
+5 failed in 1.59s
+== parity
+E       AssertionError: assert ['2026-10-15'...', 'vertical'] == ['2026-10-14'..., 'indicator']
+E       AssertionError: assert ['AAPL', 'MSFT'] == ['AAPL']
+E           KeyError: 'rule_test'
+E       AssertionError: before the open: paper only ['2026-09-30'], replay only []
+E       AssertionError: after the close: paper only ['2026-09-30', '2026-10-01'], replay only ['2026-10-15']
+E       AssertionError: no time given: paper only ['2026-09-30', '2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-12', '2026-10-13', '2026-10-14'], replay only []
+6 failed in 1.03s
+== inputs
+E       AssertionError: a healthy run (clear) leaves every order blocked
+E       AssertionError: a healthy run (ran) leaves every order blocked
+E       AssertionError: a healthy run (not_paused) leaves every order blocked
+E       AssertionError: a healthy run (not_halted) leaves every order blocked
+E       AssertionError: a healthy run (no_mandate) leaves every order blocked
+E       AssertionError: a healthy run (queued) leaves every order blocked
+E       AssertionError: a healthy run (partial) leaves every order blocked
+E       AssertionError: a healthy run (None) leaves every order blocked
+E       AssertionError: assert (['AAPL'], 1) == (['AAPL', 'XOM'], 0)
+E       AssertionError: earnings in three sessions, provider healthy again, and the BUY still passes
+E           AssertionError: assert None
+11 failed in 1.84s

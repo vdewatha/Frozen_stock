@@ -94,7 +94,6 @@ def test_the_forward_daily_series_covers_only_the_forward_sample():
 
 # --------------------------------------------------------------------- M3
 
-@bug("M3", "a BUY withheld during a session is replayed from the next session's open")
 def test_a_withheld_buy_is_replayed_from_the_session_it_would_have_filled_in():
     """The cycle decides on the last completed bar and orders in the same session, as the backtest does."""
     from app.services import gate_cost
@@ -109,7 +108,6 @@ def test_a_withheld_buy_is_replayed_from_the_session_it_would_have_filled_in():
     assert gate_cost.score_trade(blocked, bars, policy)["entry_date"] == session
 
 
-@bug("M4", "the replay looks exits up by strategy name, and a discovered rule is not in that table")
 def test_a_discovered_rules_own_exit_is_replayed(db):
     """The exit plan says "indicator exit"; without the signal the trade is held to the stop or the time limit."""
     from app.services import gate_cost
