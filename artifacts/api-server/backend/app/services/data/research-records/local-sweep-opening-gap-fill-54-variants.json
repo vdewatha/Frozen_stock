@@ -1,0 +1,85 @@
+{
+ "id": "local-sweep-opening-gap-fill-54-variants",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "gap_fill",
+ "title": "Opening-gap fill, 54 variants on 2015-2026",
+ "hypothesis": "Trading the fill of an opening gap earns money after costs on the paper symbols.",
+ "data": "the 45 paper symbols; test windows only (24 half-years, all used), daily bars, 2015-01-01 to 2026-11-09",
+ "status": "failed",
+ "result": "All 54 variants lost money at both costs. The median was -24 bps a trade at 11 and -52 bps at 25 bps a side.",
+ "why": "not recorded",
+ "decided_on": "2026-11-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/local-sweep-20261110.md",
+   "reports/local-sweep-20261110/tables.md"
+  ],
+  "notes": null,
+  "pr": 75
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "gap",
+    "mean_reversion"
+   ],
+   "text": "Open-timed gap-fill rules from the discovery library, over index ETFs, sector ETFs and single stocks"
+  },
+  "parameters": "not recorded",
+  "searches": [
+   {
+    "id": "local-sweep-opening-gap-fill",
+    "configurations": 54,
+    "unit": "one opening-gap rule on one universe",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "local-sweep-20261110",
+      "all": true
+     }
+    ],
+    "overlap_note": "Subset of the 3,104 configurations of the 2026-11-10 local sweep; not additional trials. The report says the result repeats the 2026-11-02 finding; it does not say how many of the 54 were tested then.",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "| opening_gap_fill (open-timed) | 54 | −24 | −52 | 0% | 0% | 0% | −1.33 |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the 45 paper symbols; test windows only (24 half-years, all used)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": "2026-11-09",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "Everything before 2015-01-01 is the fit window (anchored, expanding); the test period is 24\n  six-month windows 2015H1 → 2026H2 (the last one is 2026-07-01 → 2026-11-09)"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Every variant lost and none was among the forward candidates.",
+   "source": "reports/local-sweep-20261110.md",
+   "quote": "The opening-gap fill loses in every one of its 54 variants"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/local-sweep-20261110.md",
+    "quote": "The opening-gap fill loses in every one of its 54 variants, as on\n2026-11-02."
+   }
+  }
+ }
+}

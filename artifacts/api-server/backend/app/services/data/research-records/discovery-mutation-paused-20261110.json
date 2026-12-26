@@ -1,0 +1,63 @@
+{
+ "id": "discovery-mutation-paused-20261110",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library",
+ "title": "Automatic rule mutation in strategy discovery paused",
+ "hypothesis": "The weekly mutation step (breeding new rules from near-misses on history) should keep running beside the six frozen forward experiments.",
+ "data": "not recorded",
+ "status": "inconclusive",
+ "result": "Paused by default. The weekly re-grading of the existing library continues.",
+ "why": "No new rule, gate, lookback or universe is to be tested on history against these candidates.",
+ "decided_on": "2026-11-10",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/local-sweep-20261110/forward-experiments.md"
+  ],
+  "notes": null,
+  "pr": 77
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "The forward-experiment spec asks for the search to stay paused while the six candidates run.",
+   "source": "reports/local-sweep-20261110/forward-experiments.md",
+   "quote": "Strategy discovery's weekly mutation step stays **paused** while these run (`strategy_discovery_mutation_enabled`\noff)."
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Not a signal: the on/off switch for breeding new rule variants on history."
+  },
+  "parameters": {
+   "strategy_discovery_mutation_enabled": false
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "paused",
+   "text": "Off by default since 2026-11-10; production sets no override.",
+   "source": "PR 77",
+   "quote": "`.replit` and `deploy/` set no override."
+  },
+  "uncertain": [],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "PR 77",
+    "quote": "`strategy_discovery_mutation_enabled` defaults to `False` with a comment citing the spec; the weekly re-grading continues."
+   },
+   "why": {
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "No new\nrule, gate, lookback or universe is to be tested on history against these candidates"
+   }
+  }
+ }
+}

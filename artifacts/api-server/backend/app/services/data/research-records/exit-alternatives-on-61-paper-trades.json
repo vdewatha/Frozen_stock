@@ -1,0 +1,110 @@
+{
+ "id": "exit-alternatives-on-61-paper-trades",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "exits_and_stops",
+ "title": "Ten other exits on the bot's 61 paper trades",
+ "hypothesis": "Another exit rule would have done better than the 3% stop and 6% target the trades used.",
+ "data": "the bot's own paper fills and withheld signals, own paper trades, 2026-09-29 to 2026-12-24; the bot's 45 paper symbols, daily bars, start not recorded to 2026-12-24",
+ "status": "inconclusive",
+ "result": "No alternative was reliably better. Holding five sessions was better by 1.41% a trade, with a range from -0.65% to +3.56%, and is the best of ten tried.",
+ "why": "The alternatives were chosen knowing the market fell.",
+ "decided_on": "2026-12-26",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Next-open entry recorded in shadow for 30 new entry days, with a gain whose range excludes zero.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/profitability-investigation-20261226.md"
+  ],
+  "notes": null,
+  "pr": 148
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "stops_and_exits",
+    "time_stop"
+   ],
+   "text": "The same entries closed by other stops, targets and holding periods."
+  },
+  "parameters": {
+   "alternatives": [
+    "no target with a 3% stop",
+    "5% stop with a 10% target",
+    "hold five sessions"
+   ],
+   "alternatives_tried": 10
+  },
+  "searches": [
+   {
+    "id": "exit-alternatives-61-trades",
+    "configurations": 10,
+    "unit": "one exit rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "it is the best of ten tried"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "the bot's own paper fills and withheld signals",
+    "symbols": null,
+    "start": "2026-09-29",
+    "end": "2026-12-24",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "279 broker fills, 2026-09-29 to 2026-12-24 (cost-calibration and status endpoints)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the bot's 45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": null,
+    "end": "2026-12-24",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "Yahoo daily bars, and 5-minute bars from 28 October"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The report advises leaving exits, sizes and the entry clock alone.",
+   "source": "reports/profitability-investigation-20261226.md",
+   "quote": "**6. Leave exits, position sizes and the entry clock alone.**"
+  },
+  "uncertain": [
+   {
+    "text": "Entering at the next open improved the average trade by 0.98%, but two thirds of that is one day.",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "Waiting for the next open would have improved the average trade by 0.98% [+0.31%, +1.59%]"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "* **Exit timing.** No alternative was reliably better."
+   },
+   "why": {
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "The exit and entry alternatives in section 2 were chosen knowing the market fell."
+   },
+   "revisit_if": {
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "30 new entry days with a gain\n  whose range excludes zero would reopen it."
+   }
+  }
+ }
+}

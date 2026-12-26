@@ -1,0 +1,220 @@
+{
+ "id": "etf-trend-gtaa-tsmom-backtest",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "trend_following_sleeve",
+ "title": "Long-only ETF trend rules (GTAA5 and TSMOM)",
+ "hypothesis": "Long-only trend on cross-asset ETFs, with T-bills as the fallback, earns more per unit of risk than SPY or a cash blend.",
+ "data": "8 cross-asset ETFs plus T-bill ETF, daily bars, 2008-07-01 to 2026-10-31; same ETFs, later window, daily bars, 2015-01-01 to 2026-10-31; every ETF the script loads, with the history before its test windows, daily bars, 2006-06-01 to 2026-11-06",
+ "status": "inconclusive",
+ "result": "2015-2026 net of 5 bps: +1.8 to +3.0 points a year over T-bills, Sharpe 0.39-0.47, against 0.70 for SPY and for a 50% SPY / 50% T-bill mix. In-sample.",
+ "why": "At a Sharpe near 0.4 over 11.8 years the t-statistic is only about 1.3-1.6.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Re-decide once at 36 months or after the next SPY drawdown deeper than 20%.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "trend_following",
+    "momentum",
+    "allocation"
+   ],
+   "text": "GTAA5: hold each of 5 ETFs above its moving average. TSMOM: share of 1/3/6/12-month returns above T-bills, inverse-volatility weights over 8 ETFs."
+  },
+  "parameters": {
+   "gtaa_sma_days": [
+    210
+   ],
+   "gtaa_ensemble_sma_days": [
+    126,
+    147,
+    168,
+    189,
+    210,
+    231,
+    252
+   ],
+   "tsmom_lookbacks": [
+    21,
+    63,
+    126,
+    252
+   ],
+   "volatility_window": 63,
+   "cost_bps_per_side": [
+    0,
+    5,
+    25
+   ],
+   "rebalance": [
+    "monthly",
+    "weekly"
+   ]
+  },
+  "searches": [
+   {
+    "id": "etf-trend-rules",
+    "configurations": 4,
+    "unit": "one trend rule",
+    "basis": "enumerated",
+    "derivation": "GTAA5 10-month, GTAA5 6-12-month ensemble, TSMOM monthly, TSMOM weekly = 4",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "\"TSMOM-ens IV 8 ETFs weekly\": (sig_tsmom_ens, weekly_days()),"
+   },
+   {
+    "id": "etf-trend-rebalance-offsets",
+    "configurations": 10,
+    "unit": "one rule at one other rebalance day",
+    "basis": "enumerated",
+    "derivation": "2 rules (GTAA5, TSMOM) x 5 offsets beyond month-end (3, 6, 9, 12, 15) = 10; offset 0 is the main run",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "for off in range(0, 16, 3):"
+   },
+   {
+    "id": "etf-trend-blends",
+    "configurations": 6,
+    "unit": "one 50/50 blend of a book and a partner",
+    "basis": "enumerated",
+    "derivation": "2 books (RSI(2) proxy, SPY) x 3 partners = 6",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "for k in [\"GTAA5 10m SMA (Faber)\", \"TSMOM-ens IV 8 ETFs (1/3/6/12m)\", \"60/40 SPY/IEF\"]:"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "8 cross-asset ETFs plus T-bill ETF",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbol_count": 9,
+    "start": "2008-07-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "for win in [(\"2008-07-01\", \"2026-10-31\"), (\"2015-01-01\", \"2026-10-31\")]:"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "same ETFs, later window",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbol_count": 9,
+    "start": "2015-01-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "for win in [(\"2008-07-01\", \"2026-10-31\"), (\"2015-01-01\", \"2026-10-31\")]:"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "every ETF the script loads, with the history before its test windows",
+    "symbols": [
+     "AGG",
+     "BIL",
+     "DBC",
+     "EEM",
+     "EFA",
+     "GLD",
+     "HYG",
+     "IEF",
+     "LQD",
+     "SHY",
+     "SPY",
+     "TIP",
+     "TLT",
+     "VEU",
+     "VNQ",
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ],
+    "symbol_count": 24,
+    "start": "2006-06-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "px = yf.download(ALL, start=\"2006-06-01\", end=\"2026-11-07\", auto_adjust=True, progress=False)[\"Close\"]"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "Build the machinery and keep a shadow record; no capital.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "so it gets the machinery and a shadow record, not capital"
+  },
+  "uncertain": [
+   {
+    "text": "The backtest was not pre-registered.",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "It was not pre-registered."
+   },
+   {
+    "text": "Weekly rebalancing doubled turnover and did not improve net results.",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "Weekly rebalancing doubles turnover and did not improve net results, so weekly is not justified on this evidence."
+   },
+   {
+    "text": "Adjusted closes stand in for total returns; dividend timing, fills and intramonth stops are not modelled.",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "It does not model dividend timing, Alpaca fill quality or intramonth stops, and it was not run on the bot's own P&L."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "On Sharpe, every version lost to SPY (0.70), 60/40 (0.68) and even a plain 50% SPY / 50% BIL mix (0.70, -17.9% DD)."
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "With Sharpe around 0.4 over 11.8 years, the t-stat is about 1.3-1.6."
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "at 36 months or after the next SPY drawdown deeper than 20%, whichever comes first"
+   }
+  }
+ }
+}

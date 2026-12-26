@@ -1,0 +1,55 @@
+{
+ "id": "single-loss-flag-no-longer-triggers-experiment",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "learning_loop",
+ "title": "A flag on a single loss no longer starts an experiment",
+ "hypothesis": "A contributing flag on one losing trade is enough evidence to start an experiment.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected without a test. Flags now need the same count and share as a cause.",
+ "why": "The run's four-experiment budget, not the diagnosis, decided what ran.",
+ "decided_on": "2026-12-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 123
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "attribution",
+    "evaluation_method"
+   ],
+   "text": "How often a loss flag must repeat before its experiment template runs."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Single-loss triggers removed.",
+   "source": "PR 123",
+   "quote": "A contributing flag on a single loss was enough to trigger its template"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "PR 123",
+    "quote": "Flags now need the same count and share as a cause."
+   },
+   "why": {
+    "source": "PR 123",
+    "quote": "so the run's four-experiment budget, not the diagnosis, decided what ran"
+   }
+  }
+ }
+}

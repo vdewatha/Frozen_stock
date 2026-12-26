@@ -1,0 +1,79 @@
+{
+ "id": "iex-minute-coverage-vs-sip-20261007",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Missing IEX minutes against delayed SIP",
+ "hypothesis": "The free IEX minute feed is complete enough for intraday research on AAPL, MSFT, QQQ and SPY.",
+ "data": "IEX and delayed SIP one-minute bars, one session, minute bars, 2026-10-07 to 2026-10-07",
+ "status": "inconclusive",
+ "result": "IEX missed 22 of the session minutes across the four symbols. QQQ was worst with 371 of 390 minutes. Delayed SIP had all 390 for each symbol.",
+ "why": "not recorded",
+ "decided_on": "2026-10-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/research-worker-audit-20261007.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "intraday",
+    "universe"
+   ],
+   "text": "Count of one-minute bars per symbol on 2026-10-07: IEX against delayed SIP, out of 390 session minutes."
+  },
+  "parameters": {
+   "session_minutes": 390
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "IEX and delayed SIP one-minute bars, one session",
+    "symbols": [
+     "AAPL",
+     "MSFT",
+     "QQQ",
+     "SPY"
+    ],
+    "symbol_count": 4,
+    "start": "2026-10-07",
+    "end": "2026-10-07",
+    "kind": "minute_bars",
+    "role": "all",
+    "source": "reports/research-worker-audit-20261007.md",
+    "quote": "| Symbol | October 7 IEX minutes | Delayed SIP minutes | Scored forward forecasts | Expired forecasts |"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Missing IEX minutes stay unknown and may not be filled from delayed SIP.",
+   "source": "reports/research-worker-audit-20261007.md",
+   "quote": "Those observations remain unknown; delayed SIP must not fill IEX gaps or qualify\nreal-time execution."
+  },
+  "uncertain": [
+   {
+    "text": "One session only, at one point in time.",
+    "source": "reports/research-worker-audit-20261007.md",
+    "quote": "This is a point-in-time audit, not a durability or profitability qualification."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/research-worker-audit-20261007.md",
+    "quote": "| AAPL | 390 | 390 | 415 | 9 |\n| MSFT | 389 | 390 | 401 | 11 |\n| QQQ | 371 | 390 | 328 | 14 |\n| SPY | 388 | 390 | 408 | 10 |"
+   }
+  }
+ }
+}

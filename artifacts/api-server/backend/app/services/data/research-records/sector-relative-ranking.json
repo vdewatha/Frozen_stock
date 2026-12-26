@@ -1,0 +1,107 @@
+{
+ "id": "sector-relative-ranking",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "sector_reversal",
+ "title": "Rank same-day reversion candidates by sector-relative dip (rel_z_5)",
+ "hypothesis": "Taking same-day candidates with the deepest sector-relative dip first helps RSI(2), IBS and trend pullback.",
+ "data": "each strategy on its live scope, through the simulated live book, daily bars, 2000-01-01 to 2026-11-06",
+ "status": "failed",
+ "result": "Adopted for none. Over all history RSI(2) went from +8.7 to +8.5 bps and trend pullback from −17.8 to −28.7 bps; IBS did not change.",
+ "why": "The pre-registered rule does not let gains in some windows outweigh losses in others, and IBS trades only index ETFs, which have no sector benchmark.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/sector-reversal-20261107.md"
+  ],
+  "notes": null,
+  "pr": 42
+ },
+ "research": {
+  "kind": "feature_test",
+  "tried_because": {
+   "text": "The study also asked whether ranking same-day candidates this way helps the existing reversion strategies.",
+   "source": "reports/sector-reversal-20261107.md",
+   "quote": "does ranking same-day candidates by it help the existing reversion strategies?"
+  },
+  "signal": {
+   "tags": [
+    "relative_strength",
+    "sector",
+    "mean_reversion",
+    "allocation"
+   ],
+   "text": "Order in which same-day candidates fill the book's slots: rel_z_5, most negative first, against today's list order and raw signal confidence."
+  },
+  "parameters": {
+   "orders": [
+    "live",
+    "confidence",
+    "rel_z_5"
+   ],
+   "strategies": [
+    "rsi2_pullback",
+    "ibs_mean_reversion",
+    "trend_pullback"
+   ],
+   "max_open_per_strategy": 5,
+   "max_open_per_sector": 3,
+   "max_open_total": 20
+  },
+  "searches": [
+   {
+    "id": "sector-ranking-book-orders",
+    "configurations": 9,
+    "unit": "one candidate order in one strategy",
+    "basis": "stated",
+    "derivation": "3 book orders x 3 strategies = 9",
+    "reuses": [],
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "Trials counted: 17 (8 sector-reversal variants + 3 book orders x 3 strategies)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "each strategy on its live scope, through the simulated live book",
+    "symbols": null,
+    "start": "2000-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "Each strategy alone through the live book on its live scope and setup; the same candidates in three orders"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "The adoption list is empty; the code exists but is off unless a row sets rank_by.",
+   "source": "reports/sector-reversal-20261107.md",
+   "quote": "Sector-relative ranking adopted for: none."
+  },
+  "uncertain": [
+   {
+    "text": "Ranking did help RSI(2) since 2015 (+16.0 to +16.9 bps).",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "It helped RSI(2) since 2015 (+16.0 -> +16.9 bps)"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "lowered expectancy over all history for both (RSI(2) +8.7 -> +8.5 bps, with deeper all-history and 2020+ drawdowns; trend pullback -17.8 -> -28.7 bps)"
+   },
+   "why": {
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "since 2020, which the pre-registered rule does not allow to outweigh the other windows."
+   }
+  }
+ }
+}

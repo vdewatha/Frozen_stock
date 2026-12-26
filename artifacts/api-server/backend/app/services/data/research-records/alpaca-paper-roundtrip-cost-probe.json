@@ -1,0 +1,103 @@
+{
+ "id": "alpaca-paper-roundtrip-cost-probe",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "execution_costs",
+ "title": "Costs seen in three $10 Alpaca paper round trips",
+ "hypothesis": "Alpaca paper trading reports the full cost of each trade.",
+ "data": "Six filled paper orders of about $10, own paper trades, 2026-09-29 to 2026-10-02",
+ "status": "inconclusive",
+ "result": "Six fills carried no commission field. Seven separate account-level fee entries came to $0.07: CAT $0.04, REG $0.02 and TAF $0.01. They cannot be assigned to single trades.",
+ "why": "Alpaca posts these fees per day and account, with rounding and no order ID.",
+ "decided_on": "2026-10-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "A confirmation or statement from Alpaca with a fee breakdown per transaction.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "artifacts/api-server/backend/reports/alpaca-paper-cost-evidence-audit-20261007.md",
+   "deploy/paper/VALIDATION.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "costs",
+    "execution"
+   ],
+   "text": "Three tiny market buy-and-sell round trips (SPY, AAPL, MSFT) followed by reading fills and fee entries."
+  },
+  "parameters": {
+   "max_notional_usd_per_probe": 10,
+   "symbols": [
+    "SPY",
+    "AAPL",
+    "MSFT"
+   ],
+   "cost_stress_bps_per_side": [
+    0,
+    1,
+    5,
+    10
+   ]
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "Six filled paper orders of about $10",
+    "symbols": [
+     "SPY",
+     "AAPL",
+     "MSFT"
+    ],
+    "symbol_count": 3,
+    "start": "2026-09-29",
+    "end": "2026-10-02",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "artifacts/api-server/backend/reports/alpaca-paper-cost-evidence-audit-20261007.md",
+    "quote": "across September 29, September 30, and October 2"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "No execution gate was changed by this evidence.",
+   "source": "artifacts/api-server/backend/reports/alpaca-paper-cost-evidence-audit-20261007.md",
+   "quote": "No execution gate is changed by this evidence."
+  },
+  "uncertain": [
+   {
+    "text": "Paper trading leaves out regulatory fees and latency slippage, so a missing charge does not mean zero cost.",
+    "source": "artifacts/api-server/backend/reports/alpaca-paper-cost-evidence-audit-20261007.md",
+    "quote": "explicitly excludes regulatory fees and latency-related slippage from the\n  simulation."
+   },
+   {
+    "text": "The probes were broker tests, not strategy signals.",
+    "source": "deploy/paper/VALIDATION.md",
+    "quote": "This is a broker test,\nnot a strategy signal, parallel portfolio runner, or profitability claim."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "artifacts/api-server/backend/reports/alpaca-paper-cost-evidence-audit-20261007.md",
+    "quote": "The seven account-level fee entries totaled `$0.07`: CAT `$0.04`, REG `$0.02`,\nand TAF `$0.01`"
+   },
+   "why": {
+    "source": "artifacts/api-server/backend/reports/alpaca-paper-cost-evidence-audit-20261007.md",
+    "quote": "They are\nnot assignable to individual fills because the entries have no order ID or\nsymbol and Alpaca documents daily aggregation and rounding."
+   },
+   "revisit_if": {
+    "source": "artifacts/api-server/backend/reports/alpaca-paper-cost-evidence-audit-20261007.md",
+    "quote": "A confirmation or statement from Alpaca would be the only\nremaining route to a transaction-level breakdown"
+   }
+  }
+ }
+}

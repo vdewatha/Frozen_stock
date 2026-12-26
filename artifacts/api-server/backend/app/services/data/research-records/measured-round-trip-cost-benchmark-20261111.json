@@ -1,0 +1,87 @@
+{
+ "id": "measured-round-trip-cost-benchmark-20261111",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "execution_costs",
+ "title": "The paper bot's negative measured trading cost was a benchmark error",
+ "hypothesis": "Scoring each fill against the delayed-SIP minute it filled in measures execution cost better than scoring it against the official open or the exit trigger level.",
+ "data": "the bot's own paper fills, own paper trades, start not recorded to end not recorded",
+ "status": "passed",
+ "result": "The old reading (-13 bps a round trip, 150 fills) was not trading cost. Entries on 2026-11-05 scored -120 to -170 bps from market movement; exit fills ranged from -261 to +253 bps.",
+ "why": "Exit fills were scored against their trigger level, which measures gaps through the level.",
+ "decided_on": "2026-11-11",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 85
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The yardstick reported negative costs: about -13 bps a round trip overall.",
+   "source": "PR 85",
+   "quote": "The yardstick reported measured round trips of −13 bps overall, −23 for sector ETFs and −12 for single stocks, from 150 fills whose median was −0.6 bps a side."
+  },
+  "signal": {
+   "tags": [
+    "costs",
+    "execution"
+   ],
+   "text": "Fill price against a reference price, in basis points, plus fees."
+  },
+  "parameters": {
+   "old_benchmark": [
+    "official open for entries in the first 30 minutes",
+    "trigger level for stop and take-profit fills"
+   ],
+   "new_benchmark": "delayed-SIP minute of the fill",
+   "excluded": [
+    "exit legs",
+    "paper auction fills"
+   ]
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "the bot's own paper fills",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "PR 85",
+    "quote": "from 150 fills whose median was −0.6 bps a side"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "A new execution_bps figure feeds the measured round trip and the realized-cost table.",
+   "source": "PR 85",
+   "quote": "`measured_round_trip_bps` and the realized-cost table now read it."
+  },
+  "uncertain": [
+   {
+    "text": "The corrected cost is not stated. Until the next weekly yardstick run the veto uses its 10 bps default.",
+    "source": "PR 85",
+    "quote": "An old report without the field yields no measured cost, so the veto keeps its 10 bps default until the next weekly yardstick run."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "PR 85",
+    "quote": "On 11-05 a cluster of entries filled 25 minutes after the open, during that morning's drop, and scored −120 to −170 bps. That was market movement, not cost."
+   },
+   "why": {
+    "source": "PR 85",
+    "quote": "Those readings ranged from −261 to +253 bps, which measures gaps through the level, not trading cost."
+   }
+  }
+ }
+}

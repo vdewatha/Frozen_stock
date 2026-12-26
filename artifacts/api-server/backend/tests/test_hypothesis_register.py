@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.models import Strategy
 from app.services import forward_experiments as fx
 from app.services import hypothesis_register as hr
+from app.services import research_memory as rm
 from tests.test_forward_experiments import _ibs
 from tests.test_loss_feedback_loop import db  # noqa: F401  (fixture)
 
@@ -26,15 +27,18 @@ def _entry(view, entry_id):
 
 
 def test_every_report_is_registered_or_listed_as_not_a_hypothesis():
-    """A study cannot be written up in ``reports/`` without being added to the register."""
+    """A study cannot be written up in ``reports/`` or ``research_notes/`` without being added to the research memory."""
     register = hr.load_register()
     listed = {report for entry in register["entries"] for report in entry["sources"]["reports"]}
     other = set(register["not_hypotheses"])
-    on_disk = {f"reports/{path.name}" for path in (REPO / "reports").glob("*.md")}
-    assert on_disk, "reports/ was not found from the test"
-    assert sorted(on_disk - listed - other) == [], "add each new report to hypothesis-register.json"
-    assert sorted((listed | other) - on_disk) == [], "the register names a report that no longer exists"
-    assert listed.isdisjoint(other)
+    assert list((REPO / "reports").glob("*.md")), "reports/ was not found from the test"
+    assert rm.unregistered(register) == [], (
+        "register each new study: python3 scripts/research_memory.py new <id>, then add (docs/research-memory.md)")
+    assert sorted(name for name in listed | other if not (REPO / name).exists()) == [], "a named report no longer exists"
+    # A report with a verdict of its own is not also listed as "not a hypothesis".
+    counted = {report for entry in register["entries"] if entry.get("counts_toward_closure", True)
+               for report in entry["sources"]["reports"]}
+    assert counted.isdisjoint(other)
     for entry in register["entries"]:
         notes = entry["sources"].get("notes")
         assert notes is None or (REPO / notes).is_dir(), entry["id"]
@@ -44,7 +48,9 @@ def test_the_packaged_register_is_well_formed_and_a_bad_one_is_refused(tmp_path)
     register = hr.load_register()
     assert register["statuses"] == list(hr.STATUSES) and len(register["entries"]) >= 30
     for entry in register["entries"]:
-        assert datetime.fromisoformat(entry["decided_on"]) and entry["revisit_if"] and entry["why"]
+        assert entry["revisit_if"] and entry["why"] and entry["result"]
+        # Only a record added from an old report may lack its date; "not decided" is allowed while evidence is collected.
+        assert entry["decided_on"] or entry.get("origin") == "backfill" or entry["status"] in ("collecting", "registered")
     base = register["entries"][0]
     for broken, message in (
         ({**base, "status": "promising"}, "unknown status"),
@@ -64,7 +70,8 @@ def test_a_study_on_a_snapshot_names_it_by_id_and_the_view_passes_it_on(db):  # 
     from scripts.research_snapshot import PRESETS
 
     register = hr.load_register()
-    named = {entry["id"]: entry["dataset"] for entry in register["entries"] if entry.get("dataset")}
+    named = {entry["id"]: entry["dataset"] for entry in register["entries"]
+             if entry.get("dataset") and not entry.get("supersedes")}
     assert set(named) == {"dip-rules-full-market", "new-high-breakout-full-market", "earnings-drift", "filings-8k",
                           "house-disclosed-purchases", "news-rules", "spy-intraday-momentum", "stocks-in-play-breakout"}
     for dataset in named.values():
@@ -84,7 +91,7 @@ def test_closed_families_are_the_ones_where_every_study_failed():
     for family in ("post_earnings_drift", "insider_trades", "public_information", "intraday", "breakout", "dip_buying",
                    "gap_fill", "factor_tilt", "news"):
         assert family in closed, family
-    assert closed["intraday"] == ["spy-intraday-momentum", "stocks-in-play-breakout"]
+    assert closed["intraday"] == ["spy-intraday-momentum", "stocks-in-play-breakout-corrected-20261226"]
     # A family with an adopted or unsettled study is not closed.
     assert "market_timing_gates" not in closed and "meta_label" not in closed
     mixed = {"entries": [{"family": "f", "status": "failed", "id": "a"}, {"family": "f", "status": "passed", "id": "b"},
@@ -106,11 +113,23 @@ def test_the_view_says_what_was_tested_and_whether_each_hypothesis_can_trade(db,
     db.flush()
     view = hr.hypothesis_register(db, now=NOW)
     assert view["paper_only"] is True and view["unavailable"] == []
-    assert sum(view["counts"].values()) == len(view["entries"]) and view["counts"]["collecting"] == 6
+    assert sum(view["counts"].values()) == len([entry for entry in view["entries"] if not entry.get("superseded_by")])
+    # A replaced entry and its correction describe one strategy, so they count once.
+    assert view["can_place_paper_orders"] == sum(entry["can_place_paper_orders"] for entry in view["entries"]
+                                                 if not entry.get("superseded_by"))
+    live = [entry for entry in view["entries"] if entry["source"] == "forward_experiment"]
+    assert len(live) == 6 and {entry["status"] for entry in live} == {"collecting"}
+    # The backfilled record of a frozen experiment describes the live entry instead of standing beside it.
+    assert not [entry["id"] for entry in view["entries"] if entry.get("live_id")]
+    assert all(entry["research"]["searches"][0]["counted_in"] == ["local-sweep-20261110"] for entry in live)
     # A study with no strategy row is research only.
     drift = _entry(view, "earnings-drift")
     assert drift["status"] == "failed" and drift["source"] == "report" and drift["sources"]["pr"] == 92
     assert drift["can_place_paper_orders"] is False and drift["paper_orders"]["detail"] == "research only: no strategy row"
+    assert drift["research"]["tried_because"]["source"].startswith("reports/") and "quote" not in str(drift["research"])
+    # A record of past research says it is not linked to a row; it does not claim the strategy cannot trade.
+    past = _entry(view, "etf-top3-relative-momentum")
+    assert past["origin"] == "backfill" and past["paper_orders"]["linked"] is False and past["superseded_by"] is None
     # Shadow, paused and unevidenced rows cannot trade; the reason is stated per row.
     reversion = _entry(view, "short-horizon-reversion")
     assert reversion["can_place_paper_orders"] is False
@@ -152,7 +171,8 @@ def test_a_closed_forward_experiment_reads_as_decided_and_cannot_trade(db, monke
     # An operator closure is a closure without a verdict.
     assert one["status"] == "inconclusive" and one["can_place_paper_orders"] is False
     assert three["status"] == "collecting" and three["can_place_paper_orders"] is True
-    assert view["counts"]["collecting"] == 4
+    live = [entry["status"] for entry in view["entries"] if entry["source"] == "forward_experiment"]
+    assert live.count("collecting") == 4
 
 
 def test_live_sources_are_summarised_and_a_failing_one_never_empties_the_register(db, monkeypatch):  # noqa: F811
@@ -175,6 +195,22 @@ def test_live_sources_are_summarised_and_a_failing_one_never_empties_the_registe
     view = hr.hypothesis_register(db, now=NOW)
     assert view["unavailable"] == [{"source": "strategy_discovery", "error": "RuntimeError: boom"}]
     assert len([e for e in view["entries"] if e["source"] == "report"]) == len(hr.load_register()["entries"])
+
+
+def test_the_view_shows_search_totals_and_marks_a_superseded_record(db, monkeypatch):  # noqa: F811
+    register = hr.load_register()
+    entry = next(item for item in register["entries"] if item["id"] == "etf-top3-relative-momentum")
+    corrected = {**entry, "id": "etf-top3-corrected", "supersedes": entry["id"], "status": "inconclusive",
+                 "research": {**entry["research"], "searches": []}}
+    before = hr.hypothesis_register(db, now=NOW)
+    monkeypatch.setattr(hr, "load_register", lambda: {**register, "entries": [*register["entries"], corrected]})
+    view = hr.hypothesis_register(db, now=NOW)
+    assert _entry(view, entry["id"])["superseded_by"] == "etf-top3-corrected"
+    assert view["counts"]["failed"] == before["counts"]["failed"] - 1
+    assert view["counts"]["inconclusive"] == before["counts"]["inconclusive"] + 1
+    # The replaced record still searched what it searched.
+    assert view["searched"] == before["searched"] == rm.count_searches(register["entries"])
+    assert view["searched"]["at_least"] <= view["searched"]["at_most"] <= view["searched"]["looks"]
 
 
 def test_the_route_exists_for_viewers():

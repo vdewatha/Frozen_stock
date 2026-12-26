@@ -1,0 +1,96 @@
+{
+ "id": "senate-disclosed-purchases-2016-2021",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "public_information",
+ "title": "Senators' disclosed purchases, 2016 to March 2021",
+ "hypothesis": "Stocks that senators disclose buying beat SPY over the next 60 sessions.",
+ "data": "community mirror of Senate reports (958 trades), filings, 2016-01-01 to 2021-03-31",
+ "status": "inconclusive",
+ "result": "Senate purchases made +4.74% but lagged SPY by 0.24% (t -0.38, 958 trades). Both chambers together lagged by 0.21% (t -0.39, 4,087 trades).",
+ "why": "not recorded",
+ "decided_on": "2026-11-14",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/public-information-tests-20261114.md"
+  ],
+  "notes": "research_notes/Public information tests 20261114",
+  "pr": 100
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "All three public-information tests ask whether the bot can earn money after costs by reacting to information everyone can see.",
+   "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+   "quote": "The question behind all three: can the bot earn money after costs by reacting to information everyone can\nsee (company filings, politicians' disclosed trades, news)?"
+  },
+  "signal": {
+   "tags": [
+    "politicians",
+    "filings"
+   ],
+   "text": "Buy at the first open after a senator's disclosed purchase becomes public; hold 60 sessions; alone and pooled with the House"
+  },
+  "parameters": {
+   "hold_sessions": 60,
+   "cost_bps_per_side": 25
+  },
+  "searches": [
+   {
+    "id": "senate-disclosed-purchases",
+    "configurations": 2,
+    "unit": "one set of reports (Senate alone, or both chambers)",
+    "basis": "enumerated",
+    "derivation": "Senate alone, both chambers = 2",
+    "reuses": [
+     {
+      "search": "house-disclosed-purchases-primary",
+      "configurations": 1
+     }
+    ],
+    "overlap_note": "The pooled reading re-uses House purchases already in the primary House test.",
+    "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+    "quote": "alone, and with the House for 2016-01 to 2021-03."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "community mirror of Senate reports (958 trades)",
+    "symbols": null,
+    "symbol_count": 380,
+    "start": "2016-01-01",
+    "end": "2021-03-31",
+    "kind": "filings",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "| Senate purchases, 2016 to March 2021 | 958 | +4.74% | −0.24% | −0.38 |"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Reported, not decisive.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "| Reported, not decisive | Trades | After costs | Against SPY | t |"
+  },
+  "uncertain": [
+   {
+    "text": "The Senate's own site needs a click-through agreement and was not used; the mirror stops in March 2021.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "the Senate figures come from a community\nmirror that stops in March 2021."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "| Senate purchases, 2016 to March 2021 | 958 | +4.74% | −0.24% | −0.38 |"
+   }
+  }
+ }
+}

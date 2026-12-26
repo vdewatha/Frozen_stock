@@ -1,0 +1,103 @@
+{
+ "id": "stock-logistic-paper-canary-20260911-snapshot",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "model_training",
+ "title": "Logistic stock model bound as a paper canary",
+ "hypothesis": "A logistic model trained on a daily snapshot ending 2026-09-11 is fit for a paper trial.",
+ "data": "Verified daily dataset snapshot; symbols not stated, daily bars, start not recorded to 2026-09-11",
+ "status": "inconclusive",
+ "result": "The report confirms only that the artifact is intact and that its final holdout was evaluated once. No score is given.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "artifacts/api-server/backend/reports/paper-launch-readiness-20260917.md",
+   "artifacts/api-server/backend/reports/autonomous-paper-learning-run-20260917.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "ml_model"
+   ],
+   "text": "Logistic regression model from a verified daily dataset snapshot. Horizon and features are not stated."
+  },
+  "parameters": {
+   "selected_family": "logistic_regression",
+   "dataset_cutoff": "2026-09-11",
+   "lifecycle": "challenger in the registry, paper_canary binding"
+  },
+  "searches": [
+   {
+    "id": "stock-canary-families",
+    "configurations": null,
+    "unit": "model configuration",
+    "basis": "not recorded",
+    "derivation": null,
+    "reuses": [],
+    "source": "artifacts/api-server/backend/reports/paper-launch-readiness-20260917.md",
+    "quote": "one final holdout evaluation"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "Verified daily dataset snapshot; symbols not stated",
+    "symbols": null,
+    "symbols_at_most": [
+     "AAPL",
+     "MSFT",
+     "QQQ",
+     "SPY"
+    ],
+    "symbols_note": "The snapshot's own symbols are not stated; these are the active symbols the same report lists.",
+    "start": null,
+    "end": "2026-09-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "artifacts/api-server/backend/reports/paper-launch-readiness-20260917.md",
+    "quote": "Its immutable cutoff is 2026-09-11"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "It had a paper-only binding, but its paper trial was paused and no autonomous session ran.",
+   "source": "artifacts/api-server/backend/reports/paper-launch-readiness-20260917.md",
+   "quote": "the mutable binding is a `paper_canary`, and\n  live authorization is false."
+  },
+  "uncertain": [
+   {
+    "text": "Passing the integrity check does not make it eligible to trade.",
+    "source": "artifacts/api-server/backend/reports/paper-launch-readiness-20260917.md",
+    "quote": "Integrity success is not trading eligibility."
+   },
+   {
+    "text": "The snapshot is not point-in-time history.",
+    "source": "artifacts/api-server/backend/reports/paper-launch-readiness-20260917.md",
+    "quote": "explicitly says it is not point-in-time\n  historical evidence."
+   },
+   {
+    "text": "The twenty-session forward trial was paused for account uncertainty.",
+    "source": "artifacts/api-server/backend/reports/autonomous-paper-learning-run-20260917.md",
+    "quote": "The existing forward paper trial is `paused`, with the reason\n  `account_uncertainty`"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "artifacts/api-server/backend/reports/paper-launch-readiness-20260917.md",
+    "quote": "The full registered-model verifier passes for the bound artifact\n  (`logistic_regression`, one final holdout evaluation)."
+   }
+  }
+ }
+}

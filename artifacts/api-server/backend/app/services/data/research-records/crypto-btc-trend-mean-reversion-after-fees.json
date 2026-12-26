@@ -1,0 +1,103 @@
+{
+ "id": "crypto-btc-trend-mean-reversion-after-fees",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "crypto_models",
+ "title": "BTC/USD trend and mean reversion after fees",
+ "hypothesis": "The simulated BTC/USD trend and mean-reversion rules do better than buy-and-hold after a 0.8% fee.",
+ "data": "BTC/USD simulated comparison, other, start not recorded to 2026-09-16",
+ "status": "failed",
+ "result": "Both rules did worse than buy-and-hold. In the baseline run trend lost $14.68, mean reversion $7.05 and buy-and-hold $6.36.",
+ "why": "The signals trade below the round-trip cost. Fees were 82% to 119% of the losses.",
+ "decided_on": "2026-10-27",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "The report says these rules need a cost gate or a cooldown.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/paper-results-audit-20261027.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "crypto",
+    "trend_following",
+    "mean_reversion",
+    "costs"
+   ],
+   "text": "Trend rule, mean-reversion rule and a cost-aware ML arm on BTC/USD in a simulated comparison, against buy-and-hold."
+  },
+  "parameters": {
+   "order_budget_usd": 100,
+   "fee_pct": 0.8
+  },
+  "searches": [
+   {
+    "id": "crypto-btc-comparison-arms",
+    "configurations": 3,
+    "unit": "one strategy arm",
+    "basis": "enumerated",
+    "derivation": "trend + mean_reversion + cost_ml = 3; buy_hold is the benchmark and the stress run is another cost level. The report does not say whether the forward-rf champion rows use the same rules.",
+    "reuses": [
+     {
+      "search": "btc-paper-comparison-policies",
+      "configurations": null
+     }
+    ],
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "fees are 82–119% of the\nrule-based strategies' losses; the cost-aware ML arm (`cost_ml`) correctly\nstayed flat."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "crypto",
+    "universe": "BTC/USD simulated comparison",
+    "symbols": [
+     "BTC/USD"
+    ],
+    "symbol_count": 1,
+    "start": null,
+    "end": "2026-09-16",
+    "kind": "other",
+    "role": "not recorded",
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "### Crypto simulated comparison (BTC/USD, $100 order budget, 0.8% fee, to 2026-09-16)"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "The rules were left unchanged because they are fixed research benchmarks.",
+   "source": "reports/paper-results-audit-20261027.md",
+   "quote": "They were not changed, because their configs are fingerprinted\n  research benchmarks and a change would invalidate comparability."
+  },
+  "uncertain": [
+   {
+    "text": "The sample is small: 16 trend fills and 9 mean-reversion fills in the baseline run.",
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "| comparison/baseline | trend | 16 | $12.68 | −$14.68 | 86% |"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "Both trend and mean reversion did worse than buy-and-hold, and\nthe extra loss is almost all fees."
+   },
+   "why": {
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "**signals that trade below round-trip cost**"
+   },
+   "revisit_if": {
+    "source": "reports/paper-results-audit-20261027.md",
+    "quote": "The crypto comparison strategies (trend, mean reversion) need a cost gate or\n  cooldown."
+   }
+  }
+ }
+}

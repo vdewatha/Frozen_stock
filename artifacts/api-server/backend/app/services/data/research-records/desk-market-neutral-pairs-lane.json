@@ -1,0 +1,63 @@
+{
+ "id": "desk-market-neutral-pairs-lane",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_neutral",
+ "title": "Pairs and stat-arb as a profit lane",
+ "hypothesis": "A market-neutral pairs lane earns enough after four fills per trade.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Dropped on literature and the bot's own reversal replay: daily S&P 500 stat-arb lost 14-25% a year after 5 bps half-turn costs in 2010-2015.",
+ "why": "Four fills cost roughly 56-60 bps under the published model, on a gross edge near zero.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Only if the hedged residual is at least 60 bps with an interval above zero, in one kill test on 18,469 existing trades.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "pairs",
+    "short_selling",
+    "hedge",
+    "mean_reversion"
+   ],
+   "text": "Stock against sector ETF or stock against stock, on converging spreads."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "Dropped as a profit lane after one kill test; the short pilot stays for plumbing and cost measurement.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "direction 5 is dropped as a profit lane after one kill test"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Daily S&P 500 stat-arb lost 14-25% a year after 5 bps half-turn costs in 2010-2015"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "It then pays four fills per pair round trip, roughly 56-60 bps under the published model"
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "only if the mean 2015+ residual gross is at least 60 bps (three times four fills at 5 bps each) with a date-clustered interval above zero"
+   }
+  }
+ }
+}

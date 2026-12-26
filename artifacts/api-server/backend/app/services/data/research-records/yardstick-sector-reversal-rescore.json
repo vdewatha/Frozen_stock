@@ -1,0 +1,97 @@
+{
+ "id": "yardstick-sector-reversal-rescore",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "sector_reversal",
+ "title": "Sector-relative reversal under the new yardstick",
+ "hypothesis": "The default sector-relative reversal rule passes once costs are bracketed and it is scored against SPY.",
+ "data": "past and present S&P 500 members (point in time), daily bars, start not recorded to 2026-11-06",
+ "status": "failed",
+ "result": "Gross +19.9 bps a trade; net -13.0 bps [-24.5, -1.9] at the model; SPY residual -20.5 bps (t -8.3); vetoed for its short hold.",
+ "why": "The veto needs 30 bps out-of-sample gross and it had 28.0.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/yardstick-20261107.md"
+  ],
+  "notes": null,
+  "pr": 46
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "mean_reversion",
+    "sector",
+    "relative_strength"
+   ],
+   "text": "Default sector-relative reversal rule on point-in-time single stocks, 3-session median hold."
+  },
+  "parameters": {
+   "median_hold_sessions": 3
+  },
+  "searches": [
+   {
+    "id": "sector-reversal-default",
+    "configurations": 1,
+    "unit": "the default rule",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "sector-reversal-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "Same rule as the sector-reversal report; also inside the 362-rule re-run.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "yes, the default rule inside that run"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "past and present S&P 500 members (point in time)",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": null,
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "704 past and present S&P 500 members from the fja05680 membership file; coverage since 2010 80.9%"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Re-scoring only.",
+   "source": "reports/yardstick-20261107.md",
+   "quote": "Pure measurement: the experiment engine's `RULE`, the discovery gate and `fixed_20` keep acting on the cost they always used"
+  },
+  "uncertain": [
+   {
+    "text": "The point-in-time replay included 18 past members priced on another company's bars. The numbers were not rerun.",
+    "source": "reports/yardstick-20261107.md",
+    "quote": "so some of their trades are on another instrument's bars."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "Net turns positive only at 5-10 bps, and the SPY residual is -20.5 bps (t -8.3)."
+   },
+   "why": {
+    "source": "reports/yardstick-20261107.md",
+    "quote": "vetoed (3-session hold, OOS gross +28.0 < 30)"
+   }
+  }
+ }
+}

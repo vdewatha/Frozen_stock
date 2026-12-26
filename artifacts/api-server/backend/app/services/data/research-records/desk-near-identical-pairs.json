@@ -1,0 +1,57 @@
+{
+ "id": "desk-near-identical-pairs",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "market_neutral",
+ "title": "SPY/IVV, BRK and other mechanical pairs",
+ "hypothesis": "Near-identical securities can be arbitraged by the bot.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "The note tells the bot to skip SPY/IVV arbitrage, BRK-A/B, copula methods and deep-learning stat-arb.",
+ "why": "The bot's minute bars and paper fills cannot measure or capture it.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "pairs",
+    "intraday"
+   ],
+   "text": "SPY against IVV, BRK-A against BRK-B, copula and deep-learning variants."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "The pairs direction was dropped as a whole.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "direction 5 is dropped as a profit lane after one kill test"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/pairs_stat_arb.md",
+    "quote": "Skip: SPY/IVV-type ETF arbitrage (needs sub-minute execution), BRK-A/B (share price), copula methods"
+   },
+   "why": {
+    "source": "research_notes/Retail bot edge feasibility/pairs_stat_arb.md",
+    "quote": "Frozen_stock cannot measure or capture it honestly. Skip it."
+   }
+  }
+ }
+}

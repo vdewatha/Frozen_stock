@@ -49,3 +49,4 @@
 - [Paper attribution diagnostics](paper-attribution-diagnostics.md) — unattributed holdings get descriptive evidence classes only; owners are never inferred or auto-assigned.
 - [Per-environment paper account](per-environment-paper-account.md) — dev binds its own Alpaca paper account via DEV_PAPER_*; never share one account across databases.
 - [Post-merge schema ownership](post-merge-schema-ownership.md) — Alembic owns the schema; never run drizzle-kit push (empty Drizzle schema would drop every table).
+- [Research memory](research-memory.md) — run `python3 scripts/research_memory.py check "idea"` before proposing or testing a strategy; register it before the test; never edit a record.

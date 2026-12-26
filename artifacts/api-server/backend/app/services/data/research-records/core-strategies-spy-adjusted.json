@@ -1,0 +1,102 @@
+{
+ "id": "core-strategies-spy-adjusted",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library_sweep",
+ "title": "Technical strategies on the core list against holding SPY on the same days",
+ "hypothesis": "The pooled long-only technical strategies earn more than SPY's move over the same days.",
+ "data": "point-in-time S&P 500 names with history (45 core plus past members); decisions read on 2015+ and 2020+, daily bars, 2000-01-01 to end not recorded",
+ "status": "inconclusive",
+ "result": "Since 2015, net of SPY and the extra spread, the core book makes −33.7 bps a trade and T1 −72.4 bps.",
+ "why": "What these long-only signals earn is mostly market exposure.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/liquid-universe-20261107.md"
+  ],
+  "notes": null,
+  "pr": 41
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "attribution"
+   ],
+   "text": "Net trade return, with the extra spread cost, minus SPY's open-to-close move over the same days, pooled over the technical strategies."
+  },
+  "parameters": {
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ],
+   "groups": [
+    "core",
+    "T1",
+    "T2",
+    "T3"
+   ]
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 names with history (45 core plus past members); decisions read on 2015+ and 2020+",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "707 symbols with history (today's 45 core plus every past S&P 500 member yfinance still serves; 13 without usable history), bars from 2000-01-01"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 names with history (45 core plus past members); decisions read on 2015+ and 2020+",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "707 symbols with history (today's 45 core plus every past S&P 500 member yfinance still serves; 13 without usable history), bars from 2000-01-01"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Reported only; not part of the pre-registered rule.",
+   "source": "reports/liquid-universe-20261107.md",
+   "quote": "reported, not part of the rule"
+  },
+  "uncertain": [
+   {
+    "text": "Judging verdicts on residual returns would be stricter still; the report does not adopt that.",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "so judging verdicts on residual returns (the research note's advice) would be stricter still"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "SPY-adjusted (net of the same days' SPY move and the extra spread), the core book is -33.7 bps per trade and T1 -72.4 (2015+)."
+   },
+   "why": {
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "Even on the core list these long-only signals trail simply holding SPY over the same days; what they earn is mostly market exposure"
+   }
+  }
+ }
+}

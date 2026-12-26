@@ -1,0 +1,87 @@
+{
+ "id": "same-date-trade-correlation",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Same-day trades of one strategy are correlated; count effective trades",
+ "hypothesis": "Trades that one strategy opens on the same day are correlated, so they carry less evidence than their count.",
+ "data": "point-in-time S&P 500 replay of the technical strategies, 2015+, every group, daily bars, 2015-01-01 to end not recorded",
+ "status": "passed",
+ "result": "Raw correlation is 0.165 and SPY-adjusted 0.0801 over 15,742 clusters. Ten same-day trades carry the information of about 4.0 independent ones.",
+ "why": "The larger raw value is used because verdicts judge raw P&L.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/liquid-universe-20261107.md"
+  ],
+  "notes": null,
+  "pr": 41
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "One-way intraclass correlation of trade returns within a strategy and decision date, raw and after removing SPY's move."
+  },
+  "parameters": {
+   "window": "2015+",
+   "exploration_effective_rho": 0.17,
+   "effective_trades_formula": "m / (1 + (m - 1) rho) per entry date"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 replay of the technical strategies, 2015+, every group",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2015-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "One-way intraclass correlation of trade returns within (strategy, decision date), 2015+, technical strategies, every group"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 replay of the technical strategies, 2015+, every group",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2015-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "One-way intraclass correlation of trade returns within (strategy, decision date), 2015+, technical strategies, every group"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Evidence minimums are now judged on effective trades at rho 0.17.",
+   "source": "reports/liquid-universe-20261107.md",
+   "quote": "The evidence map now counts effective trades at rho = 0.17."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "Same-date correlation is 0.165 on raw returns and 0.0801 after removing SPY's move: 10 same-day trades of one strategy carry the information of about 4.0 independent ones."
+   },
+   "why": {
+    "source": "reports/liquid-universe-20261107.md",
+    "quote": "the evidence map's default is the larger, 0.17 (verdicts judge raw P&L)"
+   }
+  }
+ }
+}

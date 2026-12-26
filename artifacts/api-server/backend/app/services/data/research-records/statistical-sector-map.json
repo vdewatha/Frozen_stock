@@ -1,0 +1,79 @@
+{
+ "id": "statistical-sector-map",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Assigning past members a sector ETF by return correlation",
+ "hypothesis": "A causal monthly correlation map names the same sector ETF as today's fixed sector map often enough to serve as a benchmark.",
+ "data": "today's stocks on the fixed sector map, daily bars, 2019-01-01 to end not recorded",
+ "status": "passed",
+ "result": "It agrees with the fixed map in 88% of months since 2019, and in all months for 15 names.",
+ "why": "The relative return mostly strips out the market and industry factor either way.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/sector-reversal-20261107.md"
+  ],
+  "notes": null,
+  "pr": 42
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "sector",
+    "relative_strength",
+    "evaluation_method"
+   ],
+   "text": "The sector ETF whose returns track the stock best, refreshed monthly."
+  },
+  "parameters": {
+   "refresh": "monthly"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "today's stocks on the fixed sector map",
+    "symbols": null,
+    "symbol_count": 30,
+    "start": "2019-01-01",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "not recorded",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "On today's 30 mapped stocks, the monthly statistical assignment (`sector_relative.assign_sectors`) names the same ETF as the static map in 88% of months since 2019"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Used to give the 661 past members a sector benchmark in the replays.",
+   "source": "reports/sector-reversal-20261107.md",
+   "quote": "30 on today's static map, 661 past members assigned statistically (`sector_relative`)"
+  },
+  "uncertain": [
+   {
+    "text": "HD is mostly assigned to XLRE, and MA, V and ORCL agree only about half the time.",
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "HD is mostly assigned to XLRE, and MA, V and ORCL agree only about half the time"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "names the same ETF as the static map in 88% of months since 2019 (100% for 15 names"
+   },
+   "why": {
+    "source": "reports/sector-reversal-20261107.md",
+    "quote": "the relative return mostly strips the market and industry factor either way"
+   }
+  }
+ }
+}

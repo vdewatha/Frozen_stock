@@ -1,0 +1,57 @@
+{
+ "id": "desk-same-month-seasonality",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "calendar_flow",
+ "title": "Same-calendar-month seasonality (Heston-Sadka)",
+ "hypothesis": "A stock strong in a calendar month is strong in that month again.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: the large-cap evidence is all from before 2011.",
+ "why": "A large replication study flags seasonality as a weak theme.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar",
+    "cross_sectional"
+   ],
+   "text": "Rank stocks by past returns in the same calendar month."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "No further trials.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "PEAD in large caps, Heston-Sadka seasonality, unconditional pre-FOMC drift, classic [0,+3] turn-of-month, short-horizon breakouts on index products, 13F, Reddit and backfilled Google Trends should receive no further trials."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "Heston-Sadka-style same-month seasonality has only pre-2011 large-cap evidence"
+   },
+   "why": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "Jensen, Kelly and Pedersen flag seasonality as a weak theme."
+   }
+  }
+ }
+}

@@ -1,0 +1,104 @@
+{
+ "id": "cross-asset-etf-breadth-and-bond-hedge",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "trend_following_sleeve",
+ "title": "Independent bets and the stock-bond hedge in ETFs",
+ "hypothesis": "Cross-asset ETFs give more independent bets than sector ETFs, and bonds still hedge stocks.",
+ "data": "8 cross-asset ETFs, daily bars, 2015-01-01 to 2026-10-31; 9 sector ETFs, daily bars, 2015-01-01 to 2026-10-31",
+ "status": "inconclusive",
+ "result": "8 cross-asset ETFs hold about 3.6 effective bets against 2.3 for 9 sector ETFs. SPY-IEF correlation moved from about -0.35 to -0.51 (2015-2020) to +0.29 in 2026.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "allocation",
+    "sector",
+    "hedge"
+   ],
+   "text": "Average pairwise weekly correlation, effective number of bets, and yearly SPY-IEF daily correlation."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "8 cross-asset ETFs",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ"
+    ],
+    "symbol_count": 8,
+    "start": "2015-01-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "def breadth(cols, t0=\"2015-01-01\", t1=\"2026-10-31\"):"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "9 sector ETFs",
+    "symbols": [
+     "XLK",
+     "XLF",
+     "XLE",
+     "XLV",
+     "XLY",
+     "XLP",
+     "XLI",
+     "XLU",
+     "XLB"
+    ],
+    "symbol_count": 9,
+    "start": "2015-01-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "def breadth(cols, t0=\"2015-01-01\", t1=\"2026-10-31\"):"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "It informed the choice of T-bills, not bonds, as the fallback asset.",
+   "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+   "quote": "Any rotation design should keep T-bills, not IEF, TLT or AGG, as the unconditional fallback"
+  },
+  "uncertain": [
+   {
+    "text": "Monthly rebalancing still gives only about 12 decisions a year.",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "With monthly rebalancing that still means only about 12 decisions a year over 3-4 effective bets."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation.md",
+    "quote": "8 cross-asset ETFs: average pairwise correlation 0.28, effective number of bets (eigenvalue participation ratio) 3.6 of 8."
+   }
+  }
+ }
+}

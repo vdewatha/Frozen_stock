@@ -1,0 +1,88 @@
+{
+ "id": "iex-vs-sip-open-and-decision-price",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "execution_costs",
+ "title": "IEX opening and decision prices against the consolidated tape",
+ "hypothesis": "Taking the opening print and the decision price from IEX biases the bot's cost measurements.",
+ "data": "45 paper-universe symbols, IEX and delayed consolidated (SIP) minute bars, minute bars, 2026-10-12 to 2026-11-06",
+ "status": "inconclusive",
+ "result": "At 09:39 the median gap is 1.4 bps and the signed mean +0.14 bps. At the open the median gap is 4.5 bps and 22 bps at the 90th percentile.",
+ "why": "The decision price adds noise but no meaningful bias; the open is noisier.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/feed-hygiene-20261107.md"
+  ],
+  "notes": null,
+  "pr": 40
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The bot decides, fills and is judged on different price feeds; the study asked where they disagree and by how much.",
+   "source": "reports/feed-hygiene-20261107.md",
+   "quote": "Where do these disagree in a systematic way, and how large is each disagreement?"
+  },
+  "signal": {
+   "tags": [
+    "execution",
+    "costs"
+   ],
+   "text": "Absolute and signed gap in bps between IEX and consolidated prices, at the open and at the 09:39 minute close."
+  },
+  "parameters": {
+   "decision_price_proxy": "09:39 ET minute close"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper-universe symbols, IEX and delayed consolidated (SIP) minute bars",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2026-10-12",
+    "end": "2026-11-06",
+    "kind": "minute_bars",
+    "role": "not recorded",
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "The data covers 45 paper-universe symbols over the 20 sessions from 2026-10-12 to 2026-11-06"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "The decision price stays on IEX and fills are benchmarked against consolidated prices afterwards; gate-cost replays no longer use the IEX open.",
+   "source": "reports/feed-hygiene-20261107.md",
+   "quote": "That is consistent with keeping it as the live price and benchmarking fills against SIP after the close."
+  },
+  "uncertain": [
+   {
+    "text": "Slippage on real fills was not measured, because no local database holds paper fills.",
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "No local database holds paper fills, so the IEX-vs-SIP slippage numbers on real fills come from the first run of `feed_hygiene_job`."
+   },
+   {
+    "text": "One path can still feed IEX daily bars into signals; it was left for a separate change.",
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "Preferring consolidated sources there would close the last IEX path into daily signals."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "the IEX minute close sits within 1.4 bps of the SIP minute close at the median (2.8 bps mean absolute), and the signed mean is +0.14 bps"
+   },
+   "why": {
+    "source": "reports/feed-hygiene-20261107.md",
+    "quote": "So the IEX decision price adds noise to measured slippage but no meaningful bias."
+   }
+  }
+ }
+}

@@ -1,0 +1,111 @@
+{
+ "details_of": "spy-intraday-momentum",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "A published paper reports that the rule made money to April 2024. The test asks whether the long-only, unlevered form works in the period the paper never saw. Of two untested day-trading ideas it was the better documented.",
+   "source": "reports/spy-intraday-momentum-20261112.md",
+   "quote": "Of the two untested ideas in the day-trader\nresearch, this was the better documented one."
+  },
+  "signal": {
+   "tags": [
+    "intraday",
+    "momentum",
+    "breakout"
+   ],
+   "text": "Every half hour from 10:00 to 15:30, trade SPY when its price leaves a band around the day's open; band width is the average move from the open at that time over 14 sessions; flat by the close. Primary variant (c): long-only, held only while above both the band and VWAP"
+  },
+  "parameters": {
+   "sigma_lookback_sessions": 14,
+   "volatility_multiplier": 1,
+   "decision_times": "10:00 to 15:30 every 30 minutes",
+   "primary_variant": "(c) long-only, band + VWAP stop, 100% of equity",
+   "cost_bps_per_side": [
+    0,
+    0.5,
+    1,
+    2,
+    5
+   ],
+   "primary_cost_bps_per_side": 1
+  },
+  "searches": [
+   {
+    "id": "spy-intraday-momentum-primary",
+    "configurations": 1,
+    "unit": "one pre-registered variant judged on the held-out period",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [
+     {
+      "search": "spy-intraday-replication-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "Four other variants were also reported on the held-out period; they are counted in record spy-intraday-momentum-other-variants.",
+    "source": "research_notes/SPY intraday momentum 20261112/PREREGISTRATION.md",
+    "quote": "No parameter is searched; nothing else is tried."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "SPY (replication period)",
+    "symbols": [
+     "SPY"
+    ],
+    "symbol_count": 1,
+    "start": "2016-01-04",
+    "end": "2024-04-30",
+    "kind": "minute_bars",
+    "role": "in-sample",
+    "source": "research_notes/SPY intraday momentum 20261112/replication.md",
+    "quote": "Sessions 2016-01-04 to 2024-04-30: 2095 (15 early closes)."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SPY (held-out period, 636 sessions; opened once and now used)",
+    "symbols": [
+     "SPY"
+    ],
+    "symbol_count": 1,
+    "start": "2024-05-01",
+    "end": "2026-11-11",
+    "kind": "minute_bars",
+    "role": "holdout",
+    "source": "reports/spy-intraday-momentum-20261112.md",
+    "quote": "Held-out period: 2024-05-01 to 2026-11-11, 636 sessions."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No intraday decision loop and no forward paper test.",
+   "source": "reports/spy-intraday-momentum-20261112.md",
+   "quote": "Do not build an intraday decision loop for this rule. No forward paper test\nis proposed"
+  },
+  "uncertain": [
+   {
+    "text": "The held-out period is 2.5 years, too short to disprove the rule; the standard error of the Sharpe ratio is about 0.65.",
+    "source": "reports/spy-intraday-momentum-20261112.md",
+    "quote": "so this is \"not supported by the period the paper did not see\", not \"disproven\"."
+   },
+   {
+    "text": "The authors had already published May 2024 to January 2025 for the levered rule, and the tester had seen those numbers.",
+    "source": "reports/spy-intraday-momentum-20261112.md",
+    "quote": "**The authors had already published May 2024 to January 2025** for the levered rule. I saw those numbers\n  before the run"
+   },
+   {
+    "text": "Costs are assumed; a paper account cannot measure real fills. The verdict does not depend on it, since the rule fails at zero cost.",
+    "source": "reports/spy-intraday-momentum-20261112.md",
+    "quote": "Costs are assumptions, not measurements."
+   },
+   {
+    "text": "The best earlier years (2008 to 2011) cannot be checked on free data.",
+    "source": "reports/spy-intraday-momentum-20261112.md",
+    "quote": "The paper's best years (2008 to 2011) cannot be checked on free data."
+   }
+  ]
+ }
+}

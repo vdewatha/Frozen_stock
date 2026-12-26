@@ -1,0 +1,159 @@
+{
+ "id": "live-strategies-point-in-time-recheck",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Live strategies on the point-in-time S&P 500",
+ "hypothesis": "The live strategies' backtest results hold when the S&P 500 as it stood on each date replaces today's 45 symbols.",
+ "data": "today's 45 paper symbols, daily bars, 2000-01-01 to 2026-11-06; point-in-time S&P 500 members with yfinance history, plus today's list, daily bars, 2000-01-01 to 2026-11-06",
+ "status": "failed",
+ "result": "Today's list flatters the seven broad technical strategies by a median of 32 to 34 bps a trade in each window. Channel Breakout goes from +24.1 to −10.1 bps on full history. RSI(2) and IBS, on fixed symbol lists, barely move.",
+ "why": "The bias is in which names are on today's list, not in the days before they joined the index.",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/survivorship-20261106.md"
+  ],
+  "notes": null,
+  "pr": 30
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Every report replayed today's surviving megacaps and had to note the survivorship bias.",
+   "source": "PR 30",
+   "quote": "Every report has had to note the survivorship bias."
+  },
+  "signal": {
+   "tags": [
+    "universe",
+    "evaluation_method",
+    "trend_following",
+    "mean_reversion",
+    "breakout"
+   ],
+   "text": "The nine replayable live strategies with their live gates, on today's list and on point-in-time S&P 500 membership."
+  },
+  "parameters": {
+   "arms": [
+    "today's list",
+    "point in time"
+   ],
+   "strategies": [
+    "moving_average_crossover",
+    "rsi_mean_reversion",
+    "macd_momentum",
+    "ensemble",
+    "bollinger_mean_reversion",
+    "channel_breakout",
+    "trend_pullback",
+    "rsi2_pullback",
+    "ibs_mean_reversion"
+   ],
+   "windows": [
+    "all",
+    "2015+",
+    "2020+"
+   ],
+   "earnings_blackout_sessions": 10
+  },
+  "searches": [
+   {
+    "id": "survivorship-two-arm-replay",
+    "configurations": 18,
+    "unit": "one live strategy on one universe",
+    "basis": "enumerated",
+    "derivation": "9 strategies x 2 universes = 18",
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "The strategies run in their current live setups; no new rule or parameter was searched. Only the point-in-time arm (9) is a new view. For IBS both arms are identical.",
+    "source": "PR 30",
+    "quote": "both arms for the 9 replayable strategies, three windows,"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "today's 45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "bars from 2000-01-01 (end 2026-11-06), VIX present, earnings cache present (today's single stocks only)."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 members with yfinance history, plus today's list",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "Today's list: 45 symbols with history; point in time: 707 (704 past members with history, 392 without)."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time S&P 500 members with yfinance history, plus today's list",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "Today's list: 45 symbols with history; point in time: 707 (704 past members with history, 392 without)."
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "A measurement of bias, not a new strategy claim.",
+   "source": "reports/survivorship-20261106.md",
+   "quote": "this is a measurement of bias, not a new strategy claim."
+  },
+  "uncertain": [
+   {
+    "text": "Later note: 18 past members' tickers now belong to unrelated companies and traded as if they were the old index member. The numbers were not rerun.",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "which let 18 past members whose tickers now belong to unrelated companies, ETFs or post-bankruptcy shells"
+   },
+   {
+    "text": "392 past members have no price history, mostly acquired and bankrupt names, so the measured gap is a lower bound.",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "so even arm (b) keeps some survivorship, and the gap below is a lower bound."
+   },
+   {
+    "text": "The added members are replayed without an earnings blackout.",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "The extra members replay without an earnings blackout (no cached earnings history)"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/survivorship-20261106.md",
+    "quote": "the broad-scope technical strategies' positive expectancy on today's list does not survive the point-in-time universe in any window"
+   },
+   "why": {
+    "source": "reports/survivorship-20261106.md",
+    "quote": "the flattery is in *which* names are on today's list, not in the days before they joined"
+   }
+  }
+ }
+}

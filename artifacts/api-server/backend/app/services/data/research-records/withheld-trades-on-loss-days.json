@@ -1,0 +1,65 @@
+{
+ "id": "withheld-trades-on-loss-days",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "entry_filters",
+ "title": "On losing days, would the trades passed over have paid?",
+ "hypothesis": "Buy signals withheld on the day a losing trade was opened would on average have made money after costs.",
+ "data": "not recorded",
+ "status": "collecting",
+ "result": "No result recorded. A reason counts as a lesson only if its withheld trades average a net profit over at least 30 replays.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 134
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "attribution",
+    "regime_gate"
+   ],
+   "text": "Average replayed net result of every withheld BUY on the entry session of a losing trade, grouped by the reason it was withheld."
+  },
+  "parameters": {
+   "minimum_scored_replays_per_reason": 30
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "A read-only report; nothing applies its lessons.",
+   "source": "PR 134",
+   "quote": "Nothing here places, blocks or exits an order or changes a strategy."
+  },
+  "uncertain": [
+   {
+    "text": "Only BUYs the app itself signalled and withheld are compared, not the whole market.",
+    "source": "PR 134",
+    "quote": "Alternatives are only the BUYs the app itself signalled and withheld, not every stock in the market."
+   },
+   {
+    "text": "Not run against the hosted database.",
+    "source": "PR 134",
+    "quote": "Not run against the hosted database."
+   }
+  ],
+  "no_data_reason": "The source names no market data for it.",
+  "evidence": {
+   "result": {
+    "source": "PR 134",
+    "quote": "is listed as a lesson only when its withheld trades on loss days average a net profit over at least 30 scored replays"
+   }
+  }
+ }
+}

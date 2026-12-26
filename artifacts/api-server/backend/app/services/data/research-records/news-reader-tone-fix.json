@@ -1,0 +1,116 @@
+{
+ "id": "news-reader-tone-fix",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "news",
+ "title": "Improved news reader, checked on unseen stories",
+ "hypothesis": "A news reader fixed on half of the labelled stories agrees with the labels more often on the other half.",
+ "data": "design half: 200 labelled stories the fix was built on, news, 2016-01-01 to 2026-11-11; check half: 200 labelled stories, scored once and now used, news, 2016-01-01 to 2026-11-11",
+ "status": "passed",
+ "result": "On the check half agreement rose from 154 to 164 of 200 (p = 0.02). On the design half it rose from 155 to 177 (in-sample).",
+ "why": "It met the registered rule: ship only if agreement on the check half is higher.",
+ "decided_on": "2026-11-14",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/public-information-tests-20261114.md"
+  ],
+  "notes": "research_notes/Public information tests 20261114",
+  "pr": 101
+ },
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": {
+   "text": "The audit showed that the reader misses half of the stories that have a direction.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "it misses half of the stories that have a direction,\nand one in three of its \"negative\" calls is on a story that is not bad news."
+  },
+  "signal": {
+   "tags": [
+    "news"
+   ],
+   "text": "Reader with two-meaning words removed, common headline shapes added, and reported numbers compared with their estimate"
+  },
+  "parameters": {
+   "design_half": 200,
+   "check_half": 200,
+   "ship_rule": "agreement on the check half is higher",
+   "frozen_commit": "5d2967b"
+  },
+  "searches": [
+   {
+    "id": "news-reader-fix",
+    "configurations": 2,
+    "unit": "one reader version scored on the check half",
+    "basis": "enumerated",
+    "derivation": "old reader + fixed reader = 2",
+    "tally": "method",
+    "reuses": [],
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "both readers were scored, once, on the other half\n(the check half)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "design half: 200 labelled stories the fix was built on",
+    "symbols": null,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "news",
+    "role": "in-sample",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "| Design half, which the fix was built on: agrees with the label | 155 of 200 (77.5%) | 177 of 200 (88.5%) |"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "check half: 200 labelled stories, scored once and now used",
+    "symbols": null,
+    "start": "2016-01-01",
+    "end": "2026-11-11",
+    "kind": "news",
+    "role": "holdout",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "| **Check half, scored once: agrees with the label** | **154 of 200 (77.0%)** | **164 of 200 (82.0%)** |"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Merged in PR 101. It makes recorded tone more accurate; it is not a trading edge.",
+   "source": "PR 101",
+   "quote": "This change makes what the bot records and displays about news more accurate; it is not a trading edge."
+  },
+  "uncertain": [
+   {
+    "text": "It still calls 39% of good or bad stories neutral.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "The fixed reader still calls 39% of good or bad stories neutral."
+   },
+   {
+    "text": "The designer had read the check-half headlines while labelling, though not their scores.",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "but the designer of the fix had seen those headlines."
+   },
+   {
+    "text": "The news rules fail with the new reader too.",
+    "source": "PR 101",
+    "quote": "**It does not make the news rules profitable.**"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "| **Check half, scored once: agrees with the label** | **154 of 200 (77.0%)** | **164 of 200 (82.0%)** |"
+   },
+   "why": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "The registered rule was \"ship only if agreement on the check half is\nhigher\". It is, so the fix ships as a separate app-code pull request."
+   }
+  }
+ }
+}

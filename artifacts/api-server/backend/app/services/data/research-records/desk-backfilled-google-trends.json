@@ -1,0 +1,56 @@
+{
+ "id": "desk-backfilled-google-trends",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "public_information",
+ "title": "Backfilled Google Trends",
+ "hypothesis": "Search interest history can be used as a signal in a backtest.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected on data: past values are rescaled per query, so a backfill is not point in time.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Collect snapshots forward.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "news"
+   ],
+   "text": "Search-volume history as an attention signal."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "No further trials.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "PEAD in large caps, Heston-Sadka seasonality, unconditional pre-FOMC drift, classic [0,+3] turn-of-month, short-horizon breakouts on index products, 13F, Reddit and backfilled Google Trends should receive no further trials."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Frozen stock research priorities/free_point_in_time_data.md",
+    "quote": "Google Trends values are re-normalized per query and sampled, so backfilled series are not strictly PIT."
+   },
+   "revisit_if": {
+    "source": "research_notes/Frozen stock research priorities/free_point_in_time_data.md",
+    "quote": "Store snapshots forward."
+   }
+  }
+ }
+}

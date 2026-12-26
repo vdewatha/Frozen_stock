@@ -1,0 +1,125 @@
+{
+ "id": "stocks-in-play-paper-replication",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "intraday",
+ "title": "Replication of the stocks-in-play paper, 2016 to 2023",
+ "hypothesis": "The pipeline reproduces the paper's 41.6% a year for the top 20 stocks in play and 3.2% a year for the base strategy on every liquid stock.",
+ "data": "US companies that file insider forms, delisted included; top 20 by opening relative volume each session, minute bars, 2016-01-04 to 2023-12-29; every filtered stock on 400 sampled sessions (base strategy), minute bars, 2016-01-04 to 2023-12-29",
+ "status": "failed",
+ "result": "By the registered rule it did not reproduce the paper. Top 20: +35.2% a year under the favourable reading and -42.8% under the worst case, so both brackets hold, but the top 20 does not beat the base strategy under the worst case (-42.8% against -20.0%).",
+ "why": "The selected stocks have entry and stop-loss in the same minute 49.7% of the time, the average filtered stock 16.6%, so the worst-case rule punishes the stocks the paper favours.",
+ "decided_on": "2026-11-12",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/stocks-in-play-breakout-20261112.md"
+  ],
+  "notes": "research_notes/Stocks in play breakout 20261112",
+  "pr": 97
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": {
+   "text": "The registered check decides whether the pipeline counts as reproducing the paper.",
+   "source": "research_notes/Stocks in play breakout 20261112/PREREGISTRATION.md",
+   "quote": "The pipeline counts as reproducing the paper when:"
+  },
+  "signal": {
+   "tags": [
+    "intraday",
+    "opening_range",
+    "breakout",
+    "short_selling",
+    "evaluation_method"
+   ],
+   "text": "Each session take the 20 stocks with the highest 09:30-09:35 volume against their 14-session average; stop order at the 5-minute high (or low); stop-loss 10% of ATR; exit at the close. Long and short with up to 4x leverage, commission only; base strategy = the same on every filtered stock"
+  },
+  "parameters": {
+   "variant": "A: long and short, 4x",
+   "slippage_usd": 0,
+   "readings": [
+    "worst case",
+    "optimistic"
+   ],
+   "base_sample": "every 5th session of 2016-2023",
+   "tolerance_points": 10
+  },
+  "searches": [
+   {
+    "id": "stocks-in-play-base-strategy",
+    "configurations": 1,
+    "unit": "the base strategy (no relative-volume rule)",
+    "basis": "enumerated",
+    "derivation": "base strategy = 1",
+    "reuses": [],
+    "overlap_note": "The top-20 side of the replication is variant A, already counted in search stocks-in-play-variants.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "Base strategy, every 5th session of 2016-2023 (400 sessions, 283,608 trades)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "US companies that file insider forms, delisted included; top 20 by opening relative volume each session",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2023-12-29",
+    "kind": "minute_bars",
+    "role": "in-sample",
+    "source": "research_notes/Stocks in play breakout 20261112/PREREGISTRATION.md",
+    "quote": "**Replication:** 2016-01-04 to 2023-12-29 (the paper's 2016 to 2023)."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "every filtered stock on 400 sampled sessions (base strategy)",
+    "symbols": null,
+    "start": "2016-01-04",
+    "end": "2023-12-29",
+    "kind": "minute_bars",
+    "role": "in-sample",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "every filtered stock on 400 sessions of 2016-2023\n  for the base strategy"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "The held-out verdict was still reported, with this statement.",
+   "source": "research_notes/Stocks in play breakout 20261112/PREREGISTRATION.md",
+   "quote": "If the check fails, the held-out\nverdict is still reported"
+  },
+  "uncertain": [
+   {
+    "text": "The report infers, but cannot show, that the paper's result needs the favourable assumption about the entry minute.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "My inference, not a fact from the paper: its result needs the favourable\nassumption about what happens inside the entry minute."
+   },
+   {
+    "text": "Even under the favourable reading 1 cent of slippage a share takes the paper's setup from +35.2% to -2.9% a year.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "is wiped out by **1 cent** of slippage a share a side (paper's setup, 2016-2023: +35.2% a year at zero, −2.9% at\n  1 cent, −30.3% at 2 cents)"
+   },
+   {
+    "text": "The universe has no ETFs or foreign stocks, unlike the paper's.",
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "the paper's universe includes ETFs and foreign stocks (this one has US companies that\nfile insider forms"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "**By the registered rule the pipeline did not reproduce the paper**, because the third line fails under the worst\ncase."
+   },
+   "why": {
+    "source": "reports/stocks-in-play-breakout-20261112.md",
+    "quote": "the top-20 stocks have the entry and stop-loss in the same minute 49.7% of the\ntime, the average filtered stock 16.6% of the time"
+   }
+  }
+ }
+}

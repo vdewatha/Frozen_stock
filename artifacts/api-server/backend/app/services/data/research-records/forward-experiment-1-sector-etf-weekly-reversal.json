@@ -1,0 +1,121 @@
+{
+ "id": "forward-experiment-1-sector-etf-weekly-reversal",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "dip_buying",
+ "title": "Frozen forward experiment 1: 5-day drop below -5% in an uptrend, sector ETFs",
+ "hypothesis": "The frozen rule earns more than 25 bps a round trip of costs, and beats its own drift, on paper decisions made after 2026-11-10.",
+ "data": "12 sector ETFs, own paper trades, 2026-11-10 to end not recorded",
+ "status": "collecting",
+ "result": "No verdict yet. It needs 800 trades; the spec puts that at ~45 years.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Closed early if, after at least 60 trades, the clustered t at the acting cost is -2 or lower, or drawdown exceeds 15%. No verdict before the verdict sample.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/local-sweep-20261110/forward-experiments.md",
+   "reports/local-sweep-20261110/forward-experiments.json"
+  ],
+  "notes": null,
+  "pr": 77
+ },
+ "live_id": "forward-experiment-1",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Named by the 2026-11-10 local sweep and fixed before any forward sample was collected.",
+   "source": "reports/local-sweep-20261110/forward-experiments.md",
+   "quote": "Pre-registration for the six candidates named in `reports/local-sweep-20261110.md`, section 7."
+  },
+  "signal": {
+   "tags": [
+    "dip_buying",
+    "mean_reversion",
+    "sector"
+   ],
+   "text": "Close above the 200-day average and 5-day return below -5%; exit when the close is above the 5-day average."
+  },
+  "parameters": {
+   "sma": 200,
+   "return_lookback_sessions": 5,
+   "entry_return_below": -0.05,
+   "exit": "close > SMA5",
+   "stop_loss_pct": 0.1,
+   "take_profit_pct": 0,
+   "max_holding_sessions": 10,
+   "acting_cost_bps_round_trip": 25,
+   "verdict_sample_trades": 800,
+   "checkpoint_trades": 100
+  },
+  "searches": [
+   {
+    "id": "forward-experiment-1",
+    "configurations": 1,
+    "unit": "one frozen rule",
+    "basis": "enumerated",
+    "derivation": "one frozen rule = 1",
+    "reuses": [
+     {
+      "search": "local-sweep-20261110",
+      "all": true
+     }
+    ],
+    "overlap_note": "The rule itself was picked from the 2026-11-10 sweep; the spec says it carries that search's trial count (3,104 configured).",
+    "source": "PR 77",
+    "quote": "Nothing is re-tuned and nothing new is tested on history."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sector_etfs",
+    "symbols": null,
+    "symbol_count": 12,
+    "start": "2026-11-10",
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "out-of-sample",
+    "source": "reports/local-sweep-20261110/forward-experiments.json",
+    "quote": "\"frozen_at\": \"2026-11-10\""
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Runs as a paper rule row with exploration sizing. Frozen; reviewed quarterly, never before 2027-02-10.",
+   "source": "PR 77",
+   "quote": "Candidates 1, 2, 3, 5: `rule_<id>` rows, `paper_trading_candidate` (exploration sizing)"
+  },
+  "uncertain": [
+   {
+    "text": "The sweep's own record (2015-2026, 25 bps a side) was +60.4 bps net a trade over 201 trades. That is history the rule was chosen on, not forward evidence.",
+    "source": "reports/local-sweep-20261110/forward-experiments.json",
+    "quote": "\"net_bps\": 60.4,\n     \"oos_trades\": 201"
+   },
+   {
+    "text": "Not expected to reach a verdict inside the project's horizon.",
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "Reading: **only candidate 6 can reach a verdict inside the project's horizon.**"
+   },
+   {
+    "text": "Still open after closures became enforceable: closing it is an operator action.",
+    "source": "PR 107",
+    "quote": "Candidates 1 to 5 are not closed by this change. Closing any of them is an operator action through the new endpoint."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "| 1 | `c8e129d06c` close > SMA200 and 5-day return < −5%; exit close > SMA5 | sector ETFs (12) | ~17 | 2.5 | 800 | 100 | ~45 |"
+   },
+   "revisit_if": {
+    "source": "reports/local-sweep-20261110/forward-experiments.md",
+    "quote": "A candidate is closed early if, after at least 60 trades, its clustered t of net return at the acting cost is ≤ −2, or the equal-weight series draws down more than 15%"
+   }
+  }
+ }
+}

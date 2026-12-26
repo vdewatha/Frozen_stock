@@ -1,0 +1,56 @@
+{
+ "id": "desk-unconditional-pre-fomc-drift",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "calendar_flow",
+ "title": "Pre-FOMC drift without a VIX condition",
+ "hypothesis": "Stocks rise in the day before every scheduled FOMC announcement.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Literature only: it essentially disappeared after 2015.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Only the version with VIX above its trailing median was left open: about 109 bps against 9.7 bps.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Frozen stock research priorities.md"
+  ],
+  "notes": "research_notes/Frozen stock research priorities",
+  "pr": 39
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar"
+   ],
+   "text": "Buy before every scheduled FOMC announcement."
+  },
+  "parameters": "not recorded",
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "No further trials.",
+   "source": "reports/Frozen stock research priorities.md",
+   "quote": "PEAD in large caps, Heston-Sadka seasonality, unconditional pre-FOMC drift, classic [0,+3] turn-of-month, short-horizon breakouts on index products, 13F, Reddit and backfilled Google Trends should receive no further trials."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "The pre-FOMC drift \"essentially disappeared after 2015\""
+   },
+   "revisit_if": {
+    "source": "reports/Frozen stock research priorities.md",
+    "quote": "**109 bps when implied volatility is above its prior median, against 9.7 bps below**"
+   }
+  }
+ }
+}

@@ -1,0 +1,97 @@
+{
+ "details_of": "month-end-flow",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Step 7 of the build plan: replicate the published month-end rebalancing flow.",
+   "source": "reports/month-end-flow-20261107.md",
+   "quote": "step 7 of the build plan in [Retail bot edge feasibility](Retail%20bot%20edge%20feasibility.md) (\"replicate month-end flow\"), run exactly as pre-registered"
+  },
+  "signal": {
+   "tags": [
+    "calendar",
+    "allocation"
+   ],
+   "text": "On the last three sessions of a month, month-to-date SPY return minus IEF return, divided by its trailing 63-session volatility; predicts the next session's SPY-minus-IEF return."
+  },
+  "parameters": {
+   "signal_sessions": "last 3 of the month",
+   "volatility_window_sessions": 63,
+   "hac_lags": 2,
+   "variants": [
+    "all month-ends",
+    "quarter-ends"
+   ],
+   "pass_t": -2
+  },
+  "searches": [
+   {
+    "id": "month-end-flow-variants",
+    "configurations": 2,
+    "unit": "one calendar variant of the same signal",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "source": "reports/month-end-flow-20261107.md",
+    "quote": "**Variants (two only):** all month-ends, and quarter-ends (March, June, September, December)"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "SPY and IEF",
+    "symbols": [
+     "SPY",
+     "IEF"
+    ],
+    "symbol_count": 2,
+    "start": "2002-07-30",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/month-end-flow-20261107.md",
+    "quote": "so the joint sample runs from 2002-07-30 to 2026-11-06"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SPY and IEF, 2015-2026 sub-window of the same sample",
+    "symbols": [
+     "SPY",
+     "IEF"
+    ],
+    "symbol_count": 2,
+    "start": "2015-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/month-end-flow-20261107.md",
+    "quote": "the 2015-2026 slope is negative at no less than half the full-sample size"
+   }
+  ],
+  "disposition": {
+   "state": "dropped",
+   "text": "The month-end overlay is dropped and no further calendar variants will be tested.",
+   "source": "reports/month-end-flow-20261107.md",
+   "quote": "**Drop the month-end overlay.**"
+  },
+  "uncertain": [
+   {
+    "text": "The sign matches the published effect but the size does not: about −3.7 and −9.9 bps against about −19 bps in the paper.",
+    "source": "reports/month-end-flow-20261107.md",
+    "quote": "The sign matches the published effect, but the size does not. The paper's one-SD effect is about −19 bps of stocks minus bonds."
+   },
+   {
+    "text": "The reasons it is weaker than published are untested guesses.",
+    "source": "reports/month-end-flow-20261107.md",
+    "quote": "Possible reasons, untested: decay after publication"
+   },
+   {
+    "text": "On days when the signal was above +1 SD the next-day spread averaged +6.3 bps, so delaying equity buys would have cost money on average.",
+    "source": "reports/month-end-flow-20261107.md",
+    "quote": "the next-day spread **averaged +6.3 bps** (166 days) over the full sample and +13.7 bps (91 days) since 2015"
+   }
+  ]
+ }
+}

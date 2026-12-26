@@ -1,0 +1,123 @@
+{
+ "id": "active-paper-trades-61-attribution",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "paper_account_audit",
+ "title": "Where the first 61 active paper trades made and lost money",
+ "hypothesis": "The active paper strategies add value over cash, SPY or a simple mix held with the same money on the same days.",
+ "data": "the bot's own paper fills and withheld signals, own paper trades, 2026-09-29 to 2026-12-24; the bot's 45 paper symbols, daily bars, start not recorded to 2026-12-24; benchmarks, daily bars, 2026-01-01 to 2026-12-24",
+ "status": "failed",
+ "result": "The active strategies lost $439 on 61 trades. The same money in T-bills would have made about $29. Against SPY on the same minutes they did $42 better, which cannot be told from zero.",
+ "why": "Most of the loss was the market: 52 of 61 trades were opened on four days, just as SPY began an 11% fall.",
+ "decided_on": "2026-12-26",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "About 211 independent trades or 75 entry days, to detect 0.50% a trade beyond SPY.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/profitability-investigation-20261226.md"
+  ],
+  "notes": null,
+  "pr": 148
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "attribution",
+    "evaluation_method",
+    "passive"
+   ],
+   "text": "Every broker fill rebuilt into trades and compared with cash, SPY and an equal-weight mix over the same minutes."
+  },
+  "parameters": {
+   "trades": 61,
+   "entry_days": 9,
+   "interval": "95%, resampling whole entry days"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "the bot's own paper fills and withheld signals",
+    "symbols": null,
+    "start": "2026-09-29",
+    "end": "2026-12-24",
+    "kind": "own_paper_trades",
+    "role": "all",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "279 broker fills, 2026-09-29 to 2026-12-24 (cost-calibration and status endpoints)"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "the bot's 45 paper symbols",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": null,
+    "end": "2026-12-24",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "Yahoo daily bars, and 5-minute bars from 28 October"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "benchmarks",
+    "symbols": [
+     "SPY",
+     "VOO",
+     "RSP",
+     "SGOV",
+     "BIL",
+     "QQQ",
+     "IWM",
+     "DIA"
+    ],
+    "symbol_count": 8,
+    "start": "2026-01-01",
+    "end": "2026-12-24",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/profitability-investigation-20261226/fetch_prices.py",
+    "quote": "bench = [\"SPY\", \"VOO\", \"RSP\", \"SGOV\", \"BIL\", \"QQQ\", \"IWM\", \"DIA\", \"^VIX\"]"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Investigation only; nothing was changed.",
+   "source": "reports/profitability-investigation-20261226.md",
+   "quote": "Investigation only. No order, setting, application code or protected holdout was touched."
+  },
+  "uncertain": [
+   {
+    "text": "61 trades come from nine entry days and one market fall, too few to judge any single strategy.",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "It is not enough to prove any single strategy good or bad."
+   },
+   {
+    "text": "Paper fills show no market impact and cannot establish real costs.",
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "* **Paper fills** show no market impact and cannot establish real costs."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "The active strategies have lost $439 on 61 trades, and holding cash would have been better."
+   },
+   "why": {
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "Most of that loss was the market, not bad stock picking."
+   },
+   "revisit_if": {
+    "source": "reports/profitability-investigation-20261226.md",
+    "quote": "to detect 0.50% a trade beyond SPY takes about 211 independent trades or 75 entry days"
+   }
+  }
+ }
+}

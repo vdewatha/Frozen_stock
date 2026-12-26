@@ -1,0 +1,102 @@
+{
+ "id": "volatility-scaled-symmetric-barriers",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "exits_and_stops",
+ "title": "Volatility-scaled symmetric barriers instead of 3%/3%",
+ "hypothesis": "A target and stop each scaled to the stock's own volatility do better than the fixed 3%/3% bracket for the same BUY signals.",
+ "data": "45 paper symbols (today's megacaps and ETFs; survivorship-biased), daily bars, 2008-06-01 to 2026-10-27",
+ "status": "inconclusive",
+ "result": "Taking every BUY turned positive: 54.0% wins, +0.19% a trade, profit factor 1.11. No confidence interval is given.",
+ "why": "not recorded",
+ "decided_on": "2026-10-28",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Exits may be revisited only with symmetric or wider barriers, never by shrinking take-profits.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/meta-label-20261028.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "replay",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "stops_and_exits",
+    "volatility",
+    "meta_label"
+   ],
+   "text": "Target and stop each 1 daily sigma x the square root of 10 away from entry."
+  },
+  "parameters": {
+   "barrier_width": "1 sigma x sqrt(10) each side",
+   "max_holding_bars": 10,
+   "meta_label_targets_reported_pct": [
+    60,
+    80
+   ]
+  },
+  "searches": [
+   {
+    "id": "volatility-scaled-barriers-1",
+    "configurations": 1,
+    "unit": "one exit setup",
+    "basis": "enumerated",
+    "derivation": "1 barrier setup = 1",
+    "reuses": [
+     {
+      "search": "meta-label-sensitivity-setups",
+      "all": true
+     }
+    ],
+    "overlap_note": "Also counted as one of the 3 setups in meta-label-sensitivity-setups (register entry meta-label-filter).",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "Volatility-scaled symmetric barriers (1σ·√10 each side): taking every BUY goes positive (54.0%,\n  +0.19%/trade, PF 1.11)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2008-06-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "with yfinance adjusted daily bars from 2008-06 to 2026-10-27"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "It was not deployed, because it is a different exit setup from the live bracket.",
+   "source": "reports/meta-label-20261028.md",
+   "quote": "This is a different exit geometry from the live bracket, so it is\n  not deployed."
+  },
+  "uncertain": [
+   {
+    "text": "The report calls it a sensitivity run. Nothing was selected from it.",
+    "source": "reports/meta-label-20261028.md",
+    "quote": "nothing was selected from these sensitivity\n  runs."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/meta-label-20261028.md",
+    "quote": "taking every BUY goes positive (54.0%,\n  +0.19%/trade, PF 1.11)."
+   },
+   "revisit_if": {
+    "source": "reports/meta-label-20261028.md",
+    "quote": "Revisit exits only with symmetric or wider geometry, and never by shrinking take-profits."
+   }
+  }
+ }
+}

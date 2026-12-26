@@ -1,0 +1,198 @@
+{
+ "id": "static-spy-tbill-passive-core",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "passive_core",
+ "title": "Static SPY/T-bill blends as the passive core",
+ "hypothesis": "A static, monthly rebalanced SPY/T-bill mix does better than the replayed book at the same drawdown.",
+ "data": "SPY and T-bill ETF, daily bars, 2008-07-01 to 2026-10-31; SPY and T-bill ETF, later window, daily bars, 2015-01-01 to 2026-10-31; every ETF the script loads, with the history before its test windows, daily bars, 2006-06-01 to 2026-11-06",
+ "status": "passed",
+ "result": "50/50 earned 7.9% a year at a 17.6% drawdown over 2015-2026, against about 4% at 17.5% for the replayed book at the published cost. In-sample.",
+ "why": "The book's turnover buys no timing value.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The largest measured loss in the first audit was idle capital.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "The largest measured loss in the first audit was idle capital"
+  },
+  "signal": {
+   "tags": [
+    "passive",
+    "allocation"
+   ],
+   "text": "Fixed SPY weight, the rest in T-bills, rebalanced monthly."
+  },
+  "parameters": {
+   "spy_weight": [
+    0.2,
+    0.3,
+    0.5,
+    0.6,
+    0.8,
+    1.0
+   ],
+   "rebalance": "monthly"
+  },
+  "searches": [
+   {
+    "id": "static-weights",
+    "configurations": 6,
+    "unit": "one SPY weight",
+    "basis": "enumerated",
+    "derivation": "6 weights",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/static_check.py",
+    "quote": "for w in (0.2, 0.3, 0.5, 0.6, 0.8, 1.0):"
+   },
+   {
+    "id": "static-weights-calendar-years",
+    "configurations": 3,
+    "unit": "one SPY weight",
+    "basis": "enumerated",
+    "derivation": "3 weights",
+    "reuses": [
+     {
+      "search": "volatility-matched-static-arms",
+      "all": true
+     }
+    ],
+    "overlap_note": "The static arms matched to Designs A and B, shown by calendar year; three of the four weights in the tranched-trend check.",
+    "source": "research_notes/Retail bot edge feasibility/static_years.py",
+    "quote": "for w in (0.27, 0.28, 0.40):"
+   },
+   {
+    "id": "etf-note-static-benchmarks",
+    "configurations": 3,
+    "unit": "one static benchmark mix",
+    "basis": "enumerated",
+    "derivation": "SPY, 60/40 SPY/IEF, equal weight of 8 ETFs = 3",
+    "reuses": [
+     {
+      "search": "static-weights",
+      "configurations": 1
+     }
+    ],
+    "overlap_note": "100% SPY is also in the six-weight menu.",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "\"EW8 B&H (monthly rebal)\": (sig_static({a: 1 / 8 for a in RISKY8}), ME),"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "SPY and T-bill ETF",
+    "symbols": [
+     "SPY",
+     "BIL"
+    ],
+    "symbol_count": 2,
+    "start": "2008-07-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/static_check.py",
+    "quote": "for t0, t1 in ((\"2015-01-01\",\"2026-10-31\"), (\"2008-07-01\",\"2026-10-31\")):"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "SPY and T-bill ETF, later window",
+    "symbols": [
+     "SPY",
+     "BIL"
+    ],
+    "symbol_count": 2,
+    "start": "2015-01-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/static_check.py",
+    "quote": "for t0, t1 in ((\"2015-01-01\",\"2026-10-31\"), (\"2008-07-01\",\"2026-10-31\")):"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "every ETF the script loads, with the history before its test windows",
+    "symbols": [
+     "AGG",
+     "BIL",
+     "DBC",
+     "EEM",
+     "EFA",
+     "GLD",
+     "HYG",
+     "IEF",
+     "LQD",
+     "SHY",
+     "SPY",
+     "TIP",
+     "TLT",
+     "VEU",
+     "VNQ",
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ],
+    "symbol_count": 24,
+    "start": "2006-06-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/etf_rotation_backtest.py",
+    "quote": "px = yf.download(ALL, start=\"2006-06-01\", end=\"2026-11-07\", auto_adjust=True, progress=False)[\"Close\"]"
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Unassigned capital goes to a passive arm, starting at 20% equity until the owner sets the weight.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "Until the owner sets it, the arm starts at 20%, about the most equity the live book can hold today."
+  },
+  "uncertain": [
+   {
+    "text": "At 5-10 bps a round trip the gap roughly closes, and survivor flattery of similar size runs the other way.",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "at 5-10 bps a round trip that gap would roughly close, and survivor flattery of about the same size runs the other way"
+   },
+   {
+    "text": "The 50/50 drawdown was 26.4% over 2008-2026.",
+    "source": "research_notes/Retail bot edge feasibility/static_check.out.txt",
+    "quote": "50% SPY / 50% BIL 2008+: CAGR 6.94% Sharpe 0.61 MaxDD -26.4%"
+   },
+   {
+    "text": "Even 50% SPY would be a deliberate increase in risk over the live rules.",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "so even 50% SPY is a deliberate increase in risk."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "while a static, monthly-rebalanced **50/50 SPY/T-bill mix earned 7.9% a year at a 17.6% drawdown**"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "so the roughly **22 times equity a year in turnover** they spend buys no timing value"
+   }
+  }
+ }
+}

@@ -1,0 +1,197 @@
+{
+ "id": "pooled-ranker-corrected-20261226",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": "pooled-ranker",
+ "counts_toward_closure": true,
+ "family": "cross_sectional_ranker",
+ "title": "Pooled price-and-volume ranker",
+ "hypothesis": "One pooled gradient-boosting ranker on the point-in-time S&P 500 passes the build plan's nine rules.",
+ "data": "point-in-time S&P 500 replay on yfinance bars (74% of past-member days have no bar)",
+ "status": "failed",
+ "result": "Fails five of nine rules: IC t 1.63 (bar 3), one-day-lag t 1.47 (bar 2), turnover 20.2x (cap 8).",
+ "why": "The ranking signal is not statistically real, and it was negative in 2015-2017. After costs the book still beat an equal-weight mix by 2.98% a year, but it also failed the turnover cap and the marginal rule.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Not for price and volume: that branch is closed. The low-turnover fundamental tilt is deferred, not closed.",
+ "sources": {
+  "reports": [
+   "reports/pooled-ranker-20261107.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "new_evidence": null,
+ "research": {
+  "kind": "model_evaluation",
+  "tried_because": {
+   "text": "Step 6 of the edge-feasibility report: run the ranker once.",
+   "source": "reports/pooled-ranker-20261107.md",
+   "quote": "Step 6 of `reports/Retail bot edge feasibility.md` (\"Run the ranker once\")."
+  },
+  "signal": {
+   "tags": [
+    "ml_model",
+    "cross_sectional"
+   ],
+   "text": "HistGradientBoostingRegressor on 25 cross-sectionally ranked price-and-volume features, predicting the ranked 20-session return from the next open; long-only top 25."
+  },
+  "parameters": {
+   "model": "HistGradientBoostingRegressor",
+   "features": 25,
+   "label_sessions": 20,
+   "learning_rate": 0.05,
+   "min_samples_leaf": 500,
+   "l2": 1.0,
+   "max_features": 0.5,
+   "max_leaf_nodes": [
+    7,
+    15
+   ],
+   "max_iter": [
+    100,
+    300
+   ],
+   "chosen": {
+    "max_leaf_nodes": 15,
+    "max_iter": 300
+   },
+   "seeds": 5,
+   "embargo_sessions": 20,
+   "enter_rank": 25,
+   "exit_rank": 75,
+   "cost_bps_round_trip": [
+    5,
+    10,
+    25
+   ],
+   "retrain": "yearly, expanding window"
+  },
+  "searches": [
+   {
+    "id": "pooled-ranker-models",
+    "configurations": 4,
+    "unit": "one model judged on 2015-2026",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "overlap_note": "Includes the three baselines that have their own record, pooled-ranker-baselines.",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "**The four models are charged as one family,** `cross_sectional_ranker`, with 4 trials."
+   },
+   {
+    "id": "pooled-ranker-tuning-grid",
+    "configurations": 7,
+    "unit": "one hyperparameter setting scored on the 2010-2014 validation dates",
+    "basis": "enumerated",
+    "derivation": "ranker 2 leaves x 2 iterations = 4, plus ridge 3 alphas = 7",
+    "reuses": [
+     {
+      "search": "pooled-ranker-models",
+      "configurations": 2
+     }
+    ],
+    "overlap_note": "The report charges only the 4 final models as trials, not these pre-2015 grid points. The chosen ranker and ridge settings are two of the 4 models.",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Ranker grid: leaves {7, 15} x iterations {100, 300}, chose 15 leaves and 300 iterations (validation IC +0.0064). Ridge grid: alpha {0.1, 10, 1000}, chose 1000 (+0.0016)."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time S&P 500 names with history; hyperparameter training",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2000-01-01",
+    "end": "2009-12-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Trained on 2000-2009 (purged and embargoed), validated on 2010-2014 dates whose label ends before 2015."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "same names; hyperparameter validation",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2010-01-01",
+    "end": "2014-12-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Frozen on pre-2015 data only."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "same names; 2015-2017 veto window",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2015-01-01",
+    "end": "2017-12-31",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Retrained each January on an expanding window from 2000."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "same names; primary window 2018-2026",
+    "symbols": null,
+    "symbol_count": 704,
+    "start": "2018-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "walk-forward",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "yfinance adjusted daily OHLCV, $0 cost, through 2026-11-06 (the cache used for the yardstick, 704 past and present members with history)"
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Documented negative: no iteration on the architecture, no shadow, no tie-breaker.",
+   "source": "reports/pooled-ranker-20261107.md",
+   "quote": "The architecture is not iterated, and no shadow or tie-breaker is built."
+  },
+  "uncertain": [
+   {
+    "text": "Every number is an upper bound: 392 of 1,096 past members have no price history and are excluded.",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Every number below is an **upper bound**: members that yfinance no longer serves (392 of the 1,096 tickers"
+   },
+   {
+    "text": "Pre-2015 training coverage is only 46-71%, on a survivor-heavy sample.",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "**Pre-2015 training coverage is 46-71%.**"
+   },
+   {
+    "text": "The marginal drawdown rule is close to unpassable for any stock book with a beta of one.",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "so rule 9 is close to unpassable for any beta-one stock book"
+   },
+   {
+    "text": "The book beat the equal-weight universe after costs, but the source says no statistically real ranking signal is behind that.",
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Rules 4 and 5 pass on a book that fails rules 1, 2, 3 and 7, so the portfolio numbers are not backed by a statistically real ranking signal."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "The ranker fails five of the nine rules"
+   },
+   "why": {
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "Rules 4 and 5 pass on a book that fails rules 1, 2, 3 and 7, so the portfolio numbers are not backed by a statistically real ranking signal."
+   },
+   "revisit_if": {
+    "source": "reports/pooled-ranker-20261107.md",
+    "quote": "The low-turnover fundamental tilt stays deferred, not closed."
+   }
+  }
+ }
+}

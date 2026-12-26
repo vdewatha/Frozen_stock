@@ -1,0 +1,114 @@
+{
+ "id": "point-in-time-universe-default",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "universe_selection",
+ "title": "Use point-in-time S&P 500 membership in replays",
+ "hypothesis": "Free index-membership data covers enough of the past S&P 500, and replays fast enough, to replace today's list in experiments and discovery.",
+ "data": "S&P 500 membership intervals, fja05680/sp500, other, 1996-01-02 to 2026-08-18; point-in-time members with yfinance history, plus today's list, daily bars, 2000-01-01 to 2026-11-06",
+ "status": "passed",
+ "result": "Both tests met: mean coverage since 2010 is 80.9% (bar 70%) and the worst-case engine run takes 2.0 minutes (limit 30).",
+ "why": "The rule was fixed before the run: on if coverage since 2010 is at least 70% and the engine run fits its limit.",
+ "decided_on": "2026-11-06",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/survivorship-20261106.md"
+  ],
+  "notes": null,
+  "pr": 30
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "Every replay, discovery run and experiment used today's 45 symbols, which survived to 2026.",
+   "source": "PR 30",
+   "quote": "Every replay, discovery run and experiment used today's 45-symbol list: megacaps that survived to 2026 plus the ETFs."
+  },
+  "signal": {
+   "tags": [
+    "universe",
+    "evaluation_method"
+   ],
+   "text": "Trade a stock in a replay only on days it was an S&P 500 member."
+  },
+  "parameters": {
+   "min_mean_coverage_since_2010_pct": 70,
+   "max_engine_run_minutes": 30
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "S&P 500 membership intervals, fja05680/sp500",
+    "symbols": null,
+    "start": "1996-01-02",
+    "end": "2026-08-18",
+    "kind": "other",
+    "role": "all",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "1261 membership intervals, 1996-01-02 to 2026-08-18."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "sp500_members_since_2000",
+    "described_as": "point-in-time members with yfinance history, plus today's list",
+    "symbols": null,
+    "symbol_count": 707,
+    "start": "2000-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "Today's list: 45 symbols with history; point in time: 707 (704 past members with history, 392 without)."
+   },
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "point-in-time members with yfinance history, plus today's list",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "2000-01-01",
+    "end": "2026-11-06",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "Today's list: 45 symbols with history; point in time: 707 (704 past members with history, 392 without)."
+   }
+  ],
+  "disposition": {
+   "state": "adopted",
+   "text": "Replays by the experiment engine and strategy discovery use the point-in-time universe by default.",
+   "source": "reports/survivorship-20261106.md",
+   "quote": "`replay_point_in_time_universe = True`."
+  },
+  "uncertain": [
+   {
+    "text": "Later note: the 80.9% is a survivors' average. By member-day, current members are 95-100% covered and past members only 14-55%.",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "by constituent-day, current members are 95-100% covered and past members 14-55%."
+   },
+   {
+    "text": "Coverage was only about half before 2010.",
+    "source": "reports/survivorship-20261106.md",
+    "quote": "Before 2010 the point-in-time universe is itself only half covered"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/survivorship-20261106.md",
+    "quote": "Coverage since 2010 80.9% (passes the 70% bar); worst-case engine run 2.0 min (inside the 30-minute budget)."
+   },
+   "why": {
+    "source": "PR 30",
+    "quote": "Pre-registered rule: on by default iff mean yearly coverage since 2010 >= 70% and the worst-case engine run fits in the 30-minute learning limit."
+   }
+  }
+ }
+}

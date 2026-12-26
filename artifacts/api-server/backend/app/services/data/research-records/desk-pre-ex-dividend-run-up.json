@@ -1,0 +1,58 @@
+{
+ "id": "desk-pre-ex-dividend-run-up",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "calendar_flow",
+ "title": "The week before the ex-dividend date",
+ "hypothesis": "Stocks beat SPY in the five sessions before their ex-dividend date.",
+ "data": "no data of our own",
+ "status": "collecting",
+ "result": "One practitioner study: +10 bps per event over SPY, interval -2 to +23 bps, and 13 of 18 windows favoured the unselected arm.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Admitted only as a zero-turnover tie-breaker if t is at least 2.5 on the backfill.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "calendar"
+   ],
+   "text": "Hold a payer for five sessions before its ex-date."
+  },
+  "parameters": {
+   "admission_t_min": 2.5
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Logged at no cost, with a 2015-2026 backfill.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "So the ex-dividend log is backfilled over 2015-2026 for point-in-time payers, as the note recommends"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "beat SPY by 10 bps per event, with an interval of −2 to +23 bps"
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "admitted only as a zero-turnover tie-breaker if t is at least 2.5"
+   }
+  }
+ }
+}

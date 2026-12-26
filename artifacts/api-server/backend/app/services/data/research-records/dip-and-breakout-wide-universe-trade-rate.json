@@ -1,0 +1,83 @@
+{
+ "id": "dip-and-breakout-wide-universe-trade-rate",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Would a wide universe reach a verdict faster?",
+ "hypothesis": "Running the dip and breakout rules on a wide universe would collect the verdict sample in a useful time.",
+ "data": "8,719 US stocks (SEC insider-filing ticker map), 3,559 since delisted; close >= $5 and median $5M a day, daily bars, 2016-01-04 to 2026-11-11",
+ "status": "inconclusive",
+ "result": "On the top 500, candidate 2 makes about 769 trades a year and candidate 5 about 1,538, so 800 trades take 1.0 and 0.5 years. The breakout takes about 0.5 years.",
+ "why": "not recorded",
+ "decided_on": "2026-11-12",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/dip-rules-full-market-20261112.md"
+  ],
+  "notes": "research_notes/Dip rules full market 20261112",
+  "pr": 95
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "On the bot's 45 symbols the frozen candidates need 10 to 18 years to reach their verdict sample.",
+   "source": "research_notes/Dip rules full market 20261112/PREREGISTRATION.md",
+   "quote": "On the\nbot's 45 symbols they need 10 to 18 years to reach their verdict sample."
+  },
+  "signal": {
+   "tags": [
+    "universe",
+    "evaluation_method"
+   ],
+   "text": "Completed trades per year of each rule on the top 500 stocks and on all eligible stocks"
+  },
+  "parameters": {
+   "verdict_sample_trades": 800,
+   "universes": [
+    "top 500 by prior-year dollar volume",
+    "all eligible stocks"
+   ]
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "described_as": "8,719 US stocks (SEC insider-filing ticker map), 3,559 since delisted; close >= $5 and median $5M a day",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "Alpaca `feed=sip` daily bars, raw and `adjustment=all`, 2016-01-04 to 2026-11-11."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "No wide shadow run: on this evidence the fast verdict would be a fail.",
+   "source": "reports/dip-rules-full-market-20261112.md",
+   "quote": "on the evidence above, a verdict reached that fast would be a fail."
+  },
+  "uncertain": [
+   {
+    "text": "800 trades is a floor. With hundreds of trades on the same day they are much less independent than the frozen spec assumes.",
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "But the sample is a floor. With\nhundreds of trades on the same day, trades are much less independent than the frozen spec's design effect of 2.5\nassumes."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/dip-rules-full-market-20261112.md",
+    "quote": "| Candidate 2 | 769 | 6,267 | 800 | 1.0 | 0.13 | ~18 |"
+   }
+  }
+ }
+}

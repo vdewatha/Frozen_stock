@@ -1,0 +1,126 @@
+{
+ "id": "strategy-learning-matrix-20261007",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "rule_library_sweep",
+ "title": "Continuous strategy and parameter experiments on 12 symbols",
+ "hypothesis": "Regular backtests of parameter variants of eight strategies on 12 symbols find settings worth promoting.",
+ "data": "12 active symbols, daily bars, start not recorded to 2026-10-06",
+ "status": "inconclusive",
+ "result": "All 96 pairs had fresh backtests and experiments. No performance figures are given and no parameters were applied.",
+ "why": "Current and new settings are judged on the same 420 bars, so the \"promoted\" label is only in-sample selection.",
+ "decided_on": "2026-10-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Use a frozen future period or an untouched validation period before any promotion.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/research-worker-audit-20261007.md",
+   "reports/strategy-evaluation-audit-20261007.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "parameter_search",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "trend_following",
+    "mean_reversion",
+    "breakout",
+    "bollinger",
+    "oscillator",
+    "momentum",
+    "ml_model"
+   ],
+   "text": "Eight strategies: Bollinger mean reversion, channel breakout, ensemble, MACD momentum, model predictive long, moving-average crossover, RSI mean reversion and trend pullback."
+  },
+  "parameters": {
+   "bars_per_experiment": 420,
+   "score_improvement_for_promoted_label": 0.03,
+   "strategies": 8,
+   "symbols": 12
+  },
+  "searches": [
+   {
+    "id": "strategy-learning-scope-matrix",
+    "configurations": 96,
+    "unit": "symbol x strategy pair (parameter variants inside each pair are not counted)",
+    "basis": "stated",
+    "derivation": null,
+    "tally": "symbol_cells",
+    "reuses": [],
+    "source": "reports/research-worker-audit-20261007.md",
+    "quote": "Database queries found all 96 combinations of 12 active symbols and eight\nstrategies, with zero missing combinations."
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "12 active symbols",
+    "symbols": [
+     "AAPL",
+     "AMD",
+     "AMZN",
+     "DIA",
+     "GOOGL",
+     "IWM",
+     "META",
+     "MSFT",
+     "NVDA",
+     "QQQ",
+     "SPY",
+     "TSLA"
+    ],
+    "symbol_count": 12,
+    "start": null,
+    "end": "2026-10-06",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "reports/research-worker-audit-20261007.md",
+    "quote": "All 12 symbols have 500–501 daily bars, ending October 6."
+   }
+  ],
+  "disposition": {
+   "state": "never_adopted",
+   "text": "Automatic promotion was off and none was triggered.",
+   "source": "reports/strategy-evaluation-audit-20261007.md",
+   "quote": "No promotion was invoked in this audit."
+  },
+  "uncertain": [
+   {
+    "text": "There is no independent test period in the experiment function.",
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "There is no independent evaluation period in this function."
+   },
+   {
+    "text": "Results are not compared with cash or buy-and-hold.",
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "a positive score cannot establish market outperformance."
+   },
+   {
+    "text": "Task counts are not counts of unique experiments, so the true search size is unknown.",
+    "source": "reports/research-worker-audit-20261007.md",
+    "quote": "These counters are execution observations, not unique experiment counts."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/research-worker-audit-20261007.md",
+    "quote": "Recent learning logs confirmed successful scope completion, `paper_only: true`,\nand `applied_parameters: null`."
+   },
+   "why": {
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "evaluates current and candidate parameters on the same 420-bar history."
+   },
+   "revisit_if": {
+    "source": "reports/strategy-evaluation-audit-20261007.md",
+    "quote": "Treat these records as exploratory selection; require a frozen future or untouched validation period before promotion."
+   }
+  }
+ }
+}

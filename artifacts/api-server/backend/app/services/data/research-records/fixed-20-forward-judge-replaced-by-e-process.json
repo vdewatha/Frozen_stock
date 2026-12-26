@@ -1,0 +1,56 @@
+{
+ "id": "fixed-20-forward-judge-replaced-by-e-process",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "The fixed 20-trade judge no longer decides experiment verdicts by default",
+ "hypothesis": "A change that makes its triggering loss cause rarer over 20 trades is working.",
+ "data": "no data of our own",
+ "status": "rejected",
+ "result": "Rejected without a new test. The e-process judge is now the default, and a rarer cause alone no longer counts as working.",
+ "why": "A gate that blocks market-down days makes that loss cause rarer by construction.",
+ "decided_on": "2026-12-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 123
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "evaluation_method"
+   ],
+   "text": "Forward verdict on an adopted change: fixed 20-trade comparison or an always-valid e-process."
+  },
+  "parameters": {
+   "experiment_verdict_method": "e_process"
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "dropped",
+   "text": "The fixed judge stays available but no longer acts by default.",
+   "source": "PR 123",
+   "quote": "`experiment_verdict_method` defaults to `e_process`."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "PR 123",
+    "quote": "`experiment_verdict_method` defaults to `e_process`. In the fixed judge, a rarer cause alone no longer returns `working`"
+   },
+   "why": {
+    "source": "PR 123",
+    "quote": "a gate that blocks market-down days makes `missed_market_move` rarer by construction"
+   }
+  }
+ }
+}

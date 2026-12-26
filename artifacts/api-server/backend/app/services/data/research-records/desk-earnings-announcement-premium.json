@@ -1,0 +1,66 @@
+{
+ "id": "desk-earnings-announcement-premium",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "post_earnings_drift",
+ "title": "Buying ahead of earnings reports",
+ "hypothesis": "Large caps earn a premium in the days before a scheduled report, which the 10-session blackout forgoes.",
+ "data": "no data of our own",
+ "status": "collecting",
+ "result": "Literature only: the US premium has not differed from zero since 2004.",
+ "why": "not recorded",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "One date-clustered test once the log holds about 6,900 effective events, admitted as a tie-breaker at t of 2.5 or more.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "desk_rejection",
+  "tried_because": "not recorded",
+  "signal": {
+   "tags": [
+    "earnings",
+    "calendar"
+   ],
+   "text": "Hold from two sessions before to one after a report."
+  },
+  "parameters": {
+   "blackout_sessions_default": 10,
+   "admission_t_min": 2.5
+  },
+  "searches": [],
+  "data_used": [],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Logged at no cost; the blackout stays.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "In a book that holds 20-60 sessions, tilts of 10-15 bps are noise. They get zero-cost logs"
+  },
+  "uncertain": [
+   {
+    "text": "The point-in-time history of earnings dates is unverified.",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "since its point-in-time history is unverified."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "The US earnings premium has not differed from zero since 2004, a finding seen only in the abstract"
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "the earnings test once the forward log holds about 6,900 effective events"
+   }
+  }
+ }
+}

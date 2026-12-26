@@ -1,0 +1,100 @@
+{
+ "id": "congress-disclosed-sales-mirror",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "public_information",
+ "title": "Stocks that members of Congress disclosed selling",
+ "hypothesis": "A stock lags SPY after a member of Congress discloses having sold it, the mirror of the purchase rule.",
+ "data": "US stocks with a disclosed House sale (8,017 trades), delisted included, daily bars, 2016-01-04 to 2026-11-11; Senate reports from a community mirror (1,055 sale trades), filings, 2016-01-01 to 2021-03-31",
+ "status": "inconclusive",
+ "result": "After House sales stocks lagged SPY by 0.74% over 60 sessions (t -1.97, 8,017 trades), about the same as after purchases (-0.91%). After Senate sales the lag was 1.03% (t -2.09).",
+ "why": "If the trades carried information, purchases and sales would differ.",
+ "decided_on": "2026-11-14",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/public-information-tests-20261114.md"
+  ],
+  "notes": "research_notes/Public information tests 20261114",
+  "pr": 100
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "Registered as the mirror of the purchase test.",
+   "source": "research_notes/Public information tests 20261114/PREREGISTRATION.md",
+   "quote": "the same trade after a disclosed sale, as the mirror (does a sold\n  stock lag SPY?)."
+  },
+  "signal": {
+   "tags": [
+    "politicians",
+    "filings"
+   ],
+   "text": "Buy at the first open after a disclosed sale and hold 60 sessions, read for a shortfall against SPY"
+  },
+  "parameters": {
+   "hold_sessions": 60,
+   "cost_bps_per_side": 25
+  },
+  "searches": [
+   {
+    "id": "congress-disclosed-sales",
+    "configurations": 2,
+    "unit": "one chamber's disclosed sales",
+    "basis": "enumerated",
+    "derivation": "House sales and Senate sales = 2",
+    "reuses": [],
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "| Senate sales, 2016 to March 2021 | 1,055 | +4.14% | −1.03% | −2.09 |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "US stocks with a disclosed House sale (8,017 trades), delisted included",
+    "symbols": null,
+    "symbol_count": 1714,
+    "start": "2016-01-04",
+    "end": "2026-11-11",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "| **Sales** (the mirror: the stock after a disclosed sale) | 8,017 | +3.56% | −0.74% | −1.97 |"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "Senate reports from a community mirror (1,055 sale trades)",
+    "symbols": null,
+    "symbol_count": 438,
+    "start": "2016-01-01",
+    "end": "2021-03-31",
+    "kind": "filings",
+    "role": "all",
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "| Senate sales, 2016 to March 2021 | 1,055 | +4.14% | −1.03% | −2.09 |"
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Reported, not decisive.",
+   "source": "reports/public-information-tests-20261114.md",
+   "quote": "| Reported, not decisive | Trades | After costs | Against SPY | t |"
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "Stocks members **sold** did about as well afterwards as stocks they bought (−0.74% against −0.91% against\n  SPY)."
+   },
+   "why": {
+    "source": "reports/public-information-tests-20261114.md",
+    "quote": "If the trades carried information, the two would differ."
+   }
+  }
+ }
+}

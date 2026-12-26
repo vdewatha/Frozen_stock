@@ -1,0 +1,163 @@
+{
+ "id": "design-a-slice-in-passive-arm",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "trend_following_sleeve",
+ "title": "A 10-30% trend slice inside the 50/50 passive arm",
+ "hypothesis": "Moving 10-30% of equity from T-bills into tranched Design A raises the 50/50 arm's Sharpe without a deeper drawdown.",
+ "data": "8 cross-asset ETFs plus T-bill ETF, daily bars, 2008-07-01 to 2026-10-31; same ETFs, later window, daily bars, 2015-01-01 to 2026-10-31",
+ "status": "failed",
+ "result": "2008-2026 the arm's Sharpe rose from 0.611 to 0.625-0.645; 2015-2026 it fell from 0.699 to 0.691-0.697. In-sample.",
+ "why": "The verdict depends on the window.",
+ "decided_on": "2026-11-07",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "Re-decide once at 36 months or after the next SPY drawdown deeper than 20%.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/Retail bot edge feasibility.md"
+  ],
+  "notes": "research_notes/Retail bot edge feasibility",
+  "pr": 44
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "A sleeve with a lower Sharpe than SPY can still raise the book's Sharpe if its correlation is low enough.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "A sleeve with a lower Sharpe than SPY can still raise the book's Sharpe when its correlation with SPY is low enough"
+  },
+  "signal": {
+   "tags": [
+    "trend_following",
+    "allocation",
+    "passive"
+   ],
+   "text": "50% SPY plus a slice of tranched TSMOM, funded from T-bills or pro rata from the whole arm."
+  },
+  "parameters": {
+   "slice": [
+    0.1,
+    0.2,
+    0.3,
+    0.5
+   ],
+   "funding": [
+    "T-bill leg",
+    "pro rata"
+   ],
+   "cost_bps_per_side": [
+    11,
+    25
+   ],
+   "rebalance": [
+    "monthly",
+    "daily"
+   ]
+  },
+  "searches": [
+   {
+    "id": "monthly-slice-mixes",
+    "configurations": 6,
+    "unit": "one slice size and funding method",
+    "basis": "enumerated",
+    "derivation": "3 slice sizes x 2 funding methods (pro rata, T-bill leg) = 6",
+    "reuses": [],
+    "source": "research_notes/Retail bot edge feasibility/blend_check.py",
+    "quote": "for x in (0.1, 0.2, 0.3):"
+   },
+   {
+    "id": "daily-slice-mixes",
+    "configurations": 4,
+    "unit": "one slice size, daily rebalanced",
+    "basis": "enumerated",
+    "derivation": "4 slice sizes",
+    "reuses": [
+     {
+      "search": "monthly-slice-mixes",
+      "configurations": 3
+     }
+    ],
+    "overlap_note": "A daily-rebalanced approximation of the same T-bill-funded mixes; only the 50% slice is a new size.",
+    "source": "research_notes/Retail bot edge feasibility/blend_check_daily.py",
+    "quote": "for x in (0.10, 0.20, 0.30, 0.50):"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "8 cross-asset ETFs plus T-bill ETF",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbol_count": 9,
+    "start": "2008-07-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/blend_check.py",
+    "quote": "for t0, t1 in [(\"2015-01-01\", \"2026-10-31\"), (\"2008-07-01\", \"2026-10-31\")]:"
+   },
+   {
+    "asset": "us_equity",
+    "universe": "same ETFs, later window",
+    "symbols": [
+     "SPY",
+     "EFA",
+     "EEM",
+     "IEF",
+     "TLT",
+     "GLD",
+     "DBC",
+     "VNQ",
+     "BIL"
+    ],
+    "symbol_count": 9,
+    "start": "2015-01-01",
+    "end": "2026-10-31",
+    "kind": "daily_bars",
+    "role": "in-sample",
+    "source": "research_notes/Retail bot edge feasibility/blend_check.py",
+    "quote": "for t0, t1 in [(\"2015-01-01\", \"2026-10-31\"), (\"2008-07-01\", \"2026-10-31\")]:"
+   }
+  ],
+  "disposition": {
+   "state": "shadow",
+   "text": "It must pass in both windows, so the static arm keeps the capital.",
+   "source": "reports/Retail bot edge feasibility.md",
+   "quote": "The static arm keeps the capital; Design A runs as a zero-capital shadow"
+  },
+  "uncertain": [
+   {
+    "text": "An owner who weights 2008-09 more heavily could still fund a small slice as crash insurance.",
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "that is a preference, not something the post-2015 data supports."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "Over 2015-2026 it lowered the Sharpe (0.691-0.697 against 0.699) and deepened the drawdown by 0.8-2.2 points"
+   },
+   "why": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "So the verdict depends on the window, not on whether a smaller SPY weight could stand in for trend."
+   },
+   "revisit_if": {
+    "source": "reports/Retail bot edge feasibility.md",
+    "quote": "at 36 months or after the next SPY drawdown deeper than 20%, whichever comes first"
+   }
+  }
+ }
+}

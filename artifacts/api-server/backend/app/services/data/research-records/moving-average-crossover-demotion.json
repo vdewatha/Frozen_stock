@@ -1,0 +1,97 @@
+{
+ "id": "moving-average-crossover-demotion",
+ "recorded_on": "2026-12-26",
+ "origin": "backfill",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "hand_written_strategies",
+ "title": "Moving-average crossover demoted from active",
+ "hypothesis": "moving_average_crossover, the one active paper strategy, deserves its active status.",
+ "data": "45 paper symbols (today's megacaps and ETFs; survivorship-biased), daily bars, 1993-01-01 to 2026-10-27",
+ "status": "failed",
+ "result": "Net bps a trade: -10.6 [-22.3, 1.2] on all history, +4.8 [-15.8, 26.2] after 2015, -2.6 [-31.8, 24.1] after 2020. In-sample.",
+ "why": "It was negative or flat in every window.",
+ "decided_on": "2026-10-28",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/strategy-scorecard-20261028.md",
+   "reports/phase3-rsi2-paper.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "strategy_disposition",
+  "tried_because": {
+   "text": "The scorecard showed it negative or flat in every window and suggested a demotion.",
+   "source": "reports/strategy-scorecard-20261028.md",
+   "quote": "moving_average_crossover, the one `paper_trading_active` strategy, is negative or flat in\n   every window. Consider demoting the crossover from active to candidate."
+  },
+  "signal": {
+   "tags": [
+    "trend_following",
+    "momentum"
+   ],
+   "text": "Moving-average crossover at default parameters."
+  },
+  "parameters": {
+   "stop_loss_pct": 3,
+   "take_profit_pct": 6,
+   "max_holding_days": 20
+  },
+  "searches": [
+   {
+    "id": "scorecard-moving-average-crossover",
+    "configurations": 1,
+    "unit": "one strategy at default parameters",
+    "basis": "enumerated",
+    "derivation": "1 row of the scorecard = 1",
+    "reuses": [
+     {
+      "search": "scorecard-28-variants",
+      "all": true
+     }
+    ],
+    "overlap_note": "Already counted in scorecard-hand-written-7 and in the 28-variant scorecard.",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "| moving_average_crossover | −10.6 [−22.3, 1.2], 37% | +4.8 [−15.8, 26.2], 40% | −2.6 [−31.8, 24.1], 38% |"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "paper_45",
+    "described_as": "45 paper symbols (today's megacaps and ETFs; survivorship-biased)",
+    "symbols": null,
+    "symbol_count": 45,
+    "start": "1993-01-01",
+    "end": "2026-10-27",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "from each symbol's first bar\n(1993 for SPY and most megacaps; XLRE 2015, XLC 2018) to 2026-10-27"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "It was moved from active to candidate and continues only as small exploration orders.",
+   "source": "reports/phase3-rsi2-paper.md",
+   "quote": "The crossover then continues only as exploration."
+  },
+  "uncertain": [],
+  "evidence": {
+   "result": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "| moving_average_crossover | −10.6 [−22.3, 1.2], 37% | +4.8 [−15.8, 26.2], 40% | −2.6 [−31.8, 24.1], 38% |"
+   },
+   "why": {
+    "source": "reports/strategy-scorecard-20261028.md",
+    "quote": "is negative or flat in\n   every window."
+   }
+  }
+ }
+}
