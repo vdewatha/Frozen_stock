@@ -24,8 +24,8 @@ same decisions before and after.
 **What limits the app next is storage, not speed.** At today's 48 symbols the database grows by about
 60 GB a year, two thirds of it one table that records every signal, including "hold". Replit
 caps a production database at 100 GiB. Starting from empty, that is reached in about 21 months at 48 symbols,
-11 months at 100, 4 months at 300 and 2 months at 500. **You need to decide how long to keep "hold" signals.** Nothing is deleted by
-this change.
+11 months at 100, 4 months at 300 and 2 months at 500. **Decided on 26 December 2026: every signal is
+kept, "hold" included.** Nothing is deleted.
 
 **One thing is unexplained.** Twice on 26 December (06:10 and 14:02 UTC) production used about 3 GB more
 than its listed processes held. I could not find the cause. This change records more at each peak so the next one
@@ -200,9 +200,9 @@ This assumes each symbol is watched by as many strategies as today. The other ta
   It does not say what happens there. I did not read how full production is now, so these dates start from an empty database
   and **the real ones are earlier**.
 
-**Recommended:** keep "hold" signals for 90 days up to 100 symbols and 30 days above that, and keep buy and sell signals
-for good. **Also keep every "hold" that was a buy held back by a gate:** the forward experiments count those as evidence.
-That needs your decision, because it deletes records.
+**Decision (26 December 2026): keep everything.** The audit had recommended deleting old "hold" signals; that was declined,
+so no clean-up should be added. The months above therefore stand, and the two right-hand columns only show what a limit
+would have kept. Before the cap is reached, the database needs more space or a smaller way to store the same records.
 
 ## Memory
 
@@ -228,7 +228,7 @@ That needs your decision, because it deletes records.
 
 ## Follow-ups
 
-1. **Decide how long to keep "hold" signals**, then add a scheduled clean-up that spares buys held back by a gate.
+1. **Watch the size of the production database.** Every signal is kept, so check it before adding symbols.
 2. **Store the monitoring result once**, with the audit entry pointing to it. This changes what the audit log holds, so it needs approval.
 3. The delayed-SIP import still stores symbol by symbol.
 4. One unfillable gap today can delay repairs of older gaps for that symbol.
