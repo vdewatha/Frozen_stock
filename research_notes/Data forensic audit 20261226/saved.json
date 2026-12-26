@@ -1,0 +1,206 @@
+{
+ "dip_rules": {
+  "two_company_trades": 27,
+  "suspect_events": {
+   "crash": 104,
+   "spike": 27,
+   "two_companies": 8
+  },
+  "verdicts": {
+   "H2:none": {
+    "published": {
+     "trades": 66832,
+     "net_bps": -18.8,
+     "t": -1.88,
+     "vs_spy_bps": -41.1,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_two_company_trades": {
+     "trades": 66832,
+     "net_bps": -18.8,
+     "t": -1.88,
+     "vs_spy_bps": -41.1,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_any_crash": {
+     "trades": 66814,
+     "net_bps": -17.2,
+     "t": -1.73,
+     "vs_spy_bps": -39.6,
+     "criteria_met": 0,
+     "passes": false
+    }
+   },
+   "H5:vix_above_20": {
+    "published": {
+     "trades": 75015,
+     "net_bps": 25.6,
+     "t": 1.03,
+     "vs_spy_bps": -36.4,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_two_company_trades": {
+     "trades": 75015,
+     "net_bps": 25.6,
+     "t": 1.03,
+     "vs_spy_bps": -36.4,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_any_crash": {
+     "trades": 74995,
+     "net_bps": 26.8,
+     "t": 1.08,
+     "vs_spy_bps": -35.2,
+     "criteria_met": 0,
+     "passes": false
+    }
+   },
+   "HB:adx_not_downtrend": {
+    "published": {
+     "trades": 89699,
+     "net_bps": 4.3,
+     "t": 0.12,
+     "vs_spy_bps": -99.6,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_two_company_trades": {
+     "trades": 89692,
+     "net_bps": 4.5,
+     "t": 0.12,
+     "vs_spy_bps": -98.3,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_any_crash": {
+     "trades": 89622,
+     "net_bps": 8.8,
+     "t": 0.24,
+     "vs_spy_bps": -94.0,
+     "criteria_met": 0,
+     "passes": false
+    }
+   },
+   "HB:none": {
+    "published": {
+     "trades": 89762,
+     "net_bps": 4.3,
+     "t": 0.12,
+     "vs_spy_bps": -99.5,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_two_company_trades": {
+     "trades": 89755,
+     "net_bps": 4.6,
+     "t": 0.12,
+     "vs_spy_bps": -98.3,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_any_crash": {
+     "trades": 89685,
+     "net_bps": 8.9,
+     "t": 0.24,
+     "vs_spy_bps": -94.0,
+     "criteria_met": 0,
+     "passes": false
+    }
+   },
+   "HB:spy_sma10": {
+    "published": {
+     "trades": 84262,
+     "net_bps": 10.0,
+     "t": 0.26,
+     "vs_spy_bps": -94.7,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_two_company_trades": {
+     "trades": 84255,
+     "net_bps": 10.2,
+     "t": 0.26,
+     "vs_spy_bps": -93.4,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_any_crash": {
+     "trades": 84193,
+     "net_bps": 14.3,
+     "t": 0.37,
+     "vs_spy_bps": -89.3,
+     "criteria_met": 0,
+     "passes": false
+    }
+   },
+   "HB:spy_sma50": {
+    "published": {
+     "trades": 84681,
+     "net_bps": 3.8,
+     "t": 0.1,
+     "vs_spy_bps": -95.7,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_two_company_trades": {
+     "trades": 84675,
+     "net_bps": 3.9,
+     "t": 0.1,
+     "vs_spy_bps": -94.6,
+     "criteria_met": 0,
+     "passes": false
+    },
+    "without_any_crash": {
+     "trades": 84608,
+     "net_bps": 8.3,
+     "t": 0.21,
+     "vs_spy_bps": -90.3,
+     "criteria_met": 0,
+     "passes": false
+    }
+   }
+  }
+ },
+ "providers": {
+  "return": {
+   "events": 2305,
+   "median_abs_gap": 3.1e-05,
+   "gap_over_1pct": 29,
+   "gap_over_5pct": 11,
+   "gap_over_20pct": 3
+  },
+  "return_long": {
+   "events": 2232,
+   "median_abs_gap": 3.6e-05,
+   "gap_over_1pct": 40,
+   "gap_over_5pct": 13,
+   "gap_over_20pct": 6
+  },
+  "excess_iwm": {
+   "alpaca": {
+    "mean_pct": 1.637,
+    "t": 2.1
+   },
+   "yahoo": {
+    "mean_pct": 1.651,
+    "t": 2.14
+   },
+   "events": 2293
+  },
+  "excess_spy": {
+   "alpaca": {
+    "mean_pct": 1.77,
+    "t": 1.7
+   },
+   "yahoo": {
+    "mean_pct": 1.766,
+    "t": 1.71
+   },
+   "events": 2293
+  }
+ }
+}
