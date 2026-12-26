@@ -1,0 +1,99 @@
+{
+ "id": "whole-market-bars-forensic-audit",
+ "recorded_on": "2026-12-26",
+ "origin": "session",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Forensic audit of the whole-market price history, part one: saved trades and results",
+ "hypothesis": "Defects in the whole-market daily bar cache (ticker reuse, unadjusted or wrongly adjusted corporate actions, provider disagreements) are large enough to change a published verdict.",
+ "data": "490,251 saved dip and breakout trades on the 8,719-series Alpaca SIP cache, 2016-02-02 to 2026-11-11; insider cluster buys priced by both Alpaca and Yahoo, 2016 to 2026; the shadow-rank replay's results. The bar cache itself was not read.",
+ "status": "collecting",
+ "result": "No verdict checked so far changes: without two-company trades and without every overnight crash, all six dip and breakout variants still meet 0 of 4 criteria. Alpaca's adjusted prices are wrong across the EQT and Alcoa spin-offs; 27 trades hold two different companies. The impossible return in the shadow-rank replay is one stock on one 2017 ranking day, not yet named.",
+ "why": "The defects touch under 0.1% of trades, and removing them moves the averages by a few basis points against shortfalls of 35 to 100 against SPY.",
+ "decided_on": null,
+ "next_decision": "Run the bars and rerun stages of forensic_audit.py on the computer that holds the cache.",
+ "strategy_types": [],
+ "revisit_if": "When the cache can be read: run the bars and rerun stages, then test the earnings, congress and 8-K studies.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "research_notes/Data forensic audit 20261226/README.md"
+  ],
+  "notes": "research_notes/Data forensic audit 20261226",
+  "pr": null
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The replay of the shadow ranking reported a suspected bad price bar and did not trace it.",
+   "source": "research_notes/Shadow rank replay 20261226/README.md",
+   "quote": "are driven by what looks like a bad price bar; not\n  traced, since it does not touch the test."
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "universe"
+   ],
+   "text": "Defects in the price history behind saved trades, and the published verdicts with and without the trades they touch"
+  },
+  "parameters": {
+   "gap_sessions": 20,
+   "crash_below": -0.35,
+   "spike_above": 0.6,
+   "spike_sessions": 2
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2026-11-12",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "research_notes/Shadow rank replay 20261226/README.md",
+    "quote": "8,719 series including delisted stocks, Alpaca SIP daily bars by as-of date, 2016-01-04 to 2026-11-12."
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Nothing was corrected; the cache scan is still to run.",
+   "source": "research_notes/Data forensic audit 20261226/README.md",
+   "quote": "No dataset, study, strategy or stored result was changed."
+  },
+  "uncertain": [
+   {
+    "text": "The stock behind the impossible return is not named.",
+    "source": "research_notes/Data forensic audit 20261226/README.md",
+    "quote": "The suspicious return is narrowed down but not named."
+   },
+   {
+    "text": "The spin-off dates among the overnight falls are from memory.",
+    "source": "research_notes/Data forensic audit 20261226/README.md",
+    "quote": "That is from memory and **needs confirming against a corporate-action source**."
+   },
+   {
+    "text": "The earnings, congress and 8-K studies were not tested for sensitivity.",
+    "source": "research_notes/Data forensic audit 20261226/README.md",
+    "quote": "The earnings, congress and 8-K studies on the same prices: not tested for sensitivity here."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Data forensic audit 20261226/README.md",
+    "quote": "**No published verdict checked here depends on the defects found.**"
+   },
+   "why": {
+    "source": "research_notes/Data forensic audit 20261226/README.md",
+    "quote": "The third column also drops real crashes, which flatters the rule."
+   },
+   "revisit_if": {
+    "source": "research_notes/Data forensic audit 20261226/README.md",
+    "quote": "The cache: impossible returns, prices never adjusted, stale or repeated bars, missing sessions, bars before a company's first filing."
+   }
+  }
+ }
+}
