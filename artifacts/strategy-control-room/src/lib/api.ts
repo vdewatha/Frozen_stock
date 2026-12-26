@@ -401,7 +401,29 @@ export type StockPaperRecoveryStatus = {
     payload: { checked_at?: string } & Record<string, unknown>;
   } | null;
   auto_resume?: StockAutoResumeStatus;
+  /** Only in the reply to a cancel request, never in the polled status. */
+  action_result?: StockRecoveryActionResult;
   events: Array<{ id: number; action: string; status: string; actor: string; reason: string; created_at: string | null; payload: Record<string, unknown> }>;
+};
+
+export type StockRecoveryActionResult = {
+  status: "revalidation_required" | "reconciliation_required" | "failed" | string;
+  cancelled_order_ids: number[];
+  failures: Array<{ order_id?: number | null; symbol?: string | null; error: string }>;
+  flattened_order_ids: number[];
+  /** Cancel and flatten only: what was and was not sold, in plain words. */
+  summary?: string;
+  positions?: Array<{
+    symbol: string;
+    quantity: string | null;
+    quantity_sold: string;
+    outcome: "sold" | "partly_sold" | "submitted" | "unknown" | "not_sold" | string;
+    order_open: boolean;
+    stop_active: boolean;
+    order_id: number | null;
+    order_status: string | null;
+    reason: string | null;
+  }>;
 };
 
 export type StockAutoResumeStatus = {

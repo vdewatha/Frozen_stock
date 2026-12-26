@@ -13,6 +13,7 @@ import {
   rollbackStockPaperToLastKnownGood,
   type StockAutoResumeStatus,
   type StockPaperRecoveryStatus,
+  type StockRecoveryActionResult,
 } from "@/lib/api";
 import { pollWhileVisible } from "@/lib/poll-while-visible";
 
@@ -88,11 +89,27 @@ export function recoveryKillSwitchGuidance(status: string | null | undefined, ki
   return { canResume, offerReset, hint };
 }
 
+/** What Cancel and flatten sold and did not sell. Stays until the next recovery action. */
+export function FlattenResult({ result }: { result: StockRecoveryActionResult | null }) {
+  if (!result?.summary) return null;
+  const clean = result.status === "revalidation_required" && !(result.positions ?? []).some((row) => row.outcome !== "sold");
+  return (
+    <div
+      className={`border-t px-4 py-3 text-xs ${clean ? "border-emerald-200 bg-emerald-50 text-emerald-950" : "border-red-200 bg-red-50 text-red-950"}`}
+      data-testid="recovery-flatten-result"
+      role="status"
+    >
+      <strong>Cancel and flatten:</strong> {result.summary}
+    </div>
+  );
+}
+
 export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?: () => void } = {}) {
   const [recovery, setRecovery] = useState<StockPaperRecoveryStatus | null>(null);
   const [killSwitchEnabled, setKillSwitchEnabled] = useState<boolean | null>(null);
   const [message, setMessage] = useState("Loading recovery state");
   const [busy, setBusy] = useState(false);
+  const [actionResult, setActionResult] = useState<StockRecoveryActionResult | null>(null);
 
   const refreshKillSwitch = useCallback(async () => {
     try {
@@ -121,8 +138,11 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
   async function run(action: () => Promise<StockPaperRecoveryStatus>, pending: string) {
     setBusy(true);
     setMessage(pending);
+    setActionResult(null);
     try {
-      setRecovery(await action());
+      const updated = await action();
+      setRecovery(updated);
+      setActionResult(updated.action_result ?? null);
       setMessage("Recovery action recorded. Reconciliation and cooldown gates still apply.");
     } catch (error) {
       setMessage(getErrorMessage(error, "Recovery action failed."));
@@ -172,6 +192,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
           <Waves size={15} /> Refresh
         </button>
       </div>
+      <FlattenResult result={actionResult} />
       <div className="grid gap-3 p-4 md:grid-cols-3">
         <div className="rounded-md border border-line p-3 text-xs">
           <div className="font-semibold">Cooldown</div>
