@@ -183,7 +183,6 @@ def two_vintages(db, symbol):
     db.commit()
 
 
-@bug("M6", "the two ends of the index return can come from different providers")
 def test_the_headline_index_return_uses_one_price_history(db):
     from app.services.headline_return import headline_return
 
@@ -193,7 +192,6 @@ def test_the_headline_index_return_uses_one_price_history(db):
     assert out["benchmark"]["return_pct"] == pytest.approx(0.0, abs=1e-6)
 
 
-@bug("M6", "the same in the scorecard's SPY comparison")
 def test_the_scorecard_benchmark_uses_one_price_history(db):
     from app.services.paper_trade_scorecard import benchmark_comparison
 
