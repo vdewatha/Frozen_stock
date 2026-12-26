@@ -298,6 +298,14 @@ def market_similarity(db: Session = Depends(get_db)) -> dict:
     return similarity_view(db)
 
 
+@router.get("/accounting-reconstruction")
+def accounting_reconstruction(db: Session = Depends(get_db)) -> dict:
+    """The account rebuilt from broker activities, set against the app's own records (read-only)."""
+    from app.services.accounting_reconstruction import reconstruction_view
+
+    return reconstruction_view(db)
+
+
 @router.get("/setup-shadow")
 def setup_shadow(db: Session = Depends(get_db)) -> dict:
     """Every candidate gate value's forward record from the live BUY decisions (read-only)."""

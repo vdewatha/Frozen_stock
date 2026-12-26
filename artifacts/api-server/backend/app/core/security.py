@@ -56,6 +56,7 @@ READ_PATHS = {
     "/stock-paper/loss-alternatives",
     "/stock-paper/decision-review", "/stock-paper/research-shadow", "/stock-paper/strategy-diversification",
     "/stock-paper/trade-lifecycle", "/stock-paper/market-similarity",
+    "/stock-paper/accounting-reconstruction",
     "/stock-paper/setup-shadow",
     "/stock-paper/exploration-budget",
     "/stock-paper/signal-autopsy",
