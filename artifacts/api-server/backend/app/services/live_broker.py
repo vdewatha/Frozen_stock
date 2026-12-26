@@ -83,11 +83,13 @@ class LiveOrderRefused(LiveBrokerUnavailable):
     """The broker answered the order submission itself: this order was not accepted."""
 
 
-# Alpaca answers a client order id it already holds with HTTP 422 as well. That
-# order exists, so it is not a refusal. Alpaca uses this code for it and for
-# other malformed requests.
-MALFORMED_REQUEST_CODE = 40010001
-EXISTING_ORDER_WORDS = re.compile(r"client.?order.?id|duplicate|already exist|must be unique", re.IGNORECASE)
+# A client order id the broker already holds probably gets HTTP 422 as well
+# (Alpaca does not document it). That order exists, so it is not a refusal: of
+# the 400 and 422 answers only these codes count.
+KNOWN_REFUSAL_CODES = frozenset({
+    42210000,  # a value the broker does not accept, such as a limit price off the tick
+})
+EXISTING_ORDER_WORDS = re.compile(r"client.?order.?id|duplicate|already|unique", re.IGNORECASE)
 
 
 def _definite_refusal(error: LiveBrokerUnavailable) -> bool:
@@ -98,10 +100,14 @@ def _definite_refusal(error: LiveBrokerUnavailable) -> bool:
     """
     if EXISTING_ORDER_WORDS.search(error.broker_message or ""):
         return False
-    if error.status_code in {401, 403, 404}:
+    if error.status_code == 401:
         return True
-    # These two also cover a client order id in use, so the reason must be readable.
-    return error.status_code in {400, 422} and error.broker_code not in {None, MALFORMED_REQUEST_CODE}
+    # Without the broker's own code and message the answer may come from a proxy.
+    if error.broker_code is None or not error.broker_message:
+        return False
+    if error.status_code in {403, 404}:
+        return True
+    return error.status_code in {400, 422} and error.broker_code in KNOWN_REFUSAL_CODES
 
 
 class LiveBrokerGateway(Protocol):

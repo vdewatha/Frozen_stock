@@ -156,7 +156,7 @@ def test_an_operators_valid_limit_is_sent_exactly_as_stored(db, signal, limit, s
 
 REFUSED = [
     _refuse(422, SUB_PENNY),
-    _refuse(400, {"code": 40010000, "message": "bad request"}),
+    _refuse(400, SUB_PENNY),
     _refuse(401, {"message": "unauthorized."}),
     _refuse(403, {"code": 40310000, "message": "insufficient qty available for order"}),
     _refuse(404, {"code": 40410000, "message": "asset not found"}),
@@ -174,6 +174,16 @@ UNKNOWN = [
     _refuse(422, {"code": 40010001, "message": "request is not valid"}),
     _refuse(422, {"code": 42210000, "message": "Client order ID already exists"}),
     _refuse(403, {"code": 40310000, "message": "duplicate client-order-id"}),
+    _refuse(422, {"code": 42210000, "message": "id has already been used"}),
+    # A code this app does not know proves nothing.
+    _refuse(400, {"code": 40010000, "message": "bad request"}),
+    _refuse(422, {"code": 42299999, "message": "something new"}),
+    # Without a code and a message it may not be the broker's answer.
+    _refuse(403, None),
+    _refuse(404, None),
+    _refuse(403, {"message": "forbidden"}),
+    _refuse(403, {"code": 40310000}),
+    _refuse(422, {"code": 42210000}),
     # Not readable, so a duplicate id cannot be ruled out.
     _refuse(422, None),
     _refuse(422, {"message": "something else"}),
@@ -223,6 +233,27 @@ def test_an_unclear_answer_stays_unknown_and_is_never_sent_twice(db, live_client
     with pytest.raises(LiveBrokerError):
         _flatten(db, gateway)
     assert len(gateway.payloads) == 1
+
+
+def test_a_wrong_refusal_does_not_sell_the_same_shares_twice(db, live_client):
+    gateway = AlpacaRules({"SPY": ("2", "100")}, live_client)
+    _reconcile(db, gateway)
+
+    def filled_but_refused(request):
+        FakeGateway.submit_order(gateway, json.loads(request.content))
+        return httpx.Response(403, json={"code": 40310000, "message": "insufficient qty available for order"})
+
+    gateway.answers["SPY"] = filled_but_refused
+    assert _outcomes(_flatten(db, gateway)) == {"SPY": "not_sold"}
+    del gateway.answers["SPY"]
+
+    result = _flatten(db, gateway)
+    assert _outcomes(result) == {"SPY": "not_sold"}
+    assert "reconcile first" in result["positions"][0]["reason"]
+    _reconcile(db, gateway)  # finds the order at the broker and corrects it
+    assert db.query(LiveBrokerOrder).one().status == "filled"
+    assert _flatten(db, gateway)["positions"] == []
+    assert gateway.holdings["SPY"][0] == 0
 
 
 def test_a_refused_buy_releases_its_cash_and_is_not_reported_as_submitted(db, signal, live_client):
