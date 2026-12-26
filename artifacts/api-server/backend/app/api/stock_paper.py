@@ -282,6 +282,14 @@ def strategy_diversification(days: int = 120, db: Session = Depends(get_db)) -> 
     return diversification_view(db, days=days)
 
 
+@router.get("/trade-lifecycle")
+def trade_lifecycle(db: Session = Depends(get_db)) -> dict:
+    """Every paper position after its entry, and under exit rules fixed in advance (read-only, research only)."""
+    from app.services.trade_lifecycle import lifecycle_view
+
+    return lifecycle_view(db)
+
+
 @router.get("/setup-shadow")
 def setup_shadow(db: Session = Depends(get_db)) -> dict:
     """Every candidate gate value's forward record from the live BUY decisions (read-only)."""
