@@ -793,6 +793,7 @@
     "reports/news-symbols-20261105.md": "engine",
     "reports/open-source-research-20261028.md": "synthesis",
     "reports/paper-results-audit-20261027.md": "audit",
+    "reports/performance-reliability-audit-20261226.md": "audit",
     "reports/phase1-bracket-exits.md": "engine",
     "reports/phase1-fast-cycle-universe.md": "engine",
     "reports/phase1-restart-grace.md": "operations",

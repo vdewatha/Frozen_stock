@@ -24,7 +24,11 @@ INDEXES = (
 
 def upgrade():
     inspector = sa.inspect(op.get_bind())
+    tables = set(inspector.get_table_names())
     for name, table, columns in INDEXES:
+        # The repaired interim schema (test_stock_interim_migration.py) lacks some of these.
+        if table not in tables or not set(columns) <= {column["name"] for column in inspector.get_columns(table)}:
+            continue
         if name not in {index["name"] for index in inspector.get_indexes(table)}:
             op.create_index(name, table, columns)
 
