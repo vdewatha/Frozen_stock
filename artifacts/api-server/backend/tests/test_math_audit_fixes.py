@@ -304,3 +304,120 @@ def test_a_trim_takes_the_same_share_of_every_open_trade(monkeypatch):
            "target_exposure_pct": 0.015, "paper_trade_id": 9, "paper_trade_ids": [7, 8, 9]}
     action, skipped = pa._allocation_executor_action(None, row, dry_run=False, add_allowed=True, blocked_checks=[])
     assert skipped is None and calls == [(7, 0.5), (8, 0.5), (9, 0.5)] and len(action["results"]) == 3
+
+
+# ----------------------------------------------------------------- M24, M25
+
+EX, RATE = date(2026, 11, 13), Decimal("0.35")
+YAHOO, ALPACA = "yfinance", "alpaca_sip_daily"
+
+
+@pytest.fixture
+def sgov(db):
+    """The passive arm holds 100 SGOV; $0.35 a share goes ex on 13 November."""
+    account, arm = book._account(db), book._arm(db)
+    book._fill(db, account, "SGOV", "buy", "100", "100.40", datetime(2026, 11, 3, 15, 35, tzinfo=UTC), strategy_id=arm.id)
+    book._rebalance_row(db, cycle="2026-11", tranche=1, executed_on="2026-11-03", sleeves={str(arm.id): {"SGOV": "100"}})
+
+    def price(day, close, source=YAHOO, imported=None):
+        bar(db, "SGOV", date(2026, 11, day), close, close, source)
+        db.flush()
+        row = db.query(MarketPrice).order_by(MarketPrice.id.desc()).first()
+        row.imported_at = imported or datetime(2026, 11, day, 23)
+        db.commit()
+
+    def run(day, paid):
+        through = date(2026, 11, day)
+        twb.accrue_distributions(db, account, through, fetcher=lambda _: [(EX, RATE)] if paid else [])
+        twb.record_daily_pnl(db, account, through)
+        db.commit()
+
+    def rows():
+        return [row.payload for row in twb._rows(db, twb.PNL_ACTION)]
+
+    return SimpleNamespace(db=db, account=account, arm=arm, price=price, run=run, rows=rows)
+
+
+def test_a_late_dividend_is_booked_once_and_leaves_the_first_row_alone(sgov):
+    for day, close in ((12, "100.50"), (13, "100.16"), (16, "100.17"), (17, "100.18")):
+        sgov.price(day, close)
+    sgov.run(13, paid=False)
+    first = sgov.rows()[-1]
+    sgov.run(16, paid=True)
+    sgov.run(17, paid=True)
+    rows = {row["session"]: row for row in sgov.rows()}
+    assert rows["2026-11-13"] == first
+    assert [len(rows[f"2026-11-{day}"]["late_distributions"]) for day in (13, 16, 17)] == [0, 1, 0]
+    assert sum(row["book"]["distributions"] for row in rows.values()) == pytest.approx(35.0)
+    late = rows["2026-11-16"]
+    assert late["sleeves"][str(sgov.arm.id)]["distributions"] == pytest.approx(35.0)
+    assert late["book"]["return"] == pytest.approx(late["replay"]["return"])    # tracking error is unchanged
+
+
+def test_a_dividend_on_time_is_not_late(sgov):
+    for day, close in ((12, "100.50"), (13, "100.16"), (16, "100.17")):
+        sgov.price(day, close)
+    sgov.run(13, paid=True)
+    sgov.run(16, paid=True)
+    assert all(row["late_distributions"] == [] for row in sgov.rows())
+    assert sum(row["book"]["distributions"] for row in sgov.rows()) == pytest.approx(35.0)
+
+
+def test_a_late_dividend_of_a_position_sold_since_is_still_booked(sgov):
+    for day, close in ((12, "100.50"), (13, "100.16"), (16, "100.17")):
+        sgov.price(day, close)
+    sgov.run(13, paid=False)
+    book._fill(sgov.db, sgov.account, "SGOV", "sell", "100", "100.16", datetime(2026, 11, 13, 22, tzinfo=UTC),
+               strategy_id=sgov.arm.id)
+    book._rebalance_row(sgov.db, cycle="2026-11", tranche=1, executed_on="2026-11-13", sleeves={str(sgov.arm.id): {}})
+    sgov.run(16, paid=True)
+    assert sgov.rows()[-1]["session"] == "2026-11-16"
+    assert sgov.rows()[-1]["book"]["pnl"] == pytest.approx(35.0)
+
+
+def test_a_dividend_found_weeks_later_stays_out_of_todays_return(sgov):
+    day = date(2026, 11, 12)
+    while day <= date(2026, 11, 30):
+        sgov.price(day.day, "100.50")
+        day += timedelta(days=1)
+    sgov.run(13, paid=False)
+    sgov.run(23, paid=False)
+    sgov.run(30, paid=True)
+    assert sgov.rows()[-1]["session"] == "2026-11-30" and sgov.rows()[-1]["late_distributions"] == []
+
+
+def pnl(sgov, day=13):
+    return twb.daily_pnl(sgov.db, sgov.account, date(2026, 11, day))["passive_arm"]["pnl"]
+
+
+@pytest.mark.parametrize("before, after", [
+    # what each provider shows for the same $1 gain: 100.50 + 0.01 - 0.35 = 100.16
+    (("100.50", YAHOO, None), ("100.16", YAHOO)),
+    (("100.15", ALPACA, datetime(2026, 11, 13, 23)), ("100.16", ALPACA)),    # adjusted since the ex-date
+    (("100.50", ALPACA, datetime(2026, 11, 12, 23)), ("100.16", ALPACA)),    # not adjusted yet
+    (("100.50", YAHOO, None), ("100.16", ALPACA)),                           # Yahoo went missing on the day
+    (("100.15", ALPACA, datetime(2026, 11, 13, 23)), ("100.16", YAHOO)),
+])
+def test_the_dividend_is_counted_once_from_any_mix_of_providers(sgov, before, after):
+    sgov.price(12, before[0], before[1], before[2])
+    sgov.price(13, *after)
+    twb.accrue_distributions(sgov.db, sgov.account, EX, fetcher=lambda _: [(EX, RATE)])
+    assert pnl(sgov) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_unadjusted_closes_are_preferred_when_both_providers_answer(sgov):
+    for day, raw, adjusted in ((12, "100.50", "100.15"), (13, "100.16", "100.16")):
+        sgov.price(day, raw, YAHOO)
+        sgov.price(day, adjusted, ALPACA, datetime(2026, 11, 13, 23))
+    twb.accrue_distributions(sgov.db, sgov.account, EX, fetcher=lambda _: [(EX, RATE)])
+    assert pnl(sgov) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_a_late_dividend_already_in_the_recorded_prices_is_not_added(sgov):
+    adjusted = datetime(2026, 11, 13, 23)
+    for day, close in ((12, "100.15"), (13, "100.16"), (16, "100.17")):
+        sgov.price(day, close, ALPACA, max(adjusted, datetime(2026, 11, day, 23)))
+    sgov.run(13, paid=False)
+    sgov.run(16, paid=True)
+    assert sum(row["book"]["pnl"] for row in sgov.rows()) == pytest.approx(2.0, abs=1e-6)
+    assert sgov.db.query(AuditLog).filter(AuditLog.action == twb.DISTRIBUTION_ACTION).count() == 1

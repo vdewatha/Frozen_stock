@@ -100,7 +100,9 @@ Ledger records (``event_type = "target_weight_book"``)
                             "value", "return"}`` and ``payload["passive_arm"]``
                             = ``{"strategy_id", "return", "pnl", "value"}``
                             (the passive-arm return series), plus the book and
-                            the same-weights replay
+                            the same-weights replay. A dividend published after
+                            its session was recorded is booked in the next one
+                            (``late_distributions``)
     ``cycle_verdict``       one per month: the step 2 pass rule
     ``engine_pause`` / ``engine_resume``
 
@@ -164,6 +166,8 @@ CLOSE_BUFFER = timedelta(minutes=30)
 NONTERMINAL = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace",
                          "open", "held", "stopped", "calculated", "reserved", "submitting", "unknown"})
 BACKFILL_SESSIONS = 10
+# Daily bars fetched with adjustment=all (market_data.fetch_alpaca_*_daily_prices).
+DIVIDEND_ADJUSTED_SOURCES = frozenset({"alpaca_sip_daily", "alpaca_iex_daily"})
 ZERO = Decimal("0")
 
 
@@ -521,6 +525,33 @@ def daily_close(db: Session, symbol: str, day: date) -> Optional[Decimal]:
     row = db.query(MarketPrice).filter(MarketPrice.symbol == symbol, MarketPrice.price_date == day,
                                        MarketPrice.close.isnot(None)).order_by(MarketPrice.id.desc()).first()
     return Decimal(str(row.close)) if row is not None and row.close and row.close > 0 else None
+
+
+def session_closes(db: Session, symbol: str, day: date, previous: date,
+                   dividend: Decimal = ZERO) -> tuple[Optional[Decimal], Optional[Decimal], bool]:
+    """``day``'s and ``previous``'s closes before dividends, and whether the earlier one had to be restored.
+
+    One provider supplies both when one has both; Yahoo's unadjusted closes
+    come first.  Alpaca's daily bars are requested with every adjustment, so
+    once a dividend has gone ex its earlier closes are already lower by it.
+    ``dividend`` (cash per share going ex on ``day``) is added back to such a
+    close, so that the caller can count the payment itself, once.
+    ``imported_at`` moves only when a value changes (``upsert_prices``): a
+    close last changed before the ex-date is not adjusted for it yet.
+    """
+    rows: dict[str, dict[date, MarketPrice]] = defaultdict(dict)
+    for row in db.query(MarketPrice).filter(
+            MarketPrice.symbol == symbol, MarketPrice.price_date.in_([day, previous]), MarketPrice.close > 0,
+    ).order_by(MarketPrice.id):
+        rows[row.source][row.price_date] = row
+    newest = sorted(rows, key=lambda source: max(row.id for row in rows[source].values()), reverse=True)
+    order = sorted(newest, key=lambda source: (len(rows[source]) < 2, source in DIVIDEND_ADJUSTED_SOURCES))
+    close = next((rows[source][day] for source in order if day in rows[source]), None)
+    before = next((rows[source][previous] for source in order if previous in rows[source]), None)
+    adjusted = (before is not None and before.source in DIVIDEND_ADJUSTED_SOURCES and before.imported_at is not None
+                and _utc(before.imported_at) >= datetime.combine(day, datetime.min.time(), tzinfo=ET))
+    earlier = Decimal(str(before.close)) + (dividend if adjusted else ZERO) if before is not None else None
+    return (Decimal(str(close.close)) if close is not None else None), earlier, adjusted
 
 
 def limit_price(reference: Decimal, side: str) -> Decimal:
@@ -1110,8 +1141,40 @@ def _distributions_on(db: Session, day: date) -> dict[str, dict]:
             if (row.payload or {}).get("ex_date") == day.isoformat()}
 
 
-def daily_pnl(db: Session, account: Any, day: date) -> Optional[dict]:
-    """One session's book, sleeve and same-weights replay P&L (None when a close is missing)."""
+def late_distributions(db: Session, through: date) -> list[AuditLog]:
+    """Distributions booked after their ex-date's P&L row, and in no P&L row yet.
+
+    Only ex-dates in the last ``BACKFILL_SESSIONS`` sessions: an older one would
+    put a long-gone payment into today's return.  A payment that the recorded
+    session's prices already contained (``dividend_adjusted``) is not missing.
+    """
+    oldest = through
+    for _ in range(BACKFILL_SESSIONS):
+        oldest = previous_session(oldest)
+    recorded: dict[str, AuditLog] = {}
+    booked: set[int] = set()
+    for row in _rows(db, PNL_ACTION):
+        payload = row.payload or {}
+        recorded[str(payload.get("session"))] = row
+        booked.update(entry["distribution_audit_id"] for entry in payload.get("late_distributions") or [])
+    late = []
+    for row in _distribution_rows(db):
+        payload = row.payload or {}
+        session = recorded.get(str(payload.get("ex_date")))
+        if session is None or row.id < session.id or row.id in booked or payload["ex_date"] < oldest.isoformat():
+            continue
+        priced = ((session.payload or {}).get("symbols") or {}).get(payload.get("symbol")) or {}
+        if not priced.get("dividend_adjusted"):
+            late.append(row)
+    return late
+
+
+def daily_pnl(db: Session, account: Any, day: date, *, late: Iterable[AuditLog] = ()) -> Optional[dict]:
+    """One session's book, sleeve and same-weights replay P&L (None when a close is missing).
+
+    ``late`` are distributions of earlier, already recorded sessions
+    (``late_distributions``); they count towards this session's P&L.
+    """
     previous = previous_session(day)
     symbols = sorted(book_symbols(db))
     fills = _fills_by_symbol(db, account.id, symbols)
@@ -1138,12 +1201,12 @@ def daily_pnl(db: Session, account: Any, day: date) -> Optional[dict]:
         todays = [fill for fill in fills.get(symbol, []) if start <= _utc(fill.filled_at) < end]
         if held_prev <= 0 and not todays and prev_target.get(symbol, ZERO) <= 0 and day_target.get(symbol, ZERO) <= 0:
             continue
-        close, close_prev = daily_close(db, symbol, day), daily_close(db, symbol, previous)
+        dist = distributions.get(symbol) or {}
+        close, close_prev, dividend_adjusted = session_closes(db, symbol, day, previous, _d(dist.get("amount_per_share")))
         if close is None or (close_prev is None and (held_prev > 0 or prev_target.get(symbol, ZERO) > 0)):
             return None
         close_prev = close_prev or close
         held_now = held_prev + sum((_d(f.quantity) * (1 if f.side == "buy" else -1) for f in todays), ZERO)
-        dist = distributions.get(symbol) or {}
         dist_cash = _d(dist.get("amount"))
         dist_replay = _d(dist.get("replay_amount"))
         flow = sum((_d(f.quantity) * _d(f.price) * (1 if f.side == "buy" else -1) for f in todays), ZERO)
@@ -1159,7 +1222,8 @@ def daily_pnl(db: Session, account: Any, day: date) -> Optional[dict]:
                               "shares": _s(held_now), "fills": len(todays), "net_flow": _s(flow.quantize(Decimal("0.01"))),
                               "pnl": _s(pnl.quantize(Decimal("0.0001"))), "distribution": _s(dist_cash),
                               "intended_previous": _s(intended_prev), "intended": _s(intended_now),
-                              "replay_pnl": _s(replay_pnl.quantize(Decimal("0.0001")))}
+                              "replay_pnl": _s(replay_pnl.quantize(Decimal("0.0001"))),
+                              "dividend_adjusted": dividend_adjusted}
         book["pnl"] += pnl
         book["denominator"] += denominator
         book["value"] += held_now * close
@@ -1172,6 +1236,19 @@ def daily_pnl(db: Session, account: Any, day: date) -> Optional[dict]:
             sleeves[sid]["denominator"] += denominator * share
             sleeves[sid]["value"] += held_now * close * share
             sleeves[sid]["distributions"] += dist_cash * share
+
+    booked_late = []
+    for row in late:
+        payload = row.payload or {}
+        cash = _d(payload.get("amount"))
+        book["pnl"] += cash
+        book["distributions"] += cash
+        replay["pnl"] += _d(payload.get("replay_amount"))
+        for sid, amount in (payload.get("sleeves") or {}).items():  # who held it on the ex-date
+            sleeves[sid]["pnl"] += _d(amount)
+            sleeves[sid]["distributions"] += _d(amount)
+        booked_late.append({"symbol": payload.get("symbol"), "ex_date": payload.get("ex_date"), "amount": _s(cash),
+                            "distribution_audit_id": row.id})
 
     def ret(entry):
         return _f(entry["pnl"] / entry["denominator"], 8) if entry["denominator"] > 0 else None
@@ -1193,6 +1270,7 @@ def daily_pnl(db: Session, account: Any, day: date) -> Optional[dict]:
         "book": {"pnl": _f(book["pnl"], 4), "distributions": _f(book["distributions"], 4),
                  "value": _f(book["value"], 2), "return": ret(book)},
         "replay": {"pnl": _f(replay["pnl"], 4), "value": _f(replay["value"], 2), "return": ret(replay)},
+        "late_distributions": booked_late,
         "paper_only": True,
     }
 
@@ -1211,14 +1289,17 @@ def record_daily_pnl(db: Session, account: Any, through: date) -> dict:
             sessions.append(day)
         day = previous_session(day)
     recorded, missing = [], []
+    late = late_distributions(db, through)
     for day in sorted(sessions):
-        result = daily_pnl(db, account, day)
+        due = [row for row in late if row.payload["ex_date"] < day.isoformat()]
+        result = daily_pnl(db, account, day, late=due)
         if result is None:
             missing.append(day.isoformat())
             continue
         write_audit_log(db, event_type=EVENT, entity_type="target_weight_book", action=PNL_ACTION, status="recorded",
                         message=f"Sleeve daily P&L for {day} (book return {result['book']['return']}, "
                                 f"replay {result['replay']['return']})", payload=result)
+        late = [row for row in late if row not in due]
         recorded.append(day.isoformat())
     db.flush()
     return {"recorded": recorded, "missing_closes": missing}

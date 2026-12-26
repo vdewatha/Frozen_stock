@@ -1,9 +1,8 @@
-"""Calculation audit (reports/math-verification-20261226.md): one strict expected failure per confirmed bug.
+"""Calculation audit (reports/math-verification-20261226.md): one regression test per confirmed bug.
 
-Each test states what the code's own docstring, comment or label promises,
-computes the answer independently, and fails today.  ``strict=True`` turns an
-unnoticed fix into a red build, so a fix must delete the marker in the same
-commit.  Finding numbers are the ones in the report.
+Each test states what the code's own docstring, comment or label promises and
+computes the answer independently.  Each failed before its fix.  Finding
+numbers are the ones in the report.
 """
 from __future__ import annotations
 
@@ -24,10 +23,6 @@ from app.db.base import Base
 from app.models import MarketPrice, StockPaperAccount, StockPaperEquitySnapshot, Strategy
 
 UTC = timezone.utc
-
-
-def bug(number: str, reason: str):
-    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"math audit finding {number}: {reason}")
 
 
 @pytest.fixture
@@ -487,7 +482,6 @@ def sgov(db):
     return SimpleNamespace(db=db, account=account, twb=twb, price=price, paid=[(date(2026, 11, 13), Decimal("0.35"))])
 
 
-@bug("M24", "a session is recorded once, so a dividend published a day late never reaches the book's return")
 def test_a_late_dividend_still_counts(sgov):
     for day, close in ((12, "100.50"), (13, "100.16"), (16, "100.17")):
         sgov.price(day, close)
@@ -500,7 +494,6 @@ def test_a_late_dividend_still_counts(sgov):
     assert total == pytest.approx((100.17 + 0.35) / 100.50 - 1, abs=2e-5)
 
 
-@bug("M25", "Alpaca's bars already include the dividend, and it is then added again")
 def test_a_dividend_is_counted_once_whichever_provider_supplied_the_close(sgov):
     sgov.twb.accrue_distributions(sgov.db, sgov.account, date(2026, 11, 13), fetcher=lambda symbol: list(sgov.paid))
     sgov.price(12, "100.15", "alpaca_sip_daily")     # 100.50 less the payment: adjustment=all
