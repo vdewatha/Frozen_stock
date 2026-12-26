@@ -23,6 +23,7 @@ import {
   type StockLearningCycleAction,
   type CreatePaperRunApprovalRequest,
 } from "@/lib/api";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 function gateClass(status: string): string {
   if (status === "pass") return "text-mint";
@@ -131,8 +132,7 @@ export function StockLearningCyclePanel() {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 60_000);
-    return () => window.clearInterval(timer);
+    return pollWhileVisible(() => void refresh(), 60_000);
   }, []);
 
   useEffect(() => {
@@ -151,10 +151,10 @@ export function StockLearningCyclePanel() {
       }
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), 5_000);
+    const stop = pollWhileVisible(() => void poll(), 5_000);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      stop();
     };
   }, [workerTaskId]);
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, BrainCircuit, Check, ChevronRight, Circle, Clock3, FlaskConical, Lock, RefreshCw } from "lucide-react";
 import { RoleGate } from "@/components/access-control";
 import { getAgentResearchRuns, startAgentResearch, type AgentResearchRun } from "@/lib/api";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 const SYMBOLS = ["AAPL", "MSFT", "SPY", "QQQ"] as const;
 type StageState = "complete" | "running" | "waiting" | "blocked";
@@ -63,8 +64,7 @@ export function ResearchControlRoom() {
     void refresh();
     // Each poll returns ~70 KB of source snapshots; 30s is enough for runs
     // that take minutes and keeps load off the deployment.
-    const timer = window.setInterval(() => void refresh(true), 30_000);
-    return () => window.clearInterval(timer);
+    return pollWhileVisible(() => void refresh(true), 30_000);
   }, []);
 
   const bySymbol = useMemo(() => latestBySymbol(runs), [runs]);

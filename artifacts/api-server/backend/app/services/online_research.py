@@ -6,7 +6,7 @@ from weakref import WeakKeyDictionary
 
 import numpy as np
 from sklearn.linear_model import SGDClassifier
-from sqlalchemy import select, union_all
+from sqlalchemy import func, select, union_all
 from sqlalchemy.orm import Session
 
 from app.models import IntradayBar, OnlineResearchForecast
@@ -320,13 +320,23 @@ def advance_online_research(db: Session, *, now=None):
 def online_research_status(db: Session):
     symbols = []
     now = datetime.now(UTC)
+    counts = {(symbol, status): count for symbol, status, count in db.query(
+        OnlineResearchForecast.symbol, OnlineResearchForecast.status, func.count()).filter(
+        OnlineResearchForecast.version == VERSION, OnlineResearchForecast.symbol.in_(sorted(ALLOWED_SYMBOLS)),
+    ).group_by(OnlineResearchForecast.symbol, OnlineResearchForecast.status)}
     for symbol in sorted(ALLOWED_SYMBOLS):
         query = _forecasts(db, symbol)
-        rows = query.filter_by(status="scored").order_by(OnlineResearchForecast.id.desc()).limit(WINDOW).all()
+        # The newest scored forecasts are the scored ones of the newest
+        # forecasts, then older ones: each row (about 3 KB) is sent once.
+        newest = query.order_by(OnlineResearchForecast.id.desc()).limit(WINDOW).all()
+        rows = [row for row in newest if row.status == "scored"]
+        if len(newest) == WINDOW and len(rows) < WINDOW:
+            rows += query.filter_by(status="scored").filter(OnlineResearchForecast.id < newest[-1].id).order_by(
+                OnlineResearchForecast.id.desc()).limit(WINDOW - len(rows)).all()
         valid_rows = [row for row in rows if _known_outcome(row, now)]
         invalid_scored = len(rows) - len(valid_rows)
         rows = valid_rows
-        latest = query.order_by(OnlineResearchForecast.id.desc()).first()
+        latest = newest[0] if newest else None
         brier = sum(row.outcome["model"]["brier"] for row in rows)/len(rows) if rows else None
         comparisons = []
         paired_rows = []
@@ -336,9 +346,9 @@ def online_research_status(db: Session):
                 comparisons.append(expected["scores"])
                 paired_rows.append(row)
         symbols.append({
-            "symbol": symbol, "scored": query.filter_by(status="scored").count(),
-            "pending": query.filter_by(status="pending").count(), "expired": query.filter_by(status="expired").count(),
-            "invalid_forecasts": query.filter_by(status="invalid").count(),
+            "symbol": symbol, "scored": counts.get((symbol, "scored"), 0),
+            "pending": counts.get((symbol, "pending"), 0), "expired": counts.get((symbol, "expired"), 0),
+            "invalid_forecasts": counts.get((symbol, "invalid"), 0),
             "metric_window": len(rows),
             "invalid_scored_observations": invalid_scored,
             "brier": brier,
@@ -349,9 +359,7 @@ def online_research_status(db: Session):
             "shadow_returns": shadow.summarize(paired_rows),
             "return_challenger": {**returns.summarize(rows, symbol=symbol, now=datetime.now(UTC)),
                 "latest_prediction": latest.prediction.get("return_challenger") if latest and _valid_prediction(latest.prediction) else None,
-                "nonoverlapping": return_cohort.report(
-                    query.order_by(OnlineResearchForecast.id.desc()).limit(WINDOW).all(),
-                    symbol=symbol, now=datetime.now(UTC))},
+                "nonoverlapping": return_cohort.report(newest, symbol=symbol, now=datetime.now(UTC))},
             "strategy_comparison": {
                 "version": COMPARISON_VERSION, "paired_observations": len(comparisons),
                 "execution_eligible": False, "profitability_proven": False,

@@ -10,6 +10,7 @@ import {
   type PaperMandateRequest,
   type PaperMandateStatus,
 } from "@/lib/api";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 function formatTime(value: string | null | undefined): string {
   if (!value) return "Unavailable";
@@ -93,8 +94,7 @@ export function PaperMandatePanel() {
 
   useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 60_000);
-    return () => window.clearInterval(interval);
+    return pollWhileVisible(() => void refresh(), 60_000);
   }, [refresh]);
 
   async function submit(action: () => Promise<PaperMandateStatus>, done: string) {

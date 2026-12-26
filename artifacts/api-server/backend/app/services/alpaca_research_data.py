@@ -9,7 +9,7 @@ from alpaca.data.enums import Adjustment, DataFeed
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
 from alpaca.data.timeframe import TimeFrame
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -227,11 +227,15 @@ def iex_research_status(db: Session, *, now: datetime | None = None) -> dict:
     audit = db.query(AuditLog).filter_by(action="iex_research_collection").order_by(AuditLog.id.desc()).first()
     latest = audit.payload if audit else None
     symbols = []
+    totals = dict(db.query(IntradayBar.symbol, func.count()).filter(
+        IntradayBar.symbol.in_(sorted(ALLOWED_SYMBOLS)), IntradayBar.provider == PROVIDER,
+        IntradayBar.feed_class == FEED, IntradayBar.timeframe == "1m",
+    ).group_by(IntradayBar.symbol).all())
     for symbol in sorted(ALLOWED_SYMBOLS):
         query = db.query(IntradayBar).filter_by(symbol=symbol, provider=PROVIDER, feed_class=FEED, timeframe="1m")
         bars = query.order_by(IntradayBar.opened_at.desc()).limit(60).all()
         symbols.append({
-            "symbol": symbol, "total_bars": query.count(),
+            "symbol": symbol, "total_bars": totals.get(symbol, 0),
             "latest_bar": _aware_utc(bars[0].opened_at).isoformat() if bars else None,
             "points": [{"time": _aware_utc(bar.opened_at).isoformat(), "close": float(bar.close)} for bar in reversed(bars)],
         })

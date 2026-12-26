@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Fingerprint, RefreshCw, ShieldAlert } from
 
 import { RoleGate } from "@/components/access-control";
 import { getOperationalHardening, runOperationalHardening, type OperationalHardeningReport } from "@/lib/api";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 function statusClasses(status: string): string {
   if (status === "breach") return "border-red-200 bg-red-50 text-coral";
@@ -30,8 +31,7 @@ export function OperationalHardeningPanel() {
 
   useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 60_000);
-    return () => window.clearInterval(interval);
+    return pollWhileVisible(() => void refresh(), 60_000);
   }, []);
 
   const checks = report?.checks ?? [];

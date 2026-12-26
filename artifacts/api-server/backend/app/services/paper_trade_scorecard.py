@@ -44,7 +44,7 @@ from app.models.stock_paper import (
     StockPaperOrder,
     StockPaperPosition,
 )
-from app.services.trade_mistakes import aggregate_mistakes, classify_round_trip
+from app.services.trade_mistakes import aggregate_mistakes, classify_round_trips
 from app.services.entry_protections import protective_stop_idempotency_key, sell_key_variants
 
 SCORECARD_VERSION = "paper-trade-scorecard-v1"
@@ -630,9 +630,9 @@ def build_scorecard(db: Session, *, days: int = 30, now: Optional[datetime] = No
             open_rows.append(_open_row(lot, strategies, positions))
     closed.sort(key=lambda trade: (trade["exited_at"], trade["entry_order_id"] or 0))
     if classify:
-        for trade in closed:
-            if trade["net_pnl"] <= 0:
-                trade["mistakes"] = classify_round_trip(db, trade)
+        lost = [trade for trade in closed if trade["net_pnl"] <= 0]
+        for trade, mistakes in zip(lost, classify_round_trips(db, lost)):
+            trade["mistakes"] = mistakes
     bot = [trade for trade in closed if trade["source"] in BOT_SOURCES]
     losing = [trade for trade in bot if trade.get("mistakes")]
     primary = Counter(trade["mistakes"]["primary_mistake"] for trade in losing if trade["mistakes"].get("primary_mistake"))

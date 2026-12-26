@@ -35,6 +35,7 @@ import {
   type ForwardTrialReport,
   type PaperGraduationPackage,
 } from "@/lib/api";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
 const decimal = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1039,7 +1040,7 @@ export function ForwardPaperEvaluationPanel() {
 
   useEffect(() => {
     void loadData();
-    const interval = setInterval(() => {
+    return pollWhileVisible(() => {
       // Poll if we have any running trials
       setTrials(current => {
         if (current.some(t => t.status === "running")) {
@@ -1048,7 +1049,6 @@ export function ForwardPaperEvaluationPanel() {
         return current;
       });
     }, 15000);
-    return () => clearInterval(interval);
   }, [loadData]);
 
   const handleCreate = async (e: React.FormEvent) => {
