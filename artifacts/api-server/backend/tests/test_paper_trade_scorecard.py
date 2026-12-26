@@ -478,7 +478,7 @@ class StatisticsTests(unittest.TestCase):
 class MistakeAdapterTests(unittest.TestCase):
     def test_stop_exit_with_slippage_is_labelled(self):
         db = MagicMock()
-        db.scalars.return_value.all.return_value = []
+        db.execute.return_value.all.return_value = [(0, None, None, None)]  # no stored bars
         result = classify_round_trip(db, {
             "symbol": "MSFT", "entered_at": "2026-10-29T15:45:00+00:00", "exited_at": "2026-10-29T18:00:00+00:00",
             "entry_price": 200.0, "exit_price": 190.0, "quantity": 5, "fees": 0.0, "stop_fraction": 0.03,

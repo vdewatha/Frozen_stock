@@ -12,6 +12,7 @@ import {
   parsePressure,
   parseRss,
   readSample,
+  kernelBreakdown,
   outsideConsumers,
   recordHourlyPeak,
   tighter,
@@ -251,7 +252,7 @@ test("each hour keeps its highest sample and who held the memory", () => {
   assert.equal(peaks.length, 2);
   assert.deepEqual(peaks[0], {
     hour: "2026-12-18T21", at: "2026-12-18T21:30:31.000Z", used_bytes: 6 * GiB, used: "6144MiB", available: "2048MiB",
-    top: ["paper-core:3000MiB", "paper-research:1000MiB"], supervised: "4000MiB", outside: [],
+    top: ["paper-core:3000MiB", "paper-research:1000MiB"], supervised: "4000MiB", outside: [], kernel: [],
   });
   assert.equal(peaks[1].hour, "2026-12-18T22");
   // Bounded, oldest first out; a sample without a memory reading changes nothing.
@@ -275,4 +276,20 @@ test("memory outside the supervised workers is named, largest first, with shared
   assert.deepEqual(outsideConsumers(processes, new Set([2, 3]), 900 * MiB, 2),
     ["pnpm store prune:2100MiB", "gateway:150MiB", "shared-memory:900MiB"]);
   assert.deepEqual(outsideConsumers(processes, new Set([1, 2, 3, 9, 10]), null), []);
+});
+
+test("a peak says whether programs, files, the kernel or nobody held the memory", () => {
+  const meminfo = (extra: string) => `MemTotal: 8388608 kB\nMemAvailable: 2097152 kB\n${extra}`;
+  assert.deepEqual(
+    kernelBreakdown(meminfo("AnonPages: 5242880 kB\nShmem: 4096 kB\nSUnreclaim: 102400 kB\nPageTables: 40960 kB\n")),
+    ["programs:5120MiB", "shared-memory:4MiB", "kernel-slab:100MiB", "page-tables:40MiB", "unaccounted:880MiB"]);
+  assert.deepEqual(
+    kernelBreakdown(meminfo("AnonPages: 7340032 kB\nShmem: 0 kB\nSUnreclaim: 0 kB\nPageTables: 0 kB\n")).at(-1), "unaccounted:0MiB");
+  // Without every part the rest cannot be told apart, so it is not claimed.
+  assert.deepEqual(kernelBreakdown(meminfo("AnonPages: 1048576 kB\n")), ["programs:1024MiB"]);
+  const sample: Sample = {
+    at: "2026-12-26T14:02:02.437Z", memory: { totalBytes: 8 * GiB, availableBytes: 2 * GiB, usedBytes: 6 * GiB, source: "meminfo", swapTotalBytes: 0, swapFreeBytes: 0 },
+    memoryPressure: { some10: 0, full10: 0 }, cpuPressure: { some10: 0, full10: 0 }, load1: 0, children: [], kernel: ["programs:5120MiB"],
+  };
+  assert.deepEqual(recordHourlyPeak([], sample)[0].kernel, ["programs:5120MiB"]);
 });

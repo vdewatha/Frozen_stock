@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, CircleCheck, CircleHelp, Download, RefreshCw, 
 
 import { RoleGate } from "@/components/access-control";
 import { acknowledgeNotification, getErrorMessage, getLiveOperations, getLiveOperationsEvidence, type LiveOperationsSnapshot, type LiveOperationsStatus } from "@/lib/api";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 function statusClasses(status: LiveOperationsStatus): string {
   if (status === "healthy") return "border-emerald-200 bg-emerald-50 text-mint";
@@ -59,8 +60,7 @@ export function LiveOperationsPanel() {
 
   useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 60_000);
-    return () => window.clearInterval(interval);
+    return pollWhileVisible(() => void refresh(), 60_000);
   }, []);
 
   const overall = snapshot?.status ?? "unknown";

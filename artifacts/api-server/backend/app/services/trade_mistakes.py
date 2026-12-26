@@ -18,11 +18,11 @@ Safety contract:
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Iterable, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.orm import Session
 
 from app.models import IntradayBar, StockPaperTrial, StockPaperTrialDecision
@@ -218,15 +218,45 @@ def _aware(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
-def _excursions(db: Session, symbol: str, start: datetime, end: datetime, entry: float) -> tuple[Optional[float], Optional[float]]:
-    bars = db.scalars(select(IntradayBar).where(
-        IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m",
-        IntradayBar.opened_at >= start, IntradayBar.opened_at <= end,
-    )).all()
-    if not bars or entry <= 0:
+# Trades asked about in one statement; SQLite allows 500 parts.
+EXTREMES_CHUNK = 100
+
+
+def _hold_window(trip: dict) -> tuple:
+    return (trip["symbol"], _aware(datetime.fromisoformat(trip["entered_at"])),
+            _aware(datetime.fromisoformat(trip["exited_at"])))
+
+
+def hold_extremes(db: Session, windows: list[tuple[str, datetime, datetime]]) -> list[tuple]:
+    """Per ``(symbol, start, end)``: the hold's highest high and lowest low, and the best close within a day after it.
+
+    From the stored 1-minute bars; a value is None when there are none.  Many
+    windows share one statement: the scorecard read whole holds of bars, one
+    query a losing trade, 12 of its 15 seconds.
+    """
+    results: list[tuple] = []
+    for offset in range(0, len(windows), EXTREMES_CHUNK):
+        parts = []
+        for index, (symbol, start, end) in enumerate(windows[offset:offset + EXTREMES_CHUNK]):
+            bars = (IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m")
+            held = (*bars, IntradayBar.opened_at >= start, IntradayBar.opened_at <= end)
+            after = (*bars, IntradayBar.opened_at > end,
+                     IntradayBar.opened_at <= end + timedelta(hours=POST_EXIT_LOOKAHEAD_HOURS))
+            parts.append(select(
+                literal(index).label("part"),
+                select(func.max(IntradayBar.high)).where(*held).scalar_subquery(),
+                select(func.min(IntradayBar.low)).where(*held).scalar_subquery(),
+                select(func.max(IntradayBar.close)).where(*after).scalar_subquery(),
+            ))
+        rows = db.execute(union_all(*parts) if len(parts) > 1 else parts[0]).all()
+        results += [tuple(None if value is None else float(value) for value in row[1:])
+                    for row in sorted(rows, key=lambda row: row[0])]
+    return results
+
+
+def _excursions(high: Optional[float], low: Optional[float], entry: float) -> tuple[Optional[float], Optional[float]]:
+    if high is None or low is None or entry <= 0:
         return None, None
-    high = max(float(bar.high) for bar in bars)
-    low = min(float(bar.low) for bar in bars)
     return max(0.0, high / entry - 1), min(0.0, low / entry - 1)
 
 
@@ -263,7 +293,8 @@ def trial_lot_trades(db: Session, trial: StockPaperTrial, *, now: Optional[datet
         fees = sum((fill.fee or Decimal("0") for fill in entries + exits), Decimal("0")) if costs_known else None
         entered_at = min(_aware(fill.filled_at) for fill in entries)
         exited_at = max(_aware(fill.filled_at) for fill in exits)
-        mfe, mae = _excursions(db, lot.symbol, entered_at, exited_at, float(entry_price))
+        high, low, _after = hold_extremes(db, [(lot.symbol, entered_at, exited_at)])[0]
+        mfe, mae = _excursions(high, low, float(entry_price))
         entry_session, exit_session = session_date(entered_at), session_date(exited_at)
         post_exit = post_exit_from_daily_bars(
             db, lot.symbol, entry_session=entry_session, exit_session=exit_session,
@@ -333,23 +364,14 @@ STOP_EXIT_REASONS = frozenset({"stop_loss_leg", "protective_stop"})
 POST_EXIT_LOOKAHEAD_HOURS = 24
 
 
-def _post_exit_return(db: Session, symbol: str, exited_at: datetime, exit_price: float) -> Optional[float]:
-    """Best observed close within one day after the exit, vs the exit price."""
-    if exit_price <= 0:
-        return None
-    from datetime import timedelta
-
-    bars = db.scalars(select(IntradayBar).where(
-        IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m",
-        IntradayBar.opened_at > exited_at,
-        IntradayBar.opened_at <= exited_at + timedelta(hours=POST_EXIT_LOOKAHEAD_HOURS),
-    )).all()
-    if not bars:
-        return None
-    return max(float(bar.close) for bar in bars) / exit_price - 1
+def classify_round_trips(db: Session, trips: list[dict]) -> list[dict]:
+    """``classify_round_trip`` for every trade, with one read of the bars."""
+    extremes = hold_extremes(db, [_hold_window(trip) for trip in trips])
+    return [classify_round_trip(db, trip, extremes=found) for trip, found in zip(trips, extremes)]
 
 
-def classify_round_trip(db: Session, trip: dict, *, post_exit_return: Optional[float] = None) -> dict:
+def classify_round_trip(db: Session, trip: dict, *, post_exit_return: Optional[float] = None,
+                        extremes: Optional[tuple] = None) -> dict:
     """Classify one closed scheduled/exploration round trip from the scorecard.
 
     ``trip`` is a closed trade from :mod:`app.services.paper_trade_scorecard`
@@ -358,17 +380,17 @@ def classify_round_trip(db: Session, trip: dict, *, post_exit_return: Optional[f
     checks are skipped rather than guessed.  ``post_exit_return`` is the
     attribution's exit-to-horizon return (``trade_attribution.post_exit``);
     without it a stop exit falls back to the best close within a day of the
-    exit.  Read-only, hindsight evaluation.
+    exit.  ``extremes`` is the trade's ``hold_extremes`` when already read.
+    Read-only, hindsight evaluation.
     """
-    entered_at = _aware(datetime.fromisoformat(trip["entered_at"]))
-    exited_at = _aware(datetime.fromisoformat(trip["exited_at"]))
     entry_price = float(trip["entry_price"])
     exit_price = float(trip["exit_price"])
-    mfe, mae = _excursions(db, trip["symbol"], entered_at, exited_at, entry_price)
+    high, low, best_after = extremes or hold_extremes(db, [_hold_window(trip)])[0]
+    mfe, mae = _excursions(high, low, entry_price)
     reason = str(trip.get("exit_reason") or "")
     post_exit = post_exit_return
-    if post_exit is None and reason in STOP_EXIT_REASONS:
-        post_exit = _post_exit_return(db, trip["symbol"], exited_at, exit_price)
+    if post_exit is None and reason in STOP_EXIT_REASONS and best_after is not None and exit_price > 0:
+        post_exit = best_after / exit_price - 1
     trade = {
         "entry_price": entry_price,
         "exit_price": exit_price,

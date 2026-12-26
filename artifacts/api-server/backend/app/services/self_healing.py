@@ -263,7 +263,7 @@ def detect_expired_learning_leases(db: Session, now: datetime) -> Finding:
     names = ", ".join(f"{row.symbol}/{row.strategy_slug}" for row in expired[:8])
     detail = (f"{len(expired)} learning scopes are marked running but their worker lease expired more than "
               f"{int(LEASE_GRACE.total_seconds() // 60)} minutes ago without a result, and the minutely recovery "
-              f"job has not requeued them (it waits on the learning queue behind the long jobs): {names}")
+              f"job has not requeued them: {names}")
     evidence = {"expired": [scope(row) for row in expired], "exhausted": [row.id for row in exhausted]}
     if not retry:
         return Finding(key, True, detail + f"; each already ran {MAX_LEASE_ATTEMPTS} times, so they wait for the "

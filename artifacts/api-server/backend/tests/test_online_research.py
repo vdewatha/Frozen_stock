@@ -230,3 +230,92 @@ def test_invalid_scored_evidence_is_not_reported_or_used_for_training(db, damage
     assert forecast.prediction["training_examples"] == 0
     assert forecast.prediction["probability_up"] == .5
     assert row.outcome == outcome
+
+
+def _scored_history(db, count):
+    """``count`` verified scored forecasts with a real shadow observation, one every two minutes before START."""
+    from types import SimpleNamespace
+
+    from app.services import online_research as online
+
+    for index in range(count):
+        source = START - timedelta(days=3) + timedelta(minutes=2 * index)
+        issued, target = source + timedelta(minutes=2, seconds=5), source + timedelta(minutes=10)
+        observed = target + timedelta(minutes=2)
+        features, close = [0.01 * (index % 7), -0.02 * (index % 5), 0.03 * (index % 3)], 100 + (index % 9 - 4) / 10
+        label, comparators = int(close > 100), online._comparators(features, 0.51, 0.5)
+        prediction = {"features": features, "source_close": 100.0, "probability_up": 0.51, "baseline_up": 0.5,
+                      "comparators": comparators, "shadow": online.shadow.plan(issued, target, comparators["probabilities"])}
+        entry_at = datetime.fromisoformat(prediction["shadow"]["entry_at"])
+        entry = SimpleNamespace(opened_at=entry_at, open=100.0, ingested_at=entry_at + timedelta(minutes=2))
+        db.add(OnlineResearchForecast(
+            symbol="SPY", version=online.VERSION, source_at=source, issued_at=issued, target_at=target,
+            status="scored", prediction=prediction, outcome={
+                "label": label, "close": close, "observed_at": observed.isoformat(),
+                "model": online._loss(0.51, label), "baseline": online._loss(0.5, label),
+                "comparators": online._comparison_scores(prediction, label),
+                "shadow": online.shadow.observe(prediction["shadow"], entry, close, now=observed)}))
+    db.commit()
+
+
+def test_one_training_pass_gives_the_model_of_one_call_an_example(db):
+    import numpy as np
+    from sklearn.linear_model import SGDClassifier
+
+    from app.services import online_research as online
+    from app.services import online_return_challenger as returns
+
+    _scored_history(db, 120)
+    seed(db)
+    run(db, 7)
+    row = db.query(OnlineResearchForecast).filter_by(status="pending").one()
+    history = db.query(OnlineResearchForecast).filter_by(status="scored").order_by(OnlineResearchForecast.id).all()
+    stepwise = SGDClassifier(loss="log_loss", learning_rate="constant", eta0=0.01, random_state=42, shuffle=False)
+    for past in history:
+        stepwise.partial_fit([past.prediction["features"]], [past.outcome["label"]], classes=np.array([0, 1]))
+    features = row.prediction["features"]
+    assert row.prediction["training_examples"] == 120
+    assert row.prediction["probability_up"] == pytest.approx(
+        float(stepwise.predict_proba([features])[0, 1]), abs=1e-12)
+    issued = START + timedelta(minutes=7)
+    assert row.prediction["return_challenger"] == returns.predict(history, features, symbol="SPY", now=issued)
+    assert row.prediction["return_challenger"]["training_examples"] == 120
+    assert online._EVIDENCE[db.get_bind()]["SPY"]
+
+
+def test_a_scored_forecast_is_read_from_the_database_once(db):
+    from sqlalchemy import event
+
+    _scored_history(db, 40)
+    seed(db)
+    loaded = []
+    event.listen(OnlineResearchForecast, "load", lambda target, _context: loaded.append(target.id))
+    run(db, 7)
+    assert len(loaded) == 40
+    db.expunge_all()
+    loaded.clear()
+    add_bar(db, 6, 100.7)
+    run(db, 8)
+    assert len(loaded) == 1  # only the pending forecast issued a minute ago
+    newest = db.query(OnlineResearchForecast).order_by(OnlineResearchForecast.id.desc()).first()
+    assert newest.prediction["training_examples"] == 40
+
+
+def test_a_rolled_back_score_is_not_remembered(db):
+    """The outcome a rolled-back run computed must not train the model after the row is scored again."""
+    from app.services import online_research as online
+
+    seed(db)
+    run(db, 7)
+    for minute in range(8, 16):
+        add_bar(db, minute, 101)
+    db.commit()
+    first = START + timedelta(minutes=17)
+    advance_online_research(db, now=first)
+    db.rollback()
+    remembered = online._EVIDENCE.get(db.get_bind(), {}).get("SPY", {})
+    assert not remembered
+    assert db.query(OnlineResearchForecast).one().status == "pending"
+    run(db, 18)
+    scored = db.query(OnlineResearchForecast).filter_by(status="scored").one()
+    assert datetime.fromisoformat(scored.outcome["observed_at"]) == START + timedelta(minutes=18)

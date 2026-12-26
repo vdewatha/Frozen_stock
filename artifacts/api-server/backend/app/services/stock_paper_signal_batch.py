@@ -101,14 +101,27 @@ def _generate(strategy_type: str, parameters: dict | None, symbol: str, prices: 
     return generated
 
 
+# ``db.info`` key under which the autotrader asks for the cycle's trusted daily
+# frames, so its exit checks do not read the same histories again.
+CYCLE_FRAMES = "stock_paper_cycle_frames"
+
+
+def _cycle_frames(db: Session) -> dict | None:
+    info = getattr(db, "info", None)
+    frames = info.get(CYCLE_FRAMES) if isinstance(info, dict) else None
+    return frames if isinstance(frames, dict) else None
+
+
 def _prefetch_inputs(db: Session, symbols: list[str]) -> dict[str, Any]:
     """Each symbol's ``_load_signal_inputs`` result, or the exception it raised.
 
     The loads are read-only and latency-bound (about seven queries per
     symbol). In production each query is a network round trip, so 45
-    sequential loads took ~70 s of every cycle. With
-    ``paper_signal_load_workers`` > 1 and a file/server database they run on
-    separate sessions in a small thread pool; results are identical.
+    sequential loads took ~70 s of every cycle, and still ~10 s on six
+    connections. With ``paper_signal_load_workers`` > 1 and a file/server
+    database every symbol is read together (``_load_signal_inputs_many``);
+    if that fails they are loaded one by one on separate sessions in a small
+    thread pool. Results are identical.
     """
     def load(session: Session, symbol: str) -> Any:
         try:
@@ -123,6 +136,15 @@ def _prefetch_inputs(db: Session, symbols: list[str]) -> dict[str, Any]:
     if workers <= 1 or len(symbols) <= 1 or in_memory:
         return {symbol: load(db, symbol) for symbol in symbols}
     factory = sessionmaker(bind=bind, autoflush=False)
+    frames = _cycle_frames(db)
+    try:
+        with factory() as session:
+            together = ledger._load_signal_inputs_many(session, symbols, frames)
+        return {symbol: together[symbol] for symbol in symbols}
+    except Exception as exc:  # one bad read must not cost every symbol its signal
+        logger.warning("batched signal load failed (%s); loading symbol by symbol", exc.__class__.__name__)
+        if frames is not None:
+            frames.clear()
 
     def load_isolated(symbol: str) -> Any:
         with factory() as session:
@@ -260,14 +282,15 @@ def generate_cycle_signals(
     bound: list[tuple[str, bool, Any | BaseException]] = []
     scopes: dict[str, frozenset[str] | None] = {}
     daily_bar: dict[str, bool] = {}
-    for strategy in strategies:
+    wanted = [(strategy.strategy_type, ledger.RESEARCH_SIGNAL_STATUSES if _is_research_only(strategy)
+               else ledger.ACTIVE_SIGNAL_STATUSES) for strategy in strategies]
+    try:
+        resolved: list[Any] = ledger._resolve_signal_strategies(db, wanted)
+    except Exception as exc:  # recorded per pair below
+        resolved = [exc] * len(strategies)
+    for strategy, row in zip(strategies, resolved):
         strategy_type = strategy.strategy_type
         research_only = _is_research_only(strategy)
-        scope = ledger.RESEARCH_SIGNAL_STATUSES if research_only else ledger.ACTIVE_SIGNAL_STATUSES
-        try:
-            row: Any | BaseException = ledger._resolve_signal_strategy(db, strategy_type, scope)
-        except Exception as exc:  # recorded per pair below
-            row = exc
         stats["strategy_resolutions"] += 1
         if parameter_overrides and not isinstance(row, BaseException) and strategy_type in parameter_overrides:
             # Governed paper parameter set (loss feedback loop): overlay the

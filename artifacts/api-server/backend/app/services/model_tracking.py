@@ -35,19 +35,20 @@ def run_and_persist_model_predictions(db: Session, symbol: str) -> dict:
         db.commit()
         return result | {"saved_prediction_ids": [], "saved_validation_fold_ids": []}
 
-    prediction_ids: list[int] = []
-    for prediction in result["predictions"]:
-        existing = (
-            db.query(ModelPrediction)
-            .filter(
-                ModelPrediction.symbol == symbol,
-                ModelPrediction.prediction_date == prediction_date,
-                ModelPrediction.horizon_days == prediction["horizon_days"],
-                ModelPrediction.source == source,
-            )
-            .order_by(ModelPrediction.id.asc())
-            .first()
+    stored: dict[int, ModelPrediction] = {}
+    for row in (
+        db.query(ModelPrediction)
+        .filter(
+            ModelPrediction.symbol == symbol,
+            ModelPrediction.prediction_date == prediction_date,
+            ModelPrediction.source == source,
         )
+        .order_by(ModelPrediction.id.asc())
+    ):
+        stored.setdefault(row.horizon_days, row)
+    prediction_rows: list[ModelPrediction] = []
+    for prediction in result["predictions"]:
+        existing = stored.get(prediction["horizon_days"])
         if existing:
             # Refresh only an unresolved prediction. A realized observation is
             # immutable evidence and must never be overwritten by a rerun.
@@ -57,7 +58,7 @@ def run_and_persist_model_predictions(db: Session, symbol: str) -> dict:
                 existing.expected_return = _decimal(prediction["expected_return"])
                 existing.features = result["latest_features"] | {"macro_context": macro_context}
                 existing.probabilities_by_model = prediction["probabilities_by_model"]
-            prediction_ids.append(existing.id)
+            prediction_rows.append(existing)
             continue
         row = ModelPrediction(
             symbol=symbol,
@@ -72,12 +73,10 @@ def run_and_persist_model_predictions(db: Session, symbol: str) -> dict:
             is_realized=False,
         )
         db.add(row)
-        db.flush()
-        prediction_ids.append(row.id)
+        prediction_rows.append(row)
 
-    fold_ids: list[int] = []
-    for fold in result["walk_forward"]:
-        row = ModelValidationFold(
+    fold_rows = [
+        ModelValidationFold(
             symbol=symbol,
             horizon_days=fold["horizon_days"],
             fold=fold["fold"],
@@ -89,9 +88,12 @@ def run_and_persist_model_predictions(db: Session, symbol: str) -> dict:
             accuracy=_decimal(fold["accuracy"]),
             brier_score=_decimal(fold["brier_score"]),
         )
-        db.add(row)
-        db.flush()
-        fold_ids.append(row.id)
+        for fold in result["walk_forward"]
+    ]
+    db.add_all(fold_rows)
+    db.flush()
+    prediction_ids = [row.id for row in prediction_rows]
+    fold_ids = [row.id for row in fold_rows]
 
     write_audit_log(
         db,

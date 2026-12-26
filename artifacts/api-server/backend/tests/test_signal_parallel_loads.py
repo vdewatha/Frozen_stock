@@ -1,4 +1,4 @@
-"""Parallel read-only signal input loads: same results, real concurrency."""
+"""Read-only signal input loads: together in shared reads, or in parallel when that fails; same results."""
 import threading
 import time
 from unittest.mock import patch
@@ -32,9 +32,26 @@ def fake_load(session, symbol):
                                              "session": id(session)})
 
 
-def test_parallel_loads_match_and_overlap(file_db, monkeypatch):
+def test_every_symbol_is_read_together_on_a_separate_session(file_db, monkeypatch):
     monkeypatch.setattr(settings, "paper_signal_load_workers", 6)
-    with patch.object(batch.ledger, "_load_signal_inputs", side_effect=fake_load):
+    seen = []
+
+    def together(session, symbols, frames):
+        seen.append(session)
+        return {symbol: fake_load(session, symbol) for symbol in symbols if symbol != "BAD"} | {
+            "BAD": StockPaperError("no feed")}
+
+    with patch.object(batch.ledger, "_load_signal_inputs_many", side_effect=together), \
+            patch.object(batch.ledger, "_load_signal_inputs", side_effect=AssertionError("loaded one by one")):
+        inputs = batch._prefetch_inputs(file_db, SYMBOLS)
+    assert list(inputs) == SYMBOLS and inputs["SPY"][0] == "frame-SPY" and isinstance(inputs["BAD"], StockPaperError)
+    assert len(seen) == 1 and seen[0] is not file_db
+
+
+def test_a_failed_shared_read_falls_back_to_parallel_loads_that_overlap(file_db, monkeypatch):
+    monkeypatch.setattr(settings, "paper_signal_load_workers", 6)
+    with patch.object(batch.ledger, "_load_signal_inputs", side_effect=fake_load), \
+            patch.object(batch.ledger, "_load_signal_inputs_many", side_effect=RuntimeError("connection reset")):
         started = time.perf_counter()
         inputs = batch._prefetch_inputs(file_db, SYMBOLS)
         elapsed = time.perf_counter() - started
@@ -62,7 +79,7 @@ def test_generate_cycle_signals_reports_a_load_timing(file_db, monkeypatch):
     monkeypatch.setattr(settings, "paper_signal_load_workers", 4)
     strategy = SimpleNamespace(strategy_type="rsi2_pullback", current_status="paper_trading_candidate")
     with patch.object(batch.ledger, "_load_signal_inputs", side_effect=fake_load), \
-         patch.object(batch.ledger, "_resolve_signal_strategy", side_effect=StockPaperError("no strategy row")):
+         patch.object(batch.ledger, "_resolve_signal_strategies", side_effect=StockPaperError("no strategy row")):
         outcomes, stats = batch.generate_cycle_signals(file_db, ["AAPL", "BAD"], [strategy])
     assert "load" in stats["timing_ms"]
     assert all(isinstance(value, StockPaperError) for value in outcomes.values())

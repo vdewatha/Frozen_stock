@@ -288,7 +288,7 @@ def test_governed_experiment_never_edits_the_strategy_row():
          patch.object(experiments, "propose_parameter_experiments", return_value=proposals), \
          patch("app.services.backtester.run_backtest", side_effect=lambda *a, **k: _backtest(0.3)), \
          patch.object(experiments, "_decision", return_value=("promoted", "passed every gate")), \
-         patch.object(experiments, "write_audit_log"), \
+         patch.object(experiments, "write_audit_logs"), \
          patch.object(experiments, "list_strategy_experiments", return_value=[]):
         outcome = experiments.run_strategy_experiments(
             db, symbol="spy", strategy_slug="rsi2_pullback", apply_promotions=True, governed=True,

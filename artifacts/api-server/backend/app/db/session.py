@@ -23,10 +23,20 @@ def application_name(environ: Mapping[str, str] | None = None) -> str:
     return f"{APPLICATION_NAME_PREFIX}{boot_id}"[:63] if boot_id else "frozen-paper"
 
 
+# A connection whose network path goes silent (a database moved or a route lost,
+# without a close) kept its thread waiting for Linux's default of two hours;
+# the thread workers have no task time limit that would end it. Ask the server's
+# kernel after 30 idle seconds, then every 10: three missed answers are an error
+# the job can retry. A long query on a live connection is not affected.
+NETWORK_LOSS_ARGS = {
+    "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3,
+    "tcp_user_timeout": 60_000,
+}
+
 connect_args = (
     {"check_same_thread": False}
     if settings.database_url.startswith("sqlite")
-    else {"connect_timeout": 10, "application_name": application_name()}
+    else {"connect_timeout": 10, "application_name": application_name(), **NETWORK_LOSS_ARGS}
 )
 
 engine = create_engine(

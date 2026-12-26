@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert } from "l
 
 import { getStockMonitoring, runStockMonitoring, type StockMonitoringSnapshot } from "@/lib/api";
 import { RoleGate } from "@/components/access-control";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 function statusClasses(status: string): string {
   if (status === "breach") return "border-coral/30 bg-red-50 text-coral";
@@ -36,8 +37,7 @@ export function StockMonitoringPanel() {
 
   useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 60_000);
-    return () => window.clearInterval(interval);
+    return pollWhileVisible(() => void refresh(), 60_000);
   }, []);
 
   const checks = snapshot?.checks ?? [];

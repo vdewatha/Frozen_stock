@@ -56,6 +56,23 @@ class MigrationTests(unittest.TestCase):
             trigger_names,
         )
 
+    def test_growing_tables_get_their_read_indexes_once_and_the_models_declare_them(self):
+        from app.models import AuditLog, StrategyExperiment, StrategySignal
+
+        command.upgrade(self.config, "0071_research_shadow_book")
+        with self.engine.begin() as connection:  # one was built ahead of the publish
+            connection.execute(text("CREATE INDEX ix_audit_logs_event_action ON audit_logs (event_type, action, id)"))
+        command.upgrade(self.config, "0072_growth_read_indexes")
+        for model in (AuditLog, StrategyExperiment, StrategySignal):
+            stored = {index["name"]: index["column_names"] for index in inspect(self.engine).get_indexes(model.__tablename__)}
+            declared = {index.name: [column.name for column in index.columns] for index in model.__table__.indexes}
+            for name, columns in declared.items():
+                self.assertEqual(stored.get(name), columns, name)
+        command.downgrade(self.config, "0071_research_shadow_book")
+        names = {index["name"] for index in inspect(self.engine).get_indexes("audit_logs")}
+        self.assertNotIn("ix_audit_logs_event_action", names)
+        self.assertIn("ix_audit_logs_event_type", names)
+
     def test_scheduled_trial_handoff_accepts_publish_preapplied_schema(self):
         command.upgrade(self.config, "0033_promotion_decision_retries")
         with self.engine.begin() as connection:

@@ -14,6 +14,7 @@ import {
   type StockAutoResumeStatus,
   type StockPaperRecoveryStatus,
 } from "@/lib/api";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 function formatTime(value: string | null): string {
   if (!value) return "Unavailable";
@@ -114,8 +115,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
 
   useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 30_000);
-    return () => window.clearInterval(interval);
+    return pollWhileVisible(() => void refresh(), 30_000);
   }, [refresh]);
 
   async function run(action: () => Promise<StockPaperRecoveryStatus>, pending: string) {

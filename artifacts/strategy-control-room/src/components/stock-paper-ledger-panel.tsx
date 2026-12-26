@@ -31,6 +31,7 @@ import { latestEquitySnapshots } from "@/components/stock-paper-ledger-utils";
 import { PaperAccountInitializer } from "@/components/paper-account-initializer";
 import { ObservedPaperPerformance } from "@/components/observed-paper-performance";
 import { PaperCostSensitivity } from "@/components/paper-cost-sensitivity";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
@@ -263,10 +264,7 @@ export function StockPaperLedgerPanel() {
 
   useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => {
-      void refresh();
-    }, 30_000);
-    return () => window.clearInterval(interval);
+    return pollWhileVisible(() => void refresh(), 30_000);
   }, [refresh]);
 
   async function runAction(

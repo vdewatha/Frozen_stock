@@ -35,22 +35,31 @@ def _valid_row(row, now, symbol):
         return False
 
 
+def sample(row, *, symbol, now):
+    """The training sample a scored forecast contributes, or None when its evidence does not verify at ``now``."""
+    if not _valid_row(row, now, symbol):
+        return None
+    try:
+        x = _features(row.prediction["features"])
+        observation = row.outcome["shadow"]
+        target = (observation["exit_close"] / observation["entry_open"] - 1) * 10000
+        return {"id": row.id, "features": x, "return_bps": target,
+                "observed_at": row.outcome["observed_at"]}
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
 def predict(rows, features, *, symbol, now):
+    ordered = sorted(rows, key=lambda r: (_aware_utc(r.issued_at), r.id))
+    return predict_from_samples([value for value in (sample(row, symbol=symbol, now=now) for row in ordered)
+                                 if value is not None], features, symbol=symbol, now=now)
+
+
+def predict_from_samples(samples, features, *, symbol, now):
+    """``predict`` over samples already extracted, ordered by issue time and id."""
     if now.tzinfo is None:
         raise ValueError("Aware prediction time required")
     features = _features(features)
-    samples = []
-    for row in sorted(rows, key=lambda r: (_aware_utc(r.issued_at), r.id)):
-        if not _valid_row(row, now, symbol):
-            continue
-        try:
-            x = _features(row.prediction["features"])
-            observation = row.outcome["shadow"]
-            target = (observation["exit_close"] / observation["entry_open"] - 1) * 10000
-            samples.append({"id": row.id, "features": x, "return_bps": target,
-                            "observed_at": row.outcome["observed_at"]})
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
     estimate = 0.0
     if len(samples) >= MIN_TRAINING:
         model = Ridge(alpha=10.0, solver="svd")

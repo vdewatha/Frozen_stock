@@ -32,6 +32,19 @@ def write_audit_log(
     entity_id: Optional[int] = None,
     payload: Optional[dict] = None,
 ) -> AuditLog:
+    return write_audit_logs(db, [{
+        "event_type": event_type, "action": action, "status": status, "message": message,
+        "entity_type": entity_type, "entity_id": entity_id, "payload": payload,
+    }])[0]
+
+
+def write_audit_logs(db: Session, events: list[dict]) -> list[AuditLog]:
+    """Append several events in order, each linked to the one before it.
+
+    The rows equal those of one ``write_audit_log`` call per event, but the
+    writers' lock and the previous digest are taken once, so the lock every
+    other audit writer waits for is held for less time.
+    """
     # Serialize audit writers so the previous digest is unambiguous under
     # PostgreSQL concurrency. SQLite remains deterministic for local tests.
     lock_audit_chain(db)
@@ -42,30 +55,21 @@ def write_audit_log(
     previous = db.scalar(
         select(AuditLog.event_sha256).order_by(AuditLog.id.desc()).limit(1)
     )
-    normalized_payload = payload or {}
-    digest_payload = {
-        "event_type": event_type,
-        "entity_type": entity_type,
-        "entity_id": entity_id,
-        "action": action,
-        "status": status,
-        "message": message,
-        "payload": normalized_payload,
-        "previous_event_sha256": previous,
-    }
-    digest = sha256(
-        json.dumps(digest_payload, sort_keys=True, separators=(",", ":"), default=str).encode()
-    ).hexdigest()
-    row = AuditLog(
-        event_type=event_type,
-        entity_type=entity_type,
-        entity_id=entity_id,
-        action=action,
-        status=status,
-        message=message,
-        payload=normalized_payload,
-        previous_event_sha256=previous,
-        event_sha256=digest,
-    )
-    db.add(row)
-    return row
+    rows = []
+    for event in events:
+        fields = {
+            "event_type": event["event_type"],
+            "entity_type": event.get("entity_type"),
+            "entity_id": event.get("entity_id"),
+            "action": event["action"],
+            "status": event["status"],
+            "message": event["message"],
+            "payload": event.get("payload") or {},
+            "previous_event_sha256": previous,
+        }
+        previous = sha256(
+            json.dumps(fields, sort_keys=True, separators=(",", ":"), default=str).encode()
+        ).hexdigest()
+        rows.append(AuditLog(**fields, event_sha256=previous))
+    db.add_all(rows)
+    return rows

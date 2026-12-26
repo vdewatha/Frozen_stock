@@ -11,7 +11,7 @@ from typing import Callable
 from uuid import uuid4
 
 import redis
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, or_, select, text, update
 from sqlalchemy import inspect as sqlalchemy_inspect
 from sqlalchemy.exc import DBAPIError, InterfaceError, InternalError, OperationalError
 from sqlalchemy.types import JSON
@@ -62,6 +62,9 @@ from app.services.scalp_research import create_scalp_research_run, expire_stale_
 logger = logging.getLogger(__name__)
 
 LEARNING_DISPATCH_LEASE = timedelta(minutes=15)
+# A batch publishes its plan within seconds; an older "planned" scope was
+# left behind by a publisher that died.
+LEARNING_PUBLISH_GRACE = timedelta(minutes=2)
 LEARNING_FAILURE_RETRY_COOLDOWN = timedelta(minutes=5)
 
 
@@ -940,6 +943,9 @@ def strategy_learning_batch_job(limit_symbols: int = 25, limit_strategies: int =
                     symbol=asset.symbol,
                     strategy_slug=strategy.strategy_type,
                     max_candidates=max_candidates,
+                    # Chosen here so that publishing needs no write per scope;
+                    # a worker's claim stores the same id.
+                    task_id=str(uuid4()),
                 )
                 db.add(dispatch)
                 dispatches.append(dispatch)
@@ -947,41 +953,52 @@ def strategy_learning_batch_job(limit_symbols: int = 25, limit_strategies: int =
         # worker or broker failure can therefore be recovered without losing
         # scopes that were never reached by the publisher.
         db.flush()
+        # Plain values: the commit expires the rows, and reading them back one
+        # by one (then refreshing, updating and committing each) took 300 s of
+        # the only research process for 450 scopes.
+        scopes = [(row.id, row.symbol, row.strategy_slug, row.max_candidates, row.task_id) for row in dispatches]
+        symbols = [asset.symbol for asset in assets]
+        strategy_types = [strategy.strategy_type for strategy in strategies]
         db.commit()
         queued = []
-        for dispatch in dispatches:
+        published = []
+        refused: dict[tuple[str, str], list[int]] = {}
+        for dispatch_id, symbol, strategy_slug, candidates, task_id in scopes:
             try:
-                task = strategy_learning_scope_job.apply_async(
-                    args=[dispatch.symbol, dispatch.strategy_slug, dispatch.max_candidates, dispatch.id],
-                    queue="learning",
+                strategy_learning_scope_job.apply_async(
+                    args=[symbol, strategy_slug, candidates, dispatch_id], queue="learning", task_id=task_id,
                 )
-                # The worker may begin before the publisher commits its row.
-                # Never overwrite a running or completed state with the
-                # publisher's intermediate state.
-                db.refresh(dispatch)
-                if dispatch.status in {"planned", "failed"}:
-                    dispatch.task_id = task.id
-                    dispatch.status = "published"
-                elif not dispatch.task_id:
-                    dispatch.task_id = task.id
-                db.commit()
-                queued.append({"symbol": dispatch.symbol, "strategy": dispatch.strategy_slug, "task_id": task.id, "status": "queued", "dispatch_id": dispatch.id})
             except Exception as exc:
-                dispatch.status = "failed"
-                dispatch.error_type = exc.__class__.__name__
-                dispatch.error_message = str(exc)
-                db.commit()
+                refused.setdefault((exc.__class__.__name__, str(exc)), []).append(dispatch_id)
                 queued.append(
                     {
-                        "symbol": dispatch.symbol,
-                        "strategy": dispatch.strategy_slug,
+                        "symbol": symbol,
+                        "strategy": strategy_slug,
                         "task_id": "",
                         "status": "unavailable",
-                        "dispatch_id": dispatch.id,
+                        "dispatch_id": dispatch_id,
                         "error_type": exc.__class__.__name__,
                         "error": str(exc),
                     }
                 )
+            else:
+                published.append(dispatch_id)
+                queued.append({"symbol": symbol, "strategy": strategy_slug, "task_id": task_id, "status": "queued", "dispatch_id": dispatch_id})
+        # A worker may already have claimed or finished a scope: only rows
+        # still "planned" take the publisher's state.
+        outcomes = [(published, {"status": "published"})] + [
+            (ids, {"status": "failed", "error_type": error_type, "error_message": message})
+            for (error_type, message), ids in refused.items()
+        ]
+        for ids, values in outcomes:
+            if ids:
+                db.execute(
+                    update(StockLearningWorkerDispatch)
+                    .where(StockLearningWorkerDispatch.id.in_(ids), StockLearningWorkerDispatch.status == "planned")
+                    .values(**values)
+                    .execution_options(synchronize_session=False)
+                )
+        db.commit()
         unavailable = sum(1 for item in queued if item["status"] == "unavailable")
         return {
             "status": "queued" if unavailable == 0 else "partially_queued" if unavailable < len(queued) else "unavailable",
@@ -989,8 +1006,8 @@ def strategy_learning_batch_job(limit_symbols: int = 25, limit_strategies: int =
             "batch_id": batch_id,
             "queued_scopes": len(queued) - unavailable,
             "unavailable_scopes": unavailable,
-            "symbols": [asset.symbol for asset in assets],
-            "strategies": [strategy.strategy_type for strategy in strategies],
+            "symbols": symbols,
+            "strategies": strategy_types,
             "tasks": queued[:50],
             "paper_only": True,
             "note": "Scoped learning jobs run parameter experiments only; they do not apply promotions or execute trades.",
@@ -1007,7 +1024,12 @@ def recover_unpublished_strategy_learning_scopes_job() -> dict:
         stale_cutoff = now - LEARNING_DISPATCH_LEASE
         rows = db.query(StockLearningWorkerDispatch).filter(
             or_(
-                StockLearningWorkerDispatch.status.in_(("planned", "failed")),
+                StockLearningWorkerDispatch.status == "failed",
+                # A fresh plan is still being published by its batch.
+                and_(
+                    StockLearningWorkerDispatch.status == "planned",
+                    StockLearningWorkerDispatch.created_at <= datetime.utcnow() - LEARNING_PUBLISH_GRACE,
+                ),
                 and_(
                     StockLearningWorkerDispatch.status == "running",
                     or_(

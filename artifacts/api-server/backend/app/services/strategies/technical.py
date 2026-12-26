@@ -20,6 +20,7 @@ from app.services.strategies.base import (
     rsi as compute_rsi,
     valid_history_by_rows,
 )
+from app.services.strategies.model_prediction_cache import cached_predictions
 
 # The exits every strategy in this module was scored with
 # (reports/strategy-scorecard-20261028.md): the backtester's default 3% stop,
@@ -265,14 +266,17 @@ class EnsembleStrategy(BaseStrategy):
         )
 
 
+_PREDICT_PROBABILITIES = predict_probabilities
+
+
 class ModelPredictiveLongStrategy(BaseStrategy):
     name = "Model Predictive Long"
     slug = "model_predictive_long"
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
+    forest_estimators = 40
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
-        min_probability = float(self.parameters.get("min_probability_up", 0.56))
-        min_expected_return = float(self.parameters.get("min_expected_return", 0.003))
+        min_probability, min_expected_return = self._thresholds()
         # Backtest signals must remain causal, but walk-forward validation is a
         # separate research artifact and should not be recomputed at every bar.
         model = predict_probabilities(
@@ -280,8 +284,28 @@ class ModelPredictiveLongStrategy(BaseStrategy):
             data,
             "strategy_price_history",
             include_walk_forward=False,
-            forest_estimators=40,
+            forest_estimators=self.forest_estimators,
         )
+        return self._decide(min_probability, min_expected_return, model)
+
+    def _thresholds(self) -> tuple[float, float]:
+        return (float(self.parameters.get("min_probability_up", 0.56)),
+                float(self.parameters.get("min_expected_return", 0.003)))
+
+    @prepares(generate_signal)
+    def prepare_signals(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        if predict_probabilities is not _PREDICT_PROBABILITIES:
+            return None  # a replaced model is never answered from the cache
+        min_probability, min_expected_return = self._thresholds()
+        model_after = cached_predictions(prices, self.forest_estimators, lambda rows: predict_probabilities(
+            symbol, prices.iloc[:rows], "strategy_price_history", include_walk_forward=False,
+            forest_estimators=self.forest_estimators,
+        ))
+        if model_after is None:
+            return None
+        return lambda rows: self._decide(min_probability, min_expected_return, model_after(rows))
+
+    def _decide(self, min_probability: float, min_expected_return: float, model: dict) -> StrategySignalResult:
         predictions = model.get("predictions", [])
         candidates = [
             prediction

@@ -192,8 +192,11 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.nightly_strategy_learning_job": {"queue": "learning"},
     "app.tasks.jobs.strategy_learning_scope_job": {"queue": "learning"},
     "app.tasks.jobs.strategy_learning_batch_job": {"queue": "learning"},
-    "app.tasks.jobs.recover_unpublished_strategy_learning_scopes_job": {"queue": "learning"},
-    "app.tasks.jobs.retry_failed_strategy_learning_scopes_job": {"queue": "learning"},
+    # Each asks the database one short question a minute.  On "learning" they
+    # took 2.7 hours a day of the only research process, a new process each
+    # time, and waited behind the long jobs whose lost scopes they recover.
+    "app.tasks.jobs.recover_unpublished_strategy_learning_scopes_job": {"queue": LEARNING_FAST_QUEUE},
+    "app.tasks.jobs.retry_failed_strategy_learning_scopes_job": {"queue": LEARNING_FAST_QUEUE},
     "app.tasks.jobs.paper_trading_signal_job": {"queue": "paper_trading"},
     "app.tasks.jobs.paper_trade_reconciliation_job": {"queue": "paper_trading"},
     "app.tasks.jobs.stock_paper_broker_reconciliation_job": {"queue": BROKER_RECONCILIATION_QUEUE},
@@ -325,12 +328,14 @@ celery_app.conf.beat_schedule = {
     "strategy-learning-dispatch-recovery": {
         "task": "app.tasks.jobs.recover_unpublished_strategy_learning_scopes_job",
         "schedule": 60,
+        "options": {"expires": 55},
     },
     "strategy-learning-failure-retry": {
         "task": "app.tasks.jobs.retry_failed_strategy_learning_scopes_job",
         # The task applies a per-alert 15-minute cooldown, so a minutely
         # check reduces recovery latency without duplicating scope work.
         "schedule": 60,
+        "options": {"expires": 55},
     },
     # Keep the governed paper signal lane aligned with the one-minute scalp
     # research cadence. Reservation idempotency and risk gates prevent repeat

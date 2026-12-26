@@ -78,8 +78,22 @@ class _DataDouble:
             "status": "ready", "adjustment_policy": "raw current-session execution observation",
         }
 
+    def together(self, db, symbols, *, now=None, frames=None):
+        """The shared read (``trusted_signal_inputs``), made of the same two answers."""
+        out = {}
+        for symbol in symbols:
+            try:
+                prices, source = self.history(db, symbol)
+                if frames is not None:
+                    frames[symbol] = prices
+                out[symbol] = (prices, source, self.observation(db, symbol))
+            except UntrustedMarketData as exc:
+                out[symbol] = exc
+        return out
+
     def patches(self):
         return [
+            patch("app.services.stock_paper_ledger.trusted_signal_inputs", side_effect=self.together),
             patch("app.services.stock_paper_ledger.trusted_history", side_effect=self.history),
             patch("app.services.stock_paper_ledger.trusted_intraday_observation", side_effect=self.observation),
         ]

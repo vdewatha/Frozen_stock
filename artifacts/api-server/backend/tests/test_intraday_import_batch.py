@@ -248,3 +248,28 @@ def test_overlapping_batched_imports_and_a_single_collector_never_deadlock(postg
         distinct = db.scalar(select(func.count()).select_from(
             select(IntradayBar.symbol, IntradayBar.opened_at).distinct().subquery()))
         assert total == distinct > 0
+
+
+@pytest.mark.postgres
+def test_one_batch_stores_more_quiet_minutes_than_one_statement_can_carry(postgres_schema, monkeypatch):
+    """12 values a row: 5,462 rows passed PostgreSQL's 65,535 parameters, and from 300 symbols every catch-up batch failed."""
+    from sqlalchemy import insert
+
+    monkeypatch.setattr(intraday_data, "MARKET_DATA_PROVIDER", "alpaca_iex")
+    monkeypatch.setattr(intraday_data, "MARKET_DATA_FEED_CLASS", "iex")
+    symbols = [f"Q{index:03d}" for index in range(32)]
+    close, observed = FRIDAY_OPEN + 390 * MINUTE, FRIDAY_OPEN + 600 * MINUTE
+    window = intraday_data._no_trade_window(FRIDAY_OPEN, close, provider="alpaca_iex", feed_class="iex")
+    with Session(postgres_schema.engine) as db:
+        db.execute(insert(IntradayBar), [
+            dict(symbol=symbol, timeframe="1m", opened_at=FRIDAY_OPEN + minute * MINUTE, open=100, high=101, low=99,
+                 close=100, volume=1, provider="alpaca_iex", feed_class="iex", ingested_at=observed,
+                 exchange_timestamp=FRIDAY_OPEN + minute * MINUTE, last_verified_at=observed)
+            for symbol in symbols for minute in range(0, 390, 2)])
+        for repeated in (False, True):  # the second check finds them all marked
+            created = intraday_data._record_no_trade_many(
+                db, symbols, window, query_start=FRIDAY_OPEN, query_end=close, observed_at=observed,
+                provider="alpaca_iex", feed_class="iex")
+            db.commit()
+            assert sum(map(len, created.values())) == (0 if repeated else 32 * 194)
+            assert db.query(IntradayNoTradeInterval).count() == 32 * 194 > 65_535 // 12

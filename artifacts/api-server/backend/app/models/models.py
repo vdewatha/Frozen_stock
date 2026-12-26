@@ -204,6 +204,7 @@ class StrategyBacktest(Base):
 
 class StrategySignal(Base):
     __tablename__ = "strategy_signals"
+    __table_args__ = (Index("ix_strategy_signals_strategy_time", "strategy_id", "signal_time"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     strategy_id: Mapped[Optional[int]] = mapped_column(ForeignKey("strategies.id"))
@@ -271,6 +272,7 @@ class RiskRule(Base):
 
 class StrategyExperiment(Base):
     __tablename__ = "strategy_experiments"
+    __table_args__ = (Index("ix_strategy_experiments_strategy_created", "strategy_id", "created_at", "id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     strategy_id: Mapped[Optional[int]] = mapped_column(ForeignKey("strategies.id"))
@@ -329,6 +331,7 @@ class CandidateDecisionJournal(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
+    __table_args__ = (Index("ix_audit_logs_event_action", "event_type", "action", "id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     event_type: Mapped[str] = mapped_column(String(64), index=True)
