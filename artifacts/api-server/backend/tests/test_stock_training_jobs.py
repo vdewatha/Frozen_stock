@@ -526,6 +526,33 @@ def test_active_admission_bound_rejects_a_fifth_queued_job():
                 raise AssertionError("A fifth active job bypassed the admission bound")
 
 
+@pytest.mark.parametrize("trigger", ["scheduled", "drift"])
+def test_no_automated_run_spends_fresh_dates_on_a_model_that_can_never_be_bound(trigger, tmp_path, monkeypatch):
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(settings, "stock_training_artifact_root", str(tmp_path))
+    # Wednesday 20:30 in New York is already Thursday in UTC, so "today" there is a past cutoff here.
+    monkeypatch.setattr("app.services.stock_training_jobs._now", lambda: datetime(2026, 9, 10, 0, 30, tzinfo=timezone.utc))
+    cutoff = date(2026, 9, 9)
+    with Session(engine) as db:
+        db.add(Asset(symbol="SPY", name="S&P 500", asset_type="stock", is_active=True))
+        for index, stamp in enumerate(pd.bdate_range(end=cutoff, periods=80)):
+            close = 100 + index
+            db.add(MarketPrice(
+                symbol="SPY", price_date=stamp.date(), open=close, high=close * 1.01,
+                low=close * .99, close=close, adjusted_close=close, volume=1_000_000,
+                source="yfinance", imported_at=datetime(2026, 9, 9, 23, tzinfo=timezone.utc),
+            ))
+        db.commit()
+        request = dict(symbols=["SPY"], cutoff_at=cutoff, horizon_bars=5, provider="yfinance")
+        with pytest.raises(StockTrainingError, match="fresh dates"):
+            create_stock_training_job(db, actor="scheduler", trigger=trigger, **request)
+        assert db.query(StockTrainingJob).count() == db.query(StockHoldoutReservation).count() == 0
+        # A person may still choose to spend them, and the refusal left nothing in the way.
+        job, duplicate = create_stock_training_job(db, actor="researcher", **request)
+        assert job.status == "queued" and not duplicate and job.holdout_reservation_id
+
+
 def test_historical_snapshot_is_disclosed_research_only_and_cannot_bind():
     with TemporaryDirectory() as artifacts:
         engine = create_engine("sqlite://")
