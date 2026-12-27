@@ -807,6 +807,18 @@ def _attempt(db: Session, account_id: int, symbol: str, side: str, day_start: da
     return len(rows), in_flight
 
 
+def _open_buy_quantity(db: Session, account_id: int, symbol: str) -> Decimal:
+    """Shares of ``symbol`` still being bought by the book's own open orders."""
+    rows = db.query(StockPaperOrder).filter(
+        StockPaperOrder.account_id == account_id, StockPaperOrder.symbol == symbol, StockPaperOrder.side == "buy",
+        StockPaperOrder.source == SOURCE, StockPaperOrder.status.in_(NONTERMINAL | {"uncertain_submission"})).all()
+    if not rows:
+        return ZERO
+    filled = sum((_d(row.quantity) for row in db.query(StockPaperFill).filter(
+        StockPaperFill.order_id.in_([row.id for row in rows])).all()), ZERO)
+    return max(ZERO, sum((_d(row.quantity) for row in rows), ZERO) - filled)
+
+
 def _owner(states: Mapping[int, Mapping], symbol: str, fallback: int) -> int:
     targets = sleeve_targets(states)
     best = max(((qty.get(symbol, ZERO), sid) for sid, qty in targets.items()), default=(ZERO, None))
@@ -815,9 +827,35 @@ def _owner(states: Mapping[int, Mapping], symbol: str, fallback: int) -> int:
 
 def _held_back_reason(results: Iterable[Mapping]) -> Optional[str]:
     """Which orders of a run were refused and why; None when none was."""
-    refused = [f"{row['symbol']} {row['side']}: {row.get('reason') or 'refused'}" for row in results
-               if row["status"] in {"blocked", "failed"}]
-    return "; ".join(refused) or None
+    def named(statuses: set[str]) -> str:
+        return "; ".join(f"{row['symbol']} {row['side']}: {row.get('reason') or 'refused'}" for row in results
+                         if row["status"] in statuses)
+
+    # A held sale names the refused buy itself, so it counts only when that buy's own row does not.
+    return named({"blocked", "failed"}) or named({"held"}) or None
+
+
+def _planned_row(rows: Iterable[AuditLog], cycle: str, tranche: int) -> Optional[AuditLog]:
+    return next((row for row in reversed(list(rows)) if (row.payload or {}).get("cycle") == cycle
+                 and int((row.payload or {}).get("tranche", 0)) == tranche), None)
+
+
+def _on_target(db: Session, account: Any, rows: Iterable[AuditLog], planned: AuditLog) -> bool:
+    """Whether the ledger's holdings already match the book, at the prices the tranche was planned with."""
+    prices = {sym: _d(price) for sym, price in (planned.payload.get("prices") or {}).items()}
+    wanted = book_target(tranche_states(rows))
+    have = {row.symbol: _d(row.quantity) for row in db.query(StockPaperPosition).filter(
+        StockPaperPosition.account_id == account.id, StockPaperPosition.symbol.in_(list(prices))).all()}
+    floor = _d(settings.target_weight_min_order_notional)
+    return not any(abs(wanted.get(sym, ZERO) - have.get(sym, ZERO)) * price >= floor for sym, price in prices.items())
+
+
+def _nothing_left(db: Session, account: Any, today: date) -> dict:
+    """``{"on_target": True}`` when this week's tranche is planned and filled: a run that cannot start misses nothing."""
+    tranche = due_tranche(today)
+    rows = tranche_rows(db) if tranche is not None else []
+    planned = _planned_row(rows, cycle_of(today), tranche) if tranche is not None else None
+    return {"on_target": True} if planned is not None and _on_target(db, account, rows, planned) else {}
 
 
 def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Optional[Executor] = None,
@@ -841,7 +879,8 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
     if account is None:
         return base | {"status": "skipped", "reason": "stock paper account is not initialized"}
     if account.status != "reconciled" or account.reconciliation_required or account.unexplained_residual:
-        return base | {"status": "skipped", "reason": "stock paper account is not reconciled"}
+        return base | {"status": "skipped", "reason": "stock paper account is not reconciled"} \
+            | _nothing_left(db, account, now.astimezone(ET).date())
     local = now.astimezone(ET)
     today = local.date()
     bounds = session_bounds(today)
@@ -859,23 +898,16 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
     cycle = cycle_of(today)
     base |= {"cycle": cycle, "tranche": tranche}
     rows = tranche_rows(db)
-    existing = next((row for row in reversed(rows) if (row.payload or {}).get("cycle") == cycle
-                     and int((row.payload or {}).get("tranche", 0)) == tranche), None)
+    existing = _planned_row(rows, cycle, tranche)
     # A tranche planned on an earlier session of its week is not planned again,
     # but the orders it still misses are sent: a day held back by a
     # reconciliation or a stale price used to leave the book off target until
     # the next month, and the month-end weight check then paused the engine.
     catch_up = existing is not None and (existing.payload or {}).get("executed_on") != today.isoformat()
     if catch_up:
-        done = base | {"status": "skipped",
+        done = base | {"status": "skipped", "on_target": True,
                        "reason": f"tranche {tranche} already rebalanced on {existing.payload.get('executed_on')}"}
-        planned_prices = {sym: _d(price) for sym, price in (existing.payload.get("prices") or {}).items()}
-        wanted = book_target(tranche_states(rows))
-        have = {row.symbol: _d(row.quantity) for row in db.query(StockPaperPosition).filter(
-            StockPaperPosition.account_id == account.id, StockPaperPosition.symbol.in_(list(planned_prices))).all()}
-        floor = _d(settings.target_weight_min_order_notional)
-        if not any(abs(wanted.get(sym, ZERO) - have.get(sym, ZERO)) * price >= floor
-                   for sym, price in planned_prices.items()):
+        if _on_target(db, account, rows, existing):
             return done      # on target: nothing to price, nothing to report
         base |= {"catch_up_of": existing.payload.get("executed_on")}
     active, shadow = sleeve_allocations(db)
@@ -884,7 +916,8 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
     prices = {symbol: latest_price(db, symbol, now=now) for symbol in symbols}
     missing = sorted(symbol for symbol, price in prices.items() if price is None)
     if missing:
-        return base | {"status": "blocked", "reason": f"no fresh reference price for {', '.join(missing)}"}
+        return base | {"status": "blocked", "reason": f"no fresh reference price for {', '.join(missing)}"} \
+            | ({"on_target": True} if existing is not None and _on_target(db, account, rows, existing) else {})
     if gateway is None and executor is None:
         try:
             from app.services.stock_paper_ledger import active_paper_gateway
@@ -938,6 +971,7 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
     held = {row.symbol: _d(row.quantity) for row in db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.symbol.in_(symbols)).all()}
     orders = net_orders(target, held, prices, increments, min_notional=_d(settings.target_weight_min_order_notional))
+    on_target = not orders
     if hard_cap:
         orders = [order for order in orders if order["side"] == "sell"]
     day_start = datetime.combine(today, datetime.min.time(), tzinfo=ET).astimezone(UTC)
@@ -962,10 +996,11 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
         free, buys = cash + sum((sell["quantity"] * sell["price"] for sell in sells), ZERO), []
         for order in orders:
             symbol = order["symbol"]
-            if order["side"] != "buy" or _attempt(db, account.id, symbol, "buy", day_start)[1]:
+            if order["side"] != "buy":
                 continue
             limit = limit_price(order["reference_price"], "buy")
-            quantity = payable(symbol, order["quantity"], limit, free)
+            # A buy still at the broker was admitted already; only what it leaves missing can be refused.
+            quantity = payable(symbol, order["quantity"] - _open_buy_quantity(db, account.id, symbol), limit, free)
             if quantity > 0:
                 free -= quantity * limit
                 buys.append({"symbol": symbol, "quantity": quantity, "price": limit,
@@ -1033,8 +1068,8 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
                                  "hard_cap": hard_cap, "held_back": held_back, "paper_only": True})
     db.commit()
     if catch_up and not results:
-        return done
-    summary = {"status": "complete"}
+        return done if on_target else {key: value for key, value in done.items() if key != "on_target"}
+    summary = {"status": "complete"} | ({"on_target": True} if on_target else {})
     if held_back:
         summary = {"status": "complete", "held_back": held_back} if sent_any else {"status": "blocked", "reason": held_back}
     return base | summary | {"orders": results, "turnover": usage,

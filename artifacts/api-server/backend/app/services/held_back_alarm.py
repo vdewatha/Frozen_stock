@@ -16,7 +16,8 @@ once each held-back source has sent one. (2026-11-10: the first cost probe
 went out at 10:30 while the slow book stayed stuck on SGOV; judging all
 sources together would have hidden that.) The slow book sends in two halves, a sale and
 the buy it pays for, so only an order sent after its last refusal clears it: a sale at 10:30
-does not hide a buy refused at 11:30. A warning, not critical: a critical alert would
+does not hide a buy refused at 11:30. A later run that finds the book on target clears it
+too: nothing is left to send, so no order would ever come. A warning, not critical: a critical alert would
 itself fail the launch-admission notifications gate.
 """
 from __future__ import annotations
@@ -107,6 +108,8 @@ def signal_cycle_held_back(result: Mapping) -> tuple[int, Optional[str]]:
 
 
 def target_weight_held_back(result: Mapping) -> Optional[str]:
+    if result.get("on_target"):
+        return None      # it could not run, but it had nothing left to send
     status = result.get("status")
     reason = str(result.get("reason") or "")
     if status == "blocked":
@@ -119,6 +122,27 @@ def target_weight_held_back(result: Mapping) -> Optional[str]:
 
 
 # ------------------------------------------------------------ recording
+
+def record_settled(source: str, *, now: Optional[datetime] = None, client: Any = None) -> None:
+    """Note that a source has nothing left to trade today; advisory, never raises."""
+    now = _utc(now or datetime.now(UTC))
+    key = f"{KEY_PREFIX}{_day(now).isoformat()}"
+    owned = client is None
+    try:
+        client = client or _redis()
+        pipe = client.pipeline()
+        pipe.hset(key, f"{source}:settled_at", now.isoformat())
+        pipe.expire(key, KEY_TTL_SECONDS)
+        pipe.execute()
+    except Exception as exc:  # pragma: no cover - visibility only
+        logger.warning("settled source not recorded: source=%s error=%s", source, exc.__class__.__name__)
+    finally:
+        if owned and client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
 
 def record_held_back(source: str, reason: Optional[str], *, count: int = 1,
                      now: Optional[datetime] = None, client: Any = None) -> None:
@@ -194,11 +218,17 @@ def orders_sent_since(db: Session, since: datetime) -> int:
     return sum(orders_sent_by_source(db, since).values())
 
 
+def _settled_since_held(entry: Mapping) -> bool:
+    settled, last = entry.get("settled_at"), entry.get("last_at")
+    return bool(settled and last) and _utc(datetime.fromisoformat(str(settled))) >= _utc(datetime.fromisoformat(str(last)))
+
+
 def still_held_back(held: Mapping[str, Mapping], sent: Mapping[str, int]) -> dict[str, Mapping]:
-    """Held-back sources none of whose own orders reached the broker."""
+    """Held-back sources that still have something to trade and sent no order of their own."""
     return {
         source: entry for source, entry in held.items()
-        if not any(sent.get(order_source) for order_source in SOURCE_ORDER_SOURCES.get(source, ()))
+        if not _settled_since_held(entry)
+        and not any(sent.get(order_source) for order_source in SOURCE_ORDER_SOURCES.get(source, ()))
     }
 
 
