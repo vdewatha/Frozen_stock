@@ -178,6 +178,10 @@ class Settings(BaseSettings):
     research_shadow_max_vm_used_fraction: float = Field(default=0.80, gt=0.3, le=0.95)
     research_shadow_max_rss_mb: int = Field(default=700, ge=200, le=1400)
     research_shadow_max_seconds: int = Field(default=900, ge=60, le=3600)
+    # The overnight research cycle (research_lab.py): reads what the day added
+    # and writes the morning briefing.  It shares the shadow book's memory and
+    # time limits, starts no experiment and places no order.
+    research_lab_enabled: bool = True
     research_observation_only: bool = False
     stock_training_artifact_root: str = "./stock_training_artifacts"
     # Read-only launch preflight defaults are deliberately limited to the

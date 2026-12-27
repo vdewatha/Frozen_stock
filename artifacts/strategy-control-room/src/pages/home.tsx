@@ -52,6 +52,7 @@ const ResearchShadowPanel = lazyPanel(() => import("@/components/research-shadow
 const TradeLifecyclePanel = lazyPanel(() => import("@/components/trade-lifecycle-panel"), "TradeLifecyclePanel");
 const MarketSimilarityPanel = lazyPanel(() => import("@/components/market-similarity-panel"), "MarketSimilarityPanel");
 const AccountingReconstructionPanel = lazyPanel(() => import("@/components/accounting-reconstruction-panel"), "AccountingReconstructionPanel");
+const MorningBriefingPanel = lazyPanel(() => import("@/components/morning-briefing-panel"), "MorningBriefingPanel");
 const StrategyDiversificationPanel = lazyPanel(() => import("@/components/strategy-diversification-panel"), "StrategyDiversificationPanel");
 const LossFeedbackPanel = lazyPanel(() => import("@/components/loss-feedback-panel"), "LossFeedbackPanel");
 const StockTrainingLab = lazyPanel(() => import("@/components/stock-training-lab"), "StockTrainingLab");
@@ -134,7 +135,7 @@ function PageContent({ page, section, dashboard, session }: { page: string; sect
   const client = useQueryClient();
   // The kill-switch label reads the risk rule from the workspace snapshot, so refetch it after any safety action.
   const refreshWorkspace = () => void client.invalidateQueries({ queryKey: ["workspace-session"] });
-  if (page === "overview") return <><ShortPilotNotice /><PaperOverviewPanel /></>;
+  if (page === "overview") return <><ShortPilotNotice /><PaperOverviewPanel /><MorningBriefingPanel /></>;
   const views: Record<string, ReactNode> = {
     "markets/iex": <IexResearchPanel />, "markets/consolidated": <DelayedSipPanel />, "markets/history": <MarketLab />, "markets/context": <><RegimeMonitorLab /><EconomicContextLab /><NewsSentimentLab /></>,
     "portfolio/ledger": <StockPaperLedgerPanel />, "portfolio/shorts": <ShortPilotMonitor />, "portfolio/scorecard": <PaperScorecardPanel />, "portfolio/weekly": <WeeklyReportPanel />, "portfolio/rebuild": <AccountingReconstructionPanel />, "portfolio/equity": <EquitySection dashboard={dashboard} />,
