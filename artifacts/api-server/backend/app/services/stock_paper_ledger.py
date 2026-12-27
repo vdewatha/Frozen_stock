@@ -2039,7 +2039,11 @@ def _broker_mark_prices_exit(db: Session, account: StockPaperAccount, source: st
     had no fresh minute bar, and the reservation then refused it because of
     that same late feed. Entries always need the feed.
     """
-    if side != "sell" or source not in AUTONOMOUS_ORDER_SOURCES or source == TARGET_WEIGHT_SOURCE:
+    if side != "sell" or source == TARGET_WEIGHT_SOURCE:
+        return False
+    # A recovery flatten has already cancelled the stops: refusing it for a
+    # late feed would leave the holding with neither a stop nor a sale.
+    if source not in AUTONOMOUS_ORDER_SOURCES and source != "recovery_flatten":
         return False
     position = db.query(StockPaperPosition).filter_by(account_id=account.id, symbol=symbol).one_or_none()
     if position is None or not position.quantity or position.quantity <= 0 or not position.observed_at:

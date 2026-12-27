@@ -442,6 +442,234 @@ class RecoveryFlattenTests(unittest.TestCase):
         broker.book[stop]["status"] = "canceled"
         self.assertEqual(self.outcomes(self.flatten(broker)), {"SPY": "sold"})
 
+    # --- a fill between the positions read and the orders read ---------------
+    def race(self, broker, broker_id, qty, *, activity_posts, after_cancel=True):
+        """Fill ``broker_id`` just before the next orders read, when the positions were already read."""
+        real_orders, real_cancel = broker.orders, broker.cancel_order
+        armed = {"on": not after_cancel}
+
+        def cancel(order_id):
+            real_cancel(order_id)
+            armed["on"] = True
+
+        def orders(after=None):
+            if armed["on"]:
+                armed["on"] = False
+                broker.fill(broker_id, qty)
+                if broker.book[broker_id]["status"] != "filled":
+                    broker.book[broker_id]["status"] = "canceled"
+                if not activity_posts:
+                    broker.late = broker.activity.pop() | {"id": "late-fill"}
+            return real_orders(after)
+
+        broker.cancel_order, broker.orders = cancel, orders
+        broker.cancel_is_slow = True
+
+    def account_v2(self, holdings):
+        broker = FakeBroker(holdings)
+        initialize_stock_paper_account(self.db, broker, activity_contract="alpaca-activities-v2")
+        self.db.add(RiskRule(name="paper", value={"max_open_positions": 10}))
+        self.db.commit()
+        return broker
+
+    def assert_paused(self, reason="Recovery cancellation requested by operator-test"):
+        account = self.db.query(StockPaperAccount).one()
+        self.assertEqual((account.status, account.halt_reason), ("halted", reason))
+        self.assertTrue(self.db.query(RiskRule).one().value["kill_switch_enabled"])
+
+    def test_a_stop_that_fills_during_the_reconciliation_is_not_sold_again(self):
+        for contract in (self.account, self.account_v2):
+            with self.subTest(contract=contract.__name__):
+                self.tearDown()
+                self.setUp()
+                broker = contract({"AAPL": ("1", "100"), "SPY": ("2", "100")})
+                self.race(broker, self.protect(broker, "SPY", "2"), "2", activity_posts=False)
+                result = self.flatten(broker)
+                self.assertEqual(broker.sent("SPY"), [])
+                self.assertEqual(broker.holdings["SPY"][0], Decimal("0"))
+                self.assertEqual(self.outcomes(result), {"AAPL": "sold", "SPY": "already_closed"})
+                self.assertIn("an earlier stop or sell filled first: SPY 2", result["summary"])
+                self.assertNotIn("No stop at the broker protects", result["summary"])
+                self.assertEqual((result["status"], result["failures"]), ("revalidation_required", []))
+
+    def test_only_what_a_partly_filled_stop_left_is_sold(self):
+        broker = self.account_v2({"SPY": ("5", "100")})
+        self.race(broker, self.protect(broker, "SPY", "5"), "2", activity_posts=False)
+        result = self.flatten(broker)
+        self.assertEqual((broker.sent("SPY"), broker.holdings["SPY"][0]), ([Decimal("3")], Decimal("0")))
+        self.assertIn("Sold: SPY 3", result["summary"])
+        broker.activity.append(broker.late)
+        reconcile_stock_paper_account(self.db, broker)
+        self.assertFalse(self.db.query(StockPaperAccount).one().unexplained_residual)
+
+    def test_the_first_clicks_sell_filling_during_the_second_click_is_not_sold_again(self):
+        broker = self.account_v2({"SPY": ("2", "100")})
+        broker.on_submit["SPY"] = "rest"
+        self.flatten(broker)
+        broker.on_submit.clear()
+        self.race(broker, next(iter(broker.book)), "2", activity_posts=False)
+        self.assertEqual(self.outcomes(self.flatten(broker)), {"SPY": "already_closed"})
+        self.assertEqual(len(broker.payloads), 1)
+
+    def test_a_fill_that_leaves_a_difference_does_not_block_the_other_positions(self):
+        broker = self.account_v2({"AAPL": ("1", "100"), "SPY": ("2", "100")})
+        self.race(broker, self.protect(broker, "SPY", "2"), "2", activity_posts=True)
+        result = self.flatten(broker)
+        self.assertEqual((self.outcomes(result), result["status"]), ({"AAPL": "sold"}, "revalidation_required"))
+        self.assertEqual((broker.sent("SPY"), broker.sold("AAPL")), ([], Decimal("1")))
+        # The second reconciliation lifted the halt; the pause must be back.
+        self.assert_paused()
+
+    def test_a_real_difference_still_blocks_after_the_second_reconciliation(self):
+        broker = self.account_v2({"SPY": ("2", "100")})
+        broker.cash -= 50   # money no broker activity explains
+        result = self.flatten(broker)
+        self.assertEqual((self.outcomes(result), broker.payloads), ({"SPY": "not_sold"}, []))
+        self.assertTrue(self.db.query(StockPaperAccount).one().unexplained_residual)
+
+    def test_shares_bought_during_the_reconciliation_are_reported(self):
+        broker = self.account({"SPY": ("2", "100")})
+        broker.holdings["QQQ"] = [Decimal("0"), "100"]
+        real = broker.orders
+
+        def orders(after=None):
+            broker.holdings["QQQ"][0], broker.holdings["SPY"][0] = Decimal("1"), Decimal("3")
+            return real(after)
+
+        broker.orders = orders
+        result = self.flatten(broker)
+        self.assertEqual(broker.sent("SPY"), [Decimal("2")])
+        self.assertIn("Bought while this ran and NOT sold: QQQ 1, SPY 1", result["summary"])
+        self.assertEqual(result["status"], "failed")
+
+    def test_a_short_or_unreadable_holding_at_the_broker_is_never_sold(self):
+        held = {"AAPL": Decimal("1"), "MSFT": Decimal("-3"), "SPY": Decimal("2")}
+        broker = self.three()
+        with patch("app.services.stock_recovery._broker_holdings", return_value=held):
+            result = self.flatten(broker)
+        self.assert_only_msft_fails(broker, result, "not_sold")
+        self.assertIn("MSFT 3 (the broker reports 3 shares sold short", result["summary"])
+        self.assertEqual(broker.sent("MSFT"), [])
+
+        with patch("app.services.stock_recovery._broker_holdings", side_effect=StockPaperUnavailable("timed out")):
+            result = self.flatten(broker)
+        self.assertEqual(self.outcomes(result), {"MSFT": "not_sold"})
+        self.assertIn("MSFT 3 (timed out)", result["summary"])
+        self.assertEqual(broker.sent("MSFT"), [])
+
+    def test_no_positions_and_unreadable_holdings_are_not_called_flat(self):
+        broker = self.account({})
+        with patch("app.services.stock_recovery._broker_holdings", side_effect=StockPaperUnavailable("timed out")):
+            result = self.flatten(broker)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("could not be confirmed: timed out", result["summary"])
+
+    # --- reported honestly --------------------------------------------------
+    def test_a_buy_without_an_answer_is_reported_next_to_what_was_sold(self):
+        broker = self.account({"SPY": ("2", "100")})
+        buy = StockPaperOrder(
+            account_id=self.db.query(StockPaperAccount).one().id, client_order_id="sp-buy-lost", symbol="QQQ",
+            side="buy", quantity=Decimal("1"), order_type="limit", time_in_force="gtc", limit_price=Decimal("100"),
+            reserved_cash=Decimal("100"), status="unknown", uncertain_submission=True,
+            submission_attempted_at=datetime.now(timezone.utc) - timedelta(seconds=20), source="scheduled_paper_signal")
+        self.db.add(buy)
+        self.db.commit()
+        for _click in range(2):    # the second click no longer finds it among the open orders
+            result = self.flatten(broker)
+            self.assertIn(f"A buy may still reach the broker: #{buy.id} QQQ 1", result["summary"])
+            self.assertEqual((result["status"], result["failures"][0]["order_id"]), ("failed", buy.id))
+        self.assertEqual(broker.sold("SPY"), Decimal("2"))
+        buy.submission_attempted_at = datetime.now(timezone.utc) - timedelta(minutes=6)
+        self.db.commit()
+        self.assertEqual(self.flatten(broker)["status"], "revalidation_required")
+
+    def test_sells_that_only_rest_at_the_broker_are_not_called_complete(self):
+        broker = self.account({"SPY": ("2", "100")})
+        broker.on_submit["SPY"] = "rest"
+        result = self.flatten(broker)
+        self.assertEqual((result["status"], result["failures"]), ("reconciliation_required", []))
+        self.assertEqual(self.db.query(StockPaperRecoveryEvent).filter_by(action="flatten").one().status, "submitted")
+        self.assertIn("not filled yet", self.db.query(StockPaperRecoveryState).one().pause_reason)
+
+    def test_an_unexpected_reconciliation_error_is_reported_and_sells_nothing(self):
+        broker = self.account({"SPY": ("2", "100")})
+        self.protect(broker, "SPY", "2")
+        with patch("app.services.stock_recovery.reconcile_stock_paper_account", side_effect=KeyError("x")):
+            result = self.flatten(broker)
+        self.assertEqual((self.outcomes(result), broker.payloads), ({"SPY": "not_sold"}, []))
+        self.assertIn("failed unexpectedly (KeyError)", result["summary"])
+        self.assertIn("No stop at the broker protects: SPY", result["summary"])
+
+    def test_an_unexpected_cancel_error_does_not_stop_the_other_cancels(self):
+        broker = self.account({"AAPL": ("1", "100"), "SPY": ("2", "100")})
+        first, second = self.protect(broker, "AAPL", "1"), self.protect(broker, "SPY", "2")
+        real = broker.cancel_order
+
+        def cancel(broker_id):
+            if broker_id == first:
+                raise ValueError("boom")
+            real(broker_id)
+
+        broker.cancel_order = cancel
+        result = self.flatten(broker)
+        self.assertEqual(broker.cancelled, [second])
+        self.assertEqual(self.outcomes(result), {"AAPL": "not_sold", "SPY": "sold"})
+
+    # --- what may and may not be sold ----------------------------------------
+    def test_a_late_minute_feed_does_not_leave_a_position_without_stop_and_sale(self):
+        broker = self.account({"SPY": ("2", "100")})
+        self.protect(broker, "SPY", "2")
+        with patch("app.services.stock_paper_ledger.feed_status", return_value={"status": "stale"}):
+            self.assertEqual(self.outcomes(self.flatten(broker)), {"SPY": "sold"})
+
+    def test_a_late_minute_feed_still_blocks_an_old_broker_price_and_other_manual_sells(self):
+        from app.services.stock_paper_ledger import _broker_mark_prices_exit
+
+        self.account({"SPY": ("2", "100")})
+        account, now = self.db.query(StockPaperAccount).one(), datetime.now(timezone.utc)
+
+        def allowed(source="recovery_flatten", side="sell", price="100", at=now):
+            return _broker_mark_prices_exit(self.db, account, source, side, "SPY", Decimal(price), at)
+
+        self.assertTrue(allowed())
+        self.assertFalse(allowed(at=now + timedelta(minutes=16)))
+        self.assertFalse(allowed(price="90"))
+        self.assertFalse(allowed(side="buy"))
+        self.assertFalse(allowed(source="manual_close"))
+
+    def test_a_recovery_sell_is_refused_under_any_other_halt(self):
+        broker = self.account({"SPY": ("2", "100")})
+        account = self.db.query(StockPaperAccount).one()
+        account.status, account.reconciliation_required = "halted", True
+        account.halt_reason = "Corporate action requires manual accounting review"
+        order = StockPaperOrder(
+            account_id=account.id, client_order_id="sp-flat", symbol="SPY", side="sell", quantity=Decimal("2"),
+            order_type="limit", time_in_force="day", limit_price=Decimal("100"), reserved_cash=Decimal("0"),
+            status="reserved", source="recovery_flatten")
+        self.db.add(order)
+        self.db.commit()
+        with self.assertRaisesRegex(StockPaperError, "reconciled"):
+            dispatch_reserved_order(self.db, order.id, broker)
+        self.assertEqual(broker.payloads, [])
+
+    def test_a_failed_flatten_with_an_open_order_stays_paused(self):
+        broker = self.account({"SPY": ("2", "100")})
+        self.protect(broker, "SPY", "2")
+        broker.cancel_is_slow = True
+        result = self.flatten(broker)
+        state = self.db.query(StockPaperRecoveryState).one()
+        self.assertEqual((result["status"], state.status), ("failed", "paused"))
+        self.assertEqual(state.pause_reason, "Recovery flattening did not complete for every position")
+
+    def test_an_order_id_the_broker_already_knows_is_not_used_again(self):
+        import hashlib
+
+        broker = self.account({"SPY": ("2", "100")})
+        used = "sp-" + hashlib.sha256(b"recovery-flatten:1:SPY:attempt-1").hexdigest()[:45]
+        broker.add_order("old", used, "SPY", "2")["status"] = "canceled"   # sent before the ledger was rebuilt
+        self.assertEqual(self.outcomes(self.flatten(broker)), {"SPY": "sold"})
+        self.assertNotEqual(broker.payloads[0]["client_order_id"], used)
+
     def test_route_returns_what_was_and_was_not_sold(self):
         import json
         from types import SimpleNamespace

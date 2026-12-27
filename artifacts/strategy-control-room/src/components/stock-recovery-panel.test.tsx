@@ -33,6 +33,7 @@ test("an accepted but unfilled sell is not shown as success", () => {
 
 test("a complete flatten is green, and a plain cancel shows nothing", () => {
   assert.match(renderToStaticMarkup(<FlattenResult result={result("revalidation_required", "sold", "Sold: SPY 2.")} />), /bg-emerald-50/);
+  assert.match(renderToStaticMarkup(<FlattenResult result={result("revalidation_required", "already_closed", "No longer held: SPY 2.")} />), /bg-emerald-50/);
   assert.equal(renderToStaticMarkup(<FlattenResult result={{ ...result("failed", "sold"), summary: undefined }} />), "");
   assert.equal(renderToStaticMarkup(<FlattenResult result={null} />), "");
 });

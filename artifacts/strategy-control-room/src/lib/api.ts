@@ -417,7 +417,7 @@ export type StockRecoveryActionResult = {
     symbol: string;
     quantity: string | null;
     quantity_sold: string;
-    outcome: "sold" | "partly_sold" | "submitted" | "unknown" | "not_sold" | string;
+    outcome: "sold" | "already_closed" | "partly_sold" | "submitted" | "unknown" | "not_sold" | string;
     order_open: boolean;
     stop_active: boolean;
     order_id: number | null;
