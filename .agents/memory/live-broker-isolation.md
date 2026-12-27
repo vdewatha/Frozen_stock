@@ -39,9 +39,10 @@ the broker's own code and message, stay `unknown`.
 **Why:** A rejected order frees its shares and cash for a new order. If the
 first one exists after all, that sells or buys twice.
 
-The paper ledger keeps the wider rule (400, 401, 403, 404 and 422 are
-refusals, also with an unreadable body), except that an answer naming the
-client order id stays `unknown` and is looked up.
+The paper ledger and the paper short pilot keep the wider rule (400, 401, 403,
+404 and 422 are refusals, also with an unreadable body), except that an answer
+naming the client order id stays unknown (`uncertain` in the pilot) and is
+looked up.
 
 **Why:** An uncertain paper order halts all paper trading; an ordinary refusal
 did that for 16 minutes on 2026-11-04.

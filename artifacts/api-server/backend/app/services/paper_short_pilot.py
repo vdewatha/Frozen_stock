@@ -441,7 +441,10 @@ def submit_pilot_order(db: Session, request: PilotOrderRequest, *, actor: str, g
     except Exception as exc:
         db.rollback()
         row = db.get(PaperShortOrder, client_id)
-        definite_reject = isinstance(exc, StockPaperUnavailable) and exc.status_code in {400, 401, 403, 404, 422}
+        # An answer about the client order id may mean the broker already holds
+        # this order: keep the slot, so reconciliation adopts what it finds.
+        definite_reject = (isinstance(exc, StockPaperUnavailable) and exc.status_code in {400, 401, 403, 404, 422}
+                           and not exc.names_client_order_id)
         row.status, row.active_slot = ("rejected", None) if definite_reject else ("uncertain", 1)
         _audit(db, "submission_unconfirmed", actor, {"client_order_id": client_id, "status": row.status})
         db.commit()
