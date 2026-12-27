@@ -56,6 +56,15 @@ ALLOWED_ACTIVITIES = frozenset({
 })
 
 POSITION_MISMATCH = "Live broker position quantity does not reconcile for"
+FEES_INCOMPLETE = "Live fill fees are incomplete; exposure remains halted until fee enrichment"
+COMMISSION_INCOMPLETE = "Live fill commission is incomplete; accounting residual remains unknown"
+PRIOR_RESIDUAL = "Prior unexplained live accounting residual remains unresolved"
+REVIEW_REQUIRED = "Explicit live accounting review is required before exposure can resume"
+EARLIER_DIFFERENCE = "Earlier live accounting differences are not fully explained by the reported fees"
+RECONCILED = "Live broker truth reconciled"
+RECONCILIATION_FAILED = "Live broker reconciliation failed:"
+# Halt reasons that add no difference of their own to a missing commission.
+FEE_ONLY_REASONS = (FEES_INCOMPLETE, COMMISSION_INCOMPLETE, PRIOR_RESIDUAL, REVIEW_REQUIRED, EARLIER_DIFFERENCE, RECONCILED)
 
 
 class LiveBrokerError(RuntimeError):
@@ -244,19 +253,30 @@ def _halt(account: LiveBrokerAccount, reason: str) -> None:
     account.halted_at = datetime.now(UTC)
 
 
+def _plain(value: Decimal) -> str:
+    """One spelling per amount: 2, 2.0 and 2.00000000 are the same evidence."""
+    return format(value.normalize() if value else Decimal("0"), "f")
+
+
 def _accounting_digest(db: Session, account: LiveBrokerAccount) -> str:
-    """Hash only persisted broker evidence used by an accounting review."""
+    """Hash what an accounting review confirms.
+
+    Equity, buying power, prices and market values are left out. They move with
+    the market, and a halted account is still reconciled every minute, so they
+    would make every review stale before it could be submitted.
+    """
     evidence = {
-        "account": account.raw_payload or {},
-        "positions": [
-            row.raw_payload or {}
-            for row in db.query(LiveBrokerPosition)
-            .filter_by(account_id=account.id)
-            .order_by(LiveBrokerPosition.symbol)
-            .all()
-        ],
+        "account": {
+            "broker_account_id": account.broker_account_id,
+            "currency": account.currency,
+            "cash": _plain(_decimal((account.raw_payload or {}).get("cash", account.cash), "cash")),
+        },
+        "positions": {
+            symbol: _plain(quantity) for symbol, quantity in _reported_quantities(db, account).items()
+        },
+        # The local state too: an uncertain submission is in no broker payload.
         "orders": [
-            row.raw_payload or {}
+            [row.client_order_id, row.broker_order_id, row.status, row.uncertain_submission, row.raw_payload or {}]
             for row in db.query(LiveBrokerOrder)
             .filter_by(account_id=account.id)
             .order_by(LiveBrokerOrder.client_order_id)
@@ -472,8 +492,22 @@ def _reported_quantities(db: Session, account: LiveBrokerAccount) -> dict[str, D
     }
 
 
-def _open_position_mismatch(db: Session, account: LiveBrokerAccount) -> bool:
-    """Whether a run since the last clear state or review found a position mismatch."""
+def _only_missing_fees(reason: str) -> bool:
+    """Whether a halt reason names nothing but missing commissions and their residual."""
+    if reason.startswith(RECONCILIATION_FAILED):
+        return True  # that run was rolled back and compared nothing
+    for known in FEE_ONLY_REASONS:
+        reason = reason.replace(known, "")
+    return not reason.strip("; ")
+
+
+def _open_difference(db: Session, account: LiveBrokerAccount, fills: list[LiveBrokerFill]) -> bool:
+    """Whether a run since the last clear state or review found more than missing fees.
+
+    Each cash residual must equal the fees of its own fills, so that the fee of
+    one fill cannot clear the residual of another.
+    """
+    fees = {fill.broker_activity_id: fill.fee for fill in fills}
     events = db.query(LiveBrokerLedgerEvent).filter(
         LiveBrokerLedgerEvent.account_id == account.id,
         LiveBrokerLedgerEvent.event_type.in_(("reconcile", "accounting_review")),
@@ -481,7 +515,11 @@ def _open_position_mismatch(db: Session, account: LiveBrokerAccount) -> bool:
     for event in events:
         if event.status != "halted":
             return False
-        if POSITION_MISMATCH in event.reason:
+        if not _only_missing_fees(event.reason):
+            return True
+        payload = event.payload or {}
+        event_fees = [fees.get(str(value)) for value in payload.get("activity_ids", [])]
+        if None in event_fees or Decimal(str(payload.get("cash_residual", "0"))) + sum(event_fees, Decimal("0")):
             return True
     return False
 
@@ -558,7 +596,7 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             issues.append("Unsupported live broker activities require manual review: " + ", ".join(sorted(set(unsupported))))
         fills = db.query(LiveBrokerFill).filter_by(account_id=account.id).all()
         if any(fill.fee is None for fill in fills) and not enriched_fill_ids:
-            issues.append("Live fill fees are incomplete; exposure remains halted until fee enrichment")
+            issues.append(FEES_INCOMPLETE)
         external_fills = [
             fill for fill in fills
             if fill.order_id is None
@@ -594,7 +632,7 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
                 sign = Decimal("1") if str(row.get("side") or "").lower() == "buy" else Decimal("-1")
                 cash_delta += (-sign * qty * price) - fee
             if missing_fee:
-                issues.append("Live fill commission is incomplete; accounting residual remains unknown")
+                issues.append(COMMISSION_INCOMPLETE)
             elif prior_cash + cash_delta != account.cash:
                 issues.append("Live broker cash does not reconcile to reported fills")
             if missing_fee or prior_cash + cash_delta != account.cash:
@@ -629,13 +667,15 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
                 symbol: str(value) for symbol, value in unexplained_quantity.items()
             }
         if prior_unexplained and not enriched_fill_ids:
-            issues.append("Prior unexplained live accounting residual remains unresolved")
+            issues.append(PRIOR_RESIDUAL)
         if prior_review_required and not enriched_fill_ids:
-            issues.append("Explicit live accounting review is required before exposure can resume")
+            issues.append(REVIEW_REQUIRED)
 
         # The only automatic clearing path is an exact commission enrichment
         # for the activity ids recorded with the original residual. A repeated
-        # balance snapshot is deliberately not enough.
+        # balance snapshot is deliberately not enough, and a fee explains only the
+        # cash of its own fill: any other difference found since the last clear
+        # state or review stays open until it is reviewed.
         residual_resolved = False
         if prior_unexplained and enriched_fill_ids and not external and not unresolved and not external_fills:
             prior_events = db.query(LiveBrokerLedgerEvent).filter(
@@ -654,18 +694,13 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
                 Decimal("0"),
             )
             if prior_ids == enriched_fill_ids and Decimal(str(prior_payload.get("cash_residual", "0"))) + late_fees == Decimal("0"):
-                issues = [
-                    issue for issue in issues
-                    if "Prior unexplained" not in issue
-                    and "Explicit live accounting review" not in issue
-                    and "commission is incomplete" not in issue
-                    and "fees are incomplete" not in issue
-                ]
-                # A fee explains cash, never a position. Without this the next
-                # run would find nothing new and clear the account.
-                if not issues and _open_position_mismatch(db, account):
-                    issues.append("An earlier live position difference still requires an accounting review")
-                residual_resolved = not issues
+                residual_resolved = (
+                    not issues
+                    and all(fill.fee is not None for fill in fills)
+                    and not _open_difference(db, account, fills)
+                )
+        if (prior_unexplained or prior_review_required) and not residual_resolved and not issues:
+            issues.append(EARLIER_DIFFERENCE)
         account.last_reconciled_at = observed
         account.status = "halted" if issues else "reconciled"
         account.reconciliation_required = bool(issues)
@@ -676,7 +711,7 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             account.reconciliation_required = True
         account.halt_reason = "; ".join(issues) if issues else None
         _event(db, account, "reconcile", "halted" if account.status == "halted" else "reconciled",
-               account.halt_reason or "Live broker truth reconciled", {
+               account.halt_reason or RECONCILED, {
             "orders": len(orders),
             "activities": len(activities),
             "market_data_entitlement": {
@@ -693,7 +728,7 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         if account is not None:
             refreshed = db.get(LiveBrokerAccount, account.id)
             if refreshed is not None:
-                _halt(refreshed, f"Live broker reconciliation failed: {exc}")
+                _halt(refreshed, f"{RECONCILIATION_FAILED} {exc}")
                 _event(db, refreshed, "reconcile", "halted", refreshed.halt_reason or "reconciliation failed")
                 db.commit()
         raise LiveBrokerError(str(exc)) from exc
@@ -1236,6 +1271,12 @@ def live_broker_status(db: Session) -> dict:
                     "status": account.status, "reconciliation_required": account.reconciliation_required,
                     "unexplained_residual": account.unexplained_residual,
                     "accounting_review_required": account.accounting_review_required,
+                    # What a review has to confirm now; the digest of the last
+                    # completed review is accounting_review_digest.
+                    "accounting_review_evidence_digest": (
+                        _accounting_digest(db, account)
+                        if account.accounting_review_required or account.unexplained_residual else None
+                    ),
                     "accounting_reviewed_at": account.accounting_reviewed_at.isoformat() if account.accounting_reviewed_at else None,
                     "accounting_reviewed_by": account.accounting_reviewed_by,
                     "accounting_review_digest": account.accounting_review_digest,

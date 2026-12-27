@@ -96,8 +96,14 @@ not cash moved or other activities were reported. This includes:
 - **The first import.** Holdings that are already in the account have no earlier
   state to compare with. An account without holdings needs no review.
 
-The review makes the current quantities the new baseline. A late commission can
-clear a cash residual, never a position difference.
+The review makes the current quantities the new baseline. While one is required,
+`GET /live-broker/status` returns `accounting_review_evidence_digest`, which the
+reviewer submits with a reason. The digest covers the account identity, cash,
+position quantities, orders, fills and activities. A change in any of them makes
+it stale; equity, buying power and prices do not. Nothing but a review or the
+exact late commission clears the halt, and a commission clears only the cash
+residual of its own fill, not another difference found since the last clear
+state or review.
 
 ### API to database
 
