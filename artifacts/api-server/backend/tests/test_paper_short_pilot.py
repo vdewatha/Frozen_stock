@@ -331,6 +331,83 @@ def test_definite_rejection_releases_slot_but_not_idempotency_key(setup):
     assert len(broker.posts) == 1
 
 
+def refuse_over_http(broker, monkeypatch, body, *, held, status=422):
+    """The real paper client reads this refusal; ``held``: the broker has the order all the same."""
+    import httpx
+    real_client, accept = httpx.Client, broker.submit_order
+    monkeypatch.setattr(pilot.AlpacaPaperClient, "_headers", lambda self: {})
+    monkeypatch.setattr(httpx, "Client", lambda **kw: real_client(
+        **kw, transport=httpx.MockTransport(lambda request: httpx.Response(status, json=body))))
+
+    def submit_order(payload):
+        if held:
+            accept(payload)
+        else:
+            broker.posts.append(deepcopy(payload))
+        return pilot.ShortPilotGateway().submit_order(payload)
+
+    monkeypatch.setattr(broker, "submit_order", submit_order)
+    return accept
+
+
+DUPLICATE_ID = {"code": 40010001, "message": "client_order_id must be unique"}
+
+
+def test_an_order_id_already_in_use_stays_uncertain_and_is_not_sent_again(setup, monkeypatch):
+    db, broker = setup
+    authorize(db, broker)
+    refuse_over_http(broker, monkeypatch, DUPLICATE_ID, held=False)
+    with pytest.raises(StockPaperError, match="unconfirmed"):
+        submit(db, broker)
+
+    assert submit(db, broker)["status"] == "uncertain"
+    assert db.query(PaperShortOrder).one().active_slot == 1
+    with pytest.raises(StockPaperError, match="unresolved"):
+        submit(db, broker, order(symbol="SPY", idempotency_key="another-short-key-001"))
+    # Not finding the order does not prove that it was never accepted.
+    with pytest.raises(StockPaperError, match="never resubmit"):
+        pilot.reconcile_pilot(db, actor="operator:test", gateway=broker, now=NOW)
+    assert submit(db, broker)["status"] == "uncertain"
+    assert len(broker.posts) == 1
+
+
+def test_the_order_already_held_under_that_id_is_adopted_and_can_be_covered(setup, monkeypatch):
+    db, broker = setup
+    authorize(db, broker)
+    accept = refuse_over_http(broker, monkeypatch, DUPLICATE_ID, held=True)
+    with pytest.raises(StockPaperError, match="unconfirmed"):
+        submit(db, broker)
+    client_id = db.query(PaperShortOrder).one().client_order_id
+    broker.fill(client_id)
+
+    result = pilot.reconcile_pilot(db, actor="operator:test", gateway=broker, now=NOW)
+
+    assert result["positions"] == {"AAPL": "-1"}
+    row = db.get(PaperShortOrder, client_id)
+    assert (row.status, row.filled_quantity, row.active_slot) == ("filled", 1, None)
+    monkeypatch.setattr(broker, "submit_order", accept)
+    cover = submit(db, broker, order(intent="cover_short", idempotency_key="short-test-cover-001"))
+    assert cover["status"] == "new"
+    assert [post["side"] for post in broker.posts] == ["sell", "buy"]
+
+
+@pytest.mark.parametrize(("status", "body"), [
+    (422, {"code": 42210000, "message": "invalid limit_price 100.005. sub-penny increment"}),
+    (403, {"code": 40310000, "message": "insufficient buying power"}),
+    (422, ["unexpected"]), (400, {}), (401, {}), (404, {}),
+])
+def test_an_ordinary_refusal_is_still_rejected_and_frees_the_slot(setup, monkeypatch, status, body):
+    db, broker = setup
+    authorize(db, broker)
+    refuse_over_http(broker, monkeypatch, body, held=False, status=status)
+    with pytest.raises(StockPaperError):
+        submit(db, broker)
+    assert submit(db, broker)["status"] == "rejected"
+    assert db.query(PaperShortOrder).one().active_slot is None
+    assert pilot.reconcile_pilot(db, actor="operator:test", gateway=broker, now=NOW)["positions"] == {}
+    assert len(broker.posts) == 1
+
+
 @pytest.mark.parametrize("changes", [{"quantity": 0}, {"quantity": -1}, {"quantity": 1.5}, {"quantity": True},
     {"limit_price": "NaN"}, {"limit_price": "Infinity"}, {"limit_price": "100.001"},
     {"intent": "buy"}, {"live": True}, {"idempotency_key": "short"}])
