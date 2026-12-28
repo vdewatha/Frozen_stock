@@ -13,6 +13,7 @@ import json
 import logging
 import re
 from typing import Any, Protocol
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -1431,31 +1432,52 @@ def _earlier_sell(db: Session, account: LiveBrokerAccount, position: LiveBrokerP
     return None
 
 
+def _require_broker_holds(gateway: LiveBrokerGateway, position: LiveBrokerPosition) -> None:
+    """Refuse a flatten sell of more shares than the broker says are free to sell now.
+
+    The ledger knows only its own sells. Since its last reconciliation the
+    shares may have been sold outside it, and selling them again would open a
+    short position.
+    """
+    try:
+        raw = next((row for row in gateway.positions()
+                    if str(row.get("symbol") or "").strip().upper() == position.symbol), {})
+        held = Decimal(str(raw.get("qty") or 0))
+        # Without the shares that open sell orders already hold.
+        free = min(held, Decimal(str(raw["qty_available"]))) if raw.get("qty_available") is not None else held
+        enough = free >= position.quantity
+    except Exception as exc:
+        raise LiveBrokerError("what the broker holds now could not be read; nothing was sent") from exc
+    if not enough:
+        raise LiveBrokerError(
+            f"the broker has {format(free.normalize(), 'f')} shares free to sell, "
+            f"the ledger {format(position.quantity.normalize(), 'f')}; reconcile first")
+
+
 def _reserve_flatten(db: Session, account: LiveBrokerAccount, position: LiveBrokerPosition, *, actor: str, reason: str) -> LiveBrokerOrder:
     """Reserve one new sell of the whole position. The caller holds the account row.
 
-    Every attempt has its own key. The key used to be symbol and quantity
-    only, so a repeat found the earlier closed order and sent nothing.
+    Every attempt gets its own random id, saved before the order is sent. It
+    used to be counted from the earlier sells in this ledger. A ledger that
+    misses one (rebuilt, or a second one on the same broker account) counted to
+    an id the broker already knew: the sell was refused, and the next
+    reconciliation booked the earlier order's fill as this one's.
     """
     if position.current_price is None or position.current_price <= 0:
         raise LiveBrokerError("no current broker price")
     limit_price = broker_limit_price("sell", position.current_price)
     if limit_price <= 0:
         raise LiveBrokerError("the current broker price is below the smallest price an order can have")
-    attempt = db.query(LiveBrokerOrder).filter_by(
-        account_id=account.id, symbol=position.symbol, source=FLATTEN_SOURCE,
-    ).count() + 1
-    key = f"live-recovery-flatten:{account.id}:{position.symbol}:attempt-{attempt}"
-    idempotency_key = hashlib.sha256(key.encode()).hexdigest()
+    attempt_id = uuid4().hex
     order = LiveBrokerOrder(
         account_id=account.id,
         model_run_id=None,
         signal_id=None,
-        risk_decision_id=f"recovery:{idempotency_key[:24]}",
+        risk_decision_id=f"recovery:{attempt_id[:24]}",
         risk_decision={"status": "recovery", "actor": actor, "reason": reason},
         actor=actor,
-        idempotency_key=idempotency_key,
-        client_order_id="lb-" + idempotency_key[:45],
+        idempotency_key=f"live-recovery-flatten:{attempt_id}",
+        client_order_id=f"lb-{attempt_id}",
         symbol=position.symbol,
         side="sell",
         quantity=position.quantity,
@@ -1514,6 +1536,7 @@ def _flatten_position(
             order_id, why = earlier[0].id, earlier[1]
             db.commit()
         else:
+            _require_broker_holds(gateway or AlpacaLiveClient(), position)
             order_id = _reserve_flatten(db, account, position, actor=actor, reason=reason).id
             db.commit()
             try:
