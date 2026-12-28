@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
+import logging
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
@@ -39,6 +40,8 @@ from app.services.live_pilot import pilot_order_decision
 from app.services.risk import DEFAULT_RISK_RULES
 from app.services.intraday_data import session_bounds
 
+logger = logging.getLogger(__name__)
+
 LIVE_ALPACA_URL = "https://api.alpaca.markets"
 LIVE_BROKER = "alpaca_live"
 UTC = timezone.utc
@@ -47,6 +50,8 @@ MAX_ACCOUNT_AGE = timedelta(minutes=5)
 MAX_QUOTE_AGE = timedelta(minutes=5)
 NONTERMINAL = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace", "open", "held", "stopped", "calculated", "reserved", "submitting", "unknown"})
 TERMINAL = frozenset({"filled", "canceled", "cancelled", "expired", "rejected", "done_for_day", "replaced"})
+UNCERTAIN_SUBMISSION_REASON = "Live order submission outcome is uncertain; broker lookup and reconciliation are required"
+FLATTEN_SOURCE = "live_recovery_flatten"
 ALLOWED_ORDER_TYPES = frozenset({"market", "limit"})
 ALLOWED_TIFS = frozenset({"day"})
 ALLOWED_ACTIVITIES = frozenset({
@@ -772,6 +777,10 @@ def _live_risk_gate(
     position = db.query(LiveBrokerPosition).filter_by(account_id=account.id, symbol=symbol).one_or_none()
     if side == "sell" and (position is None or quantity > position.quantity):
         raise LiveBrokerError("Live sell exceeds reconciled long inventory")
+    # The position is only as new as the last reconciliation. The flatten makes
+    # this check itself, before it reserves anything.
+    if side == "sell" and not recovery and (earlier := _earlier_sell(db, account, position)):
+        raise LiveBrokerError(f"Live sell could sell the same shares twice: {earlier[1]}")
     positions = db.query(LiveBrokerPosition).filter_by(account_id=account.id).all()
     gross_exposure = sum((abs(row.market_value or Decimal("0")) for row in positions), Decimal("0"))
     pending_exposure = sum((row.quantity * (row.limit_price or row.reference_price) for row in pending if row.side == "buy"), Decimal("0"))
@@ -964,12 +973,18 @@ def dispatch_live_order(db: Session, order_id: int, gateway: LiveBrokerGateway |
         return order
     account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).with_for_update().one()
     safety = live_order_decision(db)
-    recovery_order = order.source == "live_recovery_flatten" and order.side == "sell"
+    recovery_order = order.source == FLATTEN_SOURCE and order.side == "sell"
     recovery_mode = safety.get("mode") == "emergency-stop"
+    # One order without an answer halts the account. That must not strand the
+    # other positions of an emergency flatten: each has its own shares, and
+    # flatten_live_positions never repeats the uncertain sell itself.
+    only_uncertain_order = (
+        recovery_order and recovery_mode
+        and account.status == "halted" and account.halt_reason == UNCERTAIN_SUBMISSION_REASON
+    )
     if (
         (not safety.get("live_orders_allowed") and not (recovery_order and recovery_mode))
-        or account.status != "reconciled"
-        or account.reconciliation_required
+        or ((account.status != "reconciled" or account.reconciliation_required) and not only_uncertain_order)
         or account.unexplained_residual
     ):
         raise LiveBrokerError("Live order dispatch is no longer authorized by the live safety contract")
@@ -1025,12 +1040,177 @@ def dispatch_live_order(db: Session, order_id: int, gateway: LiveBrokerGateway |
         db.rollback()
         order, account = db.get(LiveBrokerOrder, order_id), db.get(LiveBrokerAccount, order.account_id)
         order.status, order.uncertain_submission = "unknown", True
-        _halt(account, "Live order submission outcome is uncertain; broker lookup and reconciliation are required")
+        _halt(account, UNCERTAIN_SUBMISSION_REASON)
         _event(db, account, "order_submission", "unknown", account.halt_reason, {"order_id": order.id, "error_class": type(exc).__name__})
         write_audit_log(db, event_type="live_broker", entity_type="live_order", entity_id=order.id, action="submit", status="unknown",
                         message=account.halt_reason, payload={"request_id": order.request_id, "error_class": type(exc).__name__})
         db.commit()
     return db.get(LiveBrokerOrder, order_id)
+
+
+def _release_unsent_flatten(db: Session, order_id: int, reason: str) -> None:
+    """Cancel a flatten reservation the broker never saw.
+
+    Left reserved, it would be missing at the broker in the next reconciliation
+    (which halts the account), and could be sent later at an old price.
+    Dispatch locks the order row first too, so an order is either released
+    here or sent there, never both.
+    """
+    order = db.query(LiveBrokerOrder).filter_by(id=order_id).populate_existing().with_for_update().one()
+    if order.status == "reserved" and order.submission_attempted_at is None:
+        order.status = "canceled"
+        _event(db, db.get(LiveBrokerAccount, order.account_id), "order_reservation", "released", reason,
+               {"order_id": order.id, "client_order_id": order.client_order_id})
+    db.commit()
+
+
+def _earlier_sell(db: Session, account: LiveBrokerAccount, position: LiveBrokerPosition) -> tuple[LiveBrokerOrder, str] | None:
+    """An earlier sell after which selling this position now could sell the same shares twice."""
+    sells = db.query(LiveBrokerOrder).filter_by(
+        account_id=account.id, symbol=position.symbol, side="sell",
+    ).order_by(LiveBrokerOrder.id.desc()).all()
+    # A reservation of the ordinary order path was never sent. Dispatch makes this
+    # check again for ordinary sells, and emergency-stop does not dispatch them.
+    sells = [row for row in sells if row.submission_attempted_at or row.broker_order_id or row.source == FLATTEN_SOURCE]
+    for order in sells:
+        if order.status in NONTERMINAL:
+            return order, f"sell order #{order.id} for {format(order.quantity.normalize(), 'f')} is not confirmed closed at the broker ({order.status})"
+    for order in sells:
+        if order.submission_attempted_at is None:
+            continue
+        # A rejected sell counts too: only the broker's own list proves that nothing was sold.
+        sent_at = max(_utc(value) for value in (order.submission_attempted_at, order.submitted_at) if value)
+        if account.source_timestamp is None or sent_at >= _utc(account.source_timestamp):
+            return order, f"positions were not read again since sell order #{order.id} ({order.status}); reconcile first"
+        # Positions are read before orders, so an order can show a fill the
+        # position does not. The fill is then missing from the ledger as well.
+        reported = _decimal((order.raw_payload or {}).get("filled_qty") or 0, "filled quantity")
+        booked = sum((row.quantity for row in db.query(LiveBrokerFill).filter_by(
+            account_id=account.id, broker_order_id=order.broker_order_id).all()), Decimal("0"))
+        if reported > booked:
+            return order, f"the ledger does not hold every fill of sell order #{order.id} yet; reconcile first"
+    return None
+
+
+def _reserve_flatten(db: Session, account: LiveBrokerAccount, position: LiveBrokerPosition, *, actor: str, reason: str) -> LiveBrokerOrder:
+    """Reserve one new sell of the whole position. The caller holds the account row.
+
+    Every attempt has its own key. The key used to be symbol and quantity
+    only, so a repeat found the earlier closed order and sent nothing.
+    """
+    if position.current_price is None or position.current_price <= 0:
+        raise LiveBrokerError("no current broker price")
+    attempt = db.query(LiveBrokerOrder).filter_by(
+        account_id=account.id, symbol=position.symbol, source=FLATTEN_SOURCE,
+    ).count() + 1
+    key = f"live-recovery-flatten:{account.id}:{position.symbol}:attempt-{attempt}"
+    idempotency_key = hashlib.sha256(key.encode()).hexdigest()
+    order = LiveBrokerOrder(
+        account_id=account.id,
+        model_run_id=None,
+        signal_id=None,
+        risk_decision_id=f"recovery:{idempotency_key[:24]}",
+        risk_decision={"status": "recovery", "actor": actor, "reason": reason},
+        actor=actor,
+        idempotency_key=idempotency_key,
+        client_order_id="lb-" + idempotency_key[:45],
+        symbol=position.symbol,
+        side="sell",
+        quantity=position.quantity,
+        order_type="limit",
+        time_in_force="day",
+        reference_price=position.current_price,
+        reference_observed_at=datetime.now(UTC),
+        limit_price=position.current_price,
+        reserved_cash=Decimal("0"),
+        status="reserved",
+        source=FLATTEN_SOURCE,
+    )
+    db.add(order)
+    db.flush()
+    _event(db, account, "order_reservation", "reserved", "Live flatten sell reserved before broker submission", {
+        "order_id": order.id, "client_order_id": order.client_order_id, "symbol": order.symbol,
+        "quantity": str(order.quantity), "actor": actor,
+    })
+    return order
+
+
+def _flatten_outcome(order: LiveBrokerOrder, quantity: Decimal) -> str:
+    """What one sell order did for a position of ``quantity``."""
+    if order.status in {"reserved", "submitting", "unknown"}:
+        return "unknown"
+    if order.status in NONTERMINAL:
+        return "submitted" if order.quantity >= quantity else "not_sold"
+    if order.status == "filled":
+        return "sold" if order.quantity >= quantity else "partly_sold"
+    try:
+        filled = _decimal((order.raw_payload or {}).get("filled_qty") or 0, "filled quantity")
+    except LiveBrokerError:
+        return "unknown"
+    return "partly_sold" if filled > 0 else "not_sold"
+
+
+def _flatten_position(
+    db: Session, account_id: int, symbol: str, *, actor: str, reason: str, gateway: LiveBrokerGateway | None,
+) -> dict | None:
+    """Reserve and send one sell. A failure is this position's own result, never an exception."""
+    order_id, quantity, why = None, None, None
+    try:
+        leftovers = [row.id for row in db.query(LiveBrokerOrder.id).filter_by(
+            account_id=account_id, symbol=symbol, source=FLATTEN_SOURCE, status="reserved").all()]
+        for leftover in leftovers:
+            _release_unsent_flatten(db, leftover, "Unsent flatten sell replaced by a new attempt")
+        account = db.query(LiveBrokerAccount).filter_by(id=account_id).populate_existing().with_for_update().one()
+        position = db.query(LiveBrokerPosition).filter_by(
+            account_id=account_id, symbol=symbol).populate_existing().with_for_update().one_or_none()
+        if position is None or position.quantity <= 0:
+            db.commit()
+            return None
+        quantity = position.quantity
+        earlier = _earlier_sell(db, account, position)
+        if earlier:
+            order_id, why = earlier[0].id, earlier[1]
+            db.commit()
+        else:
+            order_id = _reserve_flatten(db, account, position, actor=actor, reason=reason).id
+            db.commit()
+            try:
+                dispatch_live_order(db, order_id, gateway=gateway)
+            except Exception as exc:
+                db.rollback()
+                why = _flatten_error(symbol, exc)
+                _release_unsent_flatten(db, order_id, f"Flatten sell was not sent: {why}")
+    except Exception as exc:  # the other positions must still be sold
+        db.rollback()
+        why = why or _flatten_error(symbol, exc)
+    # Without proof of the order's state the outcome is unknown, never "not sold".
+    outcome, status = ("unknown" if order_id is not None else "not_sold"), None
+    try:
+        order = db.get(LiveBrokerOrder, order_id, populate_existing=True) if order_id is not None else None
+        if order is not None:
+            outcome, status = _flatten_outcome(order, quantity), order.status
+    except Exception as exc:
+        db.rollback()
+        why = why or _flatten_error(symbol, exc)
+    if why is None and outcome == "unknown":
+        why = "the broker did not confirm the order"
+    elif why is None and outcome in {"not_sold", "partly_sold"}:
+        why = f"the broker order ended as {status}"
+    return {
+        "symbol": symbol,
+        "quantity": str(quantity) if quantity is not None else None,
+        "outcome": outcome,
+        "order_id": order_id,
+        "order_status": status,
+        "reason": why,
+    }
+
+
+def _flatten_error(symbol: str, exc: Exception) -> str:
+    if isinstance(exc, LiveBrokerError):
+        return str(exc)
+    logger.error("live flatten of %s failed", symbol, exc_info=exc)
+    return f"unexpected error ({type(exc).__name__})"
 
 
 def flatten_live_positions(
@@ -1040,7 +1220,13 @@ def flatten_live_positions(
     reason: str,
     gateway: LiveBrokerGateway | None = None,
 ) -> dict:
-    """Enter emergency-stop and submit one attributable sell per live position."""
+    """Enter emergency-stop, then sell each live position on its own.
+
+    ``positions`` holds one result per position: ``sold``, ``partly_sold``,
+    ``submitted`` (open at the broker), ``unknown`` (never repeated until a
+    reconciliation shows its end) or ``not_sold``, with the reason.
+    ``dispatched_order_ids`` are the sells the broker reported filled.
+    """
     actor, reason = actor.strip(), reason.strip()
     if not actor or len(reason) < 3:
         raise LiveBrokerError("Live flatten requires an explicit actor and reason")
@@ -1060,69 +1246,32 @@ def flatten_live_positions(
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
     if not account or account.status != "reconciled" or account.reconciliation_required or account.unexplained_residual:
         raise LiveBrokerError("Live account must be reconciled before an emergency flatten")
-    positions = db.query(LiveBrokerPosition).filter(
-        LiveBrokerPosition.account_id == account.id,
+    account_id = account.id
+    symbols = [row.symbol for row in db.query(LiveBrokerPosition.symbol).filter(
+        LiveBrokerPosition.account_id == account_id,
         LiveBrokerPosition.quantity > 0,
-    ).order_by(LiveBrokerPosition.symbol).with_for_update().all()
-    orders: list[LiveBrokerOrder] = []
-    for position in positions:
-        if position.current_price is None or position.current_price <= 0:
-            raise LiveBrokerError(f"Cannot flatten {position.symbol} without a current broker price")
-        key = f"live-recovery-flatten:{account.id}:{position.symbol}:{position.quantity}"
-        idempotency_key = hashlib.sha256(key.encode()).hexdigest()
-        existing = db.query(LiveBrokerOrder).filter_by(idempotency_key=idempotency_key).one_or_none()
-        if existing:
-            orders.append(existing)
-            continue
-        orders.append(LiveBrokerOrder(
-            account_id=account.id,
-            model_run_id=None,
-            signal_id=None,
-            risk_decision_id=f"recovery:{idempotency_key[:24]}",
-            risk_decision={"status": "recovery", "actor": actor, "reason": reason},
-            actor=actor,
-            idempotency_key=idempotency_key,
-            client_order_id="lb-" + idempotency_key[:45],
-            symbol=position.symbol,
-            side="sell",
-            quantity=position.quantity,
-            order_type="limit",
-            time_in_force="day",
-            reference_price=position.current_price,
-            reference_observed_at=datetime.now(UTC),
-            limit_price=position.current_price,
-            reserved_cash=Decimal("0"),
-            status="reserved",
-            source="live_recovery_flatten",
-        ))
-    db.add_all([order for order in orders if order.id is None])
-    _event(db, account, "flatten", "reserved", reason, {
-        "actor": actor,
-        "order_count": len(orders),
-        "symbols": [order.symbol for order in orders],
-    })
+    ).order_by(LiveBrokerPosition.symbol).all()]
+    _event(db, account, "flatten", "started", reason, {"actor": actor, "symbols": symbols})
     db.commit()
-    dispatched: list[int] = []
-    failures: list[dict] = []
-    unresolved: list[int] = []
-    for order in orders:
-        try:
-            result = dispatch_live_order(db, order.id, gateway=gateway)
-            if result.status in TERMINAL:
-                dispatched.append(result.id)
-            else:
-                unresolved.append(result.id)
-        except LiveBrokerError as exc:
-            failures.append({"order_id": order.id, "symbol": order.symbol, "error": str(exc)})
+    results = [_flatten_position(db, account_id, symbol, actor=actor, reason=reason, gateway=gateway) for symbol in symbols]
+    positions = [row for row in results if row]
+    complete = all(row["outcome"] == "sold" for row in positions)
+    _event(db, db.get(LiveBrokerAccount, account_id), "flatten", "complete" if complete else "incomplete", reason,
+           {"actor": actor, "positions": positions})
+    db.commit()
     return {
         "mode": "live",
-        "status": "flattened" if not failures and not unresolved else "halted",
+        "status": "flattened" if complete else "halted",
         "actor": actor,
         "reason": reason,
-        "reserved_order_ids": [order.id for order in orders],
-        "dispatched_order_ids": dispatched,
-        "unresolved_order_ids": unresolved,
-        "failures": failures,
+        "positions": positions,
+        "reserved_order_ids": [row["order_id"] for row in positions if row["order_id"] is not None],
+        "dispatched_order_ids": [row["order_id"] for row in positions if row["outcome"] == "sold"],
+        "unresolved_order_ids": [row["order_id"] for row in positions if row["outcome"] in {"submitted", "unknown"}],
+        "failures": [
+            {"order_id": row["order_id"], "symbol": row["symbol"], "error": row["reason"]}
+            for row in positions if row["outcome"] in {"not_sold", "partly_sold"}
+        ],
     }
 
 
