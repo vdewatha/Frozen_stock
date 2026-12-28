@@ -79,7 +79,7 @@ def test_an_identical_repeat_counts_once_and_a_different_one_is_refused():
 def test_an_answer_that_is_no_history_is_refused(page):
     client = PagedClient(0)
     client.page = lambda _token: page
-    _refused(client, "activit")
+    _refused(client, "response is invalid|lacks an identifier")
 
 
 def test_a_history_longer_than_the_page_limit_is_refused():
