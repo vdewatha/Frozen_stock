@@ -5,16 +5,17 @@ between any two of them. Nothing here reaches a broker.
 """
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from sqlalchemy.orm import Session
 
 from app.models import (
-    LiveBrokerAccount, LiveBrokerFill, LiveBrokerLedgerEvent, LiveBrokerOrder, StockModelRegistry, StrategySignal,
+    LiveBrokerAccount, LiveBrokerFill, LiveBrokerLedgerEvent, LiveBrokerOrder, StockDatasetSnapshot,
+    StockModelRegistry, StrategySignal,
 )
 from app.services import live_broker
 from app.services.live_broker import (
@@ -219,6 +220,64 @@ def test_the_mark_does_not_replace_the_reason_of_a_halt():
         assert (_account(db).status, _account(db).halt_reason) == ("halted", reason)
 
 
+def test_a_review_waits_for_the_booked_reading(db, ordinary):  # noqa: F811
+    """A review of the old difference must not open the account while a new one is being read."""
+    gateway = _reconciled(db, {"SPY": ("2", "100")})
+    gateway.cash -= 7
+    reconcile_live_broker_account(db, gateway=gateway)
+    gateway.holdings["SPY"][0] -= 2
+    gateway.cash += 200
+    review = {"actor": "risk-operator", "reason": "Checked against the broker statement"}
+    refused = []
+
+    def between(_):
+        assert live_broker.live_broker_status(db)["account"]["accounting_review_evidence_digest"] is None
+        with pytest.raises(LiveBrokerError, match=READING_AGAIN):
+            live_broker.review_live_accounting_residual(
+                db, evidence_digest=live_broker._accounting_digest(db, _account(db)), **review)
+        db.rollback()
+        refused.append(1)
+
+    with patch.object(live_broker.time, "sleep", side_effect=between), Session(db.get_bind(), autoflush=False) as other:
+        reconcile_live_broker_account(other, gateway=gateway)
+    assert len(refused) == len(RECONCILE_PAUSES)
+    db.expire_all()
+    # Booked now: the review covers both differences.
+    live_broker.review_live_accounting_residual(
+        db, evidence_digest=live_broker._accounting_digest(db, _account(db)), **review)
+    assert _account(db).status == "reconciled"
+
+
+def test_an_account_being_read_again_is_not_shown_as_ready(db):  # noqa: F811
+    from app.services import live_operations, live_pilot, live_safety
+
+    gateway = _reconciled(db, {"SPY": ("5", "100")})
+
+    def seen():
+        with patch.object(live_broker, "live_order_decision", return_value=APPROVED), \
+                patch.object(live_pilot.settings, "live_environment_name", _account(db).environment):
+            return (live_broker.live_broker_status(db)["orders_allowed"],
+                    live_operations._broker(db, datetime.now(timezone.utc))[0]["status"],
+                    live_pilot._broker_gate(db)["status"], live_safety._broker_account_gate(db)["status"])
+
+    assert seen() == (True, "healthy", "pass", "pass")
+    gateway.cash -= 7
+    with patch.object(live_broker.time, "sleep", side_effect=KeyboardInterrupt), pytest.raises(KeyboardInterrupt):
+        reconcile_live_broker_account(db, gateway=gateway)
+    assert seen() == (False, "degraded", "fail", "fail")
+
+
+def test_a_reservation_sees_a_mark_set_after_its_session_read_the_account(db, ordinary):  # noqa: F811
+    _reconciled(db, {"SPY": ("5", "100")})
+    held = _account(db)
+    assert held.halt_reason is None
+    with Session(db.get_bind()) as other:
+        _account(other).halt_reason = READING_AGAIN
+        other.commit()
+    with pytest.raises(LiveBrokerError, match=READING_AGAIN):
+        ordinary("late")
+
+
 def test_a_flatten_goes_on_between_two_readings():
     gateway = SharedAccount({"AAPL": ("1", "100"), "SPY": ("2", "100")})
     with _ledger(gateway) as db:
@@ -268,6 +327,58 @@ def test_a_flatten_goes_on_beside_a_reconciliation_while_its_sell_is_sent(call):
         assert _account(db).status == "reconciled", _account(db).halt_reason
 
 
+@pytest.mark.parametrize("answer", ["timed out", "accepted late"])
+def test_an_answer_does_not_overwrite_what_a_reconciliation_booked(answer):
+    """The sell filled, and a reconciliation found it before its request ended."""
+    gateway = SharedAccount({"SPY": ("2", "100")})
+    real = gateway.submit_order
+
+    def submit(payload):
+        raw = dict(real(payload), status="accepted")
+        with Session(db.get_bind(), autoflush=False) as other:
+            reconcile_live_broker_account(other, gateway=gateway)
+        if answer == "timed out":
+            raise LiveBrokerUnavailable("timed out")
+        return raw
+
+    with _ledger(gateway) as db:
+        with patch.object(gateway, "submit_order", side_effect=submit):
+            assert _outcomes(_flatten(db, gateway)) == {"SPY": "sold"}
+        db.expire_all()
+        order = db.query(LiveBrokerOrder).one()
+        assert (order.status, order.uncertain_submission, _account(db).status) == ("filled", False, "reconciled")
+
+
+@pytest.mark.parametrize("answer", [
+    "sent", "refused", "lost", "cancel sent", "cancel lost", "reading failed"])
+def test_every_writer_locks_the_account_before_the_audit_log(db, ordinary, answer):  # noqa: F811
+    """In two orders, two answers at the same time could wait for each other."""
+    gateway = _reconciled(db, {"SPY": ("2", "100")})
+    cancel = answer.startswith("cancel")
+    order_id = _own_order(db, gateway, "SPY", "2", "sell") and db.query(LiveBrokerOrder).one().id if cancel \
+        else ordinary("one").id
+    locks, lock, audit = [], live_broker._locked_account, live_broker.write_audit_log
+    failure = {"refused": live_broker.LiveOrderRefused("refused", status_code=422, broker_code=1),
+               "lost": LiveBrokerUnavailable("timed out"), "cancel lost": LiveBrokerUnavailable("timed out"),
+               "reading failed": LiveBrokerUnavailable("timed out")}.get(answer)
+    request = {"lost": "submit_order", "refused": "submit_order", "cancel lost": "cancel_order",
+               "reading failed": "orders"}.get(answer)
+    with patch.object(live_broker, "_locked_account", side_effect=lambda *a: (locks.append("account"), lock(*a))[1]), \
+            patch.object(live_broker, "write_audit_log", side_effect=lambda *a, **k: (locks.append("audit"), audit(*a, **k))[1]):
+        if request:
+            setattr(gateway, request, Mock(side_effect=failure))
+        try:
+            if answer == "reading failed":
+                reconcile_live_broker_account(db, gateway=gateway)
+            elif cancel:
+                live_broker.cancel_live_order(db, order_id, actor="operator", reason="stop", gateway=gateway)
+            else:
+                dispatch_live_order(db, order_id, gateway=gateway)
+        except LiveBrokerError:
+            assert answer in {"cancel lost", "reading failed"}
+    assert locks == (["account"] if answer == "reading failed" else ["account", "audit"])
+
+
 # --- one failure does not stop the flatten -----------------------------------
 def test_a_leftover_that_cannot_be_released_blocks_only_its_own_symbol():
     gateway = SharedAccount({"AAPL": ("1", "100"), "SPY": ("2", "100")})
@@ -313,6 +424,10 @@ APPROVED = {"live_orders_allowed": True, "mode": "approved-live"}
 
 
 def _reserved_sell(db) -> int:
+    db.add(StockDatasetSnapshot(
+        snapshot_id="snapshot", dataset_sha256="d" * 64, cutoff_date=date(2026, 9, 15), universe=["SPY"], provider="test",
+        feature_config_id="test", horizon_days=1, artifact_path="data", artifact_sha256="a" * 64, metadata_json={}))
+    db.flush()  # PostgreSQL enforces the foreign keys
     db.add(StockModelRegistry(run_id="model", snapshot_id="snapshot", manifest_sha256="m" * 64,
                               artifact_path="model", training_metadata={}))
     signal = StrategySignal(
@@ -334,11 +449,12 @@ def _reserved_sell(db) -> int:
 
 
 @pytest.mark.postgres
-def test_a_waiting_order_is_refused_once_a_reading_is_dropped(postgres_schema):
-    """The dropped reading keeps the account locked until the account is marked.
+@pytest.mark.parametrize("reading", ["does not add up", "fails"])
+def test_a_waiting_order_is_refused_after_a_bad_reading(postgres_schema, reading):
+    """A bad reading keeps the account locked until the account is marked or halted.
 
     An ordinary dispatch that queued on the lock during the reading must find
-    the mark, not a gap between the rollback and the mark.
+    that, not a gap after the rollback.
     """
     engine = postgres_schema.engine
     pids, waiting = {}, []
@@ -356,32 +472,40 @@ def test_a_waiting_order_is_refused_once_a_reading_is_dropped(postgres_schema):
         real = gateway.activities
 
         def activities(*args):
-            if not waiting:
+            first = not waiting
+            if first:
                 waiting.append(pool.submit(dispatch))
                 deadline = time.monotonic() + WAIT_SECONDS
                 while "dispatch" not in pids:
                     assert time.monotonic() < deadline
                     time.sleep(0.01)
                 wait_until_blocked(postgres_schema.owner, pids["dispatch"])
+            if first and reading == "fails":
+                raise LiveBrokerUnavailable("timed out")
             return real(*args)
 
-        def pause(_):
-            with pytest.raises(LiveBrokerError, match=READING_AGAIN):
+        def refused(why):
+            with pytest.raises(LiveBrokerError, match=why):
                 result_or_fail(waiting[0], "the waiting dispatch")
 
         with patch.object(gateway, "activities", side_effect=activities), \
                 patch.object(live_broker, "RECONCILE_PAUSES", (0,)), \
-                patch.object(live_broker, "time", SimpleNamespace(monotonic=time.monotonic, sleep=pause)):
-            reconcile_live_broker_account(db, gateway=gateway)
+                patch.object(live_broker, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda _: refused(READING_AGAIN))):
+            if reading == "fails":
+                with pytest.raises(LiveBrokerError, match="timed out"):
+                    reconcile_live_broker_account(db, gateway=gateway)
+                refused("no longer authorized")
+            else:
+                reconcile_live_broker_account(db, gateway=gateway)
+        db.expire_all()
         assert _account(db).status == "halted" and not gateway.payloads
 
 
 @pytest.mark.postgres
-def test_a_halt_for_a_lost_answer_is_not_undone_by_a_reconciliation_beside_it(postgres_schema):
-    """The halt reads the account under its lock.
+def test_a_halt_for_a_lost_answer_is_written_under_the_account_lock(postgres_schema):
+    """Without the lock a reconciliation could clear the account between the reading and the write.
 
-    Read without it, a reconciliation could clear the account between the
-    reading and the write, and a halt equal to the old values is not written.
+    A halt equal to the values read before is not written, so it would be lost.
     """
     engine = postgres_schema.engine
     halt, pids, started = live_broker._halt, {}, []

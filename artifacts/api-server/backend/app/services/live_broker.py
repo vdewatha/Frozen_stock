@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -764,6 +765,12 @@ def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
         blockers = ["Reconcile the live account before the accounting review"]
     else:
         blockers = list(latest.payload["review_blockers"])
+    # A later reading found something else, and is not booked yet.
+    if db.query(LiveBrokerLedgerEvent.id).filter(
+        LiveBrokerLedgerEvent.account_id == account.id, LiveBrokerLedgerEvent.event_type == "reading_dropped",
+        LiveBrokerLedgerEvent.id > (latest.id if latest else 0),
+    ).first():
+        blockers.append(READING_AGAIN)
     # The order itself decides: its outcome can be lost after that run.
     uncertain = db.query(LiveBrokerOrder.client_order_id).filter(
         LiveBrokerOrder.account_id == account.id,
@@ -779,6 +786,9 @@ def _locked_account(db: Session, account_id: int) -> LiveBrokerAccount | None:
 
     A halt is written only where it changes the row. Set on values read before
     another reconciliation cleared the account, the same halt would be lost.
+
+    Take it before the audit log's lock and before reading the order: every
+    writer uses that order, and a reconciliation may have booked the order.
     """
     return db.query(LiveBrokerAccount).filter_by(id=account_id).populate_existing().with_for_update().one_or_none()
 
@@ -837,6 +847,7 @@ def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, dropped: list
     prior_reconciled = account.last_reconciled_at if account else None
     # Dropping a reading returns to this point and keeps the lock taken above,
     # so no waiting order gets in before the account is marked.
+    account_id = account.id if account else None
     savepoint = db.begin_nested()
     try:
         raw_account, positions, orders, activities = gateway.account(), gateway.positions(), gateway.orders(), gateway.activities()
@@ -973,8 +984,10 @@ def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, dropped: list
         if residual_payload and prior_reconciled is not None and not last:
             dropped.append({"issues": issues, **residual_payload})
             savepoint.rollback()
-            if account.status == "reconciled":  # a halt says more, and blocks as well
+            if account.status == "reconciled":
                 account.halt_reason = READING_AGAIN
+            else:  # the halt says more and blocks as well, until a review; this refuses the review
+                _event(db, account, "reading_dropped", "pending", READING_AGAIN, dropped[-1])
             db.commit()
             return None
         if prior_unexplained and not enriched_fill_ids:
@@ -1020,14 +1033,17 @@ def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, dropped: list
         db.commit()
         return live_broker_status(db)
     except Exception as exc:
-        db.rollback()
-        if account is not None:
-            refreshed = _locked_account(db, account.id)
-            if refreshed is not None:
-                _halt(refreshed, f"{RECONCILIATION_FAILED} {exc}")
-                _event(db, refreshed, "reconcile", "halted", refreshed.halt_reason or "reconciliation failed",
-                       {"dropped_readings": dropped} if dropped else None)
-                db.commit()
+        # The lock is kept here too, unless the database itself failed.
+        if account_id is not None and savepoint.is_active and not isinstance(exc, SQLAlchemyError):
+            savepoint.rollback()
+        else:
+            db.rollback()
+        refreshed = _locked_account(db, account_id) if account_id is not None else None
+        if refreshed is not None:
+            _halt(refreshed, f"{RECONCILIATION_FAILED} {exc}")
+            _event(db, refreshed, "reconcile", "halted", refreshed.halt_reason or "reconciliation failed",
+                   {"dropped_readings": dropped} if dropped else None)
+            db.commit()
         raise LiveBrokerError(str(exc)) from exc
 
 
@@ -1456,15 +1472,19 @@ def dispatch_live_order(
         status = str(raw.get("status") or "").lower()
         if not broker_id or status not in NONTERMINAL | TERMINAL or status == "unknown":
             raise LiveBrokerUnavailable("Live broker returned an unknown order status or no identifier")
-        order = db.get(LiveBrokerOrder, order_id)
-        order.broker_order_id, order.status, order.submitted_at, order.raw_payload = broker_id, status, datetime.now(UTC), raw
+        account = _locked_account(db, order.account_id)
+        order = db.get(LiveBrokerOrder, order_id, populate_existing=True)
+        order.submitted_at = datetime.now(UTC)
+        if order.status == "submitting":  # else a reconciliation has booked a newer state
+            order.broker_order_id, order.status, order.raw_payload = broker_id, status, raw
         _event(db, account, "order_submission", status, "Live broker reported one order submission", {"order_id": order.id, "broker_order_id": broker_id})
         write_audit_log(db, event_type="live_broker", entity_type="live_order", entity_id=order.id, action="submit", status=status,
                         message="Live broker reported order submission", payload={"broker_order_id": broker_id, "request_id": order.request_id})
         db.commit()
     except LiveOrderRefused as exc:
         db.rollback()
-        order, account = db.get(LiveBrokerOrder, order_id), db.get(LiveBrokerAccount, order.account_id)
+        account = _locked_account(db, order.account_id)
+        order = db.get(LiveBrokerOrder, order_id, populate_existing=True)
         order.status, order.reserved_cash, order.uncertain_submission = "rejected", Decimal("0"), False
         message = "Live broker refused the order; nothing was accepted"
         refusal = {"http_status": exc.status_code, "broker_code": exc.broker_code}
@@ -1475,8 +1495,12 @@ def dispatch_live_order(
         db.commit()
     except Exception as exc:
         db.rollback()
-        order = db.get(LiveBrokerOrder, order_id)
         account = _locked_account(db, order.account_id)
+        order = db.get(LiveBrokerOrder, order_id, populate_existing=True)
+        if order.status != "submitting":
+            # A reconciliation found the order at the broker meanwhile.
+            db.rollback()
+            return order
         order.status, order.uncertain_submission = "unknown", True
         _halt(account, UNCERTAIN_SUBMISSION_REASON)
         _event(db, account, "order_submission", "unknown", account.halt_reason, {"order_id": order.id, "error_class": type(exc).__name__})
@@ -1927,8 +1951,9 @@ def cancel_live_order(db: Session, order_id: int, *, actor: str, reason: str, ga
         db.commit()
         raise LiveBrokerError(account.halt_reason) from exc
     db.expire_all()
+    account = _locked_account(db, account.id)
     order = db.get(LiveBrokerOrder, order_id)
-    _event(db, db.get(LiveBrokerAccount, account.id), "order_cancel", "requested", reason, {"order_id": order.id, "actor": actor})
+    _event(db, account, "order_cancel", "requested", reason, {"order_id": order.id, "actor": actor})
     write_audit_log(
         db, event_type="live_broker", entity_type="live_order", entity_id=order.id,
         action="cancel", status="requested", message=reason,
@@ -2014,7 +2039,8 @@ def live_broker_status(db: Session) -> dict:
     money = lambda value: str(value) if value is not None else None
     return base | {
         "status": account.status, "live_trading_enabled": bool(safety.get("live_orders_allowed")),
-        "orders_allowed": bool(safety.get("live_orders_allowed")) and account.status == "reconciled" and not account.reconciliation_required,
+        "orders_allowed": bool(safety.get("live_orders_allowed")) and account.status == "reconciled"
+        and not account.reconciliation_required and account.halt_reason != READING_AGAIN,
         "reason": account.halt_reason or safety.get("reason"), "safety": safety,
         "account": {"broker": account.broker, "account_id": account.broker_account_id, "environment": account.environment,
                     "cash": money(account.cash), "buying_power": money(account.buying_power), "equity": money(account.equity),

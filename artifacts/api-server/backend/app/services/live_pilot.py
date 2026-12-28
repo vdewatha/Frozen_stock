@@ -263,6 +263,7 @@ def _broker_gate(db: Session) -> dict:
         and account.status == "reconciled"
         and not account.reconciliation_required
         and not account.unexplained_residual
+        and not account.halt_reason  # set while the account is being read again
         and account.last_reconciled_at is not None
         and _now() - _aware(account.last_reconciled_at) <= timedelta(minutes=5)
     )

@@ -143,6 +143,7 @@ def _broker_account_gate(db: Session) -> dict:
         and account.status == "reconciled"
         and not account.reconciliation_required
         and not account.unexplained_residual
+        and not account.halt_reason  # set while the account is being read again
     )
     return _gate(
         "pass" if ready else "fail",
