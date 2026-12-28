@@ -27,7 +27,7 @@ from app.services.stock_paper_ledger import (
     initialize_stock_paper_account,
     reconcile_stock_paper_account,
 )
-from app.services.stock_recovery import cancel_open_stock_orders
+from app.services.stock_recovery import _broker_holdings, _unanswered_buys, cancel_open_stock_orders
 
 LIVE = {"new", "accepted", "partially_filled", "held", "pending_cancel"}
 
@@ -542,6 +542,128 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertIn("Bought while this ran and NOT sold: QQQ 1, SPY 1", result["summary"])
         self.assertEqual(result["status"], "failed")
 
+    def buy_in_flight(self, symbol="QQQ"):
+        """A buy whose POST is on its way at the click."""
+        row = StockPaperOrder(
+            account_id=self.db.query(StockPaperAccount).one().id, client_order_id="sp-buy-late", symbol=symbol,
+            side="buy", quantity=Decimal("1"), order_type="limit", time_in_force="day", limit_price=Decimal("100"),
+            reserved_cash=Decimal("100"), status="submitting", submission_attempted_at=datetime.now(timezone.utc),
+            source="scheduled_paper_signal")
+        self.db.add(row)
+        self.db.commit()
+        return row.id
+
+    def answered_during_the_sells(self, broker, order_id, status):
+        """The broker takes that buy while the first sell is sent, and the worker records its answer."""
+        real = broker.submit_order
+
+        def submit(payload):
+            broker.submit_order = real
+            with Session(self.engine) as worker:
+                buy = worker.get(StockPaperOrder, order_id)
+                broker.holdings.setdefault(buy.symbol, [Decimal("0"), "100"])
+                broker.add_order("broker-buy", buy.client_order_id, buy.symbol, "1", side="buy")
+                if status == "filled":
+                    broker.fill("broker-buy", "1")
+                buy.broker_order_id, buy.status = "broker-buy", status
+                worker.commit()
+            return real(payload)
+
+        broker.submit_order = submit
+
+    def test_a_buy_answered_while_the_sells_run_is_reported_as_open(self):
+        for symbol in ("QQQ", "SPY"):    # not held, and held and just sold
+            with self.subTest(symbol=symbol):
+                self.tearDown()
+                self.setUp()
+                broker = self.account({"SPY": ("2", "100")})
+                buy = self.buy_in_flight(symbol)
+                self.answered_during_the_sells(broker, buy, "accepted")
+                result = self.flatten(broker)
+                self.assertEqual(broker.sold("SPY"), Decimal("2"))
+                self.assertIn(f"Not confirmed cancelled at the broker: #{buy} buy {symbol} accepted", result["summary"])
+                self.assertNotIn("A buy may still reach the broker", result["summary"])
+                self.assertEqual((result["status"], len(result["failures"])), ("failed", 1))
+                self.assertEqual(self.db.query(StockPaperRecoveryState).one().status, "paused")
+
+    def test_a_buy_filled_while_the_sells_run_is_reported_as_held(self):
+        for symbol in ("QQQ", "SPY"):
+            with self.subTest(symbol=symbol):
+                self.tearDown()
+                self.setUp()
+                broker = self.account({"SPY": ("2", "100")})
+                self.answered_during_the_sells(broker, self.buy_in_flight(symbol), "filled")
+                result = self.flatten(broker)
+                self.assertEqual(broker.holdings[symbol][0], Decimal("1"))
+                self.assertIn(f"Bought while this ran and NOT sold: {symbol} 1.", result["summary"])
+                self.assertEqual((result["status"], len(result["failures"])), ("failed", 1))
+
+    def holdings_checks(self, broker, before_sell=None, after_sells=None):
+        """Run a hook just before the check at the only position's sell, and before the one after the sells."""
+        hooks = iter((before_sell, after_sells))
+
+        def check(gateway):
+            hook = next(hooks)
+            if hook:
+                hook()
+            return _broker_holdings(gateway)
+
+        return patch("app.services.stock_recovery._broker_holdings", side_effect=check)
+
+    def test_shares_bought_just_before_a_positions_own_sell_are_reported(self):
+        broker = self.account({"SPY": ("2", "100")})
+        with self.holdings_checks(broker, before_sell=lambda: broker.holdings.update(SPY=[Decimal("3"), "100"])):
+            result = self.flatten(broker)
+        self.assertEqual((broker.sent("SPY"), broker.holdings["SPY"][0]), ([Decimal("2")], Decimal("1")))
+        self.assertIn("Bought while this ran and NOT sold: SPY 1.", result["summary"])
+        self.assertEqual(result["status"], "failed")
+
+    def test_holdings_that_cannot_be_read_after_the_sells_are_not_called_complete(self):
+        def fail():
+            raise StockPaperUnavailable("timed out")
+
+        broker = self.account({"SPY": ("2", "100")})
+        with self.holdings_checks(broker, before_sell=lambda: broker.holdings.update(SPY=[Decimal("3"), "100"]),
+                                  after_sells=fail):
+            result = self.flatten(broker)
+        self.assertEqual((self.outcomes(result), result["status"]), ({"SPY": "sold"}, "failed"))
+        self.assertIn("What the broker holds now could not be read (timed out)", result["summary"])
+        self.assertIn("NOT sold: SPY 1.", result["summary"])     # known from the check at the sell
+
+    def test_shares_added_to_a_position_after_its_own_sell_are_reported(self):
+        broker = self.account({"SPY": ("2", "100")})
+        broker.on_submit["SPY"] = "rest"
+        with self.holdings_checks(broker, after_sells=lambda: broker.holdings.update(SPY=[Decimal("3"), "100"])):
+            result = self.flatten(broker)
+        self.assertEqual(self.outcomes(result), {"SPY": "submitted"})
+        self.assertIn("Bought while this ran and NOT sold: SPY 1.", result["summary"])
+
+    def test_a_buy_answered_between_the_two_checks_is_reported_once(self):
+        broker = self.account({"SPY": ("2", "100")})
+        buy = self.buy_in_flight()
+        checks = []
+
+        def unanswered(db, account_id, now):
+            rows = _unanswered_buys(db, account_id, now)
+            checks.append(1)
+            if len(checks) == 2:     # the check after the sells saw it; the answer lands right behind it
+                broker.holdings["QQQ"] = [Decimal("0"), "100"]
+                broker.add_order("broker-buy", "sp-buy-late", "QQQ", "1", side="buy")
+                rows[0].broker_order_id, rows[0].status = "broker-buy", "accepted"
+                db.commit()
+            return rows
+
+        with patch("app.services.stock_recovery._unanswered_buys", side_effect=unanswered):
+            result = self.flatten(broker)
+        self.assertIn(f"Not confirmed cancelled at the broker: #{buy} buy QQQ accepted", result["summary"])
+        self.assertNotIn("A buy may still reach the broker", result["summary"])
+
+    def test_holdings_that_lag_the_sells_are_not_called_a_buy(self):
+        broker = self.account({"SPY": ("2", "100")})
+        with self.holdings_checks(broker, after_sells=lambda: broker.holdings.update(SPY=[Decimal("2"), "100"])):
+            result = self.flatten(broker)
+        self.assertEqual((result["summary"], result["status"]), ("Sold: SPY 2.", "revalidation_required"))
+
     def test_a_short_or_unreadable_holding_at_the_broker_is_never_sold(self):
         held = {"AAPL": Decimal("1"), "MSFT": Decimal("-3"), "SPY": Decimal("2")}
         broker = self.three()
@@ -636,6 +758,20 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertFalse(allowed(price="90"))
         self.assertFalse(allowed(side="buy"))
         self.assertFalse(allowed(source="manual_close"))
+
+    def test_no_other_order_can_claim_to_be_a_recovery_sell(self):
+        from app.services.stock_paper_ledger import reserve_stock_paper_order
+
+        self.account({"SPY": ("2", "100")})
+
+        def reserve(source):
+            return reserve_stock_paper_order(self.db, symbol="SPY", side="sell", quantity=Decimal("1"),
+                                             reference_price=Decimal("100"), idempotency_key=f"key-{source}", source=source)
+
+        with self.assertRaisesRegex(StockPaperError, "not an approved execution source"):
+            reserve("recovery_flatten")
+        self.db.rollback()
+        self.assertEqual(reserve("manual_close").status, "reserved")
 
     def test_a_recovery_sell_is_refused_under_any_other_halt(self):
         broker = self.account({"SPY": ("2", "100")})

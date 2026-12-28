@@ -916,7 +916,7 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
     every order in the symbol is confirmed closed and nothing can change it,
     and never more than it reports is sold.
     """
-    order_id, quantity, reason, closed = None, None, None, False
+    order_id, quantity, reason, held = None, None, None, None
     try:
         account = db.query(StockPaperAccount).filter_by(id=account_id).with_for_update().one()
         position = db.query(StockPaperPosition).filter_by(account_id=account_id, symbol=symbol).with_for_update().one_or_none()
@@ -930,9 +930,7 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
             if held > 0:
                 quantity = min(quantity, held)
                 order_id = _recovery_order(db, account, position, quantity).id
-            elif held == 0:
-                closed = True
-            else:
+            elif held < 0:
                 reason = f"the broker reports {_number(-held)} shares sold short; this needs a manual check at the broker"
         db.commit()
         if order_id is not None:
@@ -961,14 +959,14 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
         "sent": bool(order is not None and order.submission_attempted_at is not None),
         "order_status": order.status if order is not None else None,
         "reason": reason,
-        "closed": closed,
+        "broker_held": held,  # when it was sold; None when the broker was not asked
     }
 
 
 def _flatten_outcome(row: dict, gateway: AlpacaPaperGateway) -> None:
     """Add what the broker now says about one position's sell. Read-only."""
     sold = Decimal("0")
-    if row.pop("closed"):
+    if row["broker_held"] == 0:
         row |= {"outcome": "already_closed", "quantity_sold": sold, "order_open": False,
                 "reason": "an earlier order sold it before this one was sent"}
         return
@@ -1037,12 +1035,33 @@ def _flatten_summary(rows: list[dict]) -> str:
     return " ".join(parts)
 
 
-def _unlisted_holdings(db: Session, account_id: int, gateway: AlpacaPaperGateway) -> dict[str, Decimal]:
-    """Shares the broker holds beyond the ledger: a buy that filled while the account was being read."""
-    ledger = {row.symbol: row.quantity for row in db.query(StockPaperPosition).filter_by(account_id=account_id).all()}
-    db.commit()
-    return {symbol: held - ledger.get(symbol, Decimal("0")) for symbol, held in sorted(_broker_holdings(gateway).items())
-            if held > ledger.get(symbol, Decimal("0"))}
+def _bought_meanwhile(rows: list[dict], holdings: dict[str, Decimal]) -> dict[str, Decimal]:
+    """Shares no sell of this flatten covered, given each position's result and the holdings after the sells.
+
+    A position is compared with what the broker held at its own sell, not with
+    what should be left now: holdings that lag a fill must not look like a buy.
+    """
+    zero, bought = Decimal("0"), {}
+    listed = {row["symbol"]: row for row in rows}
+    for symbol in sorted(set(listed) | set(holdings)):
+        row, now_held = listed.get(symbol), holdings.get(symbol, zero)
+        if row is None:
+            extra = now_held
+        elif row["quantity"] is None:
+            continue  # its own result already says it could not be read
+        else:
+            before = row["quantity"] if row["broker_held"] is None else max(row["broker_held"], zero)
+            extra = max(before - row["quantity"], zero) + max(now_held - before, zero)
+        if extra > 0:
+            bought[symbol] = extra
+    return bought
+
+
+def _open_orders(db: Session, account_id: int) -> list[StockPaperOrder]:
+    return db.query(StockPaperOrder).filter(
+        StockPaperOrder.account_id == account_id,
+        StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
+    ).order_by(StockPaperOrder.id).all()
 
 
 def _unanswered_buys(db: Session, account_id: int, now: datetime) -> list[StockPaperOrder]:
@@ -1194,30 +1213,44 @@ def cancel_open_stock_orders(
             return {"status": "reconciliation_required", "cancelled_order_ids": cancelled, "failures": [{"error": str(exc)}], "flattened_order_ids": []}
 
     db.expire_all()
-    open_orders = db.query(StockPaperOrder).filter(
-        StockPaperOrder.account_id == account_id,
-        StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
-    ).order_by(StockPaperOrder.id).all()
-    outstanding = len(open_orders)
-    # Orders in symbols that are not held (a buy can still fill) belong to no
-    # position's result, so they are reported on their own.
-    open_by_symbol: dict[str, list[StockPaperOrder]] = {}
-    for order in open_orders:
-        open_by_symbol.setdefault(order.symbol, []).append(order)
-    still_open = {symbol: describe_orders(rows) for symbol, rows in open_by_symbol.items()}
     # Sell first: the halt below blocks every dispatch, and an order still open
     # in one symbol is no reason to keep the others.
-    unread = _flatten_account_blocker(db.get(StockPaperAccount, account_id)) if flatten else None
-    unlisted_holdings, holdings_error = {}, None
-    if flatten and not unread:
-        try:
-            unlisted_holdings = _unlisted_holdings(db, account_id, gateway)
-        except Exception as exc:  # each position asks again before its own sell
-            db.rollback()
-            logger.warning("broker holdings unavailable during a recovery flatten: %s", exc.__class__.__name__)
-            holdings_error = str(exc) if isinstance(exc, StockPaperError) else exc.__class__.__name__
-    positions = _flatten_positions(db, account_id, gateway) if flatten else []
-    unread = unread or holdings_error  # used only without positions: each position reports its own check
+    unread, positions = None, []
+    open_before, unanswered_before = set(), []
+    if flatten:
+        unread = _flatten_account_blocker(db.get(StockPaperAccount, account_id))
+        open_before = {row.id for row in _open_orders(db, account_id)}
+        unanswered_before = [row.id for row in _unanswered_buys(db, account_id, _now())]
+        positions = _flatten_positions(db, account_id, gateway)
+        db.expire_all()
+    # What is left is read after the sells, because a buy can be answered or
+    # fill while they run. A buy goes from unanswered to open to held, so
+    # reading in that order cannot miss one on its way.
+    unanswered = _unanswered_buys(db, account_id, _now()) if flatten else []
+    db.expire_all()
+    own_sells = {row["order_id"] for row in positions}
+    open_orders = [row for row in _open_orders(db, account_id) if row.id not in own_sells]
+    outstanding = len(open_orders)
+    bought, holdings_error = {}, None
+    if flatten:
+        open_ids = {row.id for row in open_orders}
+        unanswered = [row for row in unanswered if row.id not in open_ids]
+        # In a symbol that was just sold, holdings alone cannot show a late buy.
+        listed = {row["symbol"] for row in positions}
+        for row in db.query(StockPaperOrder).filter(
+            StockPaperOrder.id.in_(unanswered_before), StockPaperOrder.status == "filled",
+        ).all():
+            if row.symbol in listed:
+                bought[row.symbol] = bought.get(row.symbol, Decimal("0")) + row.quantity
+        db.commit()  # no lock and no transaction while the broker answers
+        if not unread:
+            try:
+                for symbol, quantity in _bought_meanwhile(positions, _broker_holdings(gateway)).items():
+                    bought[symbol] = max(quantity, bought.get(symbol, quantity))
+            except Exception as exc:
+                logger.warning("broker holdings unavailable after a recovery flatten: %s", exc.__class__.__name__)
+                holdings_error = str(exc) if isinstance(exc, StockPaperError) else exc.__class__.__name__
+                bought = _bought_meanwhile(positions, {}) | bought
     db.expire_all()
     state = _state(db)
     account = db.query(StockPaperAccount).filter_by(id=account_id).with_for_update().one()
@@ -1229,18 +1262,30 @@ def cancel_open_stock_orders(
             if row["outcome"] in {"not_sold", "unknown"} or (row["outcome"] == "partly_sold" and not row["order_open"])
         ]
         result["summary"] = _flatten_summary(positions)
-        if unread and not positions:
+        if (unread or holdings_error) and not positions:
             # An empty ledger proves nothing when the broker could not be read.
-            result["summary"] = f"Nothing was sold, and the broker's positions could not be confirmed: {unread}."
-            result["failures"] = [{"order_id": None, "symbol": None, "error": unread}]
-        unlisted = {symbol: text for symbol, text in still_open.items() if symbol not in {row["symbol"] for row in positions}}
+            result["summary"] = f"Nothing was sold, and the broker's positions could not be confirmed: {unread or holdings_error}."
+            result["failures"] = [{"order_id": None, "symbol": None, "error": unread or holdings_error}]
+        elif holdings_error:
+            result["summary"] += (
+                f" What the broker holds now could not be read ({holdings_error}), so shares bought while this ran "
+                "may still be held. Press Cancel and flatten again to check.")
+            result["failures"].append(
+                {"order_id": None, "symbol": None, "error": f"holdings after the sells could not be read: {holdings_error}"})
+        # A position's own result names the orders that kept it from being
+        # sold. A buy in a symbol that is not held, or one the broker answered
+        # after the sell, belongs to no result and is reported on its own.
+        open_by_symbol: dict[str, list[StockPaperOrder]] = {}
+        for order in open_orders:
+            if order.symbol not in listed or (order.side == "buy" and order.id not in open_before):
+                open_by_symbol.setdefault(order.symbol, []).append(order)
+        unlisted = {symbol: describe_orders(rows) for symbol, rows in open_by_symbol.items()}
         if unlisted:
             result["summary"] += f" Not confirmed cancelled at the broker: {', '.join(unlisted.values())}."
             result["failures"] += [
                 {"order_id": None, "symbol": symbol, "error": f"not confirmed cancelled at the broker: {text}"}
                 for symbol, text in unlisted.items()
             ]
-        unanswered = _unanswered_buys(db, account_id, _now())
         if unanswered:
             result["summary"] += (
                 f" A buy may still reach the broker: {', '.join(f'#{row.id} {row.symbol} {_number(row.quantity)}' for row in unanswered)}"
@@ -1250,19 +1295,20 @@ def cancel_open_stock_orders(
                 {"order_id": row.id, "symbol": row.symbol, "error": "the broker never confirmed or refused this buy"}
                 for row in unanswered
             ]
-        if unlisted_holdings:
-            bought = ", ".join(f"{symbol} {_number(quantity)}" for symbol, quantity in unlisted_holdings.items())
+        if bought:
+            shares = ", ".join(f"{symbol} {_number(quantity)}" for symbol, quantity in sorted(bought.items()))
             result["summary"] += (
-                f" Bought while this ran and NOT sold: {bought}. Press Cancel and flatten again to sell it.")
+                f" Bought while this ran and NOT sold: {shares}. Press Cancel and flatten again to sell it.")
             result["failures"] += [
                 {"order_id": None, "symbol": symbol, "error": f"{_number(quantity)} bought while this ran and not sold"}
-                for symbol, quantity in unlisted_holdings.items()
+                for symbol, quantity in sorted(bought.items())
             ]
         result["flattened_order_ids"] = [
             row["order_id"] for row in positions if row["outcome"] in {"sold", "partly_sold", "submitted"}
         ]
         result["positions"] = [
-            {key: str(value) if isinstance(value, Decimal) else value for key, value in row.items() if key != "sent"}
+            {key: str(value) if isinstance(value, Decimal) else value for key, value in row.items()
+             if key not in {"sent", "broker_held"}}
             for row in positions
         ]
         # A sell that rests at the broker has sold nothing yet.
