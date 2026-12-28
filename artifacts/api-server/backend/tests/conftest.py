@@ -136,7 +136,7 @@ def _no_pause_between_live_readings(monkeypatch):
     """A live reconciliation that does not add up reads again; here without waiting."""
     from app.services import live_broker
 
-    monkeypatch.setattr(live_broker, "RECONCILE_PAUSES", (0, 0, 0))
+    monkeypatch.setattr(live_broker, "RECONCILE_PAUSES", (0,) * len(live_broker.RECONCILE_PAUSES))
 
 
 @pytest.fixture(autouse=True)

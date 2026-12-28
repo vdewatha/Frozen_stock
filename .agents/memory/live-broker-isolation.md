@@ -20,10 +20,12 @@ external activity, halt and reconcile rather than retrying blindly.
 
 One reconciliation reads cash, positions, orders and activities in separate
 requests, and a fill can land between them. A reading that does not add up is
-dropped whole and taken again, up to four times in about four seconds, without
-a lock in between; only the last one is booked, and what it still shows halts
-the account. This settles what a difference is. It never clears one that was
-booked. A submission younger than 30 seconds is on its way, not lost.
+dropped whole and taken again, up to six times; a reading that starts after 20
+seconds is the last. No lock is held in between, but the account carries
+`READING_AGAIN`, which refuses ordinary orders and lets an emergency flatten go
+on. Only the last reading is booked, and what it still shows halts the account.
+This settles what a difference is. It never clears one that was booked. A
+submission younger than 30 seconds is on its way, not lost.
 
 **Why:** Such a false halt needed a review by an admin and stopped an emergency
 flatten with positions unsold.

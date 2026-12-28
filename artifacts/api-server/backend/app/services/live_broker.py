@@ -61,8 +61,13 @@ QUANTITY_STEP = Decimal("0.00000001")
 # A flatten sell goes out only this soon after the broker said the shares are there.
 MAX_HOLDINGS_AGE_SECONDS = 5.0
 # Seconds between the readings of one reconciliation while cash or shares do not add up.
-RECONCILE_PAUSES = (0.5, 1.0, 2.0)
-# A request ends after 20 seconds; until then an order may still be on its way.
+RECONCILE_PAUSES = (0.5, 1.0, 2.0, 3.0, 4.0)
+# A reading that starts later than this is the last one, however slow the broker is.
+RECONCILE_LIMIT_SECONDS = 20.0
+# Until the next reading, ordinary orders wait. An emergency flatten does not:
+# it asks the broker for the shares before each sell.
+READING_AGAIN = "Live broker cash or positions do not add up yet; the account is being read again"
+# A request normally ends after 20 seconds; until then an order may still be on its way.
 SUBMISSION_IN_FLIGHT = timedelta(seconds=30)
 ALLOWED_ORDER_TYPES = frozenset({"market", "limit"})
 ALLOWED_TIFS = frozenset({"day"})
@@ -769,6 +774,15 @@ def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
     return blockers
 
 
+def _locked_account(db: Session, account_id: int) -> LiveBrokerAccount | None:
+    """The account as it is now, and nobody else's until the commit.
+
+    A halt is written only where it changes the row. Set on values read before
+    another reconciliation cleared the account, the same halt would be lost.
+    """
+    return db.query(LiveBrokerAccount).filter_by(id=account_id).populate_existing().with_for_update().one_or_none()
+
+
 def _turned_up_after_all(db: Session, account: LiveBrokerAccount, broker_client_ids: set[str]) -> list[str]:
     """Orders two people declared never received that the broker reports for the first time."""
     declared = {
@@ -791,18 +805,25 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
     lands between them shows in some answers only, and that is no accounting
     difference. So a reading that does not add up is dropped whole and taken
     again; what is still there in the last one halts the account. No lock is
-    held in between, so an emergency flatten goes on meanwhile.
+    held in between, so an emergency flatten goes on meanwhile. Ordinary orders
+    are refused until a reading is booked.
     """
     gateway = gateway or AlpacaLiveClient()
-    for reading, pause in enumerate((*RECONCILE_PAUSES, None), start=1):
-        result = _reconcile_reading(db, gateway, reading=reading, last=pause is None)
+    started, dropped = time.monotonic(), []
+    for pause in (*RECONCILE_PAUSES, None):
+        last = pause is None or time.monotonic() - started > RECONCILE_LIMIT_SECONDS
+        result = _reconcile_reading(db, gateway, dropped=dropped, last=last)
         if result is not None:
             return result
         time.sleep(pause)
 
 
-def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, reading: int, last: bool) -> dict | None:
-    """One reading, booked and judged. None: it did not add up, and nothing of it was kept."""
+def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, dropped: list[dict], last: bool) -> dict | None:
+    """One reading, booked and judged.
+
+    None: it did not add up. Nothing of it was kept but ``READING_AGAIN`` on
+    the account, and what did not add up is appended to ``dropped``.
+    """
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).populate_existing().with_for_update().one_or_none()
     observed = datetime.now(UTC)
     prior_cash = _reported_cash(account) if account else None
@@ -814,6 +835,9 @@ def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, reading: int,
         for row in db.query(LiveBrokerActivity.broker_activity_id).filter_by(account_id=account.id).all()
     } if account else set()
     prior_reconciled = account.last_reconciled_at if account else None
+    # Dropping a reading returns to this point and keeps the lock taken above,
+    # so no waiting order gets in before the account is marked.
+    savepoint = db.begin_nested()
     try:
         raw_account, positions, orders, activities = gateway.account(), gateway.positions(), gateway.orders(), gateway.activities()
         entitlement_probe = getattr(gateway, "market_data_entitlement", None)
@@ -848,7 +872,7 @@ def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, reading: int,
                 orders.append(resolved)
                 known_client_ids.add(pending.client_order_id)
             elif (pending.status == "submitting" and pending.submission_attempted_at is not None
-                    and _utc(pending.submission_attempted_at) > datetime.now(UTC) - SUBMISSION_IN_FLIGHT):
+                    and abs(datetime.now(UTC) - _utc(pending.submission_attempted_at)) < SUBMISSION_IN_FLIGHT):
                 # Its request may not have reached the broker yet. Should the
                 # order be lost, the next reconciliation finds it older.
                 in_flight.append(pending.client_order_id)
@@ -947,8 +971,11 @@ def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, reading: int,
             }
         # The first import has no earlier state, so reading again changes nothing.
         if residual_payload and prior_reconciled is not None and not last:
-            logger.info("live reconciliation reading %s does not add up, reading again: %s", reading, "; ".join(issues))
-            db.rollback()
+            dropped.append({"issues": issues, **residual_payload})
+            savepoint.rollback()
+            if account.status == "reconciled":  # a halt says more, and blocks as well
+                account.halt_reason = READING_AGAIN
+            db.commit()
             return None
         if prior_unexplained and not enriched_fill_ids:
             issues.append(PRIOR_RESIDUAL)
@@ -986,7 +1013,7 @@ def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, reading: int,
             "review_blockers": review_blockers,
             "orders_not_found": sorted(unresolved),
             "orders_in_flight": sorted(in_flight),
-            "readings": reading,
+            "dropped_readings": dropped,
             "fills_without_commission": sum(value is None for value in fees.values()),
             **residual_payload,
         })
@@ -995,10 +1022,11 @@ def _reconcile_reading(db: Session, gateway: LiveBrokerGateway, *, reading: int,
     except Exception as exc:
         db.rollback()
         if account is not None:
-            refreshed = db.get(LiveBrokerAccount, account.id)
+            refreshed = _locked_account(db, account.id)
             if refreshed is not None:
                 _halt(refreshed, f"{RECONCILIATION_FAILED} {exc}")
-                _event(db, refreshed, "reconcile", "halted", refreshed.halt_reason or "reconciliation failed")
+                _event(db, refreshed, "reconcile", "halted", refreshed.halt_reason or "reconciliation failed",
+                       {"dropped_readings": dropped} if dropped else None)
                 db.commit()
         raise LiveBrokerError(str(exc)) from exc
 
@@ -1299,9 +1327,11 @@ def reserve_live_order(
         )
         if not pilot.get("allowed"):
             raise LiveBrokerError(pilot.get("reason", "Live order is outside the controlled pilot"))
-    account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
+    account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).populate_existing().with_for_update().one_or_none()
     if not account or account.status != "reconciled" or account.reconciliation_required or account.unexplained_residual:
         raise LiveBrokerError("Live broker account must be reconciled and clear before reservation")
+    if account.halt_reason == READING_AGAIN:
+        raise LiveBrokerError(READING_AGAIN)
     if not account.source_timestamp or _utc(account.source_timestamp) < datetime.now(UTC) - MAX_ACCOUNT_AGE:
         raise LiveBrokerError("Live broker account snapshot is stale")
     model = db.get(StockModelRegistry, model_run_id)
@@ -1377,6 +1407,8 @@ def dispatch_live_order(
         or account.unexplained_residual
     ):
         raise LiveBrokerError("Live order dispatch is no longer authorized by the live safety contract")
+    if not recovery_order and account.halt_reason == READING_AGAIN:
+        raise LiveBrokerError(READING_AGAIN)
     if not recovery_order and "pilot_launch" in safety.get("gates", {}):
         pilot = pilot_order_decision(
             db,
@@ -1443,7 +1475,8 @@ def dispatch_live_order(
         db.commit()
     except Exception as exc:
         db.rollback()
-        order, account = db.get(LiveBrokerOrder, order_id), db.get(LiveBrokerAccount, order.account_id)
+        order = db.get(LiveBrokerOrder, order_id)
+        account = _locked_account(db, order.account_id)
         order.status, order.uncertain_submission = "unknown", True
         _halt(account, UNCERTAIN_SUBMISSION_REASON)
         _event(db, account, "order_submission", "unknown", account.halt_reason, {"order_id": order.id, "error_class": type(exc).__name__})
@@ -1833,7 +1866,12 @@ def flatten_live_positions(
                                  holdings=holdings if index == 0 else None)
                for index, symbol in enumerate(symbols)]
     positions = [row for row in results if row]
-    left = _left_after_flatten(db, account_id, holdings, buys_before, positions)
+    try:
+        left = _left_after_flatten(db, account_id, holdings, buys_before, positions)
+    except Exception:  # the sells went out; their results must still be told
+        db.rollback()
+        logger.exception("what a live flatten left could not be read")
+        left = [{"order_id": None, "symbol": None, "error": "what is left could not be checked; reconcile, then look again"}]
     complete = not left and all(row["outcome"] == "sold" for row in positions)
     _event(db, db.get(LiveBrokerAccount, account_id), "flatten", "complete" if complete else "incomplete", reason,
            {"actor": actor, "positions": positions, "left": left})
@@ -1878,7 +1916,7 @@ def cancel_live_order(db: Session, order_id: int, *, actor: str, reason: str, ga
         (gateway or AlpacaLiveClient()).cancel_order(order.broker_order_id)
     except Exception as exc:
         db.expire_all()
-        account = db.get(LiveBrokerAccount, account.id)
+        account = _locked_account(db, account.id)
         _halt(account, "Live cancellation outcome is uncertain; reconciliation is required")
         _event(db, account, "order_cancel", "unknown", account.halt_reason, {"order_id": order.id, "error_class": type(exc).__name__})
         write_audit_log(
