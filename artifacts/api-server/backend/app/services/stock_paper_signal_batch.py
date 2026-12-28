@@ -43,7 +43,9 @@ from app.core.config import settings
 from app.services import sector_ranking
 from app.services import stock_paper_ledger as ledger
 from app.services.forward_gate_readings import FEATURE_KEY as GATE_READINGS_KEY, GateReadingContext
-from app.services.strategy_execution_policy import daily_bar_execution, gate_daily_bar_entry, symbol_scope_for
+from app.services.strategy_execution_policy import (
+    daily_bar_execution, gate_daily_bar_entry, needs_every_minute, symbol_scope_for,
+)
 
 logger = logging.getLogger(__name__)
 UTC = timezone.utc
@@ -282,6 +284,7 @@ def generate_cycle_signals(
     bound: list[tuple[str, bool, Any | BaseException]] = []
     scopes: dict[str, frozenset[str] | None] = {}
     daily_bar: dict[str, bool] = {}
+    every_minute: dict[str, bool] = {}
     wanted = [(strategy.strategy_type, ledger.RESEARCH_SIGNAL_STATUSES if _is_research_only(strategy)
                else ledger.ACTIVE_SIGNAL_STATUSES) for strategy in strategies]
     try:
@@ -303,6 +306,7 @@ def generate_cycle_signals(
         # out-of-scope pairs get no signal row and no outcome at all.
         scopes[strategy_type] = symbol_scope_for(row if not isinstance(row, BaseException) else strategy)
         daily_bar[strategy_type] = daily_bar_execution(row if not isinstance(row, BaseException) else strategy)
+        every_minute[strategy_type] = needs_every_minute(row if not isinstance(row, BaseException) else strategy)
     # Sector-relative ranking (``sector_ranking``): strategies whose row sets
     # ``rank_by = "rel_z_5"`` get their same-day BUYs ranked before persisting.
     ranked_types = {strategy_type for strategy_type, _research_only, row in bound
@@ -342,7 +346,7 @@ def generate_cycle_signals(
                 outcomes[(symbol, strategy_type)] = row
                 continue
             try:
-                if not daily_bar.get(strategy_type):
+                if every_minute.get(strategy_type, True):
                     ledger.refuse_session_gap(observation)
                 generated = _generate(strategy_type, row.parameters, symbol, prices, fingerprint, stats)
                 if daily_bar.get(strategy_type):

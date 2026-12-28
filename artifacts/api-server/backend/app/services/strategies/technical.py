@@ -36,6 +36,7 @@ class MovingAverageCrossoverStrategy(BaseStrategy):
     name = "Moving Average Crossover"
     slug = "moving_average_crossover"
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
+    reads_daily_bars_only = True
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
         short_window = int(self.parameters.get("short_window", 20))
@@ -101,6 +102,7 @@ class RSIMeanReversionStrategy(BaseStrategy):
     name = "RSI Mean Reversion"
     slug = "rsi_mean_reversion"
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
+    reads_daily_bars_only = True
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
         buy_threshold = float(self.parameters.get("buy_threshold", 30))
@@ -157,6 +159,7 @@ class MACDMomentumStrategy(BaseStrategy):
     name = "MACD Momentum"
     slug = "macd_momentum"
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
+    reads_daily_bars_only = True
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
         fast_span = int(self.parameters.get("fast_span", 12))
@@ -234,6 +237,7 @@ class EnsembleStrategy(BaseStrategy):
     name = "Ensemble Strategy"
     slug = "ensemble"
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
+    reads_daily_bars_only = True
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
         return self._decide([strategy.generate_signal(symbol, data) for strategy in self._members()])
@@ -273,6 +277,7 @@ class ModelPredictiveLongStrategy(BaseStrategy):
     name = "Model Predictive Long"
     slug = "model_predictive_long"
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
+    reads_daily_bars_only = True
     forest_estimators = 40
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
@@ -357,6 +362,7 @@ class BollingerMeanReversionStrategy(BaseStrategy):
     name = "Bollinger Mean Reversion"
     slug = "bollinger_mean_reversion"
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
+    reads_daily_bars_only = True
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
         window = int(self.parameters.get("window", 20))
@@ -407,6 +413,7 @@ class ChannelBreakoutStrategy(BaseStrategy):
     name = "Channel Breakout"
     slug = "channel_breakout"
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
+    reads_daily_bars_only = True
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
         lookback = int(self.parameters.get("lookback", 55))
@@ -452,6 +459,7 @@ class TrendPullbackStrategy(BaseStrategy):
     name = "Trend Pullback"
     slug = "trend_pullback"
     default_exit_policy = BACKTESTED_BRACKET_EXIT_POLICY
+    reads_daily_bars_only = True
 
     def generate_signal(self, symbol: str, data: pd.DataFrame) -> StrategySignalResult:
         fast = int(self.parameters.get("fast_ema", 20))

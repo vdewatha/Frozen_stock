@@ -295,6 +295,19 @@ def _scheduler_health() -> dict:
     }
 
 
+def _intraday_warning(blocked: set[str], quiet: set[str]) -> str:
+    """What a partial minute-feed fault stops: every order in ``blocked``; in ``quiet`` symbols, whose
+    newest minute is current, only strategies that need every minute (``needs_every_minute``)."""
+    parts = []
+    if blocked:
+        parts.append("Some symbols lack fresh intraday data; only those symbols are blocked: "
+                     + ", ".join(sorted(blocked)) + ".")
+    if quiet:
+        parts.append("Some symbols miss earlier minutes but have a current price; only research and strategies "
+                     "that need every minute skip them: " + ", ".join(sorted(quiet)) + ".")
+    return " ".join(parts)
+
+
 def readiness_snapshot(db: Session) -> dict:
     checks = _TimedChecks()
     today = date.today()
@@ -451,12 +464,9 @@ def readiness_snapshot(db: Session) -> dict:
          (
              "Completed authenticated intraday bars are fresh."
              if intraday_check_status == "ready"
-             else (
-                 "Some symbols lack fresh complete intraday data; only those symbols are blocked: "
-                 + ", ".join(sorted(intraday_failures))
-             )
+             else _intraday_warning(set(intraday_failures) - intraday_quiet, intraday_quiet)
              if intraday_check_status == "warning" and intraday_failures
-             else "Current authenticated execution bars are usable; historical repair gaps remain for research."
+             else "Current authenticated execution bars are usable. Some symbols miss earlier minutes; that holds back only research and strategies that need every minute."
              if intraday_check_status == "warning"
              else "Fresh complete intraday data is required for paper decisions."
          ),

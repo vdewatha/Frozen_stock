@@ -65,7 +65,8 @@ def test_market_closed_historical_gaps_are_warning_not_safety_breach():
             assert result["status"] == "warning"
             assert result["value"]["failed_symbols"] == []
             assert result["details"]["historical_warnings"] == {"SPY": "Historical repair gaps remain"}
-            assert result["details"]["historical_warnings"]["SPY"] == "Historical repair gaps remain"
+            # An earlier gap does not stop daily-price strategies, and does stop the others.
+            assert "holds back only research and strategies that need every minute" in result["message"]
     finally:
         engine.dispose()
 
