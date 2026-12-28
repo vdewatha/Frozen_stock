@@ -105,6 +105,27 @@ exact late commission clears the halt, and a commission clears only the cash
 residual of its own fill, not another difference found since the last clear
 state or review.
 
+A review clears only a halt it settles. It is refused, and no digest is offered,
+while `accounting_review_blockers` in the same response is not empty:
+
+- the latest reconciliation failed, or something halted the account after it;
+- an order has an unknown outcome, or an own order is not found at the broker;
+- an external order is still open;
+- a commission is missing;
+- the broker reports an unsupported activity type.
+
+These end at the broker, not by a signature, and the next successful
+reconciliation removes them from the list. An unsupported activity type stays
+in the account history, so it needs a change of this app.
+
+**External fills** (orders this app did not send) halt until a review accepts
+them. `accounting_review_external_fills` lists what the review would accept. The
+acceptance is permanent, so it needs a second, distinct admin, verified like the
+second approver of a live pilot. The review's ledger event and audit entry name
+both people and each fill. Any other external fill halts again, and an accepted
+one explains no other difference in cash, positions or orders. Other reviews
+need one admin.
+
 ### API to database
 
 The database stores state and evidence, not authorization by itself. The

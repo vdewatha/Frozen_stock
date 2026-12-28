@@ -11,6 +11,7 @@ import pytest
 from app.models import LiveBrokerOrder, LiveSafetyState
 from app.services.live_broker import (
     LiveBrokerError,
+    _accounting_digest,
     flatten_live_positions,
     live_broker_status,
     review_live_accounting_residual,
@@ -128,7 +129,8 @@ def test_a_changed_order_state_makes_the_digest_stale(db):
     order = _own_order(db, 1, "SPY", "buy", "1", status="reserved")
     gateway.holdings["QQQ"] = Decimal("1")
     _reconcile(db, gateway)
-    digest = _pending_digest(db)
+    # Not offered here: the broker does not know the order either.
+    digest = _accounting_digest(db, _account(db))
     order.status, order.uncertain_submission = "unknown", True
     db.commit()
 

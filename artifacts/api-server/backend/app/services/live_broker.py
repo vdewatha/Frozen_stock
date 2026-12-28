@@ -524,6 +524,77 @@ def _open_difference(db: Session, account: LiveBrokerAccount, fills: list[LiveBr
     return False
 
 
+def _unaccepted_external_fills(
+    db: Session, account: LiveBrokerAccount, fills: list[LiveBrokerFill],
+) -> list[LiveBrokerFill]:
+    """Fills of orders this app did not send, except those a completed review accepted.
+
+    A review names each fill it accepted in its ledger event, so the acceptance
+    and its evidence are one record, and nothing else can add to it.
+    """
+    accepted = {
+        str(fill["activity_id"])
+        for event in db.query(LiveBrokerLedgerEvent).filter_by(
+            account_id=account.id, event_type="accounting_review", status="complete")
+        for fill in (event.payload or {}).get("accepted_external_fills", [])
+    }
+    return [
+        fill for fill in fills
+        if fill.broker_activity_id not in accepted
+        and (
+            fill.order_id is None
+            or (
+                (linked := db.get(LiveBrokerOrder, fill.order_id)) is not None
+                and linked.source == "broker_import"
+            )
+        )
+    ]
+
+
+def _external_fill_evidence(db: Session, account: LiveBrokerAccount) -> list[dict[str, str | None]]:
+    """The external fills a review completed now would accept."""
+    fills = db.query(LiveBrokerFill).filter_by(account_id=account.id).order_by(LiveBrokerFill.broker_activity_id).all()
+    return [
+        {
+            "activity_id": fill.broker_activity_id,
+            "broker_order_id": fill.broker_order_id,
+            "symbol": fill.symbol,
+            "side": fill.side,
+            "quantity": str(fill.quantity),
+            "price": str(fill.price),
+            "filled_at": fill.filled_at.isoformat(),
+        }
+        for fill in _unaccepted_external_fills(db, account, fills)
+    ]
+
+
+def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
+    """Why a review cannot settle the current halt.
+
+    A review confirms the evidence of the latest reconciliation. It cannot
+    confirm a run that failed, a halt raised after that run, or a condition the
+    next run would find again.
+    """
+    latest = db.query(LiveBrokerLedgerEvent).filter_by(
+        account_id=account.id, event_type="reconcile",
+    ).order_by(LiveBrokerLedgerEvent.id.desc()).first()
+    current = account.halt_reason or RECONCILED
+    if latest is not None and (latest.reason.startswith(RECONCILIATION_FAILED) or latest.reason != current):
+        blockers = [current]
+    elif latest is None or "review_blockers" not in (latest.payload or {}):
+        blockers = ["Reconcile the live account before the accounting review"]
+    else:
+        blockers = list(latest.payload["review_blockers"])
+    # The order itself decides: its outcome can be lost after that run.
+    uncertain = db.query(LiveBrokerOrder.client_order_id).filter(
+        LiveBrokerOrder.account_id == account.id,
+        LiveBrokerOrder.uncertain_submission.is_(True) | LiveBrokerOrder.status.in_(("unknown", "submitting")),
+    ).order_by(LiveBrokerOrder.client_order_id).all()
+    if uncertain:
+        blockers.append("Live orders with an unknown outcome: " + ", ".join(row.client_order_id for row in uncertain))
+    return blockers
+
+
 def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None = None) -> dict:
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
     gateway = gateway or AlpacaLiveClient()
@@ -587,6 +658,8 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             account_id=account.id, cash=account.cash, buying_power=account.buying_power,
             equity=account.equity, observed_at=observed, source=LIVE_BROKER, raw_payload=raw_account,
         ))
+        # The next run finds these and a missing fee again, so a review cannot
+        # settle them; review_blockers records them for it.
         issues: list[str] = []
         if external:
             issues.append("External nonterminal live broker orders require manual review")
@@ -595,16 +668,11 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         if unsupported:
             issues.append("Unsupported live broker activities require manual review: " + ", ".join(sorted(set(unsupported))))
         fills = db.query(LiveBrokerFill).filter_by(account_id=account.id).all()
-        if any(fill.fee is None for fill in fills) and not enriched_fill_ids:
+        missing_fees = any(fill.fee is None for fill in fills)
+        review_blockers = issues + [FEES_INCOMPLETE] * missing_fees
+        if missing_fees and not enriched_fill_ids:
             issues.append(FEES_INCOMPLETE)
-        external_fills = [
-            fill for fill in fills
-            if fill.order_id is None
-            or (
-                (linked := db.get(LiveBrokerOrder, fill.order_id)) is not None
-                and linked.source == "broker_import"
-            )
-        ]
+        external_fills = _unaccepted_external_fills(db, account, fills)
         if external_fills:
             issues.append("External live fills require manual review before further exposure")
         new_activity_rows = [
@@ -719,6 +787,7 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
                 "feed": market_data_entitlement.get("feed"),
             },
             "prior_reconciled_at": prior_reconciled.isoformat() if prior_reconciled else None,
+            "review_blockers": review_blockers,
             **residual_payload,
         })
         db.commit()
@@ -740,9 +809,15 @@ def review_live_accounting_residual(
     actor: str,
     reason: str,
     evidence_digest: str,
+    secondary_actor: str | None = None,
 ) -> dict:
-    """Clear a live residual only after an attributable operator review."""
+    """Clear a live residual only after an attributable operator review.
+
+    The review is refused while it could not settle the halt. External fills it
+    covers do not halt the account again, so accepting them takes two people.
+    """
     actor, reason, evidence_digest = actor.strip(), reason.strip(), evidence_digest.strip().lower()
+    secondary_actor = (secondary_actor or "").strip() or None
     if not actor or len(reason) < 3:
         raise LiveBrokerError("Live accounting review requires an explicit actor and reason")
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
@@ -751,8 +826,14 @@ def review_live_accounting_residual(
     if not account.unexplained_residual and not account.accounting_review_required:
         raise LiveBrokerError("No unresolved live accounting residual requires review")
     current_digest = _accounting_digest(db, account)
-    if evidence_digest != current_digest:
-        raise LiveBrokerError("Live accounting review evidence is stale")
+    refusals = ["Live accounting review evidence is stale"] if evidence_digest != current_digest else []
+    if blockers := _review_blockers(db, account):
+        refusals.append("Live accounting review cannot settle this halt: " + "; ".join(blockers))
+    if refusals:
+        raise LiveBrokerError("; ".join(refusals))
+    accepted_fills = _external_fill_evidence(db, account)
+    if accepted_fills and (secondary_actor is None or secondary_actor.casefold() == actor.casefold()):
+        raise LiveBrokerError("Accepting external live fills requires a second, distinct approver")
     now = datetime.now(UTC)
     account.accounting_review_required = False
     account.accounting_reviewed_at = now
@@ -763,11 +844,13 @@ def review_live_accounting_residual(
     account.reconciliation_required = False
     account.status = "reconciled"
     account.halt_reason = None
-    _event(db, account, "accounting_review", "complete", reason, {
+    evidence = {
         "actor": actor,
+        "secondary_actor": secondary_actor,
         "evidence_digest": current_digest,
-        "reviewed_at": now.isoformat(),
-    })
+        "accepted_external_fills": accepted_fills,
+    }
+    _event(db, account, "accounting_review", "complete", reason, {**evidence, "reviewed_at": now.isoformat()})
     write_audit_log(
         db,
         event_type="live_broker",
@@ -776,7 +859,7 @@ def review_live_accounting_residual(
         action="accounting_review",
         status="complete",
         message=reason,
-        payload={"actor": actor, "evidence_digest": current_digest},
+        payload=evidence,
     )
     db.commit()
     return live_broker_status(db)
@@ -1261,6 +1344,8 @@ def live_broker_status(db: Session) -> dict:
     if not account:
         return base | {"status": "uninitialized", "reason": "Live broker reconciliation has not imported an account"}
     safety = live_order_decision(db)
+    review_required = account.accounting_review_required or account.unexplained_residual
+    review_blockers = _review_blockers(db, account) if review_required else []
     money = lambda value: str(value) if value is not None else None
     return base | {
         "status": account.status, "live_trading_enabled": bool(safety.get("live_orders_allowed")),
@@ -1272,10 +1357,15 @@ def live_broker_status(db: Session) -> dict:
                     "unexplained_residual": account.unexplained_residual,
                     "accounting_review_required": account.accounting_review_required,
                     # What a review has to confirm now; the digest of the last
-                    # completed review is accounting_review_digest.
+                    # completed review is accounting_review_digest. It is not
+                    # offered while a review could not settle the halt.
                     "accounting_review_evidence_digest": (
-                        _accounting_digest(db, account)
-                        if account.accounting_review_required or account.unexplained_residual else None
+                        _accounting_digest(db, account) if review_required and not review_blockers else None
+                    ),
+                    "accounting_review_blockers": review_blockers,
+                    # Accepting these takes a second approver.
+                    "accounting_review_external_fills": (
+                        _external_fill_evidence(db, account) if review_required else []
                     ),
                     "accounting_reviewed_at": account.accounting_reviewed_at.isoformat() if account.accounting_reviewed_at else None,
                     "accounting_reviewed_by": account.accounting_reviewed_by,
