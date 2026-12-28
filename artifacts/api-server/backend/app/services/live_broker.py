@@ -49,6 +49,7 @@ NONTERMINAL = frozenset({"new", "accepted", "pending_new", "partially_filled", "
 TERMINAL = frozenset({"filled", "canceled", "cancelled", "expired", "rejected", "done_for_day", "replaced"})
 ALLOWED_ORDER_TYPES = frozenset({"market", "limit"})
 ALLOWED_TIFS = frozenset({"day"})
+ACTIVITY_PAGE_SIZE = 100
 ALLOWED_ACTIVITIES = frozenset({
     "FILL", "FEE", "DIV", "DIVNRA", "CSD", "CSW", "JNL", "JNLC", "JNLS",
     "ACATC", "ACATS", "TRANS", "MISC", "NC", "PTC", "REORG", "SSO", "SUB",
@@ -130,33 +131,34 @@ class AlpacaLiveClient:
         return collect_orders(self._request, LiveBrokerUnavailable)
 
     def activities(self) -> list[dict]:
-        rows, seen, token = [], set(), None
+        """The whole activity history, newest first.
+
+        Alpaca sends no next-page token: the cursor is the id of the last
+        activity of the page before, and a page that is not full is the last.
+        """
+        rows, seen, token = [], {}, None
         for _ in range(100):
-            params = {"direction": "desc", "page_size": "100"}
+            params = {"direction": "desc", "page_size": str(ACTIVITY_PAGE_SIZE)}
             if token:
                 params["page_token"] = token
-            result, headers = self._request_response("GET", "/v2/account/activities", params=params)
-            if isinstance(result, dict):
-                page = result.get("activities") or result.get("data") or []
-                next_token = result.get("next_page_token") or headers.get("x-next-page-token")
-            else:
-                page, next_token = result, headers.get("x-next-page-token")
-            if not isinstance(page, list):
+            page = self._request("GET", "/v2/account/activities", params=params)
+            if not isinstance(page, list) or len(page) > ACTIVITY_PAGE_SIZE:
                 raise LiveBrokerUnavailable("Live Alpaca activity response is invalid")
+            known = len(seen)
             for row in page:
-                ident = str(row.get("id") or "").strip()
+                ident = str(row.get("id") or "").strip() if isinstance(row, dict) else ""
                 if not ident:
                     raise LiveBrokerUnavailable("Live Alpaca activity lacks an identifier")
                 if ident not in seen:
-                    seen.add(ident)
+                    seen[ident] = row
                     rows.append(row)
-            if not next_token:
-                if len(page) >= 100:
-                    raise LiveBrokerUnavailable("Live Alpaca activity page is full without a continuation cursor")
+                elif seen[ident] != row:
+                    raise LiveBrokerUnavailable("Live Alpaca activity history contains conflicting duplicates")
+            if len(page) < ACTIVITY_PAGE_SIZE:
                 return rows
-            if str(next_token) == str(token):
-                raise LiveBrokerUnavailable("Live Alpaca activity pagination token repeated")
-            token = str(next_token)
+            if len(seen) == known:
+                raise LiveBrokerUnavailable("Live Alpaca activity pagination cursor did not advance")
+            token = ident
         raise LiveBrokerUnavailable("Live Alpaca activity pagination exceeded safe page limit")
 
     def market_data_entitlement(self) -> dict:

@@ -114,6 +114,11 @@ reported", never as zero, and each ledger event counts such fills in
 `fills_without_commission`. A commission that is reported late must match either
 the cash residual recorded with its fill or the cash change of that run.
 
+The activity history is always read in full. The next page is asked for with the
+id of the last activity of the page before, until a page is not full. A cursor
+that does not advance, a repeated activity with other contents, or more than
+10,000 activities fail the reconciliation.
+
 A review clears only a halt it settles. It is refused, and no digest is offered,
 while `accounting_review_blockers` in the same response is not empty:
 
