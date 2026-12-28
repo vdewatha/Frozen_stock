@@ -55,9 +55,10 @@ def _ledger(gateway):
         db.commit()
         reconcile_live_broker_account(db, gateway=gateway)
         # The first import needs a review; accepting earlier fills takes two people.
-        live_broker.review_live_accounting_residual(
-            db, actor="risk-operator", secondary_actor="second-admin", reason="Checked against the broker statement",
-            evidence_digest=live_broker._accounting_digest(db, _account(db)))
+        if gateway.positions() or gateway.activities():
+            live_broker.review_live_accounting_residual(
+                db, actor="risk-operator", secondary_actor="second-admin", reason="Checked against the broker statement",
+                evidence_digest=live_broker._accounting_digest(db, _account(db)))
         assert _account(db).status == "reconciled", _account(db).halt_reason
         yield db
     finally:
@@ -152,7 +153,8 @@ def test_shares_another_ledger_sold_since_are_not_sold_again():
         assert _outcomes(result) == {"SPY": "not_sold"}
         assert "0 shares free to sell" in result["positions"][0]["reason"]
         assert result["status"] == "halted"
-        assert second.query(LiveBrokerOrder).count() == 0
+        order = second.query(LiveBrokerOrder).one()
+        assert (order.status, order.submission_attempted_at) == ("canceled", None)
     assert len(gateway.payloads) == 1 and gateway.holdings["SPY"][0] == 0
 
 
@@ -171,11 +173,13 @@ def test_shares_an_open_sell_of_another_ledger_holds_are_not_offered_again():
 def test_nothing_is_sent_while_the_holdings_cannot_be_read(answer):
     gateway = SharedAccount({"SPY": ("2", "100")})
     with _ledger(gateway) as db:
-        with patch.object(gateway, "positions", side_effect=[answer]):
+        fails = {"side_effect": answer} if isinstance(answer, Exception) else {"return_value": answer}
+        with patch.object(live_broker.time, "sleep"), patch.object(gateway, "positions", **fails):
             result = _flatten(db, gateway)
         assert _outcomes(result) == {"SPY": "not_sold"}
         assert "could not be read" in result["positions"][0]["reason"]
         assert gateway.payloads == []
-        # Nothing was reserved and the account is not halted: the next click sells.
+        assert result["status"] == "halted"
+        # Nothing stays reserved and the account is not halted: the next click sells.
         assert _account(db).status == "reconciled"
         assert _outcomes(_flatten(db, gateway)) == {"SPY": "sold"}

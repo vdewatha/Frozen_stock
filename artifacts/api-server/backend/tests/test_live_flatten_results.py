@@ -413,7 +413,11 @@ def test_an_open_buy_does_not_stop_the_sell(db):
     gateway = _reconciled(db, {"SPY": ("2", "100")})
     _own_order(db, gateway, "SPY", "1", "buy")
     _reconcile(db, gateway)
-    assert _flatten(db, gateway)["status"] == "flattened"
+    result = _flatten(db, gateway)
+    assert _outcomes(result) == {"SPY": "sold"} and gateway.sent("SPY") == [Decimal("2")]
+    # The buy can still fill, so the account is not reported as flat.
+    assert result["status"] == "halted"
+    assert ["can still add shares" in row["error"] for row in result["failures"]] == [True]
 
 
 # --- what stays blocked ---------------------------------------------------

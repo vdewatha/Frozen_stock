@@ -23,10 +23,16 @@ sell with it does not notice an earlier sell that filled since.
 
 The key and client order id of a flatten sell are random and saved before the
 sell is sent, and the sell needs the broker to hold that many free shares at
-that moment.
+that moment. Dispatch asks for them right before sending and holds no lock
+while it waits: a reconciliation queued behind the account lock would run while
+the sell is on its way. A flatten reservation that was never sent is not a lost
+order, so reconciliation leaves it alone. "Flattened" also means that the broker
+held nothing the ledger lacks and that no buy is open.
 
 **Why:** An id counted from the ledger is used again by a ledger that misses an
 earlier sell. The broker refuses it, and the lookup by id then returns the
 earlier order, whose fill was booked as the new sell's. But that refusal was
 also the only thing that stopped a second ledger from selling the same shares
 again, so a random id without the holdings check can open a short position.
+Two deployments can still sell in the instant between that answer and the
+order; only a broker account that may not go short rules it out.
