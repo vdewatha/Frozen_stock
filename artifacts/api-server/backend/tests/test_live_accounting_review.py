@@ -241,8 +241,7 @@ def test_late_fee_does_not_clear_while_another_fee_is_missing(db):
     _assert_clear(_reconcile(db, gateway))
 
 
-def test_late_fee_does_not_clear_while_a_fee_of_a_mixed_run_is_missing(db):
-    # Beside a dividend no cash residual is recorded, only the missing fee.
+def test_late_fees_clear_only_after_the_fee_of_a_mixed_run_as_well(db):
     gateway = _start(db)
     first = _feeless_fill(db, gateway)
     _dividend(gateway)
@@ -252,8 +251,7 @@ def test_late_fee_does_not_clear_while_a_fee_of_a_mixed_run_is_missing(db):
     second["commission"] = "0.50"
     assert _reconcile(db, gateway).status == "halted"
     first["commission"] = "0.50"
-
-    _assert_needs_review(db, gateway)
+    _assert_clear(_reconcile(db, gateway))
 
 
 def test_late_fee_still_clears_after_repeats_and_a_failed_run(db):

@@ -105,13 +105,21 @@ exact late commission clears the halt, and a commission clears only the cash
 residual of its own fill, not another difference found since the last clear
 state or review.
 
+**Cash** must change by exactly what the new activities report: quantity times
+price for a fill, less its commission if one is reported, and `net_amount` for
+every other activity. Anything else halts, also beside other activities. Alpaca
+reports no commission on a fill; fees arrive later as FEE activities. A fill
+without a commission therefore does not halt by itself. It is stored as "not
+reported", never as zero, and each ledger event counts such fills in
+`fills_without_commission`. A commission that is reported late must match either
+the cash residual recorded with its fill or the cash change of that run.
+
 A review clears only a halt it settles. It is refused, and no digest is offered,
 while `accounting_review_blockers` in the same response is not empty:
 
 - the latest reconciliation failed, or something halted the account after it;
 - an order has an unknown outcome, or an own order is not found at the broker;
 - an external order is still open;
-- a commission is missing;
 - the broker reports an unsupported activity type.
 
 These end at the broker, not by a signature, and the next successful

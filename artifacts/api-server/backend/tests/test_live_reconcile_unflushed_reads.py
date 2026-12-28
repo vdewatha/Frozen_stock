@@ -197,11 +197,14 @@ def test_external_fill_halts_in_the_run_that_imports_it(db, client_order_id, lis
     _assert_halted(_reconcile(db, gateway), "External live fills require manual review")
 
 
-def test_fill_without_a_fee_halts_in_the_first_import(db):
+def test_fill_without_a_fee_halts_in_the_first_import_only_as_external(db):
     gateway = FakeGateway()
     gateway.fill("SPY", "buy", "1", commission=None)
 
-    _assert_halted(_reconcile(db, gateway), "Live fill fees are incomplete")
+    account = _reconcile(db, gateway)
+
+    _assert_halted(account, "External live fills require manual review")
+    assert "commission" not in account.halt_reason
 
 
 def test_reported_sale_halts_when_the_broker_still_holds_the_position(db):
