@@ -408,7 +408,13 @@ def _history(db, symbol, bars):
             stored += 1
         day -= timedelta(days=1)
 
-def test_one_young_stock_does_not_stop_feature_generation_and_all_trading(sessions, monkeypatch):
+@pytest.fixture
+def outside_the_session(monkeypatch):
+    """The job defers itself during a market session, whatever hour the tests run."""
+    monkeypatch.setattr(intraday_data, "session_bounds", lambda _day: None)
+
+
+def test_one_young_stock_does_not_stop_feature_generation_and_all_trading(sessions, monkeypatch, outside_the_session):
     with sessions() as db:
         for symbol, bars in (("AAPL", 300), ("NEWIPO", 90), ("XOM", 300)):  # news admits a stock from 60 bars
             _history(db, symbol, bars)
@@ -424,7 +430,7 @@ def test_one_young_stock_does_not_stop_feature_generation_and_all_trading(sessio
         blocking = db.query(Notification).filter(trading_blocking_critical_filter()).count()
     assert (trained, blocking) == (["AAPL", "XOM"], 0)
 
-def test_feature_generation_still_fails_when_no_stock_works(sessions, monkeypatch):
+def test_feature_generation_still_fails_when_no_stock_works(sessions, monkeypatch, outside_the_session):
     with sessions() as db:
         _history(db, "NEWIPO", 90)
         db.commit()
