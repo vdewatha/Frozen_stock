@@ -313,7 +313,7 @@ def _freshness_and_provenance(db: Session, now: datetime | None = None) -> dict:
          "Fresh trusted execution-feed data is unavailable for a broad share of the execution universe."
         if status == "breach" else
         "Some symbols lack fresh execution-feed data; only those symbols are blocked."
-        if failures else "Current execution-feed prices are usable. Some symbols miss earlier minutes; that holds back only research and strategies that need every minute."
+        if failures else "Current execution-feed prices are usable. Some symbols miss earlier minutes; while the market is open, that holds back only research and strategies that need every minute."
         if historical_warnings else "Freshness and provider provenance are valid for the active stock universe.",
          value={"failed_symbols": sorted(failures), "ready_symbols": sorted(set(results) - set(failures))},
          threshold={"provider": MARKET_DATA_PROVIDER, "feed_class": MARKET_DATA_FEED_CLASS, "timeframe": "1m", "session": "regular"},

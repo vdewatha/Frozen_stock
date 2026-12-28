@@ -23,16 +23,18 @@ INCOMPLETE = {**CLOSED, "status": "incomplete", "failure_class": "incomplete_dat
               "unavailable_reason": "Missing completed regular-session intervals"}
 
 
-def _feed_check(statuses):
+def _feed_check(statuses, *, outside=()):
+    """The check for ``SYMBOLS``; ``outside`` are active minute-feed symbols that are not execution symbols."""
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine)()
     try:
-        db.add_all([Asset(symbol=symbol, asset_type="stock", is_active=True) for symbol in SYMBOLS])
+        db.add_all([Asset(symbol=symbol, asset_type="stock", is_active=True) for symbol in [*SYMBOLS, *outside]])
         db.commit()
         # The symbols have stored bars (no bars at all would make them onboarding, a different rule).
         with patch.object(readiness, "feed_statuses", return_value=statuses), \
              patch.object(readiness, "never_ingested_symbols", return_value=set()), \
+             patch.object(readiness, "intraday_symbols", return_value=frozenset([*SYMBOLS, *outside])), \
              patch.object(settings, "paper_execution_symbols", SYMBOLS):
             snapshot = readiness.readiness_snapshot(db)
         return next(check for check in snapshot["checks"] if check["name"] == "Intraday feed")
@@ -48,15 +50,29 @@ def test_quiet_symbols_on_a_live_feed_warn_instead_of_blocking_everything():
     assert details["quiet_symbols"] == QUIET
     assert details["blocked_symbols"] == QUIET  # the check still lists every symbol with a fault
     assert "are blocked" not in check["message"]  # daily-price strategies still trade them
-    assert check["message"].endswith("only research and strategies that need every minute skip them: COST, DIA, HD, PEP.")
+    assert check["message"].endswith(
+        "while the market is open, that holds back only research and strategies that need every minute: "
+        "COST, DIA, HD, PEP.")
+    assert "4 of 10 symbols had quiet minutes" in details["outage_reason"]
+    assert "blocked" not in details["outage_reason"]
 
 
 def test_a_late_symbol_is_named_as_blocked_and_a_quiet_one_is_not():
     late = {**INCOMPLETE, "status": "stale", "execution_status": "stale", "failure_class": "stale_data"}
     statuses = {symbol: dict(CLOSED) for symbol in SYMBOLS} | {"JPM": late, "PEP": dict(INCOMPLETE)}
-    message = _feed_check(statuses)["message"]
-    assert "only those symbols are blocked: JPM." in message
-    assert message.endswith("skip them: PEP.")
+    check = _feed_check(statuses)
+    assert "only those symbols are blocked: JPM." in check["message"]
+    assert check["message"].endswith("every minute: PEP.")
+    assert check["details"]["outage_reason"].startswith(
+        "1 of 10 symbols unavailable; only those symbols are blocked; 1 of 10 symbols had quiet minutes")
+
+
+def test_a_gap_in_a_symbol_outside_the_execution_list_is_not_called_blocked():
+    """The slow book's SGOV is on the minute feed but is not an execution symbol; its orders ignore an earlier gap."""
+    statuses = {symbol: dict(CLOSED) for symbol in SYMBOLS} | {"SGOV": dict(INCOMPLETE)}
+    check = _feed_check(statuses, outside=["SGOV"])
+    assert check["status"] == "warning" and check["details"]["quiet_symbols"] == []  # the outage rule ignores it
+    assert "are blocked" not in check["message"] and check["message"].endswith("every minute: SGOV.")
 
 
 def test_the_same_share_of_stale_symbols_still_blocks_everything():

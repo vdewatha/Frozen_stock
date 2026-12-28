@@ -303,8 +303,9 @@ def _intraday_warning(blocked: set[str], quiet: set[str]) -> str:
         parts.append("Some symbols lack fresh intraday data; only those symbols are blocked: "
                      + ", ".join(sorted(blocked)) + ".")
     if quiet:
-        parts.append("Some symbols miss earlier minutes but have a current price; only research and strategies "
-                     "that need every minute skip them: " + ", ".join(sorted(quiet)) + ".")
+        parts.append("Some symbols miss earlier minutes but have a current price; while the market is open, that "
+                     "holds back only research and strategies that need every minute: "
+                     + ", ".join(sorted(quiet)) + ".")
     return " ".join(parts)
 
 
@@ -435,13 +436,14 @@ def readiness_snapshot(db: Session) -> dict:
     # Quiet symbols: the only fault is unconfirmed bar-less minutes in the
     # judged session, with a current authenticated newest bar (the test
     # stock_monitoring already uses to call a gap historical).
-    intraday_quiet = {
-        symbol for symbol in intraday_failed
+    intraday_gap_only = {
+        symbol for symbol in intraday_failures
         if (status := intraday_status.get(symbol) or {}).get("status") == "incomplete"
         and (status.get("execution_status") or status.get("status")) in {"ready", "market_closed"}
         and status.get("entitlement_state") == "verified"
         and status.get("exchange_timestamp") is not None
     }
+    intraday_quiet = intraday_gap_only & execution_symbols
     intraday_outage = classify_feed_outage(
         intraday_failed,
         execution_universe,
@@ -464,9 +466,9 @@ def readiness_snapshot(db: Session) -> dict:
          (
              "Completed authenticated intraday bars are fresh."
              if intraday_check_status == "ready"
-             else _intraday_warning(set(intraday_failures) - intraday_quiet, intraday_quiet)
+             else _intraday_warning(set(intraday_failures) - intraday_gap_only, intraday_gap_only)
              if intraday_check_status == "warning" and intraday_failures
-             else "Current authenticated execution bars are usable. Some symbols miss earlier minutes; that holds back only research and strategies that need every minute."
+             else "Current authenticated execution bars are usable. Some symbols miss earlier minutes; while the market is open, that holds back only research and strategies that need every minute."
              if intraday_check_status == "warning"
              else "Fresh complete intraday data is required for paper decisions."
          ),

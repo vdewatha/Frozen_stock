@@ -447,6 +447,7 @@ def test_one_missing_minute_does_not_silence_a_strategy_that_reads_daily_bars(db
     monkeypatch.setattr(intraday_data, "MARKET_DATA_FEED_CLASS", "iex")
     monkeypatch.setattr(trusted_data, "MARKET_DATA_PROVIDER", "alpaca_iex")
     monkeypatch.setattr(trusted_data, "MARKET_DATA_FEED_CLASS", "iex")
+    monkeypatch.setattr(stock_paper_ledger, "MARKET_DATA_PROVIDER", "alpaca_iex")
     minutes = [m for m in range(60) if m != 7]  # 09:37 ET never arrived
     for m in minutes:
         stamp = opened + timedelta(minutes=m)
@@ -464,6 +465,11 @@ def test_one_missing_minute_does_not_silence_a_strategy_that_reads_daily_bars(db
             trusted_intraday_observation(db, "PEP", now=now)
         with pytest.raises(stock_paper_ledger.StockPaperError, match="paper decisions are blocked"):
             stock_paper_ledger.refuse_session_gap(observation)
+        # The order step agrees: it takes the current price and still refuses one that is far from it.
+        order = dict(source="signal", side="buy", symbol="PEP", signal_id=None, now=now, label="Order")
+        stock_paper_ledger._require_order_market_data(db, None, price=Decimal("100"), **order)
+        with pytest.raises(stock_paper_ledger.StockPaperError, match="exceeds allowed deviation"):
+            stock_paper_ledger._require_order_market_data(db, None, price=Decimal("120"), **order)
         with pytest.raises(UntrustedMarketData):  # a late newest bar is refused either way
             trusted_intraday_observation(db, "PEP", now=now + timedelta(minutes=30), allow_session_gaps=True)
 

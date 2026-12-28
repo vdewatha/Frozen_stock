@@ -174,9 +174,10 @@ def classify_feed_outage(
     the minutes before the first trade of the day) while their newest bar is
     current.  On a partial-venue feed that is thin trading, not an outage: on
     the 2026-12-24 half-day 11 of 45 symbols had such runs and the check
-    blocked the whole universe with SPY, QQQ and 33 others complete.  They
-    stay blocked individually, but while every index sentinel in the universe
-    is healthy they do not count toward the broad-outage share.  With a
+    blocked the whole universe with SPY, QQQ and 33 others complete.  Only
+    strategies that need every minute skip them, and while every index
+    sentinel in the universe is healthy they do not count toward the
+    broad-outage share.  With a
     sentinel failed, or none in the universe to vouch for the feed, they count
     as before.
     """
@@ -202,14 +203,17 @@ def classify_feed_outage(
             f"({failed_fraction:.0%} > {fraction:.0%} broad-outage threshold)"
         )
     else:
-        scope, reason = "partial", (
-            f"{len(failed)} of {len(universe_list)} symbols unavailable; only those symbols are blocked"
-        )
+        # A quiet symbol has a current price and is not blocked, so the two are counted apart.
+        reasons = []
+        if counted:
+            reasons.append(
+                f"{len(counted)} of {len(universe_list)} symbols unavailable; only those symbols are blocked")
         if quiet_set:
-            reason += (
-                f" ({len(quiet_set)} had quiet minutes the feed cannot confirm while "
-                f"{'/'.join(sorted(INDEX_SENTINEL_SYMBOLS & set(universe_list)))} stayed complete)"
+            reasons.append(
+                f"{len(quiet_set)} of {len(universe_list)} symbols had quiet minutes the feed cannot confirm while "
+                f"{'/'.join(sorted(INDEX_SENTINEL_SYMBOLS & set(universe_list)))} stayed complete"
             )
+        scope, reason = "partial", "; ".join(reasons)
     if scope == "none" and all_failed:
         scope, reason = "partial", "only onboarding symbols without any ingested data are blocked"
     return {
