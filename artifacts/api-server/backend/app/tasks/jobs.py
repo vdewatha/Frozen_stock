@@ -2273,7 +2273,7 @@ def target_weight_rebalance_job() -> dict:
         reason = target_weight_held_back(result)
         if reason:
             record_held_back("target_weight", reason)
-        elif result.get("on_target"):
+        elif result.get("nothing_to_send"):
             record_settled("target_weight")
         return result
 

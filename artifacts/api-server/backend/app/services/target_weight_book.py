@@ -851,11 +851,16 @@ def _on_target(db: Session, account: Any, rows: Iterable[AuditLog], planned: Aud
 
 
 def _nothing_left(db: Session, account: Any, today: date) -> dict:
-    """``{"on_target": True}`` when this week's tranche is planned and filled: a run that cannot start misses nothing."""
+    """``{"nothing_to_send": True}`` when a run that cannot start misses nothing.
+
+    That is a day with no tranche due, or one whose tranche is planned and filled.
+    """
     tranche = due_tranche(today)
-    rows = tranche_rows(db) if tranche is not None else []
-    planned = _planned_row(rows, cycle_of(today), tranche) if tranche is not None else None
-    return {"on_target": True} if planned is not None and _on_target(db, account, rows, planned) else {}
+    if tranche is None:
+        return {"nothing_to_send": True}
+    rows = tranche_rows(db)
+    planned = _planned_row(rows, cycle_of(today), tranche)
+    return {"nothing_to_send": True} if planned is not None and _on_target(db, account, rows, planned) else {}
 
 
 def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Optional[Executor] = None,
@@ -894,7 +899,7 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
         return base | {"status": "skipped", "reason": "passive arm is not active; holding"}
     tranche = due_tranche(today)
     if tranche is None:
-        return base | {"status": "skipped", "reason": "no tranche is due this week"}
+        return base | {"status": "skipped", "nothing_to_send": True, "reason": "no tranche is due this week"}
     cycle = cycle_of(today)
     base |= {"cycle": cycle, "tranche": tranche}
     rows = tranche_rows(db)
@@ -905,7 +910,7 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
     # the next month, and the month-end weight check then paused the engine.
     catch_up = existing is not None and (existing.payload or {}).get("executed_on") != today.isoformat()
     if catch_up:
-        done = base | {"status": "skipped", "on_target": True,
+        done = base | {"status": "skipped", "nothing_to_send": True,
                        "reason": f"tranche {tranche} already rebalanced on {existing.payload.get('executed_on')}"}
         if _on_target(db, account, rows, existing):
             return done      # on target: nothing to price, nothing to report
@@ -917,7 +922,7 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
     missing = sorted(symbol for symbol, price in prices.items() if price is None)
     if missing:
         return base | {"status": "blocked", "reason": f"no fresh reference price for {', '.join(missing)}"} \
-            | ({"on_target": True} if existing is not None and _on_target(db, account, rows, existing) else {})
+            | ({"nothing_to_send": True} if existing is not None and _on_target(db, account, rows, existing) else {})
     if gateway is None and executor is None:
         try:
             from app.services.stock_paper_ledger import active_paper_gateway
@@ -971,7 +976,10 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
     held = {row.symbol: _d(row.quantity) for row in db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.symbol.in_(symbols)).all()}
     orders = net_orders(target, held, prices, increments, min_notional=_d(settings.target_weight_min_order_notional))
-    on_target = not orders
+    # In fractions whatever the increments say: a failed asset lookup falls back
+    # to whole shares, and must not turn a missing fraction into "on target".
+    on_target = not net_orders(target, held, prices, dict.fromkeys(prices, FRACTIONAL_INCREMENT),
+                               min_notional=_d(settings.target_weight_min_order_notional))
     if hard_cap:
         orders = [order for order in orders if order["side"] == "sell"]
     day_start = datetime.combine(today, datetime.min.time(), tzinfo=ET).astimezone(UTC)
@@ -1068,8 +1076,8 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
                                  "hard_cap": hard_cap, "held_back": held_back, "paper_only": True})
     db.commit()
     if catch_up and not results:
-        return done if on_target else {key: value for key, value in done.items() if key != "on_target"}
-    summary = {"status": "complete"} | ({"on_target": True} if on_target else {})
+        return done if on_target else {key: value for key, value in done.items() if key != "nothing_to_send"}
+    summary = {"status": "complete"} | ({"nothing_to_send": True} if on_target else {})
     if held_back:
         summary = {"status": "complete", "held_back": held_back} if sent_any else {"status": "blocked", "reason": held_back}
     return base | summary | {"orders": results, "turnover": usage,

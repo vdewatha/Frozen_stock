@@ -275,7 +275,7 @@ def test_a_later_run_that_finds_the_book_on_target_clears_the_alarm(db):
 
 
 @pytest.mark.parametrize("result, held, settled", [
-    ({"status": "skipped", "reason": "tranche 2 already rebalanced on 2026-11-10", "on_target": True}, 0, 1),
+    ({"status": "skipped", "reason": "tranche 2 already rebalanced on 2026-11-10", "nothing_to_send": True}, 0, 1),
     ({"status": "skipped", "reason": "stock paper account is not reconciled"}, 1, 0),
     ({"status": "complete", "orders": [{"status": "submitted"}]}, 0, 0),
 ])

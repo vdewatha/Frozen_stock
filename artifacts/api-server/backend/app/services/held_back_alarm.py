@@ -16,8 +16,8 @@ once each held-back source has sent one. (2026-11-10: the first cost probe
 went out at 10:30 while the slow book stayed stuck on SGOV; judging all
 sources together would have hidden that.) The slow book sends in two halves, a sale and
 the buy it pays for, so only an order sent after its last refusal clears it: a sale at 10:30
-does not hide a buy refused at 11:30. A later run that finds the book on target clears it
-too: nothing is left to send, so no order would ever come. A warning, not critical: a critical alert would
+does not hide a buy refused at 11:30. A later run that finds the book on target, or no tranche
+due, clears it too: nothing is left to send, so no order would ever come. A warning, not critical: a critical alert would
 itself fail the launch-admission notifications gate.
 """
 from __future__ import annotations
@@ -108,8 +108,8 @@ def signal_cycle_held_back(result: Mapping) -> tuple[int, Optional[str]]:
 
 
 def target_weight_held_back(result: Mapping) -> Optional[str]:
-    if result.get("on_target"):
-        return None      # it could not run, but it had nothing left to send
+    if result.get("nothing_to_send"):
+        return None      # whether or not it could run, it had nothing left to send
     status = result.get("status")
     reason = str(result.get("reason") or "")
     if status == "blocked":
