@@ -160,13 +160,7 @@ def _reconciled(db: Session, holdings: dict) -> FakeGateway:
 
 
 def _reconcile(db: Session, gateway: FakeGateway) -> None:
-    # Reconciliation reads its own unflushed position changes; with autoflush off
-    # it halts on every position that was opened or fully sold. Not tested here.
-    db.autoflush = True
-    try:
-        reconcile_live_broker_account(db, gateway=gateway)
-    finally:
-        db.autoflush = False
+    reconcile_live_broker_account(db, gateway=gateway)
     assert _account(db).status == "reconciled", _account(db).halt_reason
 
 

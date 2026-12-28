@@ -398,6 +398,10 @@ def _upsert_positions(db: Session, account: LiveBrokerAccount, rows: list[dict],
     for symbol, row in prior.items():
         if symbol not in incoming:
             db.delete(row)
+    # The caller reads the positions back to compare them with the fills.
+    # SessionLocal does not autoflush, so an unflushed sold position still
+    # appears held and a new one is missing.
+    db.flush()
 
 
 def _upsert_orders(db: Session, account: LiveBrokerAccount, rows: list[dict]) -> list[str]:
@@ -447,6 +451,9 @@ def _upsert_orders(db: Session, account: LiveBrokerAccount, rows: list[dict]) ->
             review_orders.append(broker_id)
         if status == "unknown":
             review_orders.append(broker_id)
+    # Fills are linked by broker order id, which an own order may have only
+    # received above (its submission outcome was uncertain).
+    db.flush()
     return review_orders
 
 
@@ -516,6 +523,9 @@ def _upsert_activities(
             symbol=str(raw.get("symbol") or "").upper(), side=side, quantity=quantity,
             price=price, fee=fee, filled_at=_timestamp(raw.get("transaction_time"), observed), raw_payload=raw,
         ))
+    # The caller checks every stored fill, including the ones added here, for a
+    # missing fee and for an external order.
+    db.flush()
     return fill_ids, unsupported, enriched_fill_ids
 
 
