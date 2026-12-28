@@ -18,6 +18,16 @@ separate. Commit order intent before one submission attempt; on timeout,
 unknown status, incomplete import, changed immutable broker fields, or missing
 external activity, halt and reconcile rather than retrying blindly.
 
+One reconciliation reads cash, positions, orders and activities in separate
+requests, and a fill can land between them. A reading that does not add up is
+dropped whole and taken again, up to four times in about four seconds, without
+a lock in between; only the last one is booked, and what it still shows halts
+the account. This settles what a difference is. It never clears one that was
+booked. A submission younger than 30 seconds is on its way, not lost.
+
+**Why:** Such a false halt needed a review by an admin and stopped an emergency
+flatten with positions unsold.
+
 Live accounting residuals require persistence across repeated reconciliations.
 Only an exact late-commission enrichment for the recorded fill ids or an
 attributable operator review against a current evidence digest may clear them;
