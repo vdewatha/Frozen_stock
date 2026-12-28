@@ -143,6 +143,8 @@ buffer is applied; market moves can still alter filled/marked notional.
 A database unique slot allows only **one unresolved order account-wide**,
 including partially filled entries and pending covers. The intent is committed
 before the POST. The same key never POSTs twice, even after a timeout/restart.
+A refusal that names the client order id counts as uncertain, not as rejected,
+because the broker may already hold that order.
 Timeouts, missing lookups, unknown states, changed broker order fields, foreign
 orders, unexpected longs, and mismatched signed inventory block new orders.
 An abandoned `checking` intent can be canceled locally: an atomic status claim

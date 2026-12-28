@@ -5,6 +5,8 @@ description: The narrow evidence standard for clearing a stock-paper accounting 
 
 Automatic accounting recovery may clear a residual only when a later broker payload enriches an existing fill with a previously missing commission, the immutable fill fields still match, and that fee exactly offsets the persisted cash residual. Repeated account snapshots are never proof.
 
+The live account follows the same rule for a commission that is reported late. A commission that is never reported is no residual there: see [live broker isolation](live-broker-isolation.md).
+
 **Why:** A stable Alpaca balance does not explain how an earlier cash or inventory mismatch occurred, and approving it would allow an unexplained residual to resume paper execution.
 
 **How to apply:** Keep recovery halted and notify an operator for unknown fees, unsupported account flows, stale timestamps, mismatches, open orders, or monitoring failures. After the accounting proof, still require the normal cooldown, fresh reconciliation, monitoring, and in-flight-order gates.

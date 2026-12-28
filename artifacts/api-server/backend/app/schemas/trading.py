@@ -846,6 +846,13 @@ class LiveMandateComplianceBlockRequest(BaseModel):
 class LiveAccountingReviewRequest(BaseModel):
     reason: str = Field(min_length=3)
     evidence_digest: str = Field(min_length=64, max_length=64)
+    # Needed only when the review accepts external fills or stock splits.
+    secondary_approval_actor: Optional[str] = Field(default=None, min_length=1, max_length=128)
+
+
+class LiveOrderNotReceivedRequest(BaseModel):
+    reason: str = Field(min_length=3)
+    secondary_approval_actor: Optional[str] = Field(default=None, min_length=1, max_length=128)
 
 
 class LiveFlattenRequest(BaseModel):

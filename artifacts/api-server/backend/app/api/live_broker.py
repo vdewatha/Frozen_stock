@@ -3,12 +3,15 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.api.live_pilot import _secondary
+from app.core.security import SECONDARY_AUTHORIZATION_HEADER
 from app.db.session import get_db
 from app.schemas.trading import (
     LiveAccountingReviewRequest,
     LiveBrokerCancelRequest,
     LiveBrokerOrderRequest,
     LiveFlattenRequest,
+    LiveOrderNotReceivedRequest,
 )
 from app.services.live_broker import (
     LiveBrokerError,
@@ -19,6 +22,7 @@ from app.services.live_broker import (
     reconcile_live_broker_account,
     reserve_live_order,
     review_live_accounting_residual,
+    settle_unreceived_live_order,
 )
 
 router = APIRouter(prefix="/live-broker", tags=["live-broker"])
@@ -78,10 +82,15 @@ def accounting_review(
     db: Session = Depends(get_db),
 ) -> dict:
     _attribute(db, request)
+    # Most reviews need no second person; one that is named is always verified.
+    secondary_actor = None
+    if payload.secondary_approval_actor or request.headers.get(SECONDARY_AUTHORIZATION_HEADER):
+        secondary_actor = _secondary(request, payload.secondary_approval_actor, "admin")
     try:
         return review_live_accounting_residual(
             db,
             actor=str(getattr(request.state, "actor", "unknown")),
+            secondary_actor=secondary_actor,
             reason=payload.reason,
             evidence_digest=payload.evidence_digest,
         )
@@ -132,7 +141,8 @@ def dispatch_order(order_id: int, request: Request, db: Session = Depends(get_db
     _attribute(db, request)
     try:
         order = dispatch_live_order(db, order_id)
-        return {"mode": "live", "action": "submitted" if not order.uncertain_submission else "halted_uncertain", "order": _order_response(order)}
+        action = "halted_uncertain" if order.uncertain_submission else "rejected" if order.status == "rejected" else "submitted"
+        return {"mode": "live", "action": action, "order": _order_response(order)}
     except LiveBrokerError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -146,5 +156,21 @@ def cancel_order(order_id: int, payload: LiveBrokerCancelRequest, request: Reque
             reason=payload.reason,
         )
         return {"mode": "live", "action": "cancel_requested", "order": _order_response(order)}
+    except LiveBrokerError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/orders/{order_id}/not-received")
+def order_not_received(
+    order_id: int, payload: LiveOrderNotReceivedRequest, request: Request, db: Session = Depends(get_db),
+) -> dict:
+    _attribute(db, request)
+    try:
+        order = settle_unreceived_live_order(
+            db, order_id, actor=str(getattr(request.state, "actor", "unknown")),
+            secondary_actor=_secondary(request, payload.secondary_approval_actor, "admin"),
+            reason=payload.reason,
+        )
+        return {"mode": "live", "action": "declared_not_received", "order": _order_response(order)}
     except LiveBrokerError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

@@ -85,6 +85,83 @@ Mitigations: environment-separated endpoints and secrets, broker-sourced
 account verification, unique client IDs, timeout uncertainty as a halt, and
 the shared live order gate immediately before submission.
 
+Every live reconciliation compares each position with the previous one. Only
+reported fills explain a changed quantity. A position that vanished, appeared or
+changed size otherwise halts the account for an accounting review, whether or
+not cash moved or other activities were reported. This includes:
+
+- **Corporate actions and transfers** (splits, reorganizations, share journals).
+  The broker's activity names the cause, but the new quantity is confirmed by a
+  person, not booked automatically.
+- **The first import.** Holdings that are already in the account have no earlier
+  state to compare with. An account without holdings needs no review.
+
+The review makes the current quantities the new baseline. While one is required,
+`GET /live-broker/status` returns `accounting_review_evidence_digest`, which the
+reviewer submits with a reason. The digest covers the account identity, cash,
+position quantities, orders, fills and activities. A change in any of them makes
+it stale; equity, buying power and prices do not. Nothing but a review or the
+exact late commission clears the halt, and a commission clears only the cash
+residual of its own fill, not another difference found since the last clear
+state or review.
+
+**Cash** must change by exactly what the new activities report: quantity times
+price for a fill, less its commission if one is reported, and `net_amount` for
+every other activity. Anything else halts, also beside other activities. Alpaca
+reports no commission on a fill; fees arrive later as FEE activities. A fill
+without a commission therefore does not halt by itself. It is stored as "not
+reported", never as zero, and each ledger event counts such fills in
+`fills_without_commission`. A commission that is reported late must match either
+the cash residual recorded with its fill or the cash change of that run.
+
+The activity history is always read in full. The next page is asked for with the
+id of the last activity of the page before, until a page is not full. A cursor
+that does not advance, a repeated activity with other contents, or more than
+10,000 activities fail the reconciliation.
+
+A review clears only a halt it settles. It is refused, and no digest is offered,
+while `accounting_review_blockers` in the same response is not empty:
+
+- the latest reconciliation failed, or something halted the account after it;
+- an order has an unknown outcome, or an own order is not found at the broker;
+- an external order is still open;
+- the broker reports an unsupported activity type.
+
+These end at the broker, not by a signature, and the next successful
+reconciliation removes them from the list. An unsupported activity type stays
+in the account history, so it needs a change of this app.
+
+**External fills** (orders this app did not send) halt until a review accepts
+them. `accounting_review_external_fills` lists what the review would accept. The
+acceptance is permanent, so it needs a second, distinct admin, verified like the
+second approver of a live pilot. The review's ledger event and audit entry name
+both people and each fill. Any other external fill halts again, and an accepted
+one explains no other difference in cash, positions or orders.
+
+**Stock splits** (`SPLIT`, formerly `SSP`) work the same way, listed in
+`accounting_review_activities`: the review accepts those splits only, and the
+quantity it covers becomes the baseline. If the shares change after the review,
+the account halts again. Other reviews need one admin.
+
+**An order the broker never received** stays "unknown" and halts every run,
+because its submission got no answer. An error or a timeout is not an answer
+either. `POST /live-broker/orders/{id}/not-received` closes it, with a reason and
+two distinct admins, only if:
+
+- a successful reconciliation at least 15 minutes after the attempt missed it;
+- now neither the complete order list nor the lookup by client order id has it.
+
+The order becomes `rejected`; the ledger event `order_not_received` and the audit
+entry hold both people and the evidence. The halt stays until its own review. If
+the broker reports the order later, the account halts again. Alpaca's reference
+does not describe the answer for an unknown order; HTTP 404 is taken as "not
+found" only together with the order list.
+
+**Activity types** are supported only if their effect can be checked: a cash
+entry through its net amount, shares through the position comparison. Interest,
+dividend adjustments, withholdings and cash in lieu are cash entries. Any other
+type halts and cannot be reviewed.
+
 ### API to database
 
 The database stores state and evidence, not authorization by itself. The

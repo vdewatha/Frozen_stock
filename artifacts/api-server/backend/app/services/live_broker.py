@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
+import logging
+import re
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
@@ -36,8 +38,11 @@ from app.services.audit import write_audit_log
 from app.services.intraday_data import feed_status
 from app.services.live_safety import live_order_decision
 from app.services.live_pilot import pilot_order_decision
+from app.services.price_ticks import broker_limit_price, price_tick
 from app.services.risk import DEFAULT_RISK_RULES
 from app.services.intraday_data import session_bounds
+
+logger = logging.getLogger(__name__)
 
 LIVE_ALPACA_URL = "https://api.alpaca.markets"
 LIVE_BROKER = "alpaca_live"
@@ -47,13 +52,37 @@ MAX_ACCOUNT_AGE = timedelta(minutes=5)
 MAX_QUOTE_AGE = timedelta(minutes=5)
 NONTERMINAL = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace", "open", "held", "stopped", "calculated", "reserved", "submitting", "unknown"})
 TERMINAL = frozenset({"filled", "canceled", "cancelled", "expired", "rejected", "done_for_day", "replaced"})
+UNCERTAIN_SUBMISSION_REASON = "Live order submission outcome is uncertain; broker lookup and reconciliation are required"
+FLATTEN_SOURCE = "live_recovery_flatten"
 ALLOWED_ORDER_TYPES = frozenset({"market", "limit"})
 ALLOWED_TIFS = frozenset({"day"})
+ACTIVITY_PAGE_SIZE = 100
+# A request ends after 20 seconds. Long after that the broker either has the
+# order or never will; should it still turn up, the account halts.
+UNRECEIVED_ORDER_MIN_AGE = timedelta(minutes=15)
 ALLOWED_ACTIVITIES = frozenset({
     "FILL", "FEE", "DIV", "DIVNRA", "CSD", "CSW", "JNL", "JNLC", "JNLS",
     "ACATC", "ACATS", "TRANS", "MISC", "NC", "PTC", "REORG", "SSO", "SUB",
     "TAF", "TAX", "ROC", "MA", "SPIN",
+    # Documented cash entries: the net amount is their whole effect.
+    "INT", "INTNRA", "INTTW", "CGD", "CIL", "CSR", "DIVCGL", "DIVCGS", "DIVFEE",
+    "DIVFT", "DIVROC", "DIVTW", "DIVTXEX", "DIVWH", "PTR", "WH",
 })
+# SPLIT is the current code and SSP the former one. The activity does not state
+# the resulting quantity, so two people confirm it.
+SPLIT_ACTIVITIES = frozenset({"SPLIT", "SSP"})
+
+POSITION_MISMATCH = "Live broker position quantity does not reconcile for"
+CASH_CHANGED = "Live broker cash changed without a reported fill or activity"
+CASH_MISMATCH = "Live broker cash does not reconcile to reported fills and activities"
+COMMISSION_INCOMPLETE = "Live broker cash does not reconcile to a fill without a reported commission"
+PRIOR_RESIDUAL = "Prior unexplained live accounting residual remains unresolved"
+REVIEW_REQUIRED = "Explicit live accounting review is required before exposure can resume"
+EARLIER_DIFFERENCE = "Earlier live accounting differences are not fully explained by the reported fees"
+RECONCILED = "Live broker truth reconciled"
+RECONCILIATION_FAILED = "Live broker reconciliation failed:"
+# Halt reasons that add no difference of their own to a missing commission.
+FEE_ONLY_REASONS = (COMMISSION_INCOMPLETE, PRIOR_RESIDUAL, REVIEW_REQUIRED, EARLIER_DIFFERENCE, RECONCILED)
 
 
 class LiveBrokerError(RuntimeError):
@@ -61,7 +90,46 @@ class LiveBrokerError(RuntimeError):
 
 
 class LiveBrokerUnavailable(LiveBrokerError):
-    pass
+    """A live request without a usable answer; on its own it proves nothing about an order."""
+
+    def __init__(self, message: str, *, status_code: int | None = None, broker_code: int | None = None,
+                 broker_message: str | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+        self.broker_code = broker_code
+        # Never written to the ledger, a log or a response.
+        self.broker_message = broker_message
+
+
+class LiveOrderRefused(LiveBrokerUnavailable):
+    """The broker answered the order submission itself: this order was not accepted."""
+
+
+# A client order id the broker already holds probably gets HTTP 422 as well
+# (Alpaca does not document it). That order exists, so it is not a refusal: of
+# the 400 and 422 answers only these codes count.
+KNOWN_REFUSAL_CODES = frozenset({
+    42210000,  # a value the broker does not accept, such as a limit price off the tick
+})
+EXISTING_ORDER_WORDS = re.compile(r"client.?order.?id|duplicate|already|unique", re.IGNORECASE)
+
+
+def _definite_refusal(error: LiveBrokerUnavailable) -> bool:
+    """Whether the answer to an order submission proves that no order exists.
+
+    When in doubt it does not: an order wrongly called refused could be sent
+    twice, one wrongly called unknown only stays blocked.
+    """
+    if EXISTING_ORDER_WORDS.search(error.broker_message or ""):
+        return False
+    if error.status_code == 401:
+        return True
+    # Without the broker's own code and message the answer may come from a proxy.
+    if error.broker_code is None or not error.broker_message:
+        return False
+    if error.status_code in {403, 404}:
+        return True
+    return error.status_code in {400, 422} and error.broker_code in KNOWN_REFUSAL_CODES
 
 
 class LiveBrokerGateway(Protocol):
@@ -91,7 +159,22 @@ class AlpacaLiveClient:
             with httpx.Client(base_url=self.base_url, timeout=20.0, headers=self._headers()) as client:
                 response = client.request(method, path, params=params, json=payload)
             if response.status_code >= 400:
-                raise LiveBrokerUnavailable(f"Live Alpaca request failed with HTTP {response.status_code}")
+                try:
+                    body = response.json()
+                except ValueError:
+                    body = None
+                body = body if isinstance(body, dict) else {}
+                code = body.get("code")
+                code = code if isinstance(code, int) and not isinstance(code, bool) else None
+                raise LiveBrokerUnavailable(
+                    f"Live Alpaca request failed with HTTP {response.status_code}"
+                    + (f" (broker code {code})" if code is not None else ""),
+                    status_code=response.status_code, broker_code=code,
+                    broker_message=str(body.get("message") or "") or None,
+                )
+            if method == "DELETE" and response.status_code == 204:
+                # Alpaca's documented answer to an accepted cancellation has no body.
+                return None, dict(response.headers)
             return response.json(), dict(response.headers)
         except LiveBrokerUnavailable:
             raise
@@ -118,33 +201,34 @@ class AlpacaLiveClient:
         return collect_orders(self._request, LiveBrokerUnavailable)
 
     def activities(self) -> list[dict]:
-        rows, seen, token = [], set(), None
+        """The whole activity history, newest first.
+
+        Alpaca sends no next-page token: the cursor is the id of the last
+        activity of the page before, and a page that is not full is the last.
+        """
+        rows, seen, token = [], {}, None
         for _ in range(100):
-            params = {"direction": "desc", "page_size": "100"}
+            params = {"direction": "desc", "page_size": str(ACTIVITY_PAGE_SIZE)}
             if token:
                 params["page_token"] = token
-            result, headers = self._request_response("GET", "/v2/account/activities", params=params)
-            if isinstance(result, dict):
-                page = result.get("activities") or result.get("data") or []
-                next_token = result.get("next_page_token") or headers.get("x-next-page-token")
-            else:
-                page, next_token = result, headers.get("x-next-page-token")
-            if not isinstance(page, list):
+            page = self._request("GET", "/v2/account/activities", params=params)
+            if not isinstance(page, list) or len(page) > ACTIVITY_PAGE_SIZE:
                 raise LiveBrokerUnavailable("Live Alpaca activity response is invalid")
+            known = len(seen)
             for row in page:
-                ident = str(row.get("id") or "").strip()
+                ident = str(row.get("id") or "").strip() if isinstance(row, dict) else ""
                 if not ident:
                     raise LiveBrokerUnavailable("Live Alpaca activity lacks an identifier")
                 if ident not in seen:
-                    seen.add(ident)
+                    seen[ident] = row
                     rows.append(row)
-            if not next_token:
-                if len(page) >= 100:
-                    raise LiveBrokerUnavailable("Live Alpaca activity page is full without a continuation cursor")
+                elif seen[ident] != row:
+                    raise LiveBrokerUnavailable("Live Alpaca activity history contains conflicting duplicates")
+            if len(page) < ACTIVITY_PAGE_SIZE:
                 return rows
-            if str(next_token) == str(token):
-                raise LiveBrokerUnavailable("Live Alpaca activity pagination token repeated")
-            token = str(next_token)
+            if len(seen) == known:
+                raise LiveBrokerUnavailable("Live Alpaca activity pagination cursor did not advance")
+            token = ident
         raise LiveBrokerUnavailable("Live Alpaca activity pagination exceeded safe page limit")
 
     def market_data_entitlement(self) -> dict:
@@ -184,7 +268,12 @@ class AlpacaLiveClient:
             raise LiveBrokerUnavailable("Live market-data entitlement probe was unavailable") from exc
 
     def submit_order(self, payload: dict) -> dict:
-        result = self._request("POST", "/v2/orders", payload=payload)
+        try:
+            result = self._request("POST", "/v2/orders", payload=payload)
+        except LiveBrokerUnavailable as exc:
+            if _definite_refusal(exc):
+                raise LiveOrderRefused(str(exc), status_code=exc.status_code, broker_code=exc.broker_code) from exc
+            raise
         if not isinstance(result, dict):
             raise LiveBrokerUnavailable("Live Alpaca submission response is invalid")
         return result
@@ -193,15 +282,20 @@ class AlpacaLiveClient:
         try:
             self._request("DELETE", f"/v2/orders/{broker_order_id}")
         except LiveBrokerUnavailable as exc:
-            if "HTTP 404" not in str(exc):
+            if exc.status_code != 404:
                 raise
 
     def order_by_client_id(self, client_order_id: str) -> dict | None:
+        """The broker's order, or None only when the broker says it has none."""
         try:
             result = self._request("GET", "/v2/orders:by_client_order_id", params={"client_order_id": client_order_id})
-            return result if isinstance(result, dict) else None
-        except LiveBrokerUnavailable:
-            return None
+        except LiveBrokerUnavailable as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        if not isinstance(result, dict) or not result.get("id"):
+            raise LiveBrokerUnavailable("Live Alpaca order response is invalid")
+        return result
 
 
 def _utc(value: datetime) -> datetime:
@@ -242,19 +336,30 @@ def _halt(account: LiveBrokerAccount, reason: str) -> None:
     account.halted_at = datetime.now(UTC)
 
 
+def _plain(value: Decimal) -> str:
+    """One spelling per amount: 2, 2.0 and 2.00000000 are the same evidence."""
+    return format(value.normalize() if value else Decimal("0"), "f")
+
+
 def _accounting_digest(db: Session, account: LiveBrokerAccount) -> str:
-    """Hash only persisted broker evidence used by an accounting review."""
+    """Hash what an accounting review confirms.
+
+    Equity, buying power, prices and market values are left out. They move with
+    the market, and a halted account is still reconciled every minute, so they
+    would make every review stale before it could be submitted.
+    """
     evidence = {
-        "account": account.raw_payload or {},
-        "positions": [
-            row.raw_payload or {}
-            for row in db.query(LiveBrokerPosition)
-            .filter_by(account_id=account.id)
-            .order_by(LiveBrokerPosition.symbol)
-            .all()
-        ],
+        "account": {
+            "broker_account_id": account.broker_account_id,
+            "currency": account.currency,
+            "cash": _plain(_decimal((account.raw_payload or {}).get("cash", account.cash), "cash")),
+        },
+        "positions": {
+            symbol: _plain(quantity) for symbol, quantity in _reported_quantities(db, account).items()
+        },
+        # The local state too: an uncertain submission is in no broker payload.
         "orders": [
-            row.raw_payload or {}
+            [row.client_order_id, row.broker_order_id, row.status, row.uncertain_submission, row.raw_payload or {}]
             for row in db.query(LiveBrokerOrder)
             .filter_by(account_id=account.id)
             .order_by(LiveBrokerOrder.client_order_id)
@@ -327,6 +432,10 @@ def _upsert_positions(db: Session, account: LiveBrokerAccount, rows: list[dict],
     for symbol, row in prior.items():
         if symbol not in incoming:
             db.delete(row)
+    # The caller reads the positions back to compare them with the fills.
+    # SessionLocal does not autoflush, so an unflushed sold position still
+    # appears held and a new one is missing.
+    db.flush()
 
 
 def _upsert_orders(db: Session, account: LiveBrokerAccount, rows: list[dict]) -> list[str]:
@@ -376,6 +485,9 @@ def _upsert_orders(db: Session, account: LiveBrokerAccount, rows: list[dict]) ->
             review_orders.append(broker_id)
         if status == "unknown":
             review_orders.append(broker_id)
+    # Fills are linked by broker order id, which an own order may have only
+    # received above (its submission outcome was uncertain).
+    db.flush()
     return review_orders
 
 
@@ -393,7 +505,7 @@ def _upsert_activities(
         activity_type = str(raw.get("activity_type") or "FILL").upper()
         if not activity_id:
             raise LiveBrokerError("Live broker activity is missing an identifier")
-        if activity_type not in ALLOWED_ACTIVITIES:
+        if activity_type not in ALLOWED_ACTIVITIES | SPLIT_ACTIVITIES:
             unsupported.append(activity_type)
         activity = db.query(LiveBrokerActivity).filter_by(broker_activity_id=activity_id).one_or_none()
         if activity is None:
@@ -445,20 +557,231 @@ def _upsert_activities(
             symbol=str(raw.get("symbol") or "").upper(), side=side, quantity=quantity,
             price=price, fee=fee, filled_at=_timestamp(raw.get("transaction_time"), observed), raw_payload=raw,
         ))
+    # The caller checks every stored fill, including the ones added here, for a
+    # missing fee and for an external order.
+    db.flush()
     return fill_ids, unsupported, enriched_fill_ids
+
+
+def _reported_quantities(db: Session, account: LiveBrokerAccount) -> dict[str, Decimal]:
+    """Stored positions with the quantity the broker reported.
+
+    The column keeps eight decimals and the broker reports up to nine, so the
+    column alone would show a difference where nothing changed.
+    """
+    return {
+        row.symbol: _decimal((row.raw_payload or {}).get("qty", row.quantity), "position quantity")
+        for row in db.query(LiveBrokerPosition).filter_by(account_id=account.id).all()
+    }
+
+
+def _reported_cash(account: LiveBrokerAccount) -> Decimal:
+    """Cash as the broker reported it; the column keeps eight decimals."""
+    return _decimal((account.raw_payload or {}).get("cash", account.cash), "cash", nonnegative=False)
+
+
+def _reported_cash_effect(rows: list[dict]) -> tuple[Decimal, list[str]]:
+    """Cash the activities account for before commissions, and those with an unreadable amount.
+
+    A fill moves quantity times price. Every other activity moves its net
+    amount; one without an amount (a journal of shares) explains no cash.
+    """
+    total, unreadable = Decimal("0"), []
+    for row in rows:
+        if str(row.get("activity_type") or "FILL").upper() == "FILL":
+            amount = _decimal(row.get("qty"), "fill quantity") * _decimal(row.get("price"), "fill price")
+            total += -amount if str(row.get("side") or "").lower() == "buy" else amount
+        elif row.get("net_amount") is not None:
+            try:
+                total += _decimal(row["net_amount"], "net amount", nonnegative=False)
+            except LiveBrokerError:
+                unreadable.append(str(row.get("id")))
+    return total, unreadable
+
+
+def _unexplained_cash(payload: dict, fees: dict[str, Decimal | None]) -> Decimal:
+    """What is left of a recorded cash residual after the known commissions of its own fills."""
+    own = sum((fees.get(str(value)) or Decimal("0") for value in payload.get("activity_ids", [])), Decimal("0"))
+    return Decimal(str(payload.get("cash_residual", "0"))) + own
+
+
+def _late_commissions(
+    db: Session, account: LiveBrokerAccount, enriched_fill_ids: set[str], fees: dict[str, Decimal | None],
+) -> tuple[Decimal, bool]:
+    """Late commissions that need cash of this run, and whether one contradicts its own residual.
+
+    A commission belongs to the residual recorded with its fill, reviewed or
+    not. Only without such a residual can it explain a cash change of this run,
+    so that no commission is used twice.
+    """
+    recorded = [
+        event.payload for event in db.query(LiveBrokerLedgerEvent).filter_by(
+            account_id=account.id, event_type="reconcile", status="halted")
+        if enriched_fill_ids.intersection((event.payload or {}).get("activity_ids", []))
+    ] if enriched_fill_ids else []
+    settled = {str(value) for payload in recorded for value in payload["activity_ids"]}
+    due_now = sum((fees[value] or Decimal("0") for value in enriched_fill_ids - settled), Decimal("0"))
+    return due_now, any(_unexplained_cash(payload, fees) for payload in recorded)
+
+
+def _only_missing_fees(reason: str) -> bool:
+    """Whether a halt reason names nothing but missing commissions and their residual."""
+    if reason.startswith(RECONCILIATION_FAILED):
+        return True  # that run was rolled back and compared nothing
+    for known in FEE_ONLY_REASONS:
+        reason = reason.replace(known, "")
+    return not reason.strip("; ")
+
+
+def _open_difference(db: Session, account: LiveBrokerAccount, fees: dict[str, Decimal | None]) -> bool:
+    """Whether a run since the last clear state or review found more than missing fees.
+
+    Each cash residual must equal the fees of its own fills, so that the fee of
+    one fill cannot clear the residual of another.
+    """
+    events = db.query(LiveBrokerLedgerEvent).filter(
+        LiveBrokerLedgerEvent.account_id == account.id,
+        LiveBrokerLedgerEvent.event_type.in_(("reconcile", "accounting_review")),
+    ).order_by(LiveBrokerLedgerEvent.id.desc())
+    for event in events:
+        if event.status != "halted":
+            return False
+        if not _only_missing_fees(event.reason):
+            return True
+        if _unexplained_cash(event.payload or {}, fees):
+            return True
+    return False
+
+
+def _accepted_ids(db: Session, account: LiveBrokerAccount, field: str) -> set[str]:
+    """Activity ids that completed reviews accepted for good.
+
+    A review names each of them in its ledger event, so the acceptance and its
+    evidence are one record, and nothing else can add to it.
+    """
+    return {
+        str(accepted["activity_id"])
+        for event in db.query(LiveBrokerLedgerEvent).filter_by(
+            account_id=account.id, event_type="accounting_review", status="complete")
+        for accepted in (event.payload or {}).get(field, [])
+    }
+
+
+def _split_evidence(db: Session, account: LiveBrokerAccount) -> list[dict[str, str | None]]:
+    """The stock splits no completed review has accepted yet."""
+    accepted = _accepted_ids(db, account, "accepted_activities")
+    rows = db.query(LiveBrokerActivity).filter(
+        LiveBrokerActivity.account_id == account.id,
+        LiveBrokerActivity.activity_type.in_(SPLIT_ACTIVITIES),
+    ).order_by(LiveBrokerActivity.broker_activity_id).all()
+
+    def reported(row: LiveBrokerActivity, field: str) -> str | None:
+        value = (row.raw_payload or {}).get(field)
+        return None if value is None else str(value)
+
+    return [
+        {
+            "activity_id": row.broker_activity_id,
+            "activity_type": row.activity_type,
+            "activity_sub_type": reported(row, "activity_sub_type"),
+            "symbol": reported(row, "symbol"),
+            "quantity": reported(row, "qty"),
+            "date": reported(row, "date"),
+            "description": reported(row, "description"),
+        }
+        for row in rows if row.broker_activity_id not in accepted
+    ]
+
+
+def _unaccepted_external_fills(
+    db: Session, account: LiveBrokerAccount, fills: list[LiveBrokerFill],
+) -> list[LiveBrokerFill]:
+    """Fills of orders this app did not send, except those a completed review accepted."""
+    accepted = _accepted_ids(db, account, "accepted_external_fills")
+    return [
+        fill for fill in fills
+        if fill.broker_activity_id not in accepted
+        and (
+            fill.order_id is None
+            or (
+                (linked := db.get(LiveBrokerOrder, fill.order_id)) is not None
+                and linked.source == "broker_import"
+            )
+        )
+    ]
+
+
+def _external_fill_evidence(db: Session, account: LiveBrokerAccount) -> list[dict[str, str | None]]:
+    """The external fills a review completed now would accept."""
+    fills = db.query(LiveBrokerFill).filter_by(account_id=account.id).order_by(LiveBrokerFill.broker_activity_id).all()
+    return [
+        {
+            "activity_id": fill.broker_activity_id,
+            "broker_order_id": fill.broker_order_id,
+            "symbol": fill.symbol,
+            "side": fill.side,
+            "quantity": str(fill.quantity),
+            "price": str(fill.price),
+            "filled_at": fill.filled_at.isoformat(),
+        }
+        for fill in _unaccepted_external_fills(db, account, fills)
+    ]
+
+
+def _latest_reconciliation(db: Session, account: LiveBrokerAccount) -> LiveBrokerLedgerEvent | None:
+    return db.query(LiveBrokerLedgerEvent).filter_by(
+        account_id=account.id, event_type="reconcile",
+    ).order_by(LiveBrokerLedgerEvent.id.desc()).first()
+
+
+def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
+    """Why a review cannot settle the current halt.
+
+    A review confirms the evidence of the latest reconciliation. It cannot
+    confirm a run that failed, a halt raised after that run, or a condition the
+    next run would find again.
+    """
+    latest = _latest_reconciliation(db, account)
+    current = account.halt_reason or RECONCILED
+    if latest is not None and (latest.reason.startswith(RECONCILIATION_FAILED) or latest.reason != current):
+        blockers = [current]
+    elif latest is None or "review_blockers" not in (latest.payload or {}):
+        blockers = ["Reconcile the live account before the accounting review"]
+    else:
+        blockers = list(latest.payload["review_blockers"])
+    # The order itself decides: its outcome can be lost after that run.
+    uncertain = db.query(LiveBrokerOrder.client_order_id).filter(
+        LiveBrokerOrder.account_id == account.id,
+        LiveBrokerOrder.uncertain_submission.is_(True) | LiveBrokerOrder.status.in_(("unknown", "submitting")),
+    ).order_by(LiveBrokerOrder.client_order_id).all()
+    if uncertain:
+        blockers.append("Live orders with an unknown outcome: " + ", ".join(row.client_order_id for row in uncertain))
+    return blockers
+
+
+def _turned_up_after_all(db: Session, account: LiveBrokerAccount, broker_client_ids: set[str]) -> list[str]:
+    """Orders two people declared never received that the broker reports for the first time."""
+    declared = {
+        str(event.payload["client_order_id"])
+        for event in db.query(LiveBrokerLedgerEvent).filter_by(account_id=account.id, event_type="order_not_received")
+    }
+    if not declared & broker_client_ids:
+        return []
+    return [row.client_order_id for row in db.query(LiveBrokerOrder).filter(
+        LiveBrokerOrder.account_id == account.id,
+        LiveBrokerOrder.client_order_id.in_(declared & broker_client_ids),
+        LiveBrokerOrder.broker_order_id.is_(None),
+    ).order_by(LiveBrokerOrder.client_order_id)]
 
 
 def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None = None) -> dict:
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
     gateway = gateway or AlpacaLiveClient()
     observed = datetime.now(UTC)
-    prior_cash = account.cash if account else None
+    prior_cash = _reported_cash(account) if account else None
     prior_unexplained = bool(account.unexplained_residual) if account else False
     prior_review_required = bool(account.accounting_review_required) if account else False
-    prior_positions = {
-        row.symbol: row.quantity
-        for row in db.query(LiveBrokerPosition).filter_by(account_id=account.id).all()
-    } if account else {}
+    prior_positions = _reported_quantities(db, account) if account else {}
     prior_activity_ids = {
         row.broker_activity_id
         for row in db.query(LiveBrokerActivity.broker_activity_id).filter_by(account_id=account.id).all()
@@ -508,12 +831,15 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         for key, value in values.items():
             setattr(account, key, value)
         _upsert_positions(db, account, positions, observed)
+        turned_up = _turned_up_after_all(db, account, known_client_ids)
         external = _upsert_orders(db, account, orders)
         fill_ids, unsupported, enriched_fill_ids = _upsert_activities(db, account, activities, observed)
         db.add(LiveBrokerAccountSnapshot(
             account_id=account.id, cash=account.cash, buying_power=account.buying_power,
             equity=account.equity, observed_at=observed, source=LIVE_BROKER, raw_payload=raw_account,
         ))
+        # The next run finds these again, so a review cannot settle them;
+        # review_blockers records them for it.
         issues: list[str] = []
         if external:
             issues.append("External nonterminal live broker orders require manual review")
@@ -522,18 +848,14 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         if unsupported:
             issues.append("Unsupported live broker activities require manual review: " + ", ".join(sorted(set(unsupported))))
         fills = db.query(LiveBrokerFill).filter_by(account_id=account.id).all()
-        if any(fill.fee is None for fill in fills) and not enriched_fill_ids:
-            issues.append("Live fill fees are incomplete; exposure remains halted until fee enrichment")
-        external_fills = [
-            fill for fill in fills
-            if fill.order_id is None
-            or (
-                (linked := db.get(LiveBrokerOrder, fill.order_id)) is not None
-                and linked.source == "broker_import"
-            )
-        ]
+        review_blockers = list(issues)
+        if turned_up:
+            issues.append("Live orders declared never received exist at the broker: " + ", ".join(turned_up))
+        external_fills = _unaccepted_external_fills(db, account, fills)
         if external_fills:
             issues.append("External live fills require manual review before further exposure")
+        if splits := _split_evidence(db, account):
+            issues.append("Stock splits require a review: " + ", ".join(str(row["activity_id"]) for row in splits))
         new_activity_rows = [
             row for row in activities
             if str(row.get("id") or "") not in prior_activity_ids
@@ -542,82 +864,62 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             row for row in new_activity_rows
             if str(row.get("activity_type") or "FILL").upper() == "FILL"
         ]
-        residual_payload: dict[str, str | list[str]] = {}
-        if prior_cash is not None and not new_activity_rows and prior_cash != account.cash:
-            issues.append("Live broker cash changed without a reported fill or activity")
-        elif prior_cash is not None and new_fill_rows and len(new_fill_rows) == len(new_activity_rows):
-            cash_delta = Decimal("0")
-            quantity_delta: dict[str, Decimal] = {}
-            missing_fee = False
-            for row in new_fill_rows:
-                qty = _decimal(row.get("qty"), "fill quantity")
-                price = _decimal(row.get("price"), "fill price")
-                if row.get("commission") is None:
-                    missing_fee = True
-                    fee = Decimal("0")
-                else:
-                    fee = _decimal(row.get("commission"), "commission")
-                symbol = str(row.get("symbol") or "").upper()
-                sign = Decimal("1") if str(row.get("side") or "").lower() == "buy" else Decimal("-1")
-                cash_delta += (-sign * qty * price) - fee
-                quantity_delta[symbol] = quantity_delta.get(symbol, Decimal("0")) + sign * qty
-            current_positions = {
-                row.symbol: row.quantity
-                for row in db.query(LiveBrokerPosition).filter_by(account_id=account.id).all()
+        residual_payload: dict[str, str | list[str] | dict[str, str]] = {}
+        # Alpaca reports no commission on a fill; fees arrive as activities of
+        # their own. A missing commission is therefore no reason to halt, and is
+        # never booked as zero: the cash equation shows whether anything is missing.
+        fees = {fill.broker_activity_id: fill.fee for fill in fills}
+        if prior_cash is not None:
+            effect, unreadable = _reported_cash_effect(new_activity_rows)
+            due_now, contradicted = _late_commissions(db, account, enriched_fill_ids, fees)
+            cash = {
+                "activity_ids": [str(row.get("id")) for row in new_fill_rows],
+                "cash_residual": str(_reported_cash(account) - prior_cash - effect + due_now),
             }
-            if missing_fee:
-                issues.append("Live fill commission is incomplete; accounting residual remains unknown")
-            elif prior_cash + cash_delta != account.cash:
-                issues.append("Live broker cash does not reconcile to reported fills")
-            if missing_fee or prior_cash + cash_delta != account.cash:
-                residual_payload = {
-                    "activity_ids": [str(row.get("id")) for row in new_fill_rows if row.get("id")],
-                    "cash_residual": str(account.cash - (prior_cash + sum(
-                        (
-                            -(Decimal("1") if str(row.get("side") or "").lower() == "buy" else Decimal("-1"))
-                            * _decimal(row.get("qty"), "fill quantity")
-                            * _decimal(row.get("price"), "fill price")
-                        )
-                        for row in new_fill_rows
-                    ))),
-                }
-            for symbol in set(prior_positions) | set(current_positions) | set(quantity_delta):
-                if current_positions.get(symbol, Decimal("0")) - prior_positions.get(symbol, Decimal("0")) != quantity_delta.get(symbol, Decimal("0")):
-                    issues.append(f"Live broker position quantity does not reconcile for {symbol}")
+            if unreadable:
+                issues.append("Live broker activity amount is unreadable: " + ", ".join(sorted(unreadable)))
+            if _unexplained_cash(cash, fees):
+                residual_payload.update(cash)
+                if any(fees[value] is None for value in cash["activity_ids"]):
+                    issues.append(COMMISSION_INCOMPLETE)
+                else:
+                    issues.append(CASH_MISMATCH if new_activity_rows or enriched_fill_ids else CASH_CHANGED)
+            if contradicted:
+                issues.append(EARLIER_DIFFERENCE)
+        # Only reported fills explain a changed quantity, whatever else was or
+        # was not reported. Splits, transfers and other share movements halt for
+        # review, and so do holdings found by the first import: there is no
+        # earlier state that could confirm them.
+        unexplained_quantity = _reported_quantities(db, account)
+        for symbol, quantity in prior_positions.items():
+            unexplained_quantity[symbol] = unexplained_quantity.get(symbol, Decimal("0")) - quantity
+        for row in new_fill_rows:
+            symbol = str(row.get("symbol") or "").upper()
+            quantity = _decimal(row.get("qty"), "fill quantity")
+            bought = quantity if str(row.get("side") or "").lower() == "buy" else -quantity
+            unexplained_quantity[symbol] = unexplained_quantity.get(symbol, Decimal("0")) - bought
+        unexplained_quantity = {symbol: value for symbol, value in sorted(unexplained_quantity.items()) if value}
+        first_import = " (first import, no earlier reconciliation)" if prior_reconciled is None else ""
+        issues.extend(f"{POSITION_MISMATCH} {symbol}{first_import}" for symbol in unexplained_quantity)
+        if unexplained_quantity:
+            residual_payload["quantity_residual"] = {
+                symbol: str(value) for symbol, value in unexplained_quantity.items()
+            }
         if prior_unexplained and not enriched_fill_ids:
-            issues.append("Prior unexplained live accounting residual remains unresolved")
+            issues.append(PRIOR_RESIDUAL)
         if prior_review_required and not enriched_fill_ids:
-            issues.append("Explicit live accounting review is required before exposure can resume")
+            issues.append(REVIEW_REQUIRED)
 
-        # The only automatic clearing path is an exact commission enrichment
-        # for the activity ids recorded with the original residual. A repeated
-        # balance snapshot is deliberately not enough.
-        residual_resolved = False
-        if prior_unexplained and enriched_fill_ids and not external and not unresolved and not external_fills:
-            prior_events = db.query(LiveBrokerLedgerEvent).filter(
-                LiveBrokerLedgerEvent.account_id == account.id,
-                LiveBrokerLedgerEvent.event_type == "reconcile",
-                LiveBrokerLedgerEvent.status == "halted",
-            ).order_by(LiveBrokerLedgerEvent.id.desc()).all()
-            prior_event = next(
-                (event for event in prior_events if (event.payload or {}).get("activity_ids")),
-                None,
-            )
-            prior_payload = (prior_event.payload or {}) if prior_event else {}
-            prior_ids = {str(value) for value in prior_payload.get("activity_ids", [])}
-            late_fees = sum(
-                (fill.fee or Decimal("0") for fill in fills if fill.broker_activity_id in enriched_fill_ids),
-                Decimal("0"),
-            )
-            if prior_ids == enriched_fill_ids and Decimal(str(prior_payload.get("cash_residual", "0"))) + late_fees == Decimal("0"):
-                residual_resolved = True
-                issues = [
-                    issue for issue in issues
-                    if "Prior unexplained" not in issue
-                    and "Explicit live accounting review" not in issue
-                    and "commission is incomplete" not in issue
-                    and "fees are incomplete" not in issue
-                ]
+        # The only automatic clearing path is an exact late commission. A repeated
+        # balance snapshot is deliberately not enough, and a commission explains
+        # only the cash recorded with its own fill: any other difference found
+        # since the last clear state or review stays open until it is reviewed.
+        residual_resolved = (
+            prior_unexplained and bool(enriched_fill_ids) and not issues
+            and not _open_difference(db, account, fees)
+        )
+        if (prior_unexplained or prior_review_required) and not residual_resolved and not issues:
+            issues.append(EARLIER_DIFFERENCE)
         account.last_reconciled_at = observed
         account.status = "halted" if issues else "reconciled"
         account.reconciliation_required = bool(issues)
@@ -628,7 +930,7 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             account.reconciliation_required = True
         account.halt_reason = "; ".join(issues) if issues else None
         _event(db, account, "reconcile", "halted" if account.status == "halted" else "reconciled",
-               account.halt_reason or "Live broker truth reconciled", {
+               account.halt_reason or RECONCILED, {
             "orders": len(orders),
             "activities": len(activities),
             "market_data_entitlement": {
@@ -636,6 +938,9 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
                 "feed": market_data_entitlement.get("feed"),
             },
             "prior_reconciled_at": prior_reconciled.isoformat() if prior_reconciled else None,
+            "review_blockers": review_blockers,
+            "orders_not_found": sorted(unresolved),
+            "fills_without_commission": sum(value is None for value in fees.values()),
             **residual_payload,
         })
         db.commit()
@@ -645,10 +950,15 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         if account is not None:
             refreshed = db.get(LiveBrokerAccount, account.id)
             if refreshed is not None:
-                _halt(refreshed, f"Live broker reconciliation failed: {exc}")
+                _halt(refreshed, f"{RECONCILIATION_FAILED} {exc}")
                 _event(db, refreshed, "reconcile", "halted", refreshed.halt_reason or "reconciliation failed")
                 db.commit()
         raise LiveBrokerError(str(exc)) from exc
+
+
+def _require_second_person(actor: str, secondary_actor: str | None, action: str) -> None:
+    if secondary_actor is None or secondary_actor.casefold() == actor.casefold():
+        raise LiveBrokerError(f"{action} requires a second, distinct approver")
 
 
 def review_live_accounting_residual(
@@ -657,9 +967,16 @@ def review_live_accounting_residual(
     actor: str,
     reason: str,
     evidence_digest: str,
+    secondary_actor: str | None = None,
 ) -> dict:
-    """Clear a live residual only after an attributable operator review."""
+    """Clear a live residual only after an attributable operator review.
+
+    The review is refused while it could not settle the halt. The external fills
+    and stock splits it covers do not halt the account again, so accepting them
+    takes two people.
+    """
     actor, reason, evidence_digest = actor.strip(), reason.strip(), evidence_digest.strip().lower()
+    secondary_actor = (secondary_actor or "").strip() or None
     if not actor or len(reason) < 3:
         raise LiveBrokerError("Live accounting review requires an explicit actor and reason")
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
@@ -668,8 +985,15 @@ def review_live_accounting_residual(
     if not account.unexplained_residual and not account.accounting_review_required:
         raise LiveBrokerError("No unresolved live accounting residual requires review")
     current_digest = _accounting_digest(db, account)
-    if evidence_digest != current_digest:
-        raise LiveBrokerError("Live accounting review evidence is stale")
+    refusals = ["Live accounting review evidence is stale"] if evidence_digest != current_digest else []
+    if blockers := _review_blockers(db, account):
+        refusals.append("Live accounting review cannot settle this halt: " + "; ".join(blockers))
+    if refusals:
+        raise LiveBrokerError("; ".join(refusals))
+    accepted_fills = _external_fill_evidence(db, account)
+    accepted_splits = _split_evidence(db, account)
+    if accepted_fills or accepted_splits:
+        _require_second_person(actor, secondary_actor, "Accepting external live fills or stock splits")
     now = datetime.now(UTC)
     account.accounting_review_required = False
     account.accounting_reviewed_at = now
@@ -680,11 +1004,14 @@ def review_live_accounting_residual(
     account.reconciliation_required = False
     account.status = "reconciled"
     account.halt_reason = None
-    _event(db, account, "accounting_review", "complete", reason, {
+    evidence = {
         "actor": actor,
+        "secondary_actor": secondary_actor,
         "evidence_digest": current_digest,
-        "reviewed_at": now.isoformat(),
-    })
+        "accepted_external_fills": accepted_fills,
+        "accepted_activities": accepted_splits,
+    }
+    _event(db, account, "accounting_review", "complete", reason, {**evidence, "reviewed_at": now.isoformat()})
     write_audit_log(
         db,
         event_type="live_broker",
@@ -693,7 +1020,7 @@ def review_live_accounting_residual(
         action="accounting_review",
         status="complete",
         message=reason,
-        payload={"actor": actor, "evidence_digest": current_digest},
+        payload=evidence,
     )
     db.commit()
     return live_broker_status(db)
@@ -772,6 +1099,10 @@ def _live_risk_gate(
     position = db.query(LiveBrokerPosition).filter_by(account_id=account.id, symbol=symbol).one_or_none()
     if side == "sell" and (position is None or quantity > position.quantity):
         raise LiveBrokerError("Live sell exceeds reconciled long inventory")
+    # The position is only as new as the last reconciliation. The flatten makes
+    # this check itself, before it reserves anything.
+    if side == "sell" and not recovery and (earlier := _earlier_sell(db, account, position)):
+        raise LiveBrokerError(f"Live sell could sell the same shares twice: {earlier[1]}")
     positions = db.query(LiveBrokerPosition).filter_by(account_id=account.id).all()
     gross_exposure = sum((abs(row.market_value or Decimal("0")) for row in positions), Decimal("0"))
     pending_exposure = sum((row.quantity * (row.limit_price or row.reference_price) for row in pending if row.side == "buy"), Decimal("0"))
@@ -898,6 +1229,10 @@ def reserve_live_order(
         if _order_shape(existing) != candidate:
             raise LiveBrokerError("Idempotency key was reused with changed immutable order fields")
         return existing
+    # Not rounded here: the caller chose this limit, and a buy rounded to a
+    # valid tick could go out above it.
+    if limit_price is not None and limit_price % price_tick(limit_price) != 0:
+        raise LiveBrokerError("Live limit price allows at most two decimals at or above $1 and four below")
     safety = live_order_decision(db)
     if not safety.get("live_orders_allowed"):
         raise LiveBrokerError(safety.get("reason", "Live order execution is blocked by the live safety contract"))
@@ -964,12 +1299,18 @@ def dispatch_live_order(db: Session, order_id: int, gateway: LiveBrokerGateway |
         return order
     account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).with_for_update().one()
     safety = live_order_decision(db)
-    recovery_order = order.source == "live_recovery_flatten" and order.side == "sell"
+    recovery_order = order.source == FLATTEN_SOURCE and order.side == "sell"
     recovery_mode = safety.get("mode") == "emergency-stop"
+    # One order without an answer halts the account. That must not strand the
+    # other positions of an emergency flatten: each has its own shares, and
+    # flatten_live_positions never repeats the uncertain sell itself.
+    only_uncertain_order = (
+        recovery_order and recovery_mode
+        and account.status == "halted" and account.halt_reason == UNCERTAIN_SUBMISSION_REASON
+    )
     if (
         (not safety.get("live_orders_allowed") and not (recovery_order and recovery_mode))
-        or account.status != "reconciled"
-        or account.reconciliation_required
+        or ((account.status != "reconciled" or account.reconciliation_required) and not only_uncertain_order)
         or account.unexplained_residual
     ):
         raise LiveBrokerError("Live order dispatch is no longer authorized by the live safety contract")
@@ -1008,7 +1349,9 @@ def dispatch_live_order(db: Session, order_id: int, gateway: LiveBrokerGateway |
     payload = {"symbol": order.symbol, "qty": str(order.quantity), "side": order.side, "type": order.order_type,
                "time_in_force": order.time_in_force, "client_order_id": order.client_order_id}
     if order.limit_price is not None:
-        payload["limit_price"] = str(order.limit_price)
+        # Exactly the stored price, without the column's trailing zeros
+        # ("656.33", not "656.33000000"): reconciliation halts on any other.
+        payload["limit_price"] = format(order.limit_price.normalize(), "f")
     try:
         raw = gateway.submit_order(payload)
         broker_id = str(raw.get("id") or "").strip()
@@ -1021,16 +1364,195 @@ def dispatch_live_order(db: Session, order_id: int, gateway: LiveBrokerGateway |
         write_audit_log(db, event_type="live_broker", entity_type="live_order", entity_id=order.id, action="submit", status=status,
                         message="Live broker reported order submission", payload={"broker_order_id": broker_id, "request_id": order.request_id})
         db.commit()
+    except LiveOrderRefused as exc:
+        db.rollback()
+        order, account = db.get(LiveBrokerOrder, order_id), db.get(LiveBrokerAccount, order.account_id)
+        order.status, order.reserved_cash, order.uncertain_submission = "rejected", Decimal("0"), False
+        message = "Live broker refused the order; nothing was accepted"
+        refusal = {"http_status": exc.status_code, "broker_code": exc.broker_code}
+        _event(db, account, "order_submission", "rejected", message, {
+            "order_id": order.id, "client_order_id": order.client_order_id, **refusal})
+        write_audit_log(db, event_type="live_broker", entity_type="live_order", entity_id=order.id, action="submit", status="rejected",
+                        message=message, payload={"request_id": order.request_id, **refusal})
+        db.commit()
     except Exception as exc:
         db.rollback()
         order, account = db.get(LiveBrokerOrder, order_id), db.get(LiveBrokerAccount, order.account_id)
         order.status, order.uncertain_submission = "unknown", True
-        _halt(account, "Live order submission outcome is uncertain; broker lookup and reconciliation are required")
+        _halt(account, UNCERTAIN_SUBMISSION_REASON)
         _event(db, account, "order_submission", "unknown", account.halt_reason, {"order_id": order.id, "error_class": type(exc).__name__})
         write_audit_log(db, event_type="live_broker", entity_type="live_order", entity_id=order.id, action="submit", status="unknown",
                         message=account.halt_reason, payload={"request_id": order.request_id, "error_class": type(exc).__name__})
         db.commit()
     return db.get(LiveBrokerOrder, order_id)
+
+
+def _release_unsent_flatten(db: Session, order_id: int, reason: str) -> None:
+    """Cancel a flatten reservation the broker never saw.
+
+    Left reserved, it would be missing at the broker in the next reconciliation
+    (which halts the account), and could be sent later at an old price.
+    Dispatch locks the order row first too, so an order is either released
+    here or sent there, never both.
+    """
+    order = db.query(LiveBrokerOrder).filter_by(id=order_id).populate_existing().with_for_update().one()
+    if order.status == "reserved" and order.submission_attempted_at is None:
+        order.status = "canceled"
+        _event(db, db.get(LiveBrokerAccount, order.account_id), "order_reservation", "released", reason,
+               {"order_id": order.id, "client_order_id": order.client_order_id})
+    db.commit()
+
+
+def _earlier_sell(db: Session, account: LiveBrokerAccount, position: LiveBrokerPosition) -> tuple[LiveBrokerOrder, str] | None:
+    """An earlier sell after which selling this position now could sell the same shares twice."""
+    sells = db.query(LiveBrokerOrder).filter_by(
+        account_id=account.id, symbol=position.symbol, side="sell",
+    ).order_by(LiveBrokerOrder.id.desc()).all()
+    # A reservation of the ordinary order path was never sent. Dispatch makes this
+    # check again for ordinary sells, and emergency-stop does not dispatch them.
+    sells = [row for row in sells if row.submission_attempted_at or row.broker_order_id or row.source == FLATTEN_SOURCE]
+    for order in sells:
+        if order.status in NONTERMINAL:
+            return order, f"sell order #{order.id} for {format(order.quantity.normalize(), 'f')} is not confirmed closed at the broker ({order.status})"
+    for order in sells:
+        if order.submission_attempted_at is None:
+            continue
+        # A rejected sell counts too: only the broker's own list proves that nothing was sold.
+        sent_at = max(_utc(value) for value in (order.submission_attempted_at, order.submitted_at) if value)
+        if account.source_timestamp is None or sent_at >= _utc(account.source_timestamp):
+            return order, f"positions were not read again since sell order #{order.id} ({order.status}); reconcile first"
+        # Positions are read before orders, so an order can show a fill the
+        # position does not. The fill is then missing from the ledger as well.
+        reported = _decimal((order.raw_payload or {}).get("filled_qty") or 0, "filled quantity")
+        booked = sum((row.quantity for row in db.query(LiveBrokerFill).filter_by(
+            account_id=account.id, broker_order_id=order.broker_order_id).all()), Decimal("0"))
+        if reported > booked:
+            return order, f"the ledger does not hold every fill of sell order #{order.id} yet; reconcile first"
+    return None
+
+
+def _reserve_flatten(db: Session, account: LiveBrokerAccount, position: LiveBrokerPosition, *, actor: str, reason: str) -> LiveBrokerOrder:
+    """Reserve one new sell of the whole position. The caller holds the account row.
+
+    Every attempt has its own key. The key used to be symbol and quantity
+    only, so a repeat found the earlier closed order and sent nothing.
+    """
+    if position.current_price is None or position.current_price <= 0:
+        raise LiveBrokerError("no current broker price")
+    limit_price = broker_limit_price("sell", position.current_price)
+    if limit_price <= 0:
+        raise LiveBrokerError("the current broker price is below the smallest price an order can have")
+    attempt = db.query(LiveBrokerOrder).filter_by(
+        account_id=account.id, symbol=position.symbol, source=FLATTEN_SOURCE,
+    ).count() + 1
+    key = f"live-recovery-flatten:{account.id}:{position.symbol}:attempt-{attempt}"
+    idempotency_key = hashlib.sha256(key.encode()).hexdigest()
+    order = LiveBrokerOrder(
+        account_id=account.id,
+        model_run_id=None,
+        signal_id=None,
+        risk_decision_id=f"recovery:{idempotency_key[:24]}",
+        risk_decision={"status": "recovery", "actor": actor, "reason": reason},
+        actor=actor,
+        idempotency_key=idempotency_key,
+        client_order_id="lb-" + idempotency_key[:45],
+        symbol=position.symbol,
+        side="sell",
+        quantity=position.quantity,
+        order_type="limit",
+        time_in_force="day",
+        reference_price=position.current_price,
+        reference_observed_at=datetime.now(UTC),
+        limit_price=limit_price,
+        reserved_cash=Decimal("0"),
+        status="reserved",
+        source=FLATTEN_SOURCE,
+    )
+    db.add(order)
+    db.flush()
+    _event(db, account, "order_reservation", "reserved", "Live flatten sell reserved before broker submission", {
+        "order_id": order.id, "client_order_id": order.client_order_id, "symbol": order.symbol,
+        "quantity": str(order.quantity), "actor": actor,
+    })
+    return order
+
+
+def _flatten_outcome(order: LiveBrokerOrder, quantity: Decimal) -> str:
+    """What one sell order did for a position of ``quantity``."""
+    if order.status in {"reserved", "submitting", "unknown"}:
+        return "unknown"
+    if order.status in NONTERMINAL:
+        return "submitted" if order.quantity >= quantity else "not_sold"
+    if order.status == "filled":
+        return "sold" if order.quantity >= quantity else "partly_sold"
+    try:
+        filled = _decimal((order.raw_payload or {}).get("filled_qty") or 0, "filled quantity")
+    except LiveBrokerError:
+        return "unknown"
+    return "partly_sold" if filled > 0 else "not_sold"
+
+
+def _flatten_position(
+    db: Session, account_id: int, symbol: str, *, actor: str, reason: str, gateway: LiveBrokerGateway | None,
+) -> dict | None:
+    """Reserve and send one sell. A failure is this position's own result, never an exception."""
+    order_id, quantity, why = None, None, None
+    try:
+        leftovers = [row.id for row in db.query(LiveBrokerOrder.id).filter_by(
+            account_id=account_id, symbol=symbol, source=FLATTEN_SOURCE, status="reserved").all()]
+        for leftover in leftovers:
+            _release_unsent_flatten(db, leftover, "Unsent flatten sell replaced by a new attempt")
+        account = db.query(LiveBrokerAccount).filter_by(id=account_id).populate_existing().with_for_update().one()
+        position = db.query(LiveBrokerPosition).filter_by(
+            account_id=account_id, symbol=symbol).populate_existing().with_for_update().one_or_none()
+        if position is None or position.quantity <= 0:
+            db.commit()
+            return None
+        quantity = position.quantity
+        earlier = _earlier_sell(db, account, position)
+        if earlier:
+            order_id, why = earlier[0].id, earlier[1]
+            db.commit()
+        else:
+            order_id = _reserve_flatten(db, account, position, actor=actor, reason=reason).id
+            db.commit()
+            try:
+                dispatch_live_order(db, order_id, gateway=gateway)
+            except Exception as exc:
+                db.rollback()
+                why = _flatten_error(symbol, exc)
+                _release_unsent_flatten(db, order_id, f"Flatten sell was not sent: {why}")
+    except Exception as exc:  # the other positions must still be sold
+        db.rollback()
+        why = why or _flatten_error(symbol, exc)
+    # Without proof of the order's state the outcome is unknown, never "not sold".
+    outcome, status = ("unknown" if order_id is not None else "not_sold"), None
+    try:
+        order = db.get(LiveBrokerOrder, order_id, populate_existing=True) if order_id is not None else None
+        if order is not None:
+            outcome, status = _flatten_outcome(order, quantity), order.status
+    except Exception as exc:
+        db.rollback()
+        why = why or _flatten_error(symbol, exc)
+    if why is None and outcome == "unknown":
+        why = "the broker did not confirm the order"
+    elif why is None and outcome in {"not_sold", "partly_sold"}:
+        why = f"the broker order ended as {status}"
+    return {
+        "symbol": symbol,
+        "quantity": str(quantity) if quantity is not None else None,
+        "outcome": outcome,
+        "order_id": order_id,
+        "order_status": status,
+        "reason": why,
+    }
+
+
+def _flatten_error(symbol: str, exc: Exception) -> str:
+    if isinstance(exc, LiveBrokerError):
+        return str(exc)
+    logger.error("live flatten of %s failed", symbol, exc_info=exc)
+    return f"unexpected error ({type(exc).__name__})"
 
 
 def flatten_live_positions(
@@ -1040,7 +1562,13 @@ def flatten_live_positions(
     reason: str,
     gateway: LiveBrokerGateway | None = None,
 ) -> dict:
-    """Enter emergency-stop and submit one attributable sell per live position."""
+    """Enter emergency-stop, then sell each live position on its own.
+
+    ``positions`` holds one result per position: ``sold``, ``partly_sold``,
+    ``submitted`` (open at the broker), ``unknown`` (never repeated until a
+    reconciliation shows its end) or ``not_sold``, with the reason.
+    ``dispatched_order_ids`` are the sells the broker reported filled.
+    """
     actor, reason = actor.strip(), reason.strip()
     if not actor or len(reason) < 3:
         raise LiveBrokerError("Live flatten requires an explicit actor and reason")
@@ -1060,69 +1588,32 @@ def flatten_live_positions(
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
     if not account or account.status != "reconciled" or account.reconciliation_required or account.unexplained_residual:
         raise LiveBrokerError("Live account must be reconciled before an emergency flatten")
-    positions = db.query(LiveBrokerPosition).filter(
-        LiveBrokerPosition.account_id == account.id,
+    account_id = account.id
+    symbols = [row.symbol for row in db.query(LiveBrokerPosition.symbol).filter(
+        LiveBrokerPosition.account_id == account_id,
         LiveBrokerPosition.quantity > 0,
-    ).order_by(LiveBrokerPosition.symbol).with_for_update().all()
-    orders: list[LiveBrokerOrder] = []
-    for position in positions:
-        if position.current_price is None or position.current_price <= 0:
-            raise LiveBrokerError(f"Cannot flatten {position.symbol} without a current broker price")
-        key = f"live-recovery-flatten:{account.id}:{position.symbol}:{position.quantity}"
-        idempotency_key = hashlib.sha256(key.encode()).hexdigest()
-        existing = db.query(LiveBrokerOrder).filter_by(idempotency_key=idempotency_key).one_or_none()
-        if existing:
-            orders.append(existing)
-            continue
-        orders.append(LiveBrokerOrder(
-            account_id=account.id,
-            model_run_id=None,
-            signal_id=None,
-            risk_decision_id=f"recovery:{idempotency_key[:24]}",
-            risk_decision={"status": "recovery", "actor": actor, "reason": reason},
-            actor=actor,
-            idempotency_key=idempotency_key,
-            client_order_id="lb-" + idempotency_key[:45],
-            symbol=position.symbol,
-            side="sell",
-            quantity=position.quantity,
-            order_type="limit",
-            time_in_force="day",
-            reference_price=position.current_price,
-            reference_observed_at=datetime.now(UTC),
-            limit_price=position.current_price,
-            reserved_cash=Decimal("0"),
-            status="reserved",
-            source="live_recovery_flatten",
-        ))
-    db.add_all([order for order in orders if order.id is None])
-    _event(db, account, "flatten", "reserved", reason, {
-        "actor": actor,
-        "order_count": len(orders),
-        "symbols": [order.symbol for order in orders],
-    })
+    ).order_by(LiveBrokerPosition.symbol).all()]
+    _event(db, account, "flatten", "started", reason, {"actor": actor, "symbols": symbols})
     db.commit()
-    dispatched: list[int] = []
-    failures: list[dict] = []
-    unresolved: list[int] = []
-    for order in orders:
-        try:
-            result = dispatch_live_order(db, order.id, gateway=gateway)
-            if result.status in TERMINAL:
-                dispatched.append(result.id)
-            else:
-                unresolved.append(result.id)
-        except LiveBrokerError as exc:
-            failures.append({"order_id": order.id, "symbol": order.symbol, "error": str(exc)})
+    results = [_flatten_position(db, account_id, symbol, actor=actor, reason=reason, gateway=gateway) for symbol in symbols]
+    positions = [row for row in results if row]
+    complete = all(row["outcome"] == "sold" for row in positions)
+    _event(db, db.get(LiveBrokerAccount, account_id), "flatten", "complete" if complete else "incomplete", reason,
+           {"actor": actor, "positions": positions})
+    db.commit()
     return {
         "mode": "live",
-        "status": "flattened" if not failures and not unresolved else "halted",
+        "status": "flattened" if complete else "halted",
         "actor": actor,
         "reason": reason,
-        "reserved_order_ids": [order.id for order in orders],
-        "dispatched_order_ids": dispatched,
-        "unresolved_order_ids": unresolved,
-        "failures": failures,
+        "positions": positions,
+        "reserved_order_ids": [row["order_id"] for row in positions if row["order_id"] is not None],
+        "dispatched_order_ids": [row["order_id"] for row in positions if row["outcome"] == "sold"],
+        "unresolved_order_ids": [row["order_id"] for row in positions if row["outcome"] in {"submitted", "unknown"}],
+        "failures": [
+            {"order_id": row["order_id"], "symbol": row["symbol"], "error": row["reason"]}
+            for row in positions if row["outcome"] in {"not_sold", "partly_sold"}
+        ],
     }
 
 
@@ -1172,12 +1663,79 @@ def cancel_live_order(db: Session, order_id: int, *, actor: str, reason: str, ga
     return order
 
 
+def settle_unreceived_live_order(
+    db: Session,
+    order_id: int,
+    *,
+    actor: str,
+    secondary_actor: str | None,
+    reason: str,
+    gateway: LiveBrokerGateway | None = None,
+) -> LiveBrokerOrder:
+    """Close an order whose submission got no answer and that the broker never received.
+
+    Two people decide it, and only on the broker's evidence: a successful
+    reconciliation well after the attempt missed the order, and now both the
+    complete order list and the lookup by client order id do not have it. An
+    error is no evidence. The halt stays until its own review, and an order
+    that turns up later halts the account again.
+    """
+    actor, reason, secondary_actor = actor.strip(), reason.strip(), (secondary_actor or "").strip() or None
+    if not actor or len(reason) < 3:
+        raise LiveBrokerError("Settling a live order requires an explicit actor and reason")
+    _require_second_person(actor, secondary_actor, "Declaring a live order never received")
+    order = db.query(LiveBrokerOrder).filter_by(id=order_id).with_for_update().one_or_none()
+    if (
+        order is None or order.status not in {"unknown", "submitting"} or order.broker_order_id
+        or order.source == "broker_import" or order.submission_attempted_at is None
+    ):
+        raise LiveBrokerError("Only a submitted live order without an answer can be declared never received")
+    account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).with_for_update().one()
+    latest = _latest_reconciliation(db, account)
+    if latest is None or order.client_order_id not in (latest.payload or {}).get("orders_not_found", []):
+        raise LiveBrokerError("The latest reconciliation did not succeed or did not miss this live order")
+    attempted_at, reconciled_at = _utc(order.submission_attempted_at), _utc(account.last_reconciled_at)
+    if reconciled_at < attempted_at + UNRECEIVED_ORDER_MIN_AGE:
+        minutes = int(UNRECEIVED_ORDER_MIN_AGE.total_seconds() // 60)
+        raise LiveBrokerError(
+            f"The live order may still arrive; a reconciliation at least {minutes} minutes after the attempt must miss it")
+    gateway = gateway or AlpacaLiveClient()
+    try:
+        exists = gateway.order_by_client_id(order.client_order_id) is not None or any(
+            str(row.get("client_order_id") or "") == order.client_order_id for row in gateway.orders())
+    except Exception as exc:
+        raise LiveBrokerError("The broker did not confirm that it has no such live order") from exc
+    if exists:
+        raise LiveBrokerError("The broker has this order; reconcile the live account instead")
+    evidence = {
+        "actor": actor,
+        "secondary_actor": secondary_actor,
+        "order_id": order.id,
+        "client_order_id": order.client_order_id,
+        "previous_status": order.status,
+        "submission_attempted_at": attempted_at.isoformat(),
+        "last_reconciled_at": reconciled_at.isoformat(),
+    }
+    # The status of an order the broker did not take, so that no caller needs to
+    # know another one. The ledger event says how it was established.
+    order.status, order.uncertain_submission, order.reserved_cash = "rejected", False, Decimal("0")
+    _event(db, account, "order_not_received", "complete", reason, evidence)
+    write_audit_log(
+        db, event_type="live_broker", entity_type="live_order", entity_id=order.id,
+        action="not_received", status="complete", message=reason, payload=evidence,
+    )
+    db.commit()
+    return db.get(LiveBrokerOrder, order_id)
+
+
 def live_broker_status(db: Session) -> dict:
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).one_or_none()
     base = {"mode": "live", "broker": LIVE_BROKER, "live_trading_enabled": False, "orders_allowed": False, "account": None, "orders": [], "positions": [], "fills": [], "activities": []}
     if not account:
         return base | {"status": "uninitialized", "reason": "Live broker reconciliation has not imported an account"}
     safety = live_order_decision(db)
+    review_required = account.accounting_review_required or account.unexplained_residual
+    review_blockers = _review_blockers(db, account) if review_required else []
     money = lambda value: str(value) if value is not None else None
     return base | {
         "status": account.status, "live_trading_enabled": bool(safety.get("live_orders_allowed")),
@@ -1188,6 +1746,18 @@ def live_broker_status(db: Session) -> dict:
                     "status": account.status, "reconciliation_required": account.reconciliation_required,
                     "unexplained_residual": account.unexplained_residual,
                     "accounting_review_required": account.accounting_review_required,
+                    # What a review has to confirm now; the digest of the last
+                    # completed review is accounting_review_digest. It is not
+                    # offered while a review could not settle the halt.
+                    "accounting_review_evidence_digest": (
+                        _accounting_digest(db, account) if review_required and not review_blockers else None
+                    ),
+                    "accounting_review_blockers": review_blockers,
+                    # Accepting these takes a second approver.
+                    "accounting_review_external_fills": (
+                        _external_fill_evidence(db, account) if review_required else []
+                    ),
+                    "accounting_review_activities": _split_evidence(db, account) if review_required else [],
                     "accounting_reviewed_at": account.accounting_reviewed_at.isoformat() if account.accounting_reviewed_at else None,
                     "accounting_reviewed_by": account.accounting_reviewed_by,
                     "accounting_review_digest": account.accounting_review_digest,
