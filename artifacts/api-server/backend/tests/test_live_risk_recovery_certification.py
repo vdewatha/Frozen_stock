@@ -178,6 +178,9 @@ class _RecoveryGateway:
         self.calls = 0
         self.error = error
 
+    def positions(self) -> list[dict]:
+        return [{"symbol": "SPY", "qty": "2"}]
+
     def submit_order(self, payload: dict) -> dict:
         self.calls += 1
         if self.error:

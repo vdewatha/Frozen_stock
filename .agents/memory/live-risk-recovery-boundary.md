@@ -20,3 +20,13 @@ different part of the position.
 and reported success; a new key without these checks could sell the same shares
 twice. The position is only as new as the last reconciliation, so comparing a
 sell with it does not notice an earlier sell that filled since.
+
+The key and client order id of a flatten sell are random and saved before the
+sell is sent, and the sell needs the broker to hold that many free shares at
+that moment.
+
+**Why:** An id counted from the ledger is used again by a ledger that misses an
+earlier sell. The broker refuses it, and the lookup by id then returns the
+earlier order, whose fill was booked as the new sell's. But that refusal was
+also the only thing that stopped a second ledger from selling the same shares
+again, so a random id without the holdings check can open a short position.
