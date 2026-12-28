@@ -11,6 +11,7 @@ from app.schemas.trading import (
     LiveBrokerCancelRequest,
     LiveBrokerOrderRequest,
     LiveFlattenRequest,
+    LiveOrderNotReceivedRequest,
 )
 from app.services.live_broker import (
     LiveBrokerError,
@@ -21,6 +22,7 @@ from app.services.live_broker import (
     reconcile_live_broker_account,
     reserve_live_order,
     review_live_accounting_residual,
+    settle_unreceived_live_order,
 )
 
 router = APIRouter(prefix="/live-broker", tags=["live-broker"])
@@ -153,5 +155,21 @@ def cancel_order(order_id: int, payload: LiveBrokerCancelRequest, request: Reque
             reason=payload.reason,
         )
         return {"mode": "live", "action": "cancel_requested", "order": _order_response(order)}
+    except LiveBrokerError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/orders/{order_id}/not-received")
+def order_not_received(
+    order_id: int, payload: LiveOrderNotReceivedRequest, request: Request, db: Session = Depends(get_db),
+) -> dict:
+    _attribute(db, request)
+    try:
+        order = settle_unreceived_live_order(
+            db, order_id, actor=str(getattr(request.state, "actor", "unknown")),
+            secondary_actor=_secondary(request, payload.secondary_approval_actor, "admin"),
+            reason=payload.reason,
+        )
+        return {"mode": "live", "action": "declared_not_received", "order": _order_response(order)}
     except LiveBrokerError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

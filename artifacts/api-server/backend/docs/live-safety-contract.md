@@ -143,6 +143,20 @@ one explains no other difference in cash, positions or orders.
 quantity it covers becomes the baseline. If the shares change after the review,
 the account halts again. Other reviews need one admin.
 
+**An order the broker never received** stays "unknown" and halts every run,
+because its submission got no answer. An error or a timeout is not an answer
+either. `POST /live-broker/orders/{id}/not-received` closes it, with a reason and
+two distinct admins, only if:
+
+- a successful reconciliation at least 15 minutes after the attempt missed it;
+- now neither the complete order list nor the lookup by client order id has it.
+
+The order becomes `rejected`; the ledger event `order_not_received` and the audit
+entry hold both people and the evidence. The halt stays until its own review. If
+the broker reports the order later, the account halts again. Alpaca's reference
+does not describe the answer for an unknown order; HTTP 404 is taken as "not
+found" only together with the order list.
+
 **Activity types** are supported only if their effect can be checked: a cash
 entry through its net amount, shares through the position comparison. Interest,
 dividend adjustments, withholdings and cash in lieu are cash entries. Any other

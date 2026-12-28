@@ -23,6 +23,16 @@ Only an exact late-commission enrichment for the recorded fill ids or an
 attributable operator review against a current evidence digest may clear them;
 stable repeated balances are not recovery evidence.
 
+A live fill without a commission is normal: Alpaca documents none on FILL
+activities and posts fees later as FEE activities. It does not halt, stays
+stored as "not reported" and is never booked as zero. In return the cash change
+of every run must equal what the new activities report.
+
+Accepting something for good (an external fill, a stock split, an order the
+broker never received) takes two distinct admins and is recorded by id in the
+live ledger. An order counts as never received only on the broker's own
+evidence, never because a request failed.
+
 **Why:** A broker can report a stable balance while a fee, fill, external
 activity, or unknown order outcome is still absent from the local ledger.
 

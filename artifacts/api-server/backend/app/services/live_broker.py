@@ -50,6 +50,9 @@ TERMINAL = frozenset({"filled", "canceled", "cancelled", "expired", "rejected", 
 ALLOWED_ORDER_TYPES = frozenset({"market", "limit"})
 ALLOWED_TIFS = frozenset({"day"})
 ACTIVITY_PAGE_SIZE = 100
+# A request ends after 20 seconds. Long after that the broker either has the
+# order or never will; should it still turn up, the account halts.
+UNRECEIVED_ORDER_MIN_AGE = timedelta(minutes=15)
 ALLOWED_ACTIVITIES = frozenset({
     "FILL", "FEE", "DIV", "DIVNRA", "CSD", "CSW", "JNL", "JNLC", "JNLS",
     "ACATC", "ACATS", "TRANS", "MISC", "NC", "PTC", "REORG", "SSO", "SUB",
@@ -217,11 +220,16 @@ class AlpacaLiveClient:
                 raise
 
     def order_by_client_id(self, client_order_id: str) -> dict | None:
+        """The broker's order, or None only when the broker says it has none."""
         try:
             result = self._request("GET", "/v2/orders:by_client_order_id", params={"client_order_id": client_order_id})
-            return result if isinstance(result, dict) else None
-        except LiveBrokerUnavailable:
-            return None
+        except LiveBrokerUnavailable as exc:
+            if "HTTP 404" in str(exc):
+                return None
+            raise
+        if not isinstance(result, dict) or not result.get("id"):
+            raise LiveBrokerUnavailable("Live Alpaca order response is invalid")
+        return result
 
 
 def _utc(value: datetime) -> datetime:
@@ -654,6 +662,12 @@ def _external_fill_evidence(db: Session, account: LiveBrokerAccount) -> list[dic
     ]
 
 
+def _latest_reconciliation(db: Session, account: LiveBrokerAccount) -> LiveBrokerLedgerEvent | None:
+    return db.query(LiveBrokerLedgerEvent).filter_by(
+        account_id=account.id, event_type="reconcile",
+    ).order_by(LiveBrokerLedgerEvent.id.desc()).first()
+
+
 def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
     """Why a review cannot settle the current halt.
 
@@ -661,9 +675,7 @@ def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
     confirm a run that failed, a halt raised after that run, or a condition the
     next run would find again.
     """
-    latest = db.query(LiveBrokerLedgerEvent).filter_by(
-        account_id=account.id, event_type="reconcile",
-    ).order_by(LiveBrokerLedgerEvent.id.desc()).first()
+    latest = _latest_reconciliation(db, account)
     current = account.halt_reason or RECONCILED
     if latest is not None and (latest.reason.startswith(RECONCILIATION_FAILED) or latest.reason != current):
         blockers = [current]
@@ -679,6 +691,21 @@ def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
     if uncertain:
         blockers.append("Live orders with an unknown outcome: " + ", ".join(row.client_order_id for row in uncertain))
     return blockers
+
+
+def _turned_up_after_all(db: Session, account: LiveBrokerAccount, broker_client_ids: set[str]) -> list[str]:
+    """Orders two people declared never received that the broker reports for the first time."""
+    declared = {
+        str(event.payload["client_order_id"])
+        for event in db.query(LiveBrokerLedgerEvent).filter_by(account_id=account.id, event_type="order_not_received")
+    }
+    if not declared & broker_client_ids:
+        return []
+    return [row.client_order_id for row in db.query(LiveBrokerOrder).filter(
+        LiveBrokerOrder.account_id == account.id,
+        LiveBrokerOrder.client_order_id.in_(declared & broker_client_ids),
+        LiveBrokerOrder.broker_order_id.is_(None),
+    ).order_by(LiveBrokerOrder.client_order_id)]
 
 
 def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None = None) -> dict:
@@ -738,6 +765,7 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         for key, value in values.items():
             setattr(account, key, value)
         _upsert_positions(db, account, positions, observed)
+        turned_up = _turned_up_after_all(db, account, known_client_ids)
         external = _upsert_orders(db, account, orders)
         fill_ids, unsupported, enriched_fill_ids = _upsert_activities(db, account, activities, observed)
         db.add(LiveBrokerAccountSnapshot(
@@ -755,6 +783,8 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             issues.append("Unsupported live broker activities require manual review: " + ", ".join(sorted(set(unsupported))))
         fills = db.query(LiveBrokerFill).filter_by(account_id=account.id).all()
         review_blockers = list(issues)
+        if turned_up:
+            issues.append("Live orders declared never received exist at the broker: " + ", ".join(turned_up))
         external_fills = _unaccepted_external_fills(db, account, fills)
         if external_fills:
             issues.append("External live fills require manual review before further exposure")
@@ -843,6 +873,7 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             },
             "prior_reconciled_at": prior_reconciled.isoformat() if prior_reconciled else None,
             "review_blockers": review_blockers,
+            "orders_not_found": sorted(unresolved),
             "fills_without_commission": sum(value is None for value in fees.values()),
             **residual_payload,
         })
@@ -1400,6 +1431,71 @@ def cancel_live_order(db: Session, order_id: int, *, actor: str, reason: str, ga
     )
     db.commit()
     return order
+
+
+def settle_unreceived_live_order(
+    db: Session,
+    order_id: int,
+    *,
+    actor: str,
+    secondary_actor: str | None,
+    reason: str,
+    gateway: LiveBrokerGateway | None = None,
+) -> LiveBrokerOrder:
+    """Close an order whose submission got no answer and that the broker never received.
+
+    Two people decide it, and only on the broker's evidence: a successful
+    reconciliation well after the attempt missed the order, and now both the
+    complete order list and the lookup by client order id do not have it. An
+    error is no evidence. The halt stays until its own review, and an order
+    that turns up later halts the account again.
+    """
+    actor, reason, secondary_actor = actor.strip(), reason.strip(), (secondary_actor or "").strip() or None
+    if not actor or len(reason) < 3:
+        raise LiveBrokerError("Settling a live order requires an explicit actor and reason")
+    _require_second_person(actor, secondary_actor, "Declaring a live order never received")
+    order = db.query(LiveBrokerOrder).filter_by(id=order_id).with_for_update().one_or_none()
+    if (
+        order is None or order.status not in {"unknown", "submitting"} or order.broker_order_id
+        or order.source == "broker_import" or order.submission_attempted_at is None
+    ):
+        raise LiveBrokerError("Only a submitted live order without an answer can be declared never received")
+    account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).with_for_update().one()
+    latest = _latest_reconciliation(db, account)
+    if latest is None or order.client_order_id not in (latest.payload or {}).get("orders_not_found", []):
+        raise LiveBrokerError("The latest reconciliation did not succeed or did not miss this live order")
+    attempted_at, reconciled_at = _utc(order.submission_attempted_at), _utc(account.last_reconciled_at)
+    if reconciled_at < attempted_at + UNRECEIVED_ORDER_MIN_AGE:
+        minutes = int(UNRECEIVED_ORDER_MIN_AGE.total_seconds() // 60)
+        raise LiveBrokerError(
+            f"The live order may still arrive; a reconciliation at least {minutes} minutes after the attempt must miss it")
+    gateway = gateway or AlpacaLiveClient()
+    try:
+        exists = gateway.order_by_client_id(order.client_order_id) is not None or any(
+            str(row.get("client_order_id") or "") == order.client_order_id for row in gateway.orders())
+    except Exception as exc:
+        raise LiveBrokerError("The broker did not confirm that it has no such live order") from exc
+    if exists:
+        raise LiveBrokerError("The broker has this order; reconcile the live account instead")
+    evidence = {
+        "actor": actor,
+        "secondary_actor": secondary_actor,
+        "order_id": order.id,
+        "client_order_id": order.client_order_id,
+        "previous_status": order.status,
+        "submission_attempted_at": attempted_at.isoformat(),
+        "last_reconciled_at": reconciled_at.isoformat(),
+    }
+    # The status of an order the broker did not take, so that no caller needs to
+    # know another one. The ledger event says how it was established.
+    order.status, order.uncertain_submission, order.reserved_cash = "rejected", False, Decimal("0")
+    _event(db, account, "order_not_received", "complete", reason, evidence)
+    write_audit_log(
+        db, event_type="live_broker", entity_type="live_order", entity_id=order.id,
+        action="not_received", status="complete", message=reason, payload=evidence,
+    )
+    db.commit()
+    return db.get(LiveBrokerOrder, order_id)
 
 
 def live_broker_status(db: Session) -> dict:
