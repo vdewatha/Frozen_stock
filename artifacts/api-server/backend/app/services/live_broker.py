@@ -1312,23 +1312,21 @@ class _Holdings(NamedTuple):
     answered_at: float
 
 
-class _HoldingsTooOld(LiveBrokerError):
-    pass
-
-
 def dispatch_live_order(
     db: Session, order_id: int, gateway: LiveBrokerGateway | None = None, *, holdings: _Holdings | None = None,
 ) -> LiveBrokerOrder:
     if holdings is None:
-        intent = db.query(LiveBrokerOrder).filter_by(id=order_id).one()
-        if intent.source == FLATTEN_SOURCE and intent.status == "reserved":
+        source, status = db.query(LiveBrokerOrder.source, LiveBrokerOrder.status).filter_by(id=order_id).one()
+        if source == FLATTEN_SOURCE and status == "reserved":
             gateway = gateway or AlpacaLiveClient()
             db.commit()  # no lock during the request, see _flatten_position
             holdings = _broker_holdings(gateway)
-    order = db.query(LiveBrokerOrder).filter_by(id=order_id).with_for_update().one()
+    # Another request may cancel or send the order during the wait for the lock,
+    # and a session keeps the values it already has unless told otherwise.
+    order = db.query(LiveBrokerOrder).filter_by(id=order_id).populate_existing().with_for_update().one()
     if order.status != "reserved":
         return order
-    account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).with_for_update().one()
+    account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).populate_existing().with_for_update().one()
     safety = live_order_decision(db)
     recovery_order = order.source == FLATTEN_SOURCE and order.side == "sell"
     recovery_mode = safety.get("mode") == "emergency-stop"
@@ -1374,10 +1372,8 @@ def dispatch_live_order(
         recovery=recovery_order,
     )
     if order.source == FLATTEN_SOURCE:
-        _require_broker_holds(holdings, order.symbol, order.quantity)
         # Last, because the locks and the checks above can take a while.
-        if time.monotonic() - holdings.answered_at > MAX_HOLDINGS_AGE_SECONDS:
-            raise _HoldingsTooOld("what the broker holds was read too long ago; nothing was sent")
+        _confirm_holdings(gateway or AlpacaLiveClient(), holdings, order.symbol, order.quantity)
     order.risk_decision = {**(order.risk_decision or {}), "dispatch_evaluated_at": datetime.now(UTC).isoformat(), "dispatch_data": data_gate, "dispatch_risk": risk_gate}
     order.status, order.submission_attempted_at = "submitting", datetime.now(UTC)
     db.commit()
@@ -1511,6 +1507,22 @@ def _require_broker_holds(holdings: _Holdings, symbol: str, quantity: Decimal) -
         raise LiveBrokerError(
             f"the broker has {format(free.normalize(), 'f')} shares free to sell, "
             f"the ledger {format(quantity.normalize(), 'f')}; reconcile first")
+
+
+def _confirm_holdings(gateway: LiveBrokerGateway, holdings: _Holdings, symbol: str, quantity: Decimal) -> None:
+    """``_require_broker_holds`` on a current answer.
+
+    An answer that is too old, or that shows too few shares, may have been
+    overtaken while this waited for the account. The broker is then asked once
+    more, with the account locked. Slow checks must not keep an emergency sell
+    from going out.
+    """
+    if time.monotonic() - holdings.answered_at <= MAX_HOLDINGS_AGE_SECONDS:
+        try:
+            return _require_broker_holds(holdings, symbol, quantity)
+        except LiveBrokerError:
+            pass
+    _require_broker_holds(_broker_holdings(gateway), symbol, quantity)
 
 
 def _sellable_quantity(position: LiveBrokerPosition) -> Decimal:
@@ -1649,20 +1661,7 @@ def _flatten_position(
     holdings: _Holdings | None = None,
 ) -> dict | None:
     """Reserve and send one sell. A failure is this position's own result, never an exception."""
-    for last in (False, False, True):
-        result, too_old = _try_flatten_position(
-            db, account_id, symbol, actor=actor, reason=reason, gateway=gateway, holdings=holdings)
-        if last or not too_old:
-            return result
-        holdings = None  # waited for the account or slow checks: ask again
-
-
-def _try_flatten_position(
-    db: Session, account_id: int, symbol: str, *, actor: str, reason: str, gateway: LiveBrokerGateway,
-    holdings: _Holdings | None,
-) -> tuple[dict | None, bool]:
-    """One attempt, and whether it sent nothing only because the broker's answer had become too old."""
-    order_id, quantity, why, too_old = None, None, None, False
+    order_id, quantity, why = None, None, None
     try:
         if holdings is None:
             # Before the reservation, and without a lock. While it is reserved,
@@ -1677,20 +1676,19 @@ def _try_flatten_position(
         quantity = _sellable_quantity(position) if position is not None else Decimal("0")
         if quantity <= 0:
             db.commit()
-            return None, False
+            return None
         earlier = _earlier_sell(db, account, position)
         if earlier:
             order_id, why = earlier[0].id, earlier[1]
             db.commit()
         else:
-            _require_broker_holds(holdings, symbol, quantity)
+            _confirm_holdings(gateway, holdings, symbol, quantity)
             order_id = _reserve_flatten(db, account, position, actor=actor, reason=reason).id
             db.commit()
             try:
                 dispatch_live_order(db, order_id, gateway=gateway, holdings=holdings)
             except Exception as exc:
                 db.rollback()
-                too_old = isinstance(exc, _HoldingsTooOld)
                 why = _flatten_error(symbol, exc)
                 _release_unsent_flatten(db, order_id, f"Flatten sell was not sent: {why}")
     except Exception as exc:  # the other positions must still be sold
@@ -1718,7 +1716,7 @@ def _try_flatten_position(
         "order_id": order_id,
         "order_status": status,
         "reason": why,
-    }, too_old
+    }
 
 
 def _flatten_error(symbol: str, exc: Exception) -> str:

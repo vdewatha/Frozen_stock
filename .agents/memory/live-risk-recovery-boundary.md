@@ -26,8 +26,9 @@ sell is sent, and the sell needs the broker to hold that many free shares at
 that moment. The flatten asks for them before it reserves the sell and holds no
 lock while it waits: a reconciliation queued behind the account lock would run
 while the sell is on its way, and a second click would release a reservation
-that waits for a slow broker. Dispatch refuses an answer that has grown old, and
-the flatten asks again. A flatten reservation that was never sent is not a lost
+that waits for a slow broker. Only when that answer has grown old or shows too
+few shares is the broker asked once more under the lock: slow checks must not
+keep an emergency sell from going out. A flatten reservation that was never sent is not a lost
 order, so reconciliation leaves it alone and the next flatten releases it.
 "Flattened" also means that the broker held nothing the ledger lacks and that no
 buy was open.

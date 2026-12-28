@@ -7,7 +7,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from app.models import LiveBrokerOrder
 from app.services import live_broker
@@ -177,15 +177,43 @@ def test_an_answer_that_grew_old_during_the_checks_is_asked_for_again(sold_elsew
     assert len(gateway.payloads) == 1 and gateway.holdings["SPY"][0] == 0
 
 
-def test_nothing_is_sent_on_an_answer_that_is_never_current():
-    gateway = SharedAccount({"SPY": ("2", "100")})
-    with _ledger(gateway) as db, patch.object(live_broker, "MAX_HOLDINGS_AGE_SECONDS", -1):
-        with patch.object(gateway, "positions", side_effect=gateway.positions) as asked:
+@pytest.mark.parametrize("readable", [True, False])
+def test_checks_that_are_always_slow_do_not_stop_the_sells(readable):
+    gateway = SharedAccount({"AAPL": ("1", "100"), "SPY": ("2", "100")})
+    with _ledger(gateway) as db:
+        clock, real, positions = [0.0], live_broker.live_order_decision, gateway.positions
+
+        def slow(session):
+            clock[0] += live_broker.MAX_HOLDINGS_AGE_SECONDS + 1
+            if not readable:
+                gateway.positions = lambda: None
+            return real(session)
+
+        with patch.object(live_broker.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(live_broker.time, "sleep"), \
+                patch.object(live_broker, "live_order_decision", side_effect=slow):
             result = _flatten(db, gateway)
-        assert asked.call_count == 3
-        assert _outcomes(result) == {"SPY": "not_sold"} and "read too long ago" in result["positions"][0]["reason"]
-        assert _account(db).status == "reconciled" and gateway.payloads == []
+        gateway.positions = positions
+        assert _outcomes(result) == dict.fromkeys(["AAPL", "SPY"], "sold" if readable else "not_sold"), result
+        assert len(gateway.payloads) == (2 if readable else 0)
+        assert _account(db).status == "reconciled"
         assert db.query(LiveBrokerOrder).filter_by(status="reserved").count() == 0
+
+
+def test_a_buy_booked_after_the_answer_does_not_stop_the_sell():
+    gateway = SharedAccount({"SPY": ("2", "100")})
+    with _ledger(gateway) as db:
+        buy = _own_order(db, gateway, "SPY", "3", "buy")
+
+        def booked():
+            gateway.fill(buy, "3")
+            _reconcile_elsewhere(db, gateway)
+
+        with _once_before(live_broker, "_flatten_position", booked):
+            result = _flatten(db, gateway)
+        assert _outcomes(result) == {"SPY": "sold"}, result
+        assert gateway.sent("SPY") == [Decimal("5")]
+    assert gateway.holdings["SPY"][0] == 0
 
 
 def test_one_failed_reading_is_repeated():
@@ -297,3 +325,35 @@ def test_a_ninth_decimal_does_not_block_the_sell(held, sold):
         result = _flatten(db, gateway)
         assert (result["status"], result["positions"]) == ("flattened", [])
     assert [row["qty"] for row in gateway.payloads] == [sold]
+
+
+# --- a request that waited for the order's lock --------------------------------
+@pytest.mark.parametrize("source", ["live_control_room", live_broker.FLATTEN_SOURCE])
+@pytest.mark.parametrize("meanwhile", ["canceled", "filled"])
+def test_an_order_another_request_closed_meanwhile_is_not_sent(source, meanwhile):
+    gateway = SharedAccount({"SPY": ("2", "100")})
+    allowed = {"live_orders_allowed": True, "mode": "approved-live", "gates": {}}
+    with _ledger(gateway) as db:
+        order_id = _crash_before_dispatch(db, gateway)
+        db.query(LiveBrokerOrder).filter_by(id=order_id).update({"source": source})
+        db.commit()
+        # The route's session already holds the order as reserved.
+        held = db.get(LiveBrokerOrder, order_id)
+        assert held.status == "reserved"
+        real, done = Query.with_for_update, []
+
+        def locked(query, *args, **kwargs):
+            if not done and query.session is db:
+                done.append(1)
+                with Session(db.get_bind(), autoflush=False) as other:
+                    other.query(LiveBrokerOrder).filter_by(id=order_id).update({"status": meanwhile})
+                    other.commit()
+            return real(query, *args, **kwargs)
+
+        with patch.object(live_broker, "live_order_decision", return_value=allowed), \
+                patch.object(live_broker, "_live_risk_gate", return_value={"status": "pass"}), \
+                patch.object(live_broker, "_model_is_eligible", return_value=True), \
+                patch.object(Query, "with_for_update", locked):
+            order = live_broker.dispatch_live_order(db, order_id, gateway=gateway)
+        assert done and order.status == meanwhile
+        assert gateway.payloads == [] and _account(db).status == "reconciled"
