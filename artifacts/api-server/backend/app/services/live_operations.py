@@ -156,6 +156,9 @@ def _broker(db: Session, now: datetime) -> tuple[dict, dict]:
     elif age_seconds is not None and age_seconds > 300:
         status = "degraded"
         reason = "Live broker reconciliation evidence is older than five minutes."
+    elif account.halt_reason:  # not booked yet: the account is being read again
+        status = "degraded"
+        reason = account.halt_reason
     elif account.status == "reconciled":
         status = "healthy"
         reason = "Live broker account is reconciled and has no known residual."
