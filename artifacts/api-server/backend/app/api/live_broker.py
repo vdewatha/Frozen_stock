@@ -139,7 +139,8 @@ def dispatch_order(order_id: int, request: Request, db: Session = Depends(get_db
     _attribute(db, request)
     try:
         order = dispatch_live_order(db, order_id)
-        return {"mode": "live", "action": "submitted" if not order.uncertain_submission else "halted_uncertain", "order": _order_response(order)}
+        action = "halted_uncertain" if order.uncertain_submission else "rejected" if order.status == "rejected" else "submitted"
+        return {"mode": "live", "action": action, "order": _order_response(order)}
     except LiveBrokerError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
