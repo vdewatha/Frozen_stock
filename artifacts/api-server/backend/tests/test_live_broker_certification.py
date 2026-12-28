@@ -68,7 +68,7 @@ def test_live_client_paginates_orders_and_deduplicates_provider_rows(monkeypatch
     assert pd.Timestamp(calls[1]["until"]) == pd.Timestamp(first[-1]["submitted_at"]) + pd.Timedelta(1, unit="ns")
 
 
-def test_live_client_rejects_ambiguous_order_boundary_and_missing_activity_cursor(monkeypatch):
+def test_live_client_rejects_ambiguous_order_boundary_and_an_ignored_activity_cursor(monkeypatch):
     client = AlpacaLiveClient()
     boundary = datetime(2026, 9, 15, 15, 0, tzinfo=UTC).isoformat()
     full_page = [_order(f"order-{index}", stamp=datetime.fromisoformat(boundary)) for index in range(500)]
@@ -79,19 +79,18 @@ def test_live_client_rejects_ambiguous_order_boundary_and_missing_activity_curso
     def activity_page(method, path, *, params=None, payload=None):
         return ([{"id": f"activity-{index}"} for index in range(100)], {})
 
+    client = AlpacaLiveClient()
     monkeypatch.setattr(client, "_request_response", activity_page)
-    with pytest.raises(LiveBrokerUnavailable, match="full without"):
+    with pytest.raises(LiveBrokerUnavailable, match="did not advance"):
         client.activities()
 
 
-def test_live_client_rejects_repeated_activity_cursor(monkeypatch):
+def test_live_client_rejects_an_undocumented_activity_envelope(monkeypatch):
+    # Reading only its first page would cut the history off unnoticed.
     client = AlpacaLiveClient()
-    responses = iter([
-        ({"data": [{"id": "activity-1"}], "next_page_token": "cursor-a"}, {}),
-        ({"data": [{"id": "activity-2"}], "next_page_token": "cursor-a"}, {}),
-    ])
-    monkeypatch.setattr(client, "_request_response", lambda *args, **kwargs: next(responses))
-    with pytest.raises(LiveBrokerUnavailable, match="repeated"):
+    answer = ({"data": [{"id": "activity-1"}], "next_page_token": "cursor-a"}, {})
+    monkeypatch.setattr(client, "_request_response", lambda *args, **kwargs: answer)
+    with pytest.raises(LiveBrokerUnavailable, match="response is invalid"):
         client.activities()
 
 

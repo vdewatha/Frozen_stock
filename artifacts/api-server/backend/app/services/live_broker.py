@@ -56,22 +56,33 @@ UNCERTAIN_SUBMISSION_REASON = "Live order submission outcome is uncertain; broke
 FLATTEN_SOURCE = "live_recovery_flatten"
 ALLOWED_ORDER_TYPES = frozenset({"market", "limit"})
 ALLOWED_TIFS = frozenset({"day"})
+ACTIVITY_PAGE_SIZE = 100
+# A request ends after 20 seconds. Long after that the broker either has the
+# order or never will; should it still turn up, the account halts.
+UNRECEIVED_ORDER_MIN_AGE = timedelta(minutes=15)
 ALLOWED_ACTIVITIES = frozenset({
     "FILL", "FEE", "DIV", "DIVNRA", "CSD", "CSW", "JNL", "JNLC", "JNLS",
     "ACATC", "ACATS", "TRANS", "MISC", "NC", "PTC", "REORG", "SSO", "SUB",
     "TAF", "TAX", "ROC", "MA", "SPIN",
+    # Documented cash entries: the net amount is their whole effect.
+    "INT", "INTNRA", "INTTW", "CGD", "CIL", "CSR", "DIVCGL", "DIVCGS", "DIVFEE",
+    "DIVFT", "DIVROC", "DIVTW", "DIVTXEX", "DIVWH", "PTR", "WH",
 })
+# SPLIT is the current code and SSP the former one. The activity does not state
+# the resulting quantity, so two people confirm it.
+SPLIT_ACTIVITIES = frozenset({"SPLIT", "SSP"})
 
 POSITION_MISMATCH = "Live broker position quantity does not reconcile for"
-FEES_INCOMPLETE = "Live fill fees are incomplete; exposure remains halted until fee enrichment"
-COMMISSION_INCOMPLETE = "Live fill commission is incomplete; accounting residual remains unknown"
+CASH_CHANGED = "Live broker cash changed without a reported fill or activity"
+CASH_MISMATCH = "Live broker cash does not reconcile to reported fills and activities"
+COMMISSION_INCOMPLETE = "Live broker cash does not reconcile to a fill without a reported commission"
 PRIOR_RESIDUAL = "Prior unexplained live accounting residual remains unresolved"
 REVIEW_REQUIRED = "Explicit live accounting review is required before exposure can resume"
 EARLIER_DIFFERENCE = "Earlier live accounting differences are not fully explained by the reported fees"
 RECONCILED = "Live broker truth reconciled"
 RECONCILIATION_FAILED = "Live broker reconciliation failed:"
 # Halt reasons that add no difference of their own to a missing commission.
-FEE_ONLY_REASONS = (FEES_INCOMPLETE, COMMISSION_INCOMPLETE, PRIOR_RESIDUAL, REVIEW_REQUIRED, EARLIER_DIFFERENCE, RECONCILED)
+FEE_ONLY_REASONS = (COMMISSION_INCOMPLETE, PRIOR_RESIDUAL, REVIEW_REQUIRED, EARLIER_DIFFERENCE, RECONCILED)
 
 
 class LiveBrokerError(RuntimeError):
@@ -190,33 +201,34 @@ class AlpacaLiveClient:
         return collect_orders(self._request, LiveBrokerUnavailable)
 
     def activities(self) -> list[dict]:
-        rows, seen, token = [], set(), None
+        """The whole activity history, newest first.
+
+        Alpaca sends no next-page token: the cursor is the id of the last
+        activity of the page before, and a page that is not full is the last.
+        """
+        rows, seen, token = [], {}, None
         for _ in range(100):
-            params = {"direction": "desc", "page_size": "100"}
+            params = {"direction": "desc", "page_size": str(ACTIVITY_PAGE_SIZE)}
             if token:
                 params["page_token"] = token
-            result, headers = self._request_response("GET", "/v2/account/activities", params=params)
-            if isinstance(result, dict):
-                page = result.get("activities") or result.get("data") or []
-                next_token = result.get("next_page_token") or headers.get("x-next-page-token")
-            else:
-                page, next_token = result, headers.get("x-next-page-token")
-            if not isinstance(page, list):
+            page = self._request("GET", "/v2/account/activities", params=params)
+            if not isinstance(page, list) or len(page) > ACTIVITY_PAGE_SIZE:
                 raise LiveBrokerUnavailable("Live Alpaca activity response is invalid")
+            known = len(seen)
             for row in page:
-                ident = str(row.get("id") or "").strip()
+                ident = str(row.get("id") or "").strip() if isinstance(row, dict) else ""
                 if not ident:
                     raise LiveBrokerUnavailable("Live Alpaca activity lacks an identifier")
                 if ident not in seen:
-                    seen.add(ident)
+                    seen[ident] = row
                     rows.append(row)
-            if not next_token:
-                if len(page) >= 100:
-                    raise LiveBrokerUnavailable("Live Alpaca activity page is full without a continuation cursor")
+                elif seen[ident] != row:
+                    raise LiveBrokerUnavailable("Live Alpaca activity history contains conflicting duplicates")
+            if len(page) < ACTIVITY_PAGE_SIZE:
                 return rows
-            if str(next_token) == str(token):
-                raise LiveBrokerUnavailable("Live Alpaca activity pagination token repeated")
-            token = str(next_token)
+            if len(seen) == known:
+                raise LiveBrokerUnavailable("Live Alpaca activity pagination cursor did not advance")
+            token = ident
         raise LiveBrokerUnavailable("Live Alpaca activity pagination exceeded safe page limit")
 
     def market_data_entitlement(self) -> dict:
@@ -493,7 +505,7 @@ def _upsert_activities(
         activity_type = str(raw.get("activity_type") or "FILL").upper()
         if not activity_id:
             raise LiveBrokerError("Live broker activity is missing an identifier")
-        if activity_type not in ALLOWED_ACTIVITIES:
+        if activity_type not in ALLOWED_ACTIVITIES | SPLIT_ACTIVITIES:
             unsupported.append(activity_type)
         activity = db.query(LiveBrokerActivity).filter_by(broker_activity_id=activity_id).one_or_none()
         if activity is None:
@@ -563,6 +575,55 @@ def _reported_quantities(db: Session, account: LiveBrokerAccount) -> dict[str, D
     }
 
 
+def _reported_cash(account: LiveBrokerAccount) -> Decimal:
+    """Cash as the broker reported it; the column keeps eight decimals."""
+    return _decimal((account.raw_payload or {}).get("cash", account.cash), "cash", nonnegative=False)
+
+
+def _reported_cash_effect(rows: list[dict]) -> tuple[Decimal, list[str]]:
+    """Cash the activities account for before commissions, and those with an unreadable amount.
+
+    A fill moves quantity times price. Every other activity moves its net
+    amount; one without an amount (a journal of shares) explains no cash.
+    """
+    total, unreadable = Decimal("0"), []
+    for row in rows:
+        if str(row.get("activity_type") or "FILL").upper() == "FILL":
+            amount = _decimal(row.get("qty"), "fill quantity") * _decimal(row.get("price"), "fill price")
+            total += -amount if str(row.get("side") or "").lower() == "buy" else amount
+        elif row.get("net_amount") is not None:
+            try:
+                total += _decimal(row["net_amount"], "net amount", nonnegative=False)
+            except LiveBrokerError:
+                unreadable.append(str(row.get("id")))
+    return total, unreadable
+
+
+def _unexplained_cash(payload: dict, fees: dict[str, Decimal | None]) -> Decimal:
+    """What is left of a recorded cash residual after the known commissions of its own fills."""
+    own = sum((fees.get(str(value)) or Decimal("0") for value in payload.get("activity_ids", [])), Decimal("0"))
+    return Decimal(str(payload.get("cash_residual", "0"))) + own
+
+
+def _late_commissions(
+    db: Session, account: LiveBrokerAccount, enriched_fill_ids: set[str], fees: dict[str, Decimal | None],
+) -> tuple[Decimal, bool]:
+    """Late commissions that need cash of this run, and whether one contradicts its own residual.
+
+    A commission belongs to the residual recorded with its fill, reviewed or
+    not. Only without such a residual can it explain a cash change of this run,
+    so that no commission is used twice.
+    """
+    recorded = [
+        event.payload for event in db.query(LiveBrokerLedgerEvent).filter_by(
+            account_id=account.id, event_type="reconcile", status="halted")
+        if enriched_fill_ids.intersection((event.payload or {}).get("activity_ids", []))
+    ] if enriched_fill_ids else []
+    settled = {str(value) for payload in recorded for value in payload["activity_ids"]}
+    due_now = sum((fees[value] or Decimal("0") for value in enriched_fill_ids - settled), Decimal("0"))
+    return due_now, any(_unexplained_cash(payload, fees) for payload in recorded)
+
+
 def _only_missing_fees(reason: str) -> bool:
     """Whether a halt reason names nothing but missing commissions and their residual."""
     if reason.startswith(RECONCILIATION_FAILED):
@@ -572,13 +633,12 @@ def _only_missing_fees(reason: str) -> bool:
     return not reason.strip("; ")
 
 
-def _open_difference(db: Session, account: LiveBrokerAccount, fills: list[LiveBrokerFill]) -> bool:
+def _open_difference(db: Session, account: LiveBrokerAccount, fees: dict[str, Decimal | None]) -> bool:
     """Whether a run since the last clear state or review found more than missing fees.
 
     Each cash residual must equal the fees of its own fills, so that the fee of
     one fill cannot clear the residual of another.
     """
-    fees = {fill.broker_activity_id: fill.fee for fill in fills}
     events = db.query(LiveBrokerLedgerEvent).filter(
         LiveBrokerLedgerEvent.account_id == account.id,
         LiveBrokerLedgerEvent.event_type.in_(("reconcile", "accounting_review")),
@@ -588,27 +648,56 @@ def _open_difference(db: Session, account: LiveBrokerAccount, fills: list[LiveBr
             return False
         if not _only_missing_fees(event.reason):
             return True
-        payload = event.payload or {}
-        event_fees = [fees.get(str(value)) for value in payload.get("activity_ids", [])]
-        if None in event_fees or Decimal(str(payload.get("cash_residual", "0"))) + sum(event_fees, Decimal("0")):
+        if _unexplained_cash(event.payload or {}, fees):
             return True
     return False
+
+
+def _accepted_ids(db: Session, account: LiveBrokerAccount, field: str) -> set[str]:
+    """Activity ids that completed reviews accepted for good.
+
+    A review names each of them in its ledger event, so the acceptance and its
+    evidence are one record, and nothing else can add to it.
+    """
+    return {
+        str(accepted["activity_id"])
+        for event in db.query(LiveBrokerLedgerEvent).filter_by(
+            account_id=account.id, event_type="accounting_review", status="complete")
+        for accepted in (event.payload or {}).get(field, [])
+    }
+
+
+def _split_evidence(db: Session, account: LiveBrokerAccount) -> list[dict[str, str | None]]:
+    """The stock splits no completed review has accepted yet."""
+    accepted = _accepted_ids(db, account, "accepted_activities")
+    rows = db.query(LiveBrokerActivity).filter(
+        LiveBrokerActivity.account_id == account.id,
+        LiveBrokerActivity.activity_type.in_(SPLIT_ACTIVITIES),
+    ).order_by(LiveBrokerActivity.broker_activity_id).all()
+
+    def reported(row: LiveBrokerActivity, field: str) -> str | None:
+        value = (row.raw_payload or {}).get(field)
+        return None if value is None else str(value)
+
+    return [
+        {
+            "activity_id": row.broker_activity_id,
+            "activity_type": row.activity_type,
+            "activity_sub_type": reported(row, "activity_sub_type"),
+            "symbol": reported(row, "symbol"),
+            "quantity": reported(row, "qty"),
+            "date": reported(row, "date"),
+            "description": reported(row, "description"),
+        }
+        for row in rows if row.broker_activity_id not in accepted
+    ]
 
 
 def _unaccepted_external_fills(
     db: Session, account: LiveBrokerAccount, fills: list[LiveBrokerFill],
 ) -> list[LiveBrokerFill]:
-    """Fills of orders this app did not send, except those a completed review accepted.
-
-    A review names each fill it accepted in its ledger event, so the acceptance
-    and its evidence are one record, and nothing else can add to it.
-    """
-    accepted = {
-        str(fill["activity_id"])
-        for event in db.query(LiveBrokerLedgerEvent).filter_by(
-            account_id=account.id, event_type="accounting_review", status="complete")
-        for fill in (event.payload or {}).get("accepted_external_fills", [])
-    }
+    """Fills of orders this app did not send, except those a completed review accepted."""
+    accepted = _accepted_ids(db, account, "accepted_external_fills")
     return [
         fill for fill in fills
         if fill.broker_activity_id not in accepted
@@ -639,6 +728,12 @@ def _external_fill_evidence(db: Session, account: LiveBrokerAccount) -> list[dic
     ]
 
 
+def _latest_reconciliation(db: Session, account: LiveBrokerAccount) -> LiveBrokerLedgerEvent | None:
+    return db.query(LiveBrokerLedgerEvent).filter_by(
+        account_id=account.id, event_type="reconcile",
+    ).order_by(LiveBrokerLedgerEvent.id.desc()).first()
+
+
 def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
     """Why a review cannot settle the current halt.
 
@@ -646,9 +741,7 @@ def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
     confirm a run that failed, a halt raised after that run, or a condition the
     next run would find again.
     """
-    latest = db.query(LiveBrokerLedgerEvent).filter_by(
-        account_id=account.id, event_type="reconcile",
-    ).order_by(LiveBrokerLedgerEvent.id.desc()).first()
+    latest = _latest_reconciliation(db, account)
     current = account.halt_reason or RECONCILED
     if latest is not None and (latest.reason.startswith(RECONCILIATION_FAILED) or latest.reason != current):
         blockers = [current]
@@ -666,11 +759,26 @@ def _review_blockers(db: Session, account: LiveBrokerAccount) -> list[str]:
     return blockers
 
 
+def _turned_up_after_all(db: Session, account: LiveBrokerAccount, broker_client_ids: set[str]) -> list[str]:
+    """Orders two people declared never received that the broker reports for the first time."""
+    declared = {
+        str(event.payload["client_order_id"])
+        for event in db.query(LiveBrokerLedgerEvent).filter_by(account_id=account.id, event_type="order_not_received")
+    }
+    if not declared & broker_client_ids:
+        return []
+    return [row.client_order_id for row in db.query(LiveBrokerOrder).filter(
+        LiveBrokerOrder.account_id == account.id,
+        LiveBrokerOrder.client_order_id.in_(declared & broker_client_ids),
+        LiveBrokerOrder.broker_order_id.is_(None),
+    ).order_by(LiveBrokerOrder.client_order_id)]
+
+
 def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None = None) -> dict:
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
     gateway = gateway or AlpacaLiveClient()
     observed = datetime.now(UTC)
-    prior_cash = account.cash if account else None
+    prior_cash = _reported_cash(account) if account else None
     prior_unexplained = bool(account.unexplained_residual) if account else False
     prior_review_required = bool(account.accounting_review_required) if account else False
     prior_positions = _reported_quantities(db, account) if account else {}
@@ -723,14 +831,15 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         for key, value in values.items():
             setattr(account, key, value)
         _upsert_positions(db, account, positions, observed)
+        turned_up = _turned_up_after_all(db, account, known_client_ids)
         external = _upsert_orders(db, account, orders)
         fill_ids, unsupported, enriched_fill_ids = _upsert_activities(db, account, activities, observed)
         db.add(LiveBrokerAccountSnapshot(
             account_id=account.id, cash=account.cash, buying_power=account.buying_power,
             equity=account.equity, observed_at=observed, source=LIVE_BROKER, raw_payload=raw_account,
         ))
-        # The next run finds these and a missing fee again, so a review cannot
-        # settle them; review_blockers records them for it.
+        # The next run finds these again, so a review cannot settle them;
+        # review_blockers records them for it.
         issues: list[str] = []
         if external:
             issues.append("External nonterminal live broker orders require manual review")
@@ -739,13 +848,14 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         if unsupported:
             issues.append("Unsupported live broker activities require manual review: " + ", ".join(sorted(set(unsupported))))
         fills = db.query(LiveBrokerFill).filter_by(account_id=account.id).all()
-        missing_fees = any(fill.fee is None for fill in fills)
-        review_blockers = issues + [FEES_INCOMPLETE] * missing_fees
-        if missing_fees and not enriched_fill_ids:
-            issues.append(FEES_INCOMPLETE)
+        review_blockers = list(issues)
+        if turned_up:
+            issues.append("Live orders declared never received exist at the broker: " + ", ".join(turned_up))
         external_fills = _unaccepted_external_fills(db, account, fills)
         if external_fills:
             issues.append("External live fills require manual review before further exposure")
+        if splits := _split_evidence(db, account):
+            issues.append("Stock splits require a review: " + ", ".join(str(row["activity_id"]) for row in splits))
         new_activity_rows = [
             row for row in activities
             if str(row.get("id") or "") not in prior_activity_ids
@@ -755,37 +865,27 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             if str(row.get("activity_type") or "FILL").upper() == "FILL"
         ]
         residual_payload: dict[str, str | list[str] | dict[str, str]] = {}
-        if prior_cash is not None and not new_activity_rows and prior_cash != account.cash:
-            issues.append("Live broker cash changed without a reported fill or activity")
-        elif prior_cash is not None and new_fill_rows and len(new_fill_rows) == len(new_activity_rows):
-            cash_delta = Decimal("0")
-            missing_fee = False
-            for row in new_fill_rows:
-                qty = _decimal(row.get("qty"), "fill quantity")
-                price = _decimal(row.get("price"), "fill price")
-                if row.get("commission") is None:
-                    missing_fee = True
-                    fee = Decimal("0")
+        # Alpaca reports no commission on a fill; fees arrive as activities of
+        # their own. A missing commission is therefore no reason to halt, and is
+        # never booked as zero: the cash equation shows whether anything is missing.
+        fees = {fill.broker_activity_id: fill.fee for fill in fills}
+        if prior_cash is not None:
+            effect, unreadable = _reported_cash_effect(new_activity_rows)
+            due_now, contradicted = _late_commissions(db, account, enriched_fill_ids, fees)
+            cash = {
+                "activity_ids": [str(row.get("id")) for row in new_fill_rows],
+                "cash_residual": str(_reported_cash(account) - prior_cash - effect + due_now),
+            }
+            if unreadable:
+                issues.append("Live broker activity amount is unreadable: " + ", ".join(sorted(unreadable)))
+            if _unexplained_cash(cash, fees):
+                residual_payload.update(cash)
+                if any(fees[value] is None for value in cash["activity_ids"]):
+                    issues.append(COMMISSION_INCOMPLETE)
                 else:
-                    fee = _decimal(row.get("commission"), "commission")
-                sign = Decimal("1") if str(row.get("side") or "").lower() == "buy" else Decimal("-1")
-                cash_delta += (-sign * qty * price) - fee
-            if missing_fee:
-                issues.append(COMMISSION_INCOMPLETE)
-            elif prior_cash + cash_delta != account.cash:
-                issues.append("Live broker cash does not reconcile to reported fills")
-            if missing_fee or prior_cash + cash_delta != account.cash:
-                residual_payload = {
-                    "activity_ids": [str(row.get("id")) for row in new_fill_rows if row.get("id")],
-                    "cash_residual": str(account.cash - (prior_cash + sum(
-                        (
-                            -(Decimal("1") if str(row.get("side") or "").lower() == "buy" else Decimal("-1"))
-                            * _decimal(row.get("qty"), "fill quantity")
-                            * _decimal(row.get("price"), "fill price")
-                        )
-                        for row in new_fill_rows
-                    ))),
-                }
+                    issues.append(CASH_MISMATCH if new_activity_rows or enriched_fill_ids else CASH_CHANGED)
+            if contradicted:
+                issues.append(EARLIER_DIFFERENCE)
         # Only reported fills explain a changed quantity, whatever else was or
         # was not reported. Splits, transfers and other share movements halt for
         # review, and so do holdings found by the first import: there is no
@@ -810,34 +910,14 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         if prior_review_required and not enriched_fill_ids:
             issues.append(REVIEW_REQUIRED)
 
-        # The only automatic clearing path is an exact commission enrichment
-        # for the activity ids recorded with the original residual. A repeated
-        # balance snapshot is deliberately not enough, and a fee explains only the
-        # cash of its own fill: any other difference found since the last clear
-        # state or review stays open until it is reviewed.
-        residual_resolved = False
-        if prior_unexplained and enriched_fill_ids and not external and not unresolved and not external_fills:
-            prior_events = db.query(LiveBrokerLedgerEvent).filter(
-                LiveBrokerLedgerEvent.account_id == account.id,
-                LiveBrokerLedgerEvent.event_type == "reconcile",
-                LiveBrokerLedgerEvent.status == "halted",
-            ).order_by(LiveBrokerLedgerEvent.id.desc()).all()
-            prior_event = next(
-                (event for event in prior_events if (event.payload or {}).get("activity_ids")),
-                None,
-            )
-            prior_payload = (prior_event.payload or {}) if prior_event else {}
-            prior_ids = {str(value) for value in prior_payload.get("activity_ids", [])}
-            late_fees = sum(
-                (fill.fee or Decimal("0") for fill in fills if fill.broker_activity_id in enriched_fill_ids),
-                Decimal("0"),
-            )
-            if prior_ids == enriched_fill_ids and Decimal(str(prior_payload.get("cash_residual", "0"))) + late_fees == Decimal("0"):
-                residual_resolved = (
-                    not issues
-                    and all(fill.fee is not None for fill in fills)
-                    and not _open_difference(db, account, fills)
-                )
+        # The only automatic clearing path is an exact late commission. A repeated
+        # balance snapshot is deliberately not enough, and a commission explains
+        # only the cash recorded with its own fill: any other difference found
+        # since the last clear state or review stays open until it is reviewed.
+        residual_resolved = (
+            prior_unexplained and bool(enriched_fill_ids) and not issues
+            and not _open_difference(db, account, fees)
+        )
         if (prior_unexplained or prior_review_required) and not residual_resolved and not issues:
             issues.append(EARLIER_DIFFERENCE)
         account.last_reconciled_at = observed
@@ -859,6 +939,8 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
             },
             "prior_reconciled_at": prior_reconciled.isoformat() if prior_reconciled else None,
             "review_blockers": review_blockers,
+            "orders_not_found": sorted(unresolved),
+            "fills_without_commission": sum(value is None for value in fees.values()),
             **residual_payload,
         })
         db.commit()
@@ -874,6 +956,11 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         raise LiveBrokerError(str(exc)) from exc
 
 
+def _require_second_person(actor: str, secondary_actor: str | None, action: str) -> None:
+    if secondary_actor is None or secondary_actor.casefold() == actor.casefold():
+        raise LiveBrokerError(f"{action} requires a second, distinct approver")
+
+
 def review_live_accounting_residual(
     db: Session,
     *,
@@ -884,8 +971,9 @@ def review_live_accounting_residual(
 ) -> dict:
     """Clear a live residual only after an attributable operator review.
 
-    The review is refused while it could not settle the halt. External fills it
-    covers do not halt the account again, so accepting them takes two people.
+    The review is refused while it could not settle the halt. The external fills
+    and stock splits it covers do not halt the account again, so accepting them
+    takes two people.
     """
     actor, reason, evidence_digest = actor.strip(), reason.strip(), evidence_digest.strip().lower()
     secondary_actor = (secondary_actor or "").strip() or None
@@ -903,8 +991,9 @@ def review_live_accounting_residual(
     if refusals:
         raise LiveBrokerError("; ".join(refusals))
     accepted_fills = _external_fill_evidence(db, account)
-    if accepted_fills and (secondary_actor is None or secondary_actor.casefold() == actor.casefold()):
-        raise LiveBrokerError("Accepting external live fills requires a second, distinct approver")
+    accepted_splits = _split_evidence(db, account)
+    if accepted_fills or accepted_splits:
+        _require_second_person(actor, secondary_actor, "Accepting external live fills or stock splits")
     now = datetime.now(UTC)
     account.accounting_review_required = False
     account.accounting_reviewed_at = now
@@ -920,6 +1009,7 @@ def review_live_accounting_residual(
         "secondary_actor": secondary_actor,
         "evidence_digest": current_digest,
         "accepted_external_fills": accepted_fills,
+        "accepted_activities": accepted_splits,
     }
     _event(db, account, "accounting_review", "complete", reason, {**evidence, "reviewed_at": now.isoformat()})
     write_audit_log(
@@ -1573,6 +1663,71 @@ def cancel_live_order(db: Session, order_id: int, *, actor: str, reason: str, ga
     return order
 
 
+def settle_unreceived_live_order(
+    db: Session,
+    order_id: int,
+    *,
+    actor: str,
+    secondary_actor: str | None,
+    reason: str,
+    gateway: LiveBrokerGateway | None = None,
+) -> LiveBrokerOrder:
+    """Close an order whose submission got no answer and that the broker never received.
+
+    Two people decide it, and only on the broker's evidence: a successful
+    reconciliation well after the attempt missed the order, and now both the
+    complete order list and the lookup by client order id do not have it. An
+    error is no evidence. The halt stays until its own review, and an order
+    that turns up later halts the account again.
+    """
+    actor, reason, secondary_actor = actor.strip(), reason.strip(), (secondary_actor or "").strip() or None
+    if not actor or len(reason) < 3:
+        raise LiveBrokerError("Settling a live order requires an explicit actor and reason")
+    _require_second_person(actor, secondary_actor, "Declaring a live order never received")
+    order = db.query(LiveBrokerOrder).filter_by(id=order_id).with_for_update().one_or_none()
+    if (
+        order is None or order.status not in {"unknown", "submitting"} or order.broker_order_id
+        or order.source == "broker_import" or order.submission_attempted_at is None
+    ):
+        raise LiveBrokerError("Only a submitted live order without an answer can be declared never received")
+    account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).with_for_update().one()
+    latest = _latest_reconciliation(db, account)
+    if latest is None or order.client_order_id not in (latest.payload or {}).get("orders_not_found", []):
+        raise LiveBrokerError("The latest reconciliation did not succeed or did not miss this live order")
+    attempted_at, reconciled_at = _utc(order.submission_attempted_at), _utc(account.last_reconciled_at)
+    if reconciled_at < attempted_at + UNRECEIVED_ORDER_MIN_AGE:
+        minutes = int(UNRECEIVED_ORDER_MIN_AGE.total_seconds() // 60)
+        raise LiveBrokerError(
+            f"The live order may still arrive; a reconciliation at least {minutes} minutes after the attempt must miss it")
+    gateway = gateway or AlpacaLiveClient()
+    try:
+        exists = gateway.order_by_client_id(order.client_order_id) is not None or any(
+            str(row.get("client_order_id") or "") == order.client_order_id for row in gateway.orders())
+    except Exception as exc:
+        raise LiveBrokerError("The broker did not confirm that it has no such live order") from exc
+    if exists:
+        raise LiveBrokerError("The broker has this order; reconcile the live account instead")
+    evidence = {
+        "actor": actor,
+        "secondary_actor": secondary_actor,
+        "order_id": order.id,
+        "client_order_id": order.client_order_id,
+        "previous_status": order.status,
+        "submission_attempted_at": attempted_at.isoformat(),
+        "last_reconciled_at": reconciled_at.isoformat(),
+    }
+    # The status of an order the broker did not take, so that no caller needs to
+    # know another one. The ledger event says how it was established.
+    order.status, order.uncertain_submission, order.reserved_cash = "rejected", False, Decimal("0")
+    _event(db, account, "order_not_received", "complete", reason, evidence)
+    write_audit_log(
+        db, event_type="live_broker", entity_type="live_order", entity_id=order.id,
+        action="not_received", status="complete", message=reason, payload=evidence,
+    )
+    db.commit()
+    return db.get(LiveBrokerOrder, order_id)
+
+
 def live_broker_status(db: Session) -> dict:
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).one_or_none()
     base = {"mode": "live", "broker": LIVE_BROKER, "live_trading_enabled": False, "orders_allowed": False, "account": None, "orders": [], "positions": [], "fills": [], "activities": []}
@@ -1602,6 +1757,7 @@ def live_broker_status(db: Session) -> dict:
                     "accounting_review_external_fills": (
                         _external_fill_evidence(db, account) if review_required else []
                     ),
+                    "accounting_review_activities": _split_evidence(db, account) if review_required else [],
                     "accounting_reviewed_at": account.accounting_reviewed_at.isoformat() if account.accounting_reviewed_at else None,
                     "accounting_reviewed_by": account.accounting_reviewed_by,
                     "accounting_review_digest": account.accounting_review_digest,

@@ -163,37 +163,9 @@ def test_a_review_is_refused_while_an_external_order_is_open(db):
     _assert_clear(_reconcile(db, gateway))
 
 
-def test_a_review_is_refused_while_a_commission_is_missing(db):
-    gateway = _start(db)
-    _own_order(db, 1, "SPY", "buy", "1", broker_order_id="order-1")
-    gateway.fill("SPY", "buy", "1", commission=None)
-    gateway.cash -= 5
-    _reconcile(db, gateway)
-
-    _assert_blocked(db, "fees are incomplete")
-
-    gateway.activity_rows[0]["commission"] = "0.50"
-    assert _reconcile(db, gateway).status == "halted"
-    _submit(db)
-    _assert_clear(_reconcile(db, gateway))
-
-
-def test_a_commission_of_another_fill_does_not_open_the_review(db):
-    gateway = _start(db)
-    for number in (1, 2):
-        _own_order(db, number, "SPY", "buy", "1", broker_order_id=f"order-{number}")
-        gateway.fill("SPY", "buy", "1", commission=None)
-    _reconcile(db, gateway)
-    gateway.activity_rows[0]["commission"] = "0"
-    # This run reports one late fee; the other is still missing.
-    _reconcile(db, gateway)
-
-    _assert_blocked(db, "fees are incomplete")
-
-
 def test_a_review_is_refused_for_an_unsupported_activity(db):
     gateway = _start(db)
-    gateway.activity_rows.append({"id": "split-1", "activity_type": "SPLIT", "symbol": "SPY",
+    gateway.activity_rows.append({"id": "option-1", "activity_type": "OPASN", "symbol": "SPY",
                                   "transaction_time": "2026-09-15T15:02:00Z"})
     _assert_halted(_reconcile(db, gateway), "Unsupported live broker activities")
 
