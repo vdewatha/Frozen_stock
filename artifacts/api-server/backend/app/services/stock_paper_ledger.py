@@ -73,8 +73,11 @@ FILL_CHANGED_REASON = "Broker fill immutable fields changed; refusing corrupted 
 CHANGED_EVIDENCE_HALT_REASONS = frozenset({ACTIVITY_CHANGED_REASON, FILL_CHANGED_REASON})
 CHANGED_EVIDENCE_CLEAN_PASSES = 2
 NONTERMINAL_ORDER_STATUSES = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace", "open", "held", "stopped", "calculated", "reserved", "submitting", "unknown"})
+# "recovery_flatten" is not here on purpose: only stock_recovery creates those
+# sells, and a paused account and a late price feed let them through. An order
+# reserved in any other way may not claim to be one.
 ALLOWED_ORDER_SOURCES = frozenset({
-    "manual_control_room", "manual_close", "manual_reduce", "recovery_flatten",
+    "manual_control_room", "manual_close", "manual_reduce",
     "broker_import", "scheduled_paper_signal", "paper_exploration", "target_weight_book", "cost_probe",
 })
 # Cost probes (cost_probes.py): one-share paper round trips that keep the cost
@@ -2032,7 +2035,11 @@ def _broker_mark_prices_exit(db: Session, account: StockPaperAccount, source: st
     had no fresh minute bar, and the reservation then refused it because of
     that same late feed. Entries always need the feed.
     """
-    if side != "sell" or source not in AUTONOMOUS_ORDER_SOURCES or source == TARGET_WEIGHT_SOURCE:
+    if side != "sell" or source == TARGET_WEIGHT_SOURCE:
+        return False
+    # A recovery flatten has already cancelled the stops: refusing it for a
+    # late feed would leave the holding with neither a stop nor a sale.
+    if source not in AUTONOMOUS_ORDER_SOURCES and source != "recovery_flatten":
         return False
     position = db.query(StockPaperPosition).filter_by(account_id=account.id, symbol=symbol).one_or_none()
     if position is None or not position.quantity or position.quantity <= 0 or not position.observed_at:

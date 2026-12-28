@@ -92,7 +92,7 @@ export function recoveryKillSwitchGuidance(status: string | null | undefined, ki
 /** What Cancel and flatten sold and did not sell. Stays until the next recovery action. */
 export function FlattenResult({ result }: { result: StockRecoveryActionResult | null }) {
   if (!result?.summary) return null;
-  const clean = result.status === "revalidation_required" && !(result.positions ?? []).some((row) => row.outcome !== "sold");
+  const clean = result.status === "revalidation_required" && !(result.positions ?? []).some((row) => row.outcome !== "sold" && row.outcome !== "already_closed");
   return (
     <div
       className={`border-t px-4 py-3 text-xs ${clean ? "border-emerald-200 bg-emerald-50 text-emerald-950" : "border-red-200 bg-red-50 text-red-950"}`}

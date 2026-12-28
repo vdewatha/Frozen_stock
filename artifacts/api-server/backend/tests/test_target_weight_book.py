@@ -694,6 +694,120 @@ def test_a_sale_sent_before_its_buy_was_refused_is_reported_as_held_back(db):
     assert "kill switch" in target_weight_held_back(result)
 
 
+def test_a_sale_waits_while_the_rest_of_a_buy_in_flight_would_be_refused(db):
+    from app.services.held_back_alarm import target_weight_held_back
+
+    account, arm = _voo_to_sgov(db)
+    account.last_equity = D("125000")         # over the daily loss limit: no new buy passes
+    db.add(StockPaperOrder(account_id=account.id, client_order_id="sp-sgov-part", symbol="SGOV", side="buy",
+                           quantity=D("5"), order_type="limit", limit_price=D("100"), reserved_cash=D("500"),
+                           status="accepted", source=twb.SOURCE, strategy_id=arm.id, created_at=REBALANCE_NOW))
+    db.commit()
+    broker = Broker()
+    result = _through_the_ledger(db, broker)
+    assert broker.sent == [] and {o["symbol"]: o["status"] for o in result["orders"]} == {"VOO": "held", "SGOV": "waiting"}
+    assert result["status"] == "blocked" and "Daily drawdown" in target_weight_held_back(result)
+
+
+def test_a_buy_in_flight_that_covers_the_whole_need_does_not_hold_the_sale(db):
+    account, arm = _voo_to_sgov(db)
+    account.last_equity = D("125000")
+    db.add(StockPaperOrder(account_id=account.id, client_order_id="sp-sgov-all", symbol="SGOV", side="buy",
+                           quantity=D("100000"), order_type="limit", limit_price=D("100"), reserved_cash=D("500"),
+                           status="accepted", source=twb.SOURCE, strategy_id=arm.id, created_at=REBALANCE_NOW))
+    db.commit()
+    broker = Broker()
+    _through_the_ledger(db, broker)
+    assert broker.sent == [("VOO", "sell")]
+
+
+@pytest.mark.parametrize("trouble", ["not reconciled", "no fresh reference price"])
+@pytest.mark.parametrize("finished", [True, False])
+def test_a_hiccup_after_a_finished_rebalance_is_not_held_back(db, trouble, finished):
+    from app.services.held_back_alarm import target_weight_held_back
+
+    account, arm = _voo_to_sgov(db)
+    _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10",
+                   sleeves={str(arm.id): {"VOO": "30" if finished else "9"}}, prices={"VOO": "500"})
+    if trouble == "not reconciled":
+        account.reconciliation_required = True
+        db.commit()
+        result = twb.run_rebalance(db, now=REBALANCE_NOW)
+    else:
+        with patch.object(twb, "latest_price", return_value=None):
+            result = twb.run_rebalance(db, now=REBALANCE_NOW)
+    assert trouble in result["reason"] and result["status"] in {"skipped", "blocked"}
+    assert bool(result.get("nothing_to_send")) is finished
+    assert (target_weight_held_back(result) is None) is finished
+
+
+def test_a_hiccup_on_a_day_without_a_due_tranche_is_not_held_back(db):
+    from app.services.held_back_alarm import target_weight_held_back
+
+    account, _arm_row = _voo_to_sgov(db)
+    monday = datetime(2027, 1, 4, 15, 30, tzinfo=UTC)     # January's first tranche is due on the 5th
+    assert twb.due_tranche(monday.date()) is None
+    account.reconciliation_required = True
+    db.commit()
+    hiccup = twb.run_rebalance(db, now=monday)
+    assert "not reconciled" in hiccup["reason"] and target_weight_held_back(hiccup) is None
+    account.reconciliation_required = False
+    db.commit()
+    later = twb.run_rebalance(db, now=monday + timedelta(hours=1))
+    # Says so itself, so a pause recorded earlier that day is cleared too.
+    assert later["reason"] == "no tranche is due this week" and later["nothing_to_send"] is True
+    # The next day the tranche is due and the same hiccup does hold it back.
+    account.reconciliation_required = True
+    db.commit()
+    assert target_weight_held_back(twb.run_rebalance(db, now=monday + timedelta(days=1)))
+
+
+def test_a_failed_asset_lookup_does_not_hide_a_missing_fraction(db):
+    class NoLookup(Gateway):
+        def asset(self, symbol):
+            raise RuntimeError("down")
+
+    _account_row, arm = _voo_to_sgov(db)
+    _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10", sleeves={str(arm.id): {"VOO": "30.9"}},
+                   prices={"VOO": "500"})
+    result = twb.run_rebalance(db, now=REBALANCE_NOW, executor=Recorder(), gateway=NoLookup())
+    assert result["orders"] == [] and "nothing_to_send" not in result      # 0.9 VOO ($450) is still missing
+
+
+def test_only_the_unfilled_rest_of_the_books_own_buys_counts_as_open(db):
+    account, arm = _voo_to_sgov(db)
+
+    def buy(name, source, quantity, status="partially_filled"):
+        row = StockPaperOrder(account_id=account.id, client_order_id=name, broker_order_id=name, symbol="SGOV", side="buy",
+                              quantity=D(quantity), order_type="limit", limit_price=D("100"), reserved_cash=D("0"),
+                              status=status, source=source, strategy_id=arm.id, created_at=REBALANCE_NOW)
+        db.add(row)
+        db.flush()
+        return row
+
+    own = buy("own", twb.SOURCE, "10")
+    buy("probe", "cost_probe", "7")
+    buy("done", twb.SOURCE, "50", status="cancelled")
+    db.add(StockPaperFill(account_id=account.id, order_id=own.id, broker_activity_id="f1", symbol="SGOV", side="buy",
+                          quantity=D("4"), price=D("100"), filled_at=REBALANCE_NOW, raw_payload={}))
+    db.commit()
+    assert twb._open_buy_quantity(db, account.id, "SGOV") == D("6")
+
+
+def test_a_run_with_nothing_left_to_send_says_the_book_is_on_target(db):
+    account, arm = _voo_to_sgov(db)
+    _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10", sleeves={str(arm.id): {"VOO": "30"}},
+                   prices={"VOO": "500"})
+    assert twb.run_rebalance(db, now=REBALANCE_NOW, executor=Recorder(), gateway=Gateway())["nothing_to_send"] is True
+    _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10", sleeves={str(arm.id): {"VOO": "40"}},
+                   prices={"VOO": "500"})
+    # At the hard turnover cap the missing buy is not sent, which is not "on target".
+    usage = {"state": "at_hard_cap", "trailing_12m": 10.0}
+    with patch.object(twb, "turnover", return_value=usage):
+        capped = twb.run_rebalance(db, now=REBALANCE_NOW, executor=Recorder(), gateway=Gateway())
+    assert capped["orders"] == [] and "nothing_to_send" not in capped
+
+
 # ---------------------------------------------------------------- turnover
 
 def test_turnover_widens_bands_above_soft_and_refuses_buys_at_hard_cap(db):

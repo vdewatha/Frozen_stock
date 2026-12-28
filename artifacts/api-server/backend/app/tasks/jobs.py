@@ -2266,13 +2266,15 @@ def target_weight_rebalance_job() -> dict:
     """Slow book (target_weight_book.py): weekdays mid-session, clear of the auctions. Plans the tranche
     whose week it is (once a month each) and sends the netted orders still missing (paper only)."""
     def work(db):
-        from app.services.held_back_alarm import record_held_back, target_weight_held_back
+        from app.services.held_back_alarm import record_held_back, record_settled, target_weight_held_back
         from app.services.target_weight_book import run_rebalance
 
         result = run_rebalance(db)
         reason = target_weight_held_back(result)
         if reason:
             record_held_back("target_weight", reason)
+        elif result.get("nothing_to_send"):
+            record_settled("target_weight")
         return result
 
     return _run_job("target_weight_rebalance_job", work)

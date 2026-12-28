@@ -258,6 +258,38 @@ def test_a_sale_sent_before_the_slow_book_was_held_back_does_not_silence_the_ala
     assert done["resolved_alarm"] is True
 
 
+def test_a_later_run_that_finds_the_book_on_target_clears_the_alarm(db):
+    """All orders were sent at 10:30; a hiccup at 11:30 was held back, and no order was left to clear it."""
+    redis = FakeRedis()
+    order(db, source="target_weight_book", submitted_at=datetime(2026, 11, 10, 15, 30, tzinfo=UTC))
+    db.commit()
+    alarm.record_settled("target_weight", now=datetime(2026, 11, 10, 16, 0, tzinfo=UTC), client=redis)
+    alarm.record_held_back("target_weight", "stock paper account is not reconciled",
+                           now=datetime(2026, 11, 10, 16, 30, tzinfo=UTC), client=redis)
+    # On target before the refusal says nothing about what was refused after it.
+    assert alarm.check_held_back_session(db, now=NOON_ET, client=redis)["alarm"] == "opened"
+    db.commit()
+    alarm.record_settled("target_weight", now=datetime(2026, 11, 10, 17, 30, tzinfo=UTC), client=redis)
+    done = alarm.check_held_back_session(db, now=datetime(2026, 11, 10, 18, 0, tzinfo=UTC), client=redis)
+    assert done["resolved_alarm"] is True and done["held_back"] == {}
+
+
+@pytest.mark.parametrize("result, held, settled", [
+    ({"status": "skipped", "reason": "tranche 2 already rebalanced on 2026-11-10", "nothing_to_send": True}, 0, 1),
+    ({"status": "skipped", "reason": "stock paper account is not reconciled"}, 1, 0),
+    ({"status": "complete", "orders": [{"status": "submitted"}]}, 0, 0),
+])
+def test_the_rebalance_job_records_a_hold_or_a_settled_book(result, held, settled):
+    from app.tasks import jobs
+
+    with patch.object(jobs, "_run_job", side_effect=lambda name, work: work(MagicMock())), \
+            patch("app.services.target_weight_book.run_rebalance", return_value=result), \
+            patch("app.services.held_back_alarm.record_held_back") as hold, \
+            patch("app.services.held_back_alarm.record_settled") as settle:
+        jobs.target_weight_rebalance_job.run()
+    assert (hold.call_count, settle.call_count) == (held, settled)
+
+
 def test_no_alarm_when_nothing_was_held_back_or_outside_the_session(db):
     redis = FakeRedis()
     assert alarm.check_held_back_session(db, now=NOON_ET, client=redis)["held_back"] == {}
