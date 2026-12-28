@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import time
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -59,7 +59,7 @@ FLATTEN_SOURCE = "live_recovery_flatten"
 # The smallest quantity the ledger and an order hold.
 QUANTITY_STEP = Decimal("0.00000001")
 # A flatten sell goes out only this soon after the broker said the shares are there.
-MAX_HOLDINGS_AGE_SECONDS = 2.0
+MAX_HOLDINGS_AGE_SECONDS = 5.0
 ALLOWED_ORDER_TYPES = frozenset({"market", "limit"})
 ALLOWED_TIFS = frozenset({"day"})
 ACTIVITY_PAGE_SIZE = 100
@@ -1306,30 +1306,29 @@ def reserve_live_order(
     return db.get(LiveBrokerOrder, order.id)
 
 
-def dispatch_live_order(db: Session, order_id: int, gateway: LiveBrokerGateway | None = None) -> LiveBrokerOrder:
-    intent = db.query(LiveBrokerOrder).filter_by(id=order_id).one()
-    check_holdings = intent.source == FLATTEN_SOURCE and intent.side == "sell" and intent.status == "reserved"
-    if check_holdings:
-        gateway = gateway or AlpacaLiveClient()
-    symbol, quantity = intent.symbol, intent.quantity
-    for _ in range(3):
-        answered_at = 0.0
-        if check_holdings:
-            # No lock during the request. A reconciliation waiting for the
-            # account would get it exactly while the sell is on its way, and
-            # halt on an order or a fill it can see only half of.
-            db.commit()
-            _require_broker_holds(gateway, symbol, quantity)
-            answered_at = time.monotonic()
-        order = db.query(LiveBrokerOrder).filter_by(id=order_id).populate_existing().with_for_update().one()
-        if order.status != "reserved":
-            return order
-        account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).populate_existing().with_for_update().one()
-        if not check_holdings or time.monotonic() - answered_at <= MAX_HOLDINGS_AGE_SECONDS:
-            break
-        db.commit()  # waited for the account: the answer is too old, ask again
-    else:
-        raise LiveBrokerError("the account stayed busy, so what the broker holds was never current; nothing was sent")
+class _Holdings(NamedTuple):
+    """The broker's positions, and when it answered."""
+    rows: list[dict]
+    answered_at: float
+
+
+class _HoldingsTooOld(LiveBrokerError):
+    pass
+
+
+def dispatch_live_order(
+    db: Session, order_id: int, gateway: LiveBrokerGateway | None = None, *, holdings: _Holdings | None = None,
+) -> LiveBrokerOrder:
+    if holdings is None:
+        intent = db.query(LiveBrokerOrder).filter_by(id=order_id).one()
+        if intent.source == FLATTEN_SOURCE and intent.status == "reserved":
+            gateway = gateway or AlpacaLiveClient()
+            db.commit()  # no lock during the request, see _flatten_position
+            holdings = _broker_holdings(gateway)
+    order = db.query(LiveBrokerOrder).filter_by(id=order_id).with_for_update().one()
+    if order.status != "reserved":
+        return order
+    account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).with_for_update().one()
     safety = live_order_decision(db)
     recovery_order = order.source == FLATTEN_SOURCE and order.side == "sell"
     recovery_mode = safety.get("mode") == "emergency-stop"
@@ -1374,6 +1373,11 @@ def dispatch_live_order(db: Session, order_id: int, gateway: LiveBrokerGateway |
         db, account, order.symbol, order.side, order.quantity, order.reference_price,
         recovery=recovery_order,
     )
+    if order.source == FLATTEN_SOURCE:
+        _require_broker_holds(holdings, order.symbol, order.quantity)
+        # Last, because the locks and the checks above can take a while.
+        if time.monotonic() - holdings.answered_at > MAX_HOLDINGS_AGE_SECONDS:
+            raise _HoldingsTooOld("what the broker holds was read too long ago; nothing was sent")
     order.risk_decision = {**(order.risk_decision or {}), "dispatch_evaluated_at": datetime.now(UTC).isoformat(), "dispatch_data": data_gate, "dispatch_risk": risk_gate}
     order.status, order.submission_attempted_at = "submitting", datetime.now(UTC)
     db.commit()
@@ -1463,29 +1467,29 @@ def _earlier_sell(db: Session, account: LiveBrokerAccount, position: LiveBrokerP
     return None
 
 
-def _broker_positions_now(gateway: LiveBrokerGateway) -> list[dict]:
+def _broker_holdings(gateway: LiveBrokerGateway) -> _Holdings:
     """The broker's positions, asked for twice when the first request fails quickly."""
-    started = time.monotonic()
+    error: Exception | None = None
     for last in (False, True):
-        error: Exception | None = None
+        asked_at = time.monotonic()
         try:
             rows = gateway.positions()
             if isinstance(rows, list) and all(isinstance(row, dict) for row in rows):
-                return rows
+                return _Holdings(rows, time.monotonic())
         except Exception as exc:
             error = exc
         # A request that timed out is not repeated: the other positions wait.
-        if last or time.monotonic() - started > 5:
+        if last or time.monotonic() - asked_at > 5:
             break
         time.sleep(0.5)
-    raise LiveBrokerError("what the broker holds now could not be read") from error
+    raise LiveBrokerError("what the broker holds now could not be read; nothing was sent") from error
 
 
 def _position_symbol(row: dict) -> str:
     return str(row.get("symbol") or "").strip().upper()
 
 
-def _require_broker_holds(gateway: LiveBrokerGateway, symbol: str, quantity: Decimal) -> None:
+def _require_broker_holds(holdings: _Holdings, symbol: str, quantity: Decimal) -> None:
     """Refuse a flatten sell of more shares than the broker says are free to sell now.
 
     The ledger knows only its own sells. Since its last reconciliation the
@@ -1493,8 +1497,8 @@ def _require_broker_holds(gateway: LiveBrokerGateway, symbol: str, quantity: Dec
     short position. Another deployment can still sell between this answer and
     the order; only an account that may not go short rules that out.
     """
+    raw = next((row for row in holdings.rows if _position_symbol(row) == symbol), {})
     try:
-        raw = next((row for row in _broker_positions_now(gateway) if _position_symbol(row) == symbol), {})
         held = _decimal(raw.get("qty") or 0, "position quantity", nonnegative=False)
         if str(raw.get("side") or "long").lower() != "long":
             held = -abs(held)
@@ -1519,19 +1523,45 @@ def _sellable_quantity(position: LiveBrokerPosition) -> Decimal:
     return min(position.quantity, reported).quantize(QUANTITY_STEP, rounding=ROUND_DOWN)
 
 
-def _left_after_flatten(
-    db: Session, account_id: int, held_before: dict[str, Decimal] | None, positions: list[dict],
-) -> list[dict]:
-    """What a flatten did not sell because the ledger does not hold it.
+def _reported_filled(order: LiveBrokerOrder) -> Decimal:
+    return _decimal((order.raw_payload or {}).get("filled_qty") or 0, "filled quantity")
 
-    ``held_before`` is what the broker held when the flatten started. A reading
+
+def _bought(order: LiveBrokerOrder, unreadable: str) -> Decimal:
+    try:
+        return _reported_filled(order)
+    except LiveBrokerError:
+        return Decimal(unreadable)
+
+
+def _open_buys(db: Session, account_id: int) -> list[LiveBrokerOrder]:
+    """Buys the broker may still fill. A reserved one was never sent, and emergency-stop sends none."""
+    return db.query(LiveBrokerOrder).filter(
+        LiveBrokerOrder.account_id == account_id, LiveBrokerOrder.side == "buy",
+        LiveBrokerOrder.status.in_(NONTERMINAL), LiveBrokerOrder.status != "reserved",
+    ).order_by(LiveBrokerOrder.id).populate_existing().all()
+
+
+def _left_after_flatten(
+    db: Session, account_id: int, holdings: _Holdings | None, buys_before: dict[int, Decimal], positions: list[dict],
+) -> list[dict]:
+    """What a flatten did not sell because the ledger did not hold it.
+
+    ``holdings`` is what the broker held when the flatten started. A reading
     after the sells could still show shares that were just sold.
+    ``buys_before`` are the buys open then, with what had filled of them.
     """
+    unread = {"order_id": None, "symbol": None,
+              "error": "what the broker holds could not be read, so shares the ledger does not know may remain"}
     left = []
-    if held_before is None:
-        left.append({"order_id": None, "symbol": None,
-                     "error": "what the broker holds could not be read, so shares the ledger does not know may remain"})
     offered = {row["symbol"]: Decimal(row["quantity"] or 0) for row in positions}
+    try:
+        held_before = {_position_symbol(row): _decimal(row.get("qty"), "position quantity", nonnegative=False)
+                       for row in holdings.rows} if holdings else None
+    except LiveBrokerError:
+        held_before = None
+    if held_before is None:
+        left.append(unread)
     for symbol, held in sorted((held_before or {}).items()):
         surplus = held - offered.get(symbol, Decimal("0"))
         if held < 0:
@@ -1540,13 +1570,16 @@ def _left_after_flatten(
             left.append({"order_id": None, "symbol": symbol,
                          "error": f"the broker held {format(surplus.normalize(), 'f')} more shares than the ledger; "
                                   "reconcile, then flatten again"})
-    for order in db.query(LiveBrokerOrder).filter(
-        LiveBrokerOrder.account_id == account_id, LiveBrokerOrder.side == "buy",
-        LiveBrokerOrder.status.in_(NONTERMINAL), LiveBrokerOrder.status != "reserved",
-    ).order_by(LiveBrokerOrder.id):
+    still_open = _open_buys(db, account_id)
+    for order in still_open:
         left.append({"order_id": order.id, "symbol": order.symbol,
                      "error": f"buy order #{order.id} is not confirmed closed at the broker ({order.status}) "
-                              "and can still add shares"})
+                              "and can still add shares; cancel it, reconcile, then flatten again"})
+    for order_id in sorted(set(buys_before) - {order.id for order in still_open}):
+        order = db.get(LiveBrokerOrder, order_id, populate_existing=True)
+        if _bought(order, "Infinity") > buys_before[order_id]:
+            left.append({"order_id": order.id, "symbol": order.symbol,
+                         "error": f"buy order #{order.id} filled during the flatten; reconcile, then flatten again"})
     return left
 
 
@@ -1605,40 +1638,59 @@ def _flatten_outcome(order: LiveBrokerOrder, quantity: Decimal) -> str:
     if order.status == "filled":
         return "sold" if order.quantity >= quantity else "partly_sold"
     try:
-        filled = _decimal((order.raw_payload or {}).get("filled_qty") or 0, "filled quantity")
+        filled = _reported_filled(order)
     except LiveBrokerError:
         return "unknown"
     return "partly_sold" if filled > 0 else "not_sold"
 
 
 def _flatten_position(
-    db: Session, account_id: int, symbol: str, *, actor: str, reason: str, gateway: LiveBrokerGateway | None,
+    db: Session, account_id: int, symbol: str, *, actor: str, reason: str, gateway: LiveBrokerGateway,
+    holdings: _Holdings | None = None,
 ) -> dict | None:
     """Reserve and send one sell. A failure is this position's own result, never an exception."""
-    order_id, quantity, why = None, None, None
+    for last in (False, False, True):
+        result, too_old = _try_flatten_position(
+            db, account_id, symbol, actor=actor, reason=reason, gateway=gateway, holdings=holdings)
+        if last or not too_old:
+            return result
+        holdings = None  # waited for the account or slow checks: ask again
+
+
+def _try_flatten_position(
+    db: Session, account_id: int, symbol: str, *, actor: str, reason: str, gateway: LiveBrokerGateway,
+    holdings: _Holdings | None,
+) -> tuple[dict | None, bool]:
+    """One attempt, and whether it sent nothing only because the broker's answer had become too old."""
+    order_id, quantity, why, too_old = None, None, None, False
     try:
-        leftovers = [row.id for row in db.query(LiveBrokerOrder.id).filter_by(
-            account_id=account_id, symbol=symbol, source=FLATTEN_SOURCE, status="reserved").all()]
-        for leftover in leftovers:
-            _release_unsent_flatten(db, leftover, "Unsent flatten sell replaced by a new attempt")
+        if holdings is None:
+            # Before the reservation, and without a lock. While it is reserved,
+            # another flatten would release the sell and start over; and a
+            # reconciliation waiting for the account would get it exactly
+            # while the sell is on its way.
+            db.commit()
+            holdings = _broker_holdings(gateway)
         account = db.query(LiveBrokerAccount).filter_by(id=account_id).populate_existing().with_for_update().one()
         position = db.query(LiveBrokerPosition).filter_by(
             account_id=account_id, symbol=symbol).populate_existing().with_for_update().one_or_none()
         quantity = _sellable_quantity(position) if position is not None else Decimal("0")
         if quantity <= 0:
             db.commit()
-            return None
+            return None, False
         earlier = _earlier_sell(db, account, position)
         if earlier:
             order_id, why = earlier[0].id, earlier[1]
             db.commit()
         else:
+            _require_broker_holds(holdings, symbol, quantity)
             order_id = _reserve_flatten(db, account, position, actor=actor, reason=reason).id
             db.commit()
             try:
-                dispatch_live_order(db, order_id, gateway=gateway)
+                dispatch_live_order(db, order_id, gateway=gateway, holdings=holdings)
             except Exception as exc:
                 db.rollback()
+                too_old = isinstance(exc, _HoldingsTooOld)
                 why = _flatten_error(symbol, exc)
                 _release_unsent_flatten(db, order_id, f"Flatten sell was not sent: {why}")
     except Exception as exc:  # the other positions must still be sold
@@ -1650,6 +1702,8 @@ def _flatten_position(
         order = db.get(LiveBrokerOrder, order_id, populate_existing=True) if order_id is not None else None
         if order is not None:
             outcome, status = _flatten_outcome(order, quantity), order.status
+            if why is None and status == "canceled" and order.submission_attempted_at is None:
+                why = "another flatten released this sell before it was sent, and sells the position itself"
     except Exception as exc:
         db.rollback()
         why = why or _flatten_error(symbol, exc)
@@ -1664,7 +1718,7 @@ def _flatten_position(
         "order_id": order_id,
         "order_status": status,
         "reason": why,
-    }
+    }, too_old
 
 
 def _flatten_error(symbol: str, exc: Exception) -> str:
@@ -1688,7 +1742,7 @@ def flatten_live_positions(
     reconciliation shows its end) or ``not_sold``, with the reason.
     ``dispatched_order_ids`` are the sells the broker reported filled.
     The status is ``flattened`` only when every sell filled, the broker held
-    nothing the ledger lacks, and no buy is open; ``failures`` names the rest.
+    nothing the ledger lacks, and no buy was or is open; ``failures`` names the rest.
     """
     actor, reason = actor.strip(), reason.strip()
     if not actor or len(reason) < 3:
@@ -1717,15 +1771,22 @@ def flatten_live_positions(
     _event(db, account, "flatten", "started", reason, {"actor": actor, "symbols": symbols})
     db.commit()
     gateway = gateway or AlpacaLiveClient()
-    held_before: dict[str, Decimal] | None = {}
+    # Every symbol: one that is no longer held is not visited below, and its
+    # leftover would block ordinary sells once it is bought again.
+    for (leftover,) in db.query(LiveBrokerOrder.id).filter_by(
+        account_id=account_id, source=FLATTEN_SOURCE, status="reserved").all():
+        _release_unsent_flatten(db, leftover, "Unsent flatten sell released by a new flatten")
+    buys_before = {order.id: _bought(order, "0") for order in _open_buys(db, account_id)}
+    db.commit()
     try:
-        for row in _broker_positions_now(gateway):
-            held_before[_position_symbol(row)] = _decimal(row.get("qty"), "position quantity", nonnegative=False)
+        holdings = _broker_holdings(gateway)
     except LiveBrokerError:
-        held_before = None  # the sells go out all the same, each with its own check
-    results = [_flatten_position(db, account_id, symbol, actor=actor, reason=reason, gateway=gateway) for symbol in symbols]
+        holdings = None  # each sell asks again for itself
+    results = [_flatten_position(db, account_id, symbol, actor=actor, reason=reason, gateway=gateway,
+                                 holdings=holdings if index == 0 else None)
+               for index, symbol in enumerate(symbols)]
     positions = [row for row in results if row]
-    left = _left_after_flatten(db, account_id, held_before, positions)
+    left = _left_after_flatten(db, account_id, holdings, buys_before, positions)
     complete = not left and all(row["outcome"] == "sold" for row in positions)
     _event(db, db.get(LiveBrokerAccount, account_id), "flatten", "complete" if complete else "incomplete", reason,
            {"actor": actor, "positions": positions, "left": left})

@@ -153,8 +153,7 @@ def test_shares_another_ledger_sold_since_are_not_sold_again():
         assert _outcomes(result) == {"SPY": "not_sold"}
         assert "0 shares free to sell" in result["positions"][0]["reason"]
         assert result["status"] == "halted"
-        order = second.query(LiveBrokerOrder).one()
-        assert (order.status, order.submission_attempted_at) == ("canceled", None)
+        assert second.query(LiveBrokerOrder).count() == 0
     assert len(gateway.payloads) == 1 and gateway.holdings["SPY"][0] == 0
 
 
@@ -180,6 +179,6 @@ def test_nothing_is_sent_while_the_holdings_cannot_be_read(answer):
         assert "could not be read" in result["positions"][0]["reason"]
         assert gateway.payloads == []
         assert result["status"] == "halted"
-        # Nothing stays reserved and the account is not halted: the next click sells.
+        # Nothing was reserved and the account is not halted: the next click sells.
         assert _account(db).status == "reconciled"
         assert _outcomes(_flatten(db, gateway)) == {"SPY": "sold"}
