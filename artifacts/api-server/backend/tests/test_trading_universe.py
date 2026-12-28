@@ -122,8 +122,8 @@ def test_quiet_symbols_do_not_make_a_broad_outage_while_the_index_feeds_are_comp
     assert classify_feed_outage(quiet, UNIVERSE)["scope"] == "broad"  # unchanged without the evidence
     result = classify_feed_outage(quiet, UNIVERSE, quiet=quiet)
     assert result["scope"] == "partial"
-    assert result["blocked_symbols"] == quiet and result["quiet_symbols"] == quiet  # still blocked one by one
-    assert result["failed_fraction"] == 0 and "6 had quiet minutes" in result["reason"]
+    assert result["blocked_symbols"] == quiet and result["quiet_symbols"] == quiet  # still listed one by one
+    assert result["failed_fraction"] == 0 and "6 of 20 symbols had quiet minutes" in result["reason"]
     # Real failures are still counted next to the quiet ones.
     stale = [f"S{index:02d}" for index in range(6, 11)]
     mixed = classify_feed_outage(quiet + stale, UNIVERSE, quiet=quiet)
