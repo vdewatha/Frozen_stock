@@ -85,6 +85,47 @@ Mitigations: environment-separated endpoints and secrets, broker-sourced
 account verification, unique client IDs, timeout uncertainty as a halt, and
 the shared live order gate immediately before submission.
 
+Every live reconciliation compares each position with the previous one. Only
+reported fills explain a changed quantity. A position that vanished, appeared or
+changed size otherwise halts the account for an accounting review, whether or
+not cash moved or other activities were reported. This includes:
+
+- **Corporate actions and transfers** (splits, reorganizations, share journals).
+  The broker's activity names the cause, but the new quantity is confirmed by a
+  person, not booked automatically.
+- **The first import.** Holdings that are already in the account have no earlier
+  state to compare with. An account without holdings needs no review.
+
+The review makes the current quantities the new baseline. While one is required,
+`GET /live-broker/status` returns `accounting_review_evidence_digest`, which the
+reviewer submits with a reason. The digest covers the account identity, cash,
+position quantities, orders, fills and activities. A change in any of them makes
+it stale; equity, buying power and prices do not. Nothing but a review or the
+exact late commission clears the halt, and a commission clears only the cash
+residual of its own fill, not another difference found since the last clear
+state or review.
+
+A review clears only a halt it settles. It is refused, and no digest is offered,
+while `accounting_review_blockers` in the same response is not empty:
+
+- the latest reconciliation failed, or something halted the account after it;
+- an order has an unknown outcome, or an own order is not found at the broker;
+- an external order is still open;
+- a commission is missing;
+- the broker reports an unsupported activity type.
+
+These end at the broker, not by a signature, and the next successful
+reconciliation removes them from the list. An unsupported activity type stays
+in the account history, so it needs a change of this app.
+
+**External fills** (orders this app did not send) halt until a review accepts
+them. `accounting_review_external_fills` lists what the review would accept. The
+acceptance is permanent, so it needs a second, distinct admin, verified like the
+second approver of a live pilot. The review's ledger event and audit entry name
+both people and each fill. Any other external fill halts again, and an accepted
+one explains no other difference in cash, positions or orders. Other reviews
+need one admin.
+
 ### API to database
 
 The database stores state and evidence, not authorization by itself. The

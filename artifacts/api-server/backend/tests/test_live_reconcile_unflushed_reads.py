@@ -16,7 +16,7 @@ import app.models
 from app.db.base import Base
 from app.db.session import SessionLocal
 from app.models import LiveBrokerAccount, LiveBrokerFill, LiveBrokerOrder, LiveBrokerPosition
-from app.services.live_broker import reconcile_live_broker_account
+from app.services.live_broker import _accounting_digest, reconcile_live_broker_account, review_live_accounting_residual
 
 
 NOW = datetime(2026, 9, 15, 15, 0, tzinfo=timezone.utc)
@@ -101,9 +101,20 @@ def _reconcile(db: Session, gateway: FakeGateway) -> LiveBrokerAccount:
     return _account(db)
 
 
+def _review(db: Session) -> None:
+    review_live_accounting_residual(
+        db, actor="risk-operator", reason="Checked against the broker statement",
+        evidence_digest=_accounting_digest(db, _account(db)),
+    )
+
+
 def _start(db: Session, **holdings: str) -> FakeGateway:
+    """An imported account; holdings found by the first import need a review."""
     gateway = FakeGateway(**holdings)
     account = _reconcile(db, gateway)
+    if holdings:
+        assert account.status == "halted"
+        _review(db)
     assert account.status == "reconciled", account.halt_reason
     return gateway
 

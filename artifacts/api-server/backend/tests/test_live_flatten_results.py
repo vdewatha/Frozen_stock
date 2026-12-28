@@ -160,7 +160,13 @@ def _reconciled(db: Session, holdings: dict) -> FakeGateway:
 
 
 def _reconcile(db: Session, gateway: FakeGateway) -> None:
+    first_import = db.query(LiveBrokerAccount).first() is None
     reconcile_live_broker_account(db, gateway=gateway)
+    if first_import and _account(db).accounting_review_required:
+        # Holdings found by the first import need an accounting review.
+        live_broker.review_live_accounting_residual(
+            db, actor="risk-operator", reason="Checked against the broker statement",
+            evidence_digest=live_broker._accounting_digest(db, _account(db)))
     assert _account(db).status == "reconciled", _account(db).halt_reason
 
 

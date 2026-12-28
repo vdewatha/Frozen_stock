@@ -3,6 +3,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.api.live_pilot import _secondary
+from app.core.security import SECONDARY_AUTHORIZATION_HEADER
 from app.db.session import get_db
 from app.schemas.trading import (
     LiveAccountingReviewRequest,
@@ -78,10 +80,15 @@ def accounting_review(
     db: Session = Depends(get_db),
 ) -> dict:
     _attribute(db, request)
+    # Most reviews need no second person; one that is named is always verified.
+    secondary_actor = None
+    if payload.secondary_approval_actor or request.headers.get(SECONDARY_AUTHORIZATION_HEADER):
+        secondary_actor = _secondary(request, payload.secondary_approval_actor, "admin")
     try:
         return review_live_accounting_residual(
             db,
             actor=str(getattr(request.state, "actor", "unknown")),
+            secondary_actor=secondary_actor,
             reason=payload.reason,
             evidence_digest=payload.evidence_digest,
         )
