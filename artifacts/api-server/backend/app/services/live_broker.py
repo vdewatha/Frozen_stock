@@ -54,7 +54,13 @@ ALLOWED_ACTIVITIES = frozenset({
     "FILL", "FEE", "DIV", "DIVNRA", "CSD", "CSW", "JNL", "JNLC", "JNLS",
     "ACATC", "ACATS", "TRANS", "MISC", "NC", "PTC", "REORG", "SSO", "SUB",
     "TAF", "TAX", "ROC", "MA", "SPIN",
+    # Documented cash entries: the net amount is their whole effect.
+    "INT", "INTNRA", "INTTW", "CGD", "CIL", "CSR", "DIVCGL", "DIVCGS", "DIVFEE",
+    "DIVFT", "DIVROC", "DIVTW", "DIVTXEX", "DIVWH", "PTR", "WH",
 })
+# SPLIT is the current code and SSP the former one. The activity does not state
+# the resulting quantity, so two people confirm it.
+SPLIT_ACTIVITIES = frozenset({"SPLIT", "SSP"})
 
 POSITION_MISMATCH = "Live broker position quantity does not reconcile for"
 CASH_CHANGED = "Live broker cash changed without a reported fill or activity"
@@ -425,7 +431,7 @@ def _upsert_activities(
         activity_type = str(raw.get("activity_type") or "FILL").upper()
         if not activity_id:
             raise LiveBrokerError("Live broker activity is missing an identifier")
-        if activity_type not in ALLOWED_ACTIVITIES:
+        if activity_type not in ALLOWED_ACTIVITIES | SPLIT_ACTIVITIES:
             unsupported.append(activity_type)
         activity = db.query(LiveBrokerActivity).filter_by(broker_activity_id=activity_id).one_or_none()
         if activity is None:
@@ -573,20 +579,51 @@ def _open_difference(db: Session, account: LiveBrokerAccount, fees: dict[str, De
     return False
 
 
+def _accepted_ids(db: Session, account: LiveBrokerAccount, field: str) -> set[str]:
+    """Activity ids that completed reviews accepted for good.
+
+    A review names each of them in its ledger event, so the acceptance and its
+    evidence are one record, and nothing else can add to it.
+    """
+    return {
+        str(accepted["activity_id"])
+        for event in db.query(LiveBrokerLedgerEvent).filter_by(
+            account_id=account.id, event_type="accounting_review", status="complete")
+        for accepted in (event.payload or {}).get(field, [])
+    }
+
+
+def _split_evidence(db: Session, account: LiveBrokerAccount) -> list[dict[str, str | None]]:
+    """The stock splits no completed review has accepted yet."""
+    accepted = _accepted_ids(db, account, "accepted_activities")
+    rows = db.query(LiveBrokerActivity).filter(
+        LiveBrokerActivity.account_id == account.id,
+        LiveBrokerActivity.activity_type.in_(SPLIT_ACTIVITIES),
+    ).order_by(LiveBrokerActivity.broker_activity_id).all()
+
+    def reported(row: LiveBrokerActivity, field: str) -> str | None:
+        value = (row.raw_payload or {}).get(field)
+        return None if value is None else str(value)
+
+    return [
+        {
+            "activity_id": row.broker_activity_id,
+            "activity_type": row.activity_type,
+            "activity_sub_type": reported(row, "activity_sub_type"),
+            "symbol": reported(row, "symbol"),
+            "quantity": reported(row, "qty"),
+            "date": reported(row, "date"),
+            "description": reported(row, "description"),
+        }
+        for row in rows if row.broker_activity_id not in accepted
+    ]
+
+
 def _unaccepted_external_fills(
     db: Session, account: LiveBrokerAccount, fills: list[LiveBrokerFill],
 ) -> list[LiveBrokerFill]:
-    """Fills of orders this app did not send, except those a completed review accepted.
-
-    A review names each fill it accepted in its ledger event, so the acceptance
-    and its evidence are one record, and nothing else can add to it.
-    """
-    accepted = {
-        str(fill["activity_id"])
-        for event in db.query(LiveBrokerLedgerEvent).filter_by(
-            account_id=account.id, event_type="accounting_review", status="complete")
-        for fill in (event.payload or {}).get("accepted_external_fills", [])
-    }
+    """Fills of orders this app did not send, except those a completed review accepted."""
+    accepted = _accepted_ids(db, account, "accepted_external_fills")
     return [
         fill for fill in fills
         if fill.broker_activity_id not in accepted
@@ -721,6 +758,8 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         external_fills = _unaccepted_external_fills(db, account, fills)
         if external_fills:
             issues.append("External live fills require manual review before further exposure")
+        if splits := _split_evidence(db, account):
+            issues.append("Stock splits require a review: " + ", ".join(str(row["activity_id"]) for row in splits))
         new_activity_rows = [
             row for row in activities
             if str(row.get("id") or "") not in prior_activity_ids
@@ -820,6 +859,11 @@ def reconcile_live_broker_account(db: Session, gateway: LiveBrokerGateway | None
         raise LiveBrokerError(str(exc)) from exc
 
 
+def _require_second_person(actor: str, secondary_actor: str | None, action: str) -> None:
+    if secondary_actor is None or secondary_actor.casefold() == actor.casefold():
+        raise LiveBrokerError(f"{action} requires a second, distinct approver")
+
+
 def review_live_accounting_residual(
     db: Session,
     *,
@@ -830,8 +874,9 @@ def review_live_accounting_residual(
 ) -> dict:
     """Clear a live residual only after an attributable operator review.
 
-    The review is refused while it could not settle the halt. External fills it
-    covers do not halt the account again, so accepting them takes two people.
+    The review is refused while it could not settle the halt. The external fills
+    and stock splits it covers do not halt the account again, so accepting them
+    takes two people.
     """
     actor, reason, evidence_digest = actor.strip(), reason.strip(), evidence_digest.strip().lower()
     secondary_actor = (secondary_actor or "").strip() or None
@@ -849,8 +894,9 @@ def review_live_accounting_residual(
     if refusals:
         raise LiveBrokerError("; ".join(refusals))
     accepted_fills = _external_fill_evidence(db, account)
-    if accepted_fills and (secondary_actor is None or secondary_actor.casefold() == actor.casefold()):
-        raise LiveBrokerError("Accepting external live fills requires a second, distinct approver")
+    accepted_splits = _split_evidence(db, account)
+    if accepted_fills or accepted_splits:
+        _require_second_person(actor, secondary_actor, "Accepting external live fills or stock splits")
     now = datetime.now(UTC)
     account.accounting_review_required = False
     account.accounting_reviewed_at = now
@@ -866,6 +912,7 @@ def review_live_accounting_residual(
         "secondary_actor": secondary_actor,
         "evidence_digest": current_digest,
         "accepted_external_fills": accepted_fills,
+        "accepted_activities": accepted_splits,
     }
     _event(db, account, "accounting_review", "complete", reason, {**evidence, "reviewed_at": now.isoformat()})
     write_audit_log(
@@ -1384,6 +1431,7 @@ def live_broker_status(db: Session) -> dict:
                     "accounting_review_external_fills": (
                         _external_fill_evidence(db, account) if review_required else []
                     ),
+                    "accounting_review_activities": _split_evidence(db, account) if review_required else [],
                     "accounting_reviewed_at": account.accounting_reviewed_at.isoformat() if account.accounting_reviewed_at else None,
                     "accounting_reviewed_by": account.accounting_reviewed_by,
                     "accounting_review_digest": account.accounting_review_digest,

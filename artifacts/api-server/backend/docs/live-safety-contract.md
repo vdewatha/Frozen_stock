@@ -136,8 +136,17 @@ them. `accounting_review_external_fills` lists what the review would accept. The
 acceptance is permanent, so it needs a second, distinct admin, verified like the
 second approver of a live pilot. The review's ledger event and audit entry name
 both people and each fill. Any other external fill halts again, and an accepted
-one explains no other difference in cash, positions or orders. Other reviews
-need one admin.
+one explains no other difference in cash, positions or orders.
+
+**Stock splits** (`SPLIT`, formerly `SSP`) work the same way, listed in
+`accounting_review_activities`: the review accepts those splits only, and the
+quantity it covers becomes the baseline. If the shares change after the review,
+the account halts again. Other reviews need one admin.
+
+**Activity types** are supported only if their effect can be checked: a cash
+entry through its net amount, shares through the position comparison. Interest,
+dividend adjustments, withholdings and cash in lieu are cash entries. Any other
+type halts and cannot be reviewed.
 
 ### API to database
 

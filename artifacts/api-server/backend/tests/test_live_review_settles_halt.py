@@ -165,7 +165,7 @@ def test_a_review_is_refused_while_an_external_order_is_open(db):
 
 def test_a_review_is_refused_for_an_unsupported_activity(db):
     gateway = _start(db)
-    gateway.activity_rows.append({"id": "split-1", "activity_type": "SPLIT", "symbol": "SPY",
+    gateway.activity_rows.append({"id": "option-1", "activity_type": "OPASN", "symbol": "SPY",
                                   "transaction_time": "2026-09-15T15:02:00Z"})
     _assert_halted(_reconcile(db, gateway), "Unsupported live broker activities")
 
