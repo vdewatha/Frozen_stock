@@ -46,8 +46,17 @@ def test_quiet_symbols_on_a_live_feed_warn_instead_of_blocking_everything():
     details = check["details"]
     assert check["status"] == "warning" and details["outage_scope"] == "partial"
     assert details["quiet_symbols"] == QUIET
-    assert details["blocked_symbols"] == QUIET  # each stays blocked on its own
-    assert "only those symbols are blocked" in check["message"]
+    assert details["blocked_symbols"] == QUIET  # the check still lists every symbol with a fault
+    assert "are blocked" not in check["message"]  # daily-price strategies still trade them
+    assert check["message"].endswith("only research and strategies that need every minute skip them: COST, DIA, HD, PEP.")
+
+
+def test_a_late_symbol_is_named_as_blocked_and_a_quiet_one_is_not():
+    late = {**INCOMPLETE, "status": "stale", "execution_status": "stale", "failure_class": "stale_data"}
+    statuses = {symbol: dict(CLOSED) for symbol in SYMBOLS} | {"JPM": late, "PEP": dict(INCOMPLETE)}
+    message = _feed_check(statuses)["message"]
+    assert "only those symbols are blocked: JPM." in message
+    assert message.endswith("skip them: PEP.")
 
 
 def test_the_same_share_of_stale_symbols_still_blocks_everything():

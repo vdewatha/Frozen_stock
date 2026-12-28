@@ -76,6 +76,16 @@ def daily_bar_execution(strategy: Any) -> bool:
     return bool(instance is not None and instance.daily_bar_execution)
 
 
+def needs_every_minute(strategy: Any) -> bool:
+    """True when a minute missing earlier in the session refuses this strategy's signals.
+
+    False only for a strategy that declares it decides on completed daily bars
+    (``reads_daily_bars_only`` or ``daily_bar_execution``); an unknown one is refused.
+    """
+    instance = strategy_instance(strategy)
+    return not (instance is not None and (instance.reads_daily_bars_only or instance.daily_bar_execution))
+
+
 def daily_bar_entry_window(now: datetime) -> tuple[datetime, datetime] | None:
     """The ``[start, end)`` entry window for daily-bar strategies in ``now``'s session.
 

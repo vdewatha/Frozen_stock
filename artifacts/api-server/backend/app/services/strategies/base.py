@@ -57,6 +57,13 @@ class BaseStrategy(ABC):
     # for the limit order, so their paper orders tolerate a minute feed that is
     # merely late (see ``stock_paper_ledger.DAILY_BAR_MAX_MINUTE_BAR_AGE``).
     daily_bar_execution: bool = False
+    # True when the signal is computed from completed daily bars alone, so a
+    # minute missing earlier in the session cannot change it. It loosens only
+    # that check: entry times stay as they are and the newest minute must still
+    # be fresh. The default refuses, so a new strategy has to declare it. A
+    # ``daily_bar_execution`` strategy needs no declaration
+    # (``strategy_execution_policy.needs_every_minute``).
+    reads_daily_bars_only: bool = False
 
     def __init__(self, parameters: Optional[dict] = None) -> None:
         self.parameters = parameters or {}

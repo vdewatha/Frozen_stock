@@ -15,7 +15,7 @@ import app.models  # noqa: F401  register all tables
 from app.db.base import Base
 from app.models import IntradayBar, Strategy, StrategySignal
 from app.models.stock_paper import StockPaperLedgerEvent
-from app.services import stock_paper_signal_batch as batch
+from app.services import stock_paper_ledger as ledger, stock_paper_signal_batch as batch
 from app.services.stock_paper_ledger import (
     StockPaperError,
     create_stock_paper_research_signal,
@@ -132,28 +132,78 @@ class SignalBatchTests(unittest.TestCase):
                         item.stop()
             return outcomes, stats, commit.call_count
 
-    def test_a_missing_minute_stops_only_the_strategies_that_need_every_minute(self):
-        """The feed's real check decides here: a gap in the session, a current newest bar."""
-        with Session(self.engine) as db:
-            db.add(Strategy(name="ibs", strategy_type="ibs_mean_reversion", parameters={}, is_active=True,
-                            current_status="paper_trading_candidate"))
-            db.add(IntradayBar(symbol="SPY", timeframe="1m", opened_at=datetime(2026, 12, 21, 15, 30), open=100,
-                               high=100, low=100, close=100, volume=1, provider=trusted_data.MARKET_DATA_PROVIDER,
-                               feed_class=trusted_data.MARKET_DATA_FEED_CLASS,
-                               exchange_timestamp=datetime(2026, 12, 21, 15, 30)))
-            db.commit()
+    def _gap_outcomes(self, slugs, *, execution="ready", single=False):
+        """Outcomes for SPY while the real feed check sees a gap in the session."""
+        status = {"status": "incomplete", "execution_status": execution,
+                  "unavailable_reason": "Missing completed regular-session intervals"}
         data = _DataDouble(["SPY"])
-        for execution, daily_bar_works in (("ready", True), ("stale", False)):
-            status = {"status": "incomplete", "execution_status": execution,
-                      "unavailable_reason": "Missing completed regular-session intervals"}
-            with Session(self.engine) as db, \
-                 patch("app.services.stock_paper_ledger.trusted_history", side_effect=data.history), \
+        with Session(self.engine) as db:
+            if not db.query(IntradayBar).count():
+                db.add(IntradayBar(symbol="SPY", timeframe="1m", opened_at=datetime(2026, 12, 21, 15, 30), open=100,
+                                   high=100, low=100, close=100, volume=1, provider=trusted_data.MARKET_DATA_PROVIDER,
+                                   feed_class=trusted_data.MARKET_DATA_FEED_CLASS,
+                                   exchange_timestamp=datetime(2026, 12, 21, 15, 30)))
+                db.commit()
+            with patch("app.services.stock_paper_ledger.trusted_history", side_effect=data.history), \
                  patch("app.services.trusted_data.feed_status", return_value=status):
-                outcomes, _stats = batch.generate_cycle_signals(db, ["SPY"], self._strategies(db))
-            self.assertEqual(isinstance(outcomes[("SPY", "ibs_mean_reversion")], dict), daily_bar_works)
+                if not single:
+                    return batch.generate_cycle_signals(db, ["SPY"], self._strategies(db))[0]
+                outcomes = {}
+                for slug in slugs:
+                    try:
+                        outcomes[("SPY", slug)] = ledger._create_stock_paper_signal(
+                            db, "SPY", slug, allowed_statuses={STRATEGY_STATUSES[slug]}, research_only=False)
+                    except ledger.StockPaperError as exc:
+                        outcomes[("SPY", slug)] = exc
+                return outcomes
+
+    def test_a_missing_minute_does_not_stop_a_strategy_that_reads_daily_prices_only(self):
+        """On 2026-12-28 MRK, PG and UNH missed the 09:30 minute and six daily-price
+        strategies refused them for the rest of the day."""
+        for single in (False, True):
+            outcomes = self._gap_outcomes(STRATEGY_STATUSES, single=single)
             for slug in STRATEGY_STATUSES:
+                outcome = outcomes[("SPY", slug)]
+                self.assertIsInstance(outcome, dict, f"{slug} (single={single}): {outcome}")
+        with Session(self.engine) as db:  # the gap stays visible on every signal it touched
+            rows = db.query(StrategySignal).all()
+            self.assertEqual(len(rows), 2 * len(STRATEGY_STATUSES))
+            for row in rows:
+                self.assertEqual(row.features["execution_observation"]["session_gap"],
+                                 "Missing completed regular-session intervals")
+
+    def test_a_late_newest_minute_still_stops_every_strategy(self):
+        for single in (False, True):
+            outcomes = self._gap_outcomes(STRATEGY_STATUSES, execution="stale", single=single)
+            for slug in STRATEGY_STATUSES:
+                self.assertIn("paper decisions are blocked.", str(outcomes[("SPY", slug)]))
+
+    def test_a_strategy_that_does_not_declare_daily_prices_still_needs_every_minute(self):
+        """The default refuses: a new strategy must say that it reads daily prices only."""
+        undeclared = type("Undeclared", (STRATEGY_REGISTRY["trend_pullback"],), {"reads_daily_bars_only": False})
+        with patch.dict(STRATEGY_REGISTRY, {"trend_pullback": undeclared}):
+            for single in (False, True):
+                outcomes = self._gap_outcomes(["trend_pullback"], single=single)
                 self.assertIn("Missing completed regular-session intervals; paper decisions are blocked.",
-                              str(outcomes[("SPY", slug)]))
+                              str(outcomes[("SPY", "trend_pullback")]))
+
+    def test_reading_daily_prices_only_does_not_make_a_strategy_a_daily_bar_one(self):
+        """The two flags stay apart: these strategies keep their entry times and still need a fresh
+        minute for an order; every daily-bar strategy ignores a gap, also behind a gate."""
+        from types import SimpleNamespace
+
+        from app.services.strategies.base import BaseStrategy
+        from app.services.strategy_execution_policy import daily_bar_execution, needs_every_minute
+
+        self.assertFalse(BaseStrategy.reads_daily_bars_only)
+        self.assertTrue(needs_every_minute(SimpleNamespace(strategy_type="not_registered", parameters={})))
+        for slug in STRATEGY_STATUSES:
+            for parameters in ({}, {"regime_gate": "trend_up"}):
+                row = SimpleNamespace(strategy_type=slug, parameters=parameters)
+                self.assertFalse(daily_bar_execution(row), slug)
+                self.assertFalse(needs_every_minute(row), f"{slug} {parameters}")
+        for slug in ("ibs_mean_reversion", "rsi2_pullback", "market_hedge", "sector_reversal", "news_tone"):
+            self.assertFalse(needs_every_minute(SimpleNamespace(strategy_type=slug, parameters={})), slug)
 
     def test_fifty_symbols_eight_strategies_load_each_symbol_once_and_commit_once(self):
         # The symbol-scoped RSI(2)/IBS candidates are covered by

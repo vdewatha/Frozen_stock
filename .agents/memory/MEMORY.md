@@ -42,6 +42,7 @@
 - [Artifact mount health probes](artifact-mount-health-probes.md) — keep root and mount probes, but inspect backend startup errors when the gateway exits.
 - [Publish schema preflight](publish-schema-preflight.md) — an empty dev-to-production diff does not prove the development schema matches the checked-out migrations.
 - [Daily-bar entry window](daily-bar-entry-window.md) — RSI(2)/IBS may enter all session (until 3:45 PM); late fills are judged against next-open backtest.
+- [Missing minutes and daily strategies](missing-minutes-daily-strategies.md) — an earlier missing minute refuses only strategies that need every minute; new strategies must declare otherwise.
 - [Unattended paper operation](unattended-paper-operation.md) — mandate mints exact cycle bounds; auto-resume is an allow-list; alerts send only from the job.
 - [Loss feedback loop](loss-feedback-loop.md) — losses change paper behaviour only via governed parameter sets, bounded per-session weights and evidence-gated meta-label modes.
 - [Standing live mandate automation](live-mandate-automation.md) — auto renew/promote only inside a two-person mandate; human stops suspend it; loss baseline spans amendments.

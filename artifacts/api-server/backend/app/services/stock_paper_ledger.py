@@ -3624,7 +3624,7 @@ def _load_signal_inputs_many(db: Session, symbols: list[str], frames: dict | Non
 
 
 def refuse_session_gap(observation: dict) -> None:
-    """Raise for a strategy that is not a daily-bar one when the session has a gap."""
+    """Raise when the session has a gap; for strategies that need every minute (``needs_every_minute``)."""
     gap = observation.get("session_gap") if isinstance(observation, dict) else None
     if gap:
         raise StockPaperError(f"{gap}; paper decisions are blocked.")
@@ -3709,9 +3709,9 @@ def _create_stock_paper_signal(
     symbol = symbol.strip().upper()
     strategy = _resolve_signal_strategy(db, strategy_slug, allowed_statuses)
     prices, source, observation = _load_signal_inputs(db, symbol)
-    from app.services.strategy_execution_policy import daily_bar_execution
+    from app.services.strategy_execution_policy import needs_every_minute
 
-    if not daily_bar_execution(strategy):
+    if needs_every_minute(strategy):
         refuse_session_gap(observation)
     generated = get_strategy(strategy_slug, strategy.parameters).generate_signal(symbol, prices)
     # The same gate readings the batched cycle records (forward_gate_readings.py).
