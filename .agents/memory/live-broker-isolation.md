@@ -30,6 +30,14 @@ submission younger than 30 seconds is on its way, not lost.
 **Why:** Such a false halt needed a review by an admin and stopped an emergency
 flatten with positions unsold.
 
+Every live writer locks the account first: before an order, a position, a ledger
+event and the audit log. After an audit entry (a safety transition writes one),
+commit before taking the account.
+
+**Why:** An emergency flatten held the audit log and waited for the account while
+the answer to an order held them the other way round. PostgreSQL then ends one
+of the two, and it can be the flatten.
+
 Live accounting residuals require persistence across repeated reconciliations.
 Only an exact late-commission enrichment for the recorded fill ids or an
 attributable operator review against a current evidence digest may clear them;
