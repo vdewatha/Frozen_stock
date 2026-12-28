@@ -27,7 +27,14 @@ from app.services.stock_paper_ledger import (
     initialize_stock_paper_account,
     reconcile_stock_paper_account,
 )
-from app.services.stock_recovery import _broker_holdings, _unanswered_buys, cancel_open_stock_orders
+from app.services.stock_recovery import (
+    _broker_holdings,
+    _flatten_position,
+    _flatten_positions,
+    _reconcile_after_cancel,
+    _unanswered_buys,
+    cancel_open_stock_orders,
+)
 
 LIVE = {"new", "accepted", "partially_filled", "held", "pending_cancel"}
 
@@ -630,6 +637,69 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertIn("What the broker holds now could not be read (timed out)", result["summary"])
         self.assertIn("NOT sold: SPY 1.", result["summary"])     # known from the check at the sell
 
+    def test_a_late_buy_that_the_positions_own_sell_covered_is_not_reported_as_held(self):
+        broker = self.account({"AAPL": ("1", "100"), "SPY": ("2", "100")})
+        self.answered_during_the_sells(broker, self.buy_in_flight("SPY"), "accepted")
+
+        def before_sell(db, account_id, symbol, gateway):
+            if symbol == "SPY":     # it fills, and a reconciliation adds it to the ledger
+                broker.fill("broker-buy", "1")
+                with Session(self.engine) as worker:
+                    reconcile_stock_paper_account(worker, gateway=broker)
+            return _flatten_position(db, account_id, symbol, gateway)
+
+        with patch("app.services.stock_recovery._flatten_position", side_effect=before_sell):
+            result = self.flatten(broker)
+        self.assertEqual((broker.sent("SPY"), broker.holdings["SPY"][0]), ([Decimal("3")], Decimal("0")))
+        self.assertEqual((result["summary"], result["status"]), ("Sold: AAPL 1, SPY 3.", "revalidation_required"))
+
+    def test_a_recorded_fill_is_reported_although_the_holdings_lag(self):
+        broker = self.account({"SPY": ("2", "100")})
+        self.answered_during_the_sells(broker, self.buy_in_flight("QQQ"), "filled")
+        with self.holdings_checks(broker, after_sells=lambda: broker.holdings.pop("QQQ")):
+            result = self.flatten(broker)
+        self.assertIn("Bought while this ran and NOT sold: QQQ 1.", result["summary"])
+        self.assertEqual(result["status"], "failed")
+
+    def test_the_first_sell_sees_what_was_confirmed_just_before_it(self):
+        broker = self.account({"SPY": ("2", "100")})
+        stop = self.protect(broker, "SPY", "2")
+        broker.cancel_is_slow = True
+
+        def confirmed(db, account_id, gateway):
+            broker.book[stop]["status"] = "canceled"
+            with Session(self.engine) as worker:
+                reconcile_stock_paper_account(worker, gateway=broker)
+            return _flatten_positions(db, account_id, gateway)
+
+        with patch("app.services.stock_recovery._flatten_positions", side_effect=confirmed):
+            result = self.flatten(broker)
+        self.assertEqual((self.outcomes(result), result["status"]), ({"SPY": "sold"}, "revalidation_required"))
+
+    def test_holdings_are_checked_when_the_account_became_readable_during_the_sells(self):
+        broker = self.account({"SPY": ("2", "100")})
+
+        def difference_until_the_sells(value, real):
+            def step(db, account_id, gateway):
+                if value:
+                    real(db, account_id, gateway)
+                with Session(self.engine) as worker:
+                    worker.query(StockPaperAccount).one().unexplained_residual = value
+                    worker.commit()
+                if not value:
+                    out = real(db, account_id, gateway)
+                    broker.holdings["QQQ"] = [Decimal("5"), "100"]
+                    return out
+            return step
+
+        with patch("app.services.stock_recovery._reconcile_after_cancel",
+                   side_effect=difference_until_the_sells(True, _reconcile_after_cancel)), \
+                patch("app.services.stock_recovery._flatten_positions",
+                      side_effect=difference_until_the_sells(False, _flatten_positions)):
+            result = self.flatten(broker)
+        self.assertEqual(self.outcomes(result), {"SPY": "sold"})
+        self.assertIn("NOT sold: QQQ 5.", result["summary"])
+
     def test_shares_added_to_a_position_after_its_own_sell_are_reported(self):
         broker = self.account({"SPY": ("2", "100")})
         broker.on_submit["SPY"] = "rest"
@@ -646,7 +716,7 @@ class RecoveryFlattenTests(unittest.TestCase):
         def unanswered(db, account_id, now):
             rows = _unanswered_buys(db, account_id, now)
             checks.append(1)
-            if len(checks) == 2:     # the check after the sells saw it; the answer lands right behind it
+            if len(checks) == 3:     # before the sells, at SPY's own, and after them: the answer lands right behind that
                 broker.holdings["QQQ"] = [Decimal("0"), "100"]
                 broker.add_order("broker-buy", "sp-buy-late", "QQQ", "1", side="buy")
                 rows[0].broker_order_id, rows[0].status = "broker-buy", "accepted"
@@ -797,14 +867,17 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertEqual((result["status"], state.status), ("failed", "paused"))
         self.assertEqual(state.pause_reason, "Recovery flattening did not complete for every position")
 
-    def test_an_order_id_the_broker_already_knows_is_not_used_again(self):
-        import hashlib
-
-        broker = self.account({"SPY": ("2", "100")})
-        used = "sp-" + hashlib.sha256(b"recovery-flatten:1:SPY:attempt-1").hexdigest()[:45]
-        broker.add_order("old", used, "SPY", "2")["status"] = "canceled"   # sent before the ledger was rebuilt
-        self.assertEqual(self.outcomes(self.flatten(broker)), {"SPY": "sold"})
-        self.assertNotEqual(broker.payloads[0]["client_order_id"], used)
+    def test_a_ledger_that_misses_an_earlier_sell_does_not_reuse_its_order_id(self):
+        # The broker would refuse the id, and the lookup by id would then
+        # report the earlier order's fill as this one's.
+        ids = set()
+        for _ledger in range(2):
+            self.tearDown()
+            self.setUp()
+            broker = self.account({"SPY": ("2", "100")})
+            self.assertEqual(self.outcomes(self.flatten(broker)), {"SPY": "sold"})
+            ids.add(broker.payloads[0]["client_order_id"])
+        self.assertEqual(len(ids), 2)
 
     def test_route_returns_what_was_and_was_not_sold(self):
         import json

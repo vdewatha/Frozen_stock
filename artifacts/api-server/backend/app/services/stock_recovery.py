@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -823,22 +824,16 @@ def _recovery_order(
 
     Every attempt gets its own client order id. The id used to be the symbol
     and quantity only, so a second click found the first click's cancelled or
-    rejected order, sent nothing and reported it as flattened.
+    rejected order, sent nothing and reported it as flattened. The id is random,
+    not counted: a ledger that misses an earlier attempt would count to its id
+    again, the broker would refuse it, and the lookup by id would report that
+    earlier order's fill as this one's.
     """
     if not position.current_price or position.current_price <= 0:
         raise StockPaperError("no current broker price")
-    attempt = db.query(StockPaperOrder).filter_by(
-        account_id=account.id, symbol=position.symbol, source="recovery_flatten",
-    ).count() + 1
-    while True:
-        key = f"recovery-flatten:{account.id}:{position.symbol}:attempt-{attempt}"
-        client_order_id = "sp-" + hashlib.sha256(key.encode()).hexdigest()[:45]
-        if db.query(StockPaperOrder.id).filter_by(client_order_id=client_order_id).first() is None:
-            break
-        attempt += 1  # a rebuilt ledger imported an earlier attempt under another source
     order = StockPaperOrder(
         account_id=account.id,
-        client_order_id=client_order_id,
+        client_order_id=f"sp-{uuid4().hex}",
         symbol=position.symbol,
         side="sell",
         quantity=quantity,
@@ -916,7 +911,7 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
     every order in the symbol is confirmed closed and nothing can change it,
     and never more than it reports is sold.
     """
-    order_id, quantity, reason, held = None, None, None, None
+    order_id, quantity, reason, held, buys = None, None, None, None, []
     try:
         account = db.query(StockPaperAccount).filter_by(id=account_id).with_for_update().one()
         position = db.query(StockPaperPosition).filter_by(account_id=account_id, symbol=symbol).with_for_update().one_or_none()
@@ -924,6 +919,8 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
             db.commit()
             return None
         quantity = position.quantity
+        # Not in the ledger's quantity yet, so this sell does not cover them.
+        buys = [row.id for row in _unanswered_buys(db, account_id, _now()) if row.symbol == symbol]
         reason = _flatten_blocker(db, account, symbol, _now())
         if reason is None:
             held = _broker_holdings(gateway).get(symbol, Decimal("0"))
@@ -960,6 +957,7 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
         "order_status": order.status if order is not None else None,
         "reason": reason,
         "broker_held": held,  # when it was sold; None when the broker was not asked
+        "unanswered_buys": buys,
     }
 
 
@@ -1221,6 +1219,7 @@ def cancel_open_stock_orders(
         unread = _flatten_account_blocker(db.get(StockPaperAccount, account_id))
         open_before = {row.id for row in _open_orders(db, account_id)}
         unanswered_before = [row.id for row in _unanswered_buys(db, account_id, _now())]
+        db.commit()  # the first position must read its orders again under the lock
         positions = _flatten_positions(db, account_id, gateway)
         db.expire_all()
     # What is left is read after the sells, because a buy can be answered or
@@ -1235,15 +1234,18 @@ def cancel_open_stock_orders(
     if flatten:
         open_ids = {row.id for row in open_orders}
         unanswered = [row for row in unanswered if row.id not in open_ids]
-        # In a symbol that was just sold, holdings alone cannot show a late buy.
+        # Holdings that lag, or a sell in the same symbol, can hide a late buy.
+        # In a symbol with its own result only a buy that was still unanswered
+        # at that sell counts: the sell covered any earlier one.
         listed = {row["symbol"] for row in positions}
+        late = {order_id for row in positions for order_id in row["unanswered_buys"]}
         for row in db.query(StockPaperOrder).filter(
-            StockPaperOrder.id.in_(unanswered_before), StockPaperOrder.status == "filled",
+            StockPaperOrder.id.in_(late.union(unanswered_before)), StockPaperOrder.status == "filled",
         ).all():
-            if row.symbol in listed:
+            if row.id in late or row.symbol not in listed:
                 bought[row.symbol] = bought.get(row.symbol, Decimal("0")) + row.quantity
         db.commit()  # no lock and no transaction while the broker answers
-        if not unread:
+        if not unread or any(row["broker_held"] is not None for row in positions):
             try:
                 for symbol, quantity in _bought_meanwhile(positions, _broker_holdings(gateway)).items():
                     bought[symbol] = max(quantity, bought.get(symbol, quantity))
@@ -1308,7 +1310,7 @@ def cancel_open_stock_orders(
         ]
         result["positions"] = [
             {key: str(value) if isinstance(value, Decimal) else value for key, value in row.items()
-             if key not in {"sent", "broker_held"}}
+             if key not in {"sent", "broker_held", "unanswered_buys"}}
             for row in positions
         ]
         # A sell that rests at the broker has sold nothing yet.
