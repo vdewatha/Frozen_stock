@@ -37,7 +37,8 @@ NY = ZoneInfo("America/New_York")
 UTC = timezone.utc
 VERSION = "lab-v1"
 RECENT_LOSSES = 5
-MAX_ATTEMPTS = 3                      # tries one session's cycle gets when a step fails or a limit stops it
+MAX_ATTEMPTS = 3
+MANUAL_GAP = timedelta(minutes=10)      # between a cycle and a regeneration a person asks for                      # tries one session's cycle gets when a step fails or a limit stops it
 WRITTEN = ("completed", "partial")    # a cycle that wrote a briefing: every step read, or some steps failed
 HALT_WORDS = {"recovery": "recovery is not armed", "accounting_review": "an accounting review is required",
               "account": "the account is not reconciled", "account_reconciliation": "a reconciliation is required",
@@ -321,8 +322,36 @@ def compose(detail: dict, previous: Optional[dict]) -> dict:
     return {"version": VERSION, "items": items, "sections": sections, "facts": facts}
 
 
-def run_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
-    """One overnight cycle.  Writes one ``research_lab_reports`` row for the session and nothing else."""
+def regeneration_refusal(db: Session, *, now: Optional[datetime] = None) -> Optional[str]:
+    """Why a person may not start the cycle right now, or None.
+
+    The cycle reads the whole record (minutes on the hosted database), so it stays out of the regular session,
+    and one run must finish before the next is asked for.
+    """
+    from app.services.exchange_sessions import session_bounds
+
+    now = now or datetime.now(UTC)
+    if not settings.research_lab_enabled:
+        return "The overnight research cycle is switched off."
+    bounds = session_bounds(now.astimezone(NY).date())
+    if bounds and bounds[0] <= now < bounds[1]:
+        return f"The cycle runs outside the regular session. It can be started after {bounds[1].astimezone(NY):%H:%M} ET."
+    last = db.execute(select(ResearchLabReport).order_by(ResearchLabReport.session.desc()).limit(1)).scalar_one_or_none()
+    tries = _attempts(last)
+    if tries:
+        at = datetime.fromisoformat(tries[-1]["at"])
+        at = at if at.tzinfo else at.replace(tzinfo=UTC)
+        if now - at < MANUAL_GAP:
+            return f"A cycle ran {int((now - at).total_seconds() // 60)} minutes ago. Wait {int(MANUAL_GAP.total_seconds() // 60)} minutes between runs."
+    return None
+
+
+def run_cycle(db: Session, *, now: Optional[datetime] = None, requested_by: Optional[str] = None) -> dict:
+    """One overnight cycle.  Writes one ``research_lab_reports`` row for the session and nothing else.
+
+    ``requested_by`` names the person who asked for a regeneration: that run is made even when the session's
+    report is complete or has used its automatic tries, and it is kept in the same list of attempts.
+    """
     from app.services import (accounting_reconstruction, market_similarity, strategy_diversification, trade_lifecycle)
     from app.services.research_shadow_book import Guard, Suspended
 
@@ -332,9 +361,9 @@ def run_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
     session = _session(now)
     existing = db.execute(select(ResearchLabReport).where(ResearchLabReport.session == session)).scalar_one_or_none()
     attempts = _attempts(existing)
-    if existing is not None and _state(existing) == "completed":
+    if requested_by is None and existing is not None and _state(existing) == "completed":
         return {"status": "skipped", "session": session.isoformat(), "reason": "already written for this session"}
-    if len(attempts) >= MAX_ATTEMPTS:
+    if requested_by is None and sum(1 for attempt in attempts if attempt.get("by", "schedule") == "schedule") >= MAX_ATTEMPTS:
         return {"status": "skipped", "session": session.isoformat(),
                 "reason": f"{_state(existing)} after {len(attempts)} attempts: not tried again for this session"}
     previous = db.execute(select(ResearchLabReport).where(ResearchLabReport.status.in_(WRITTEN), ResearchLabReport.session < session)
@@ -369,7 +398,8 @@ def run_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
         views = {}
     briefing = compose(detail, (previous.briefing or {}).get("facts") if previous is not None else None) if status in WRITTEN else None
     attempts = attempts + [{"at": now.isoformat(), "status": status, "failed": [failure["step"] for failure in failures],
-                            "suspended": detail.get("suspended"), "seconds": guard.resources()["seconds"]}]
+                            "suspended": detail.get("suspended"), "seconds": guard.resources()["seconds"],
+                            "by": requested_by or "schedule"}]
     kept = {"failures": failures, "suspended": detail.get("suspended"), "resources": guard.resources(),
             "steps": {name: ("ok" if detail.get(name) is not None else "missing") for name, _ in steps}, "views": views,
             "attempts": attempts}
@@ -410,7 +440,8 @@ def briefing_view(db: Session) -> dict:
                 "session": last.session.isoformat(), "status": _state(last), "stage": last.stage,
                 "reason": (last.detail or {}).get("suspended"),
                 "failed_steps": [failure["step"] for failure in (last.detail or {}).get("failures") or []],
-                "attempts": len(_attempts(last)), "max_attempts": MAX_ATTEMPTS, "attempt_log": _attempts(last)}}
+                "attempts": sum(1 for attempt in _attempts(last) if attempt.get("by", "schedule") == "schedule"),
+                "max_attempts": MAX_ATTEMPTS, "attempt_log": _attempts(last)}}
     if row is None:
         return {**base, "status": "none yet", "items": [], "sections": {}}
     finished = row.finished_at if row.finished_at.tzinfo else row.finished_at.replace(tzinfo=UTC)

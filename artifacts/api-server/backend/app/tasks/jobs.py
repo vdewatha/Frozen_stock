@@ -2059,12 +2059,15 @@ def research_shadow_book_job() -> dict:
 
 
 @celery_app.task
-def research_lab_job() -> dict:
-    """After the shadow book, on the research worker: read what the day added and write the morning briefing (research only)."""
+def research_lab_job(requested_by: str | None = None) -> dict:
+    """After the shadow book, on the research worker: read what the day added and write the morning briefing (research only).
+
+    ``requested_by`` is set when a person asked for the report to be regenerated.
+    """
     def work(db):
         from app.services.research_lab import run_cycle
 
-        result = run_cycle(db)
+        result = run_cycle(db, requested_by=requested_by)
         return {"job": "research_lab_job", **result, "live_authorized": False}
 
     return _run_job("research_lab_job", work)

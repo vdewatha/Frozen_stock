@@ -330,3 +330,61 @@ def test_the_cycle_is_offered_again_that_evening_and_before_the_next_open():
         entry = schedule[name]
         assert entry["task"] == "app.tasks.jobs.research_lab_job"
         assert entry["schedule"].hour == {hour} and entry["schedule"].day_of_week == days      # never inside market hours
+
+
+def test_a_person_can_have_the_report_regenerated_and_the_run_is_kept_under_their_name(db, monkeypatch):
+    assert lab.run_cycle(db, now=NOW)["status"] == "completed"
+    assert lab.run_cycle(db, now=NOW + timedelta(hours=1))["reason"] == "already written for this session"
+    again = lab.run_cycle(db, now=NOW + timedelta(hours=2), requested_by="admin@example.test")
+    assert again["status"] == "completed" and again["attempt"] == 2
+    row = db.execute(select(ResearchLabReport)).scalar_one()
+    assert [(a["by"], a["status"]) for a in row.detail["attempts"]] == [("schedule", "completed"), ("admin@example.test", "completed")]
+    view = lab.briefing_view(db)["last_cycle"]
+    assert view["attempts"] == 1 and [a["by"] for a in view["attempt_log"]] == ["schedule", "admin@example.test"]
+
+    # runs a person asked for do not use up the three scheduled tries
+    from app.services import market_similarity
+
+    def broken(*args, **kwargs):
+        raise ValueError("no")
+
+    monkeypatch.setattr(market_similarity, "build", broken)
+    day = NOW + timedelta(days=1)
+    for hour in (0, 1, 2, 3):
+        assert lab.run_cycle(db, now=day + timedelta(hours=hour), requested_by="admin@example.test")["status"] == "partial"
+    assert [lab.run_cycle(db, now=day + timedelta(hours=h))["status"] for h in (4, 5, 6, 7)] == ["partial"] * 3 + ["skipped"]
+
+
+def test_a_regeneration_is_refused_in_the_regular_session_and_right_after_a_run(db, monkeypatch):
+    assert lab.regeneration_refusal(db, now=NOW) is None                                # after the close, nothing run yet
+    in_session = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)                              # Thursday 10:00 ET
+    assert lab.regeneration_refusal(db, now=in_session) == "The cycle runs outside the regular session. It can be started after 16:00 ET."
+    lab.run_cycle(db, now=NOW)
+    assert lab.regeneration_refusal(db, now=NOW + timedelta(minutes=4)) == "A cycle ran 4 minutes ago. Wait 10 minutes between runs."
+    assert lab.regeneration_refusal(db, now=NOW + timedelta(minutes=11)) is None
+    assert lab.regeneration_refusal(db, now=datetime(2026, 12, 12, 15, 0, tzinfo=UTC)) is None    # a Saturday
+    monkeypatch.setattr(settings, "research_lab_enabled", False)
+    assert lab.regeneration_refusal(db, now=NOW) == "The overnight research cycle is switched off."
+
+
+def test_the_regenerate_route_queues_the_job_for_an_admin_and_writes_the_request_down(db, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.api import stock_paper
+    from app.models import AuditLog
+    from app.tasks import jobs
+
+    assert required_role("POST", "/stock-paper/morning-briefing/regenerate") == "admin"
+    queued = []
+    monkeypatch.setattr(jobs.research_lab_job, "delay", lambda **kwargs: queued.append(kwargs) or SimpleNamespace(id="task-1"))
+    request = SimpleNamespace(state=SimpleNamespace(actor="admin@example.test", auth_role="admin", request_id="r1", auth_evidence={}))
+    monkeypatch.setattr(lab, "regeneration_refusal", lambda db, now=None: None)
+    assert stock_paper.regenerate_morning_briefing(request, db) == {"status": "queued", "requested_by": "admin@example.test", "research_only": True}
+    assert queued == [{"requested_by": "admin@example.test"}]
+    monkeypatch.setattr(lab, "regeneration_refusal", lambda db, now=None: "The cycle runs outside the regular session.")
+    assert stock_paper.regenerate_morning_briefing(request, db) == {"status": "refused", "reason": "The cycle runs outside the regular session."}
+    assert len(queued) == 1
+    logged = db.execute(select(AuditLog).where(AuditLog.event_type == "research_lab").order_by(AuditLog.id)).scalars().all()
+    assert [(row.action, row.status, row.payload["requested_by"]) for row in logged] == [
+        ("regenerate", "queued", "admin@example.test"), ("regenerate", "refused", "admin@example.test")]
+    assert logged[0].payload["task_id"] == "task-1"
