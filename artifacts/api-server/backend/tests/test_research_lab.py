@@ -103,7 +103,7 @@ def test_the_briefing_reports_each_reading_and_names_the_screen_it_comes_from():
     # only the rule with t >= 2 is raised, and it is called a lead because seven rules were compared
     leads = [line for line in sections["investigate"] if line.startswith("Exit rule")]
     assert len(leads) == 1 and "after 5 sessions" in leads[0] and "treat it as a lead" in leads[0]
-    assert len(sections["uncertain"]) == 3
+    assert len(sections["uncertain"]) == 4 and any("cost probes" in line for line in sections["uncertain"])
 
 
 def test_what_changed_is_a_subtraction_from_the_previous_cycle():
@@ -143,7 +143,7 @@ def test_missing_readings_are_said_to_be_missing_and_a_halt_is_a_problem():
     operations = briefing["sections"]["operations"]
     assert "The paper account is halted: cash residual." in operations
     assert "The cycle's market step failed (ValueError) and was skipped." in operations
-    assert briefing["sections"]["wrong"] == ["No closed position lost money in the recent record."]
+    assert briefing["sections"]["wrong"] == ["The positions could not be read, so losses are not listed."]
 
 
 def test_a_cycle_writes_one_row_a_session_and_only_that_row(db):
@@ -191,7 +191,7 @@ def test_a_failed_step_is_skipped_and_a_limit_suspends_the_cycle(db, monkeypatch
 
     monkeypatch.setattr(market_similarity, "build", broken)
     result = lab.run_cycle(db, now=NOW)
-    assert result["status"] == "completed" and result["failures"] == 1
+    assert result["status"] == "partial" and result["failures"] == 1 and result["attempt"] == 1
     row = db.execute(select(ResearchLabReport)).scalar_one()
     assert row.detail["failures"] == [{"step": "market", "error": "ValueError"}] and row.detail["steps"]["market"] == "missing"
     assert any("market step failed" in line for line in row.briefing["sections"]["operations"])
@@ -203,7 +203,7 @@ def test_a_failed_step_is_skipped_and_a_limit_suspends_the_cycle(db, monkeypatch
     stopped = db.execute(select(ResearchLabReport).where(ResearchLabReport.session == date(2026, 12, 11))).scalar_one()
     assert stopped.briefing is None and "run time over" in stopped.detail["suspended"]
     view = lab.briefing_view(db)
-    # the briefing shown is still the last completed one, and the suspended cycle is named
+    # the briefing shown is still the last one written, and the suspended cycle is named
     assert view["session"] == "2026-12-10" and view["last_cycle"]["status"] == "suspended" and "run time" in view["last_cycle"]["reason"]
 
 
@@ -248,3 +248,85 @@ def test_parameter_trials_are_called_what_they_are():
                                                  "memory": {"records": 246, "closed_families": 19}}), None)
     assert items(briefing)["experiments"]["value"] == "1,705 parameter trials"
     assert "The nightly parameter search recorded 1,705 trial(s) since the last cycle: 1,705 rejected." in briefing["sections"]["learned"]
+
+
+def test_a_cycle_with_a_failed_step_is_partial_and_is_tried_again_three_times_at_most(db, monkeypatch):
+    """The first production cycle lost its market step, was marked completed, and so was never run again."""
+    from app.services import market_similarity
+
+    real = market_similarity.build
+
+    def broken(*args, **kwargs):
+        raise ValueError("no")
+
+    monkeypatch.setattr(market_similarity, "build", broken)
+    first = lab.run_cycle(db, now=NOW)
+    assert first["status"] == "partial" and first["attempt"] == 1
+    view = lab.briefing_view(db)
+    # the briefing is shown, and says plainly that it is incomplete and will be tried again
+    assert view["status"] == "ok" and view["session"] == "2026-12-10"
+    assert view["last_cycle"]["status"] == "partial" and view["last_cycle"]["failed_steps"] == ["market"]
+    assert (view["last_cycle"]["attempts"], view["last_cycle"]["max_attempts"]) == (1, 3)
+
+    # the cause is fixed: the next try the same night reads every step and replaces the report
+    monkeypatch.setattr(market_similarity, "build", real)
+    second = lab.run_cycle(db, now=NOW + timedelta(hours=2))
+    assert second["status"] == "completed" and second["attempt"] == 2
+    row = db.execute(select(ResearchLabReport)).scalar_one()
+    assert row.status == "completed" and set(row.detail["steps"].values()) == {"ok"}
+    assert [(a["status"], a["failed"]) for a in row.detail["attempts"]] == [("partial", ["market"]), ("completed", [])]
+    assert not any("step failed" in line for line in row.briefing["sections"]["operations"])
+    assert lab.run_cycle(db, now=NOW + timedelta(hours=10))["reason"] == "already written for this session"
+
+    # a cause that stays: three tries, then the session is left alone
+    monkeypatch.setattr(market_similarity, "build", broken)
+    day = NOW + timedelta(days=1)
+    assert [lab.run_cycle(db, now=day + timedelta(hours=h))["status"] for h in (0, 2, 10)] == ["partial"] * 3
+    fourth = lab.run_cycle(db, now=day + timedelta(hours=11))
+    assert fourth["status"] == "skipped" and "partial after 3 attempts" in fourth["reason"]
+    kept = db.execute(select(ResearchLabReport).where(ResearchLabReport.session == date(2026, 12, 11))).scalar_one()
+    assert len(kept.detail["attempts"]) == 3 and kept.briefing is not None
+
+
+def test_a_report_written_before_partial_existed_is_tried_again_and_a_stopped_retry_keeps_the_briefing(db, monkeypatch):
+    db.add(ResearchLabReport(session=date(2026, 12, 10), started_at=NOW, finished_at=NOW, status="completed", stage="experiments",
+                             briefing={"items": [{"key": "regime", "value": "Not available"}], "sections": {}, "facts": {}},
+                             detail={"failures": [{"step": "market", "error": "ProgrammingError"}], "steps": {"market": "missing"}}))
+    db.commit()
+    view = lab.briefing_view(db)
+    assert view["last_cycle"]["status"] == "partial" and view["last_cycle"]["attempts"] == 1
+    # a retry stopped by a limit adds its attempt and leaves the earlier briefing in place
+    monkeypatch.setattr(settings, "research_shadow_max_seconds", 0)
+    assert lab.run_cycle(db, now=NOW + timedelta(hours=2))["status"] == "suspended"
+    row = db.execute(select(ResearchLabReport)).scalar_one()
+    assert row.status == "completed" and row.briefing["items"][0]["value"] == "Not available"
+    assert [a["status"] for a in row.detail["attempts"]] == ["partial", "suspended"]
+    monkeypatch.setattr(settings, "research_shadow_max_seconds", 900)
+    third = lab.run_cycle(db, now=NOW + timedelta(hours=10))
+    assert third["status"] == "completed" and third["attempt"] == 3
+    assert db.execute(select(ResearchLabReport)).scalar_one().detail["failures"] == []
+
+
+def test_readiness_follows_the_trading_cycles_own_rule(db):
+    """Reconciled is not enough: a required reconciliation or an open cash difference holds trading too."""
+    account = StockPaperAccount(broker="alpaca_paper", broker_account_id="acct", currency="USD", cash=Decimal("50000"),
+                                buying_power=Decimal("50000"), equity=Decimal("100000"), last_equity=Decimal("100000"),
+                                status="reconciled", reconciliation_required=True, unexplained_residual=True, raw_payload={})
+    db.add(account)
+    db.commit()
+    reading = lab._account(db)
+    assert reading["halt_sources"] == ["account_reconciliation", "account_residual"]
+    briefing = lab.compose(readings(account=reading), None)
+    assert items(briefing)["readiness"]["value"] == "Not ready" and items(briefing)["readiness"]["state"] == "problem"
+    assert "Trading is held: a reconciliation is required; an unexplained cash difference is open." in briefing["sections"]["operations"]
+    account.reconciliation_required = account.unexplained_residual = False
+    db.commit()
+    assert items(lab.compose(readings(account=lab._account(db)), None))["readiness"]["value"] == "Ready"
+
+
+def test_the_cycle_is_offered_again_that_evening_and_before_the_next_open():
+    schedule = celery_app.conf.beat_schedule
+    for name, hour, days in (("research-lab-evening-retry", 21, {1, 2, 3, 4, 5}), ("research-lab-morning-retry", 5, {2, 3, 4, 5, 6})):
+        entry = schedule[name]
+        assert entry["task"] == "app.tasks.jobs.research_lab_job"
+        assert entry["schedule"].hour == {hour} and entry["schedule"].day_of_week == days      # never inside market hours

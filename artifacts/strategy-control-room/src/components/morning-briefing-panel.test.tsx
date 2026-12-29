@@ -38,5 +38,12 @@ test("a missing, stale or interrupted briefing says so", () => {
   const stopped = { ...briefing, stale: true, last_cycle: { session: "2026-12-15", status: "suspended", stage: "market", reason: "run time over 900 s" } };
   const html = renderToStaticMarkup(<MorningBriefingView briefing={stopped} />);
   assert.match(html, /more than four days old/);
-  assert.match(html, /The latest cycle \(2026-12-15\) ended suspended: run time over 900 s\. The briefing below is the last completed one\./);
+  assert.match(html, /The latest cycle \(2026-12-15\) ended suspended: run time over 900 s\. The briefing below is the last one written\./);
+  const partial = { ...briefing, last_cycle: { session: "2026-12-10", status: "partial", stage: "experiments", failed_steps: ["market"],
+    attempts: 1, max_attempts: 3 } };
+  const text = renderToStaticMarkup(<MorningBriefingView briefing={partial} />);
+  assert.match(text, /The cycle for 2026-12-10 could not read one step \(market\)\. It will be tried again \(try 1 of 3 done\)\. The briefing below leaves those readings out\./);
+  const spent = { ...partial, last_cycle: { ...partial.last_cycle, attempts: 3 } };
+  assert.match(renderToStaticMarkup(<MorningBriefingView briefing={spent} />),
+    /It was tried 3 times and will not be tried again for that session\./);
 });

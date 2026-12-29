@@ -37,12 +37,18 @@ NY = ZoneInfo("America/New_York")
 UTC = timezone.utc
 VERSION = "lab-v1"
 RECENT_LOSSES = 5
+MAX_ATTEMPTS = 3                      # tries one session's cycle gets when a step fails or a limit stops it
+WRITTEN = ("completed", "partial")    # a cycle that wrote a briefing: every step read, or some steps failed
+HALT_WORDS = {"recovery": "recovery is not armed", "accounting_review": "an accounting review is required",
+              "account": "the account is not reconciled", "account_reconciliation": "a reconciliation is required",
+              "account_residual": "an unexplained cash difference is open"}
 SCOPE = ("Written after the close by the overnight research cycle, from records the app already holds. Research only: "
          "it starts no experiment, places no order and changes no strategy. Each figure links to the screen it comes from.")
 UNCERTAIN = (
     "Counts of hypothetical trades are not independent samples: stocks move together and holding periods overlap.",
     "Comparable past sessions describe the past; the walk-forward check on the screen says whether they forecast.",
     "Strategy comparisons use one common hypothetical trade, not each strategy's own exits.",
+    "Positions followed after entry are the strategies' own trades: cost probes and the slow book (VOO, SGOV) are not counted.",
 )
 
 
@@ -110,7 +116,12 @@ def _account(db: Session) -> dict:
         .where(StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0)).all() if value is not None), reverse=True)
     values = [value for value, _ in held]
     invested = sum(values)
+    # What stops trading, by the rule the trading cycle and the heartbeat apply: not by a past halt's date.
+    from app.models import StockPaperRecoveryState
+    from app.services.heartbeat import _halt_sources
+
     return {"present": True, "status": account.status, "halted": account.status == "halted", "halt_reason": account.halt_reason,
+            "halt_sources": _halt_sources(db.get(StockPaperRecoveryState, 1), account),
             "reconciliation_required": bool(account.reconciliation_required), "positions": len(values),
             "largest_symbol": held[0][1] if held else None,
             "largest_share": round(values[0] / invested, 4) if invested > 0 else None,
@@ -175,11 +186,17 @@ def compose(detail: dict, previous: Optional[dict]) -> dict:
         item("concentration", "Portfolio concentration", level, "watch" if level == "High" else "ok",
              "" if share is None else f"largest holding{' ' + account['largest_symbol'] if account.get('largest_symbol') else ''} is {share:.0%} of what is invested, "
                                       f"across {account['positions']} positions", "portfolio/ledger")
-        ready = not account.get("halted") and account.get("status") not in {"halted", "uninitialized"}
-        item("readiness", "Trading readiness", "Ready" if ready else "Halted", "ok" if ready else "problem",
-             account.get("halt_reason") or f"account status: {account.get('status')}", "risk/readiness")
-        if not ready:
+        halted = account.get("halted") or account.get("status") in {"halted", "uninitialized"}
+        blocks = [HALT_WORDS.get(source, source) for source in account.get("halt_sources") or []]
+        if halted:
+            item("readiness", "Trading readiness", "Halted", "problem", account.get("halt_reason") or f"account status: {account.get('status')}",
+                 "risk/readiness")
             sections["operations"].append(f"The paper account is halted: {account.get('halt_reason') or account.get('status')}.")
+        elif blocks:
+            item("readiness", "Trading readiness", "Not ready", "problem", "; ".join(blocks), "risk/readiness")
+            sections["operations"].append(f"Trading is held: {'; '.join(blocks)}.")
+        else:
+            item("readiness", "Trading readiness", "Ready", "ok", f"account status: {account.get('status')}", "risk/readiness")
     else:
         item("readiness", "Trading readiness", "No account", "unknown", "", "risk/readiness")
 
@@ -297,7 +314,8 @@ def compose(detail: dict, previous: Optional[dict]) -> dict:
     sections["uncertain"].extend(UNCERTAIN)
     for key in ("learned", "wrong", "unusual", "investigate", "operations"):
         if not sections[key]:
-            sections[key].append({"learned": "Nothing new was established.", "wrong": "No closed position lost money in the recent record.",
+            sections[key].append({"learned": "Nothing new was established.", "wrong": ("None of the strategies' closed positions on record lost money." if positions and positions.get("status") == "ok"
+                                            else "The positions could not be read, so losses are not listed."),
                                   "unusual": "No strategy stands out against its own past.", "investigate": "Nothing stands out for a closer look.",
                                   "operations": "No operational problem found by the cycle."}[key])
     return {"version": VERSION, "items": items, "sections": sections, "facts": facts}
@@ -313,9 +331,13 @@ def run_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
         return {"status": "disabled"}
     session = _session(now)
     existing = db.execute(select(ResearchLabReport).where(ResearchLabReport.session == session)).scalar_one_or_none()
-    if existing is not None and existing.status == "completed":
+    attempts = _attempts(existing)
+    if existing is not None and _state(existing) == "completed":
         return {"status": "skipped", "session": session.isoformat(), "reason": "already written for this session"}
-    previous = db.execute(select(ResearchLabReport).where(ResearchLabReport.status == "completed", ResearchLabReport.session < session)
+    if len(attempts) >= MAX_ATTEMPTS:
+        return {"status": "skipped", "session": session.isoformat(),
+                "reason": f"{_state(existing)} after {len(attempts)} attempts: not tried again for this session"}
+    previous = db.execute(select(ResearchLabReport).where(ResearchLabReport.status.in_(WRITTEN), ResearchLabReport.session < session)
                           .order_by(ResearchLabReport.session.desc()).limit(1)).scalar_one_or_none()
     since = previous.finished_at if previous is not None and previous.finished_at else now - timedelta(days=1)
     since = since if since.tzinfo else since.replace(tzinfo=UTC)
@@ -336,6 +358,8 @@ def run_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
     except Suspended as stop:
         status, detail["suspended"] = "suspended", str(stop)
     detail["failures"] = failures
+    if failures and status == "completed":
+        status = "partial"                # written, with readings missing: the session is tried again, up to MAX_ATTEMPTS
     # The strategy comparison is too slow for a page on the full record, so every window is kept for its screen.
     windows = detail.get("strategies") or {}
     detail["strategies"] = windows.get(str(strategy_diversification.DEFAULT_DAYS))
@@ -343,24 +367,50 @@ def run_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
         views = {"strategy_diversification": json.loads(json.dumps(windows, default=float))} if windows else {}
     except (TypeError, ValueError):       # an unreadable number must not cost the briefing
         views = {}
-    briefing = compose(detail, (previous.briefing or {}).get("facts") if previous is not None else None) if status == "completed" else None
+    briefing = compose(detail, (previous.briefing or {}).get("facts") if previous is not None else None) if status in WRITTEN else None
+    attempts = attempts + [{"at": now.isoformat(), "status": status, "failed": [failure["step"] for failure in failures],
+                            "suspended": detail.get("suspended"), "seconds": guard.resources()["seconds"]}]
     kept = {"failures": failures, "suspended": detail.get("suspended"), "resources": guard.resources(),
-            "steps": {name: ("ok" if detail.get(name) is not None else "missing") for name, _ in steps}, "views": views}
+            "steps": {name: ("ok" if detail.get(name) is not None else "missing") for name, _ in steps}, "views": views,
+            "attempts": attempts}
     row = existing or ResearchLabReport(session=session, started_at=now)
-    row.started_at, row.finished_at, row.status, row.stage, row.briefing, row.detail = now, datetime.now(UTC), status, stage, briefing, kept
+    if briefing is None and existing is not None and existing.briefing:
+        # A retry stopped by a limit must not cost the briefing an earlier attempt wrote: only the attempt is added.
+        row.detail = {**(existing.detail or {}), "attempts": attempts}
+    else:
+        row.started_at, row.finished_at, row.status, row.stage, row.briefing, row.detail = now, datetime.now(UTC), status, stage, briefing, kept
     db.add(row)
     db.commit()
-    return {"status": status, "session": session.isoformat(), "stage": stage, "failures": len(failures), **guard.resources()}
+    return {"status": status, "session": session.isoformat(), "stage": stage, "failures": len(failures), "attempt": len(attempts),
+            **guard.resources()}
+
+
+def _state(row: ResearchLabReport) -> str:
+    """The row's status.  Rows written before "partial" existed said "completed" with their failed steps listed."""
+    return "partial" if row.status == "completed" and (row.detail or {}).get("failures") else row.status
+
+
+def _attempts(row: Optional[ResearchLabReport]) -> list[dict]:
+    """Every try at the row's session, oldest first.  A row from before attempts were kept counts as one."""
+    if row is None:
+        return []
+    kept = list((row.detail or {}).get("attempts") or [])
+    return kept or [{"at": row.started_at.isoformat(), "status": _state(row),
+                     "failed": [failure["step"] for failure in (row.detail or {}).get("failures") or []],
+                     "suspended": (row.detail or {}).get("suspended"), "seconds": ((row.detail or {}).get("resources") or {}).get("seconds")}]
 
 
 def briefing_view(db: Session) -> dict:
-    """``GET /stock-paper/morning-briefing``: the latest completed cycle, as written."""
-    row = db.execute(select(ResearchLabReport).where(ResearchLabReport.status == "completed")
+    """``GET /stock-paper/morning-briefing``: the latest cycle that wrote a briefing, as written, and how the latest cycle went."""
+    row = db.execute(select(ResearchLabReport).where(ResearchLabReport.status.in_(WRITTEN))
                      .order_by(ResearchLabReport.session.desc()).limit(1)).scalar_one_or_none()
     last = db.execute(select(ResearchLabReport).order_by(ResearchLabReport.session.desc()).limit(1)).scalar_one_or_none()
     base = {"scope": SCOPE, "research_only": True, "enabled": bool(settings.research_lab_enabled),
-            "last_cycle": None if last is None else {"session": last.session.isoformat(), "status": last.status, "stage": last.stage,
-                                                     "reason": (last.detail or {}).get("suspended")}}
+            "last_cycle": None if last is None else {
+                "session": last.session.isoformat(), "status": _state(last), "stage": last.stage,
+                "reason": (last.detail or {}).get("suspended"),
+                "failed_steps": [failure["step"] for failure in (last.detail or {}).get("failures") or []],
+                "attempts": len(_attempts(last)), "max_attempts": MAX_ATTEMPTS, "attempt_log": _attempts(last)}}
     if row is None:
         return {**base, "status": "none yet", "items": [], "sections": {}}
     finished = row.finished_at if row.finished_at.tzinfo else row.finished_at.replace(tzinfo=UTC)
