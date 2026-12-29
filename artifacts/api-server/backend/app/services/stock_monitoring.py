@@ -39,7 +39,7 @@ from app.services.intraday_data import (
     MARKET_DATA_FEED_CLASS,
 )
 from app.services.notifications import create_notification
-from app.services import vm_memory
+from app.services import model_performance_monitor, vm_memory
 from app.services.risk import DEFAULT_RISK_RULES
 from app.services.stock_recovery import enter_stock_recovery, record_stock_monitor_heartbeat
 from app.services.stock_restart_grace import (
@@ -129,13 +129,17 @@ def _distribution_drift(db: Session) -> list[dict]:
     recent = rows[:30]
     baseline = rows[30:120]
     results: list[dict] = []
+    # The evidence is the newest session of predictions: a breach is counted
+    # again only when a later session still shows it (_persist_breach).
+    dates = [value for value in (getattr(row, "prediction_date", None) for row in rows) if value is not None]
+    evidence = {"key": max(dates).isoformat() if dates else None}
     if len(recent) < MIN_PREDICTIONS or len(baseline) < MIN_PREDICTIONS:
         results.append(_check(
             "model.prediction_distribution", "model", "prediction_distribution_drift", "unknown",
             "Prediction-distribution drift is unavailable until recent and baseline prediction windows exist.",
             value={"recent_count": len(recent), "baseline_count": len(baseline)},
             threshold={"minimum_samples_per_window": MIN_PREDICTIONS, "warning_mean_shift": 0.10, "breach_mean_shift": 0.20},
-            details={"source": "persisted trusted model predictions"},
+            details={"source": "persisted trusted model predictions", "evidence": evidence},
             action_scope="model",
         ))
     else:
@@ -149,7 +153,7 @@ def _distribution_drift(db: Session) -> list[dict]:
             if status != "clear" else "Prediction probability distribution is within the configured baseline range.",
             value={"recent_mean_probability_up": round(recent_mean, 6), "baseline_mean_probability_up": round(baseline_mean, 6), "absolute_mean_shift": round(shift, 6)},
             threshold={"warning_mean_shift": 0.10, "breach_mean_shift": 0.20},
-            details={"recent_count": len(recent), "baseline_count": len(baseline)},
+            details={"recent_count": len(recent), "baseline_count": len(baseline), "evidence": evidence},
             action_scope="model",
         ))
     feature_rows = [row for row in rows if row.features]
@@ -162,7 +166,7 @@ def _distribution_drift(db: Session) -> list[dict]:
             "Input-feature drift is unavailable until persisted feature baselines contain enough numeric observations.",
             value={"recent_count": len(recent_features), "baseline_count": len(baseline_features), "feature_count": len(feature_names)},
             threshold={"minimum_samples_per_window": MIN_PREDICTIONS, "warning_max_standardized_shift": 2.0, "breach_max_standardized_shift": 3.0},
-            details={"source": "prediction feature payloads", "excluded": ["macro_context"]},
+            details={"source": "prediction feature payloads", "excluded": ["macro_context"], "evidence": evidence},
             action_scope="model",
         ))
     else:
@@ -187,38 +191,50 @@ def _distribution_drift(db: Session) -> list[dict]:
             else "Input-feature drift is unavailable for the current feature payloads.",
             value={"max_standardized_shift": round(max_shift, 6) if max_shift is not None else None, "features": {key: round(value, 6) for key, value in sorted(shifts.items(), key=lambda item: item[1], reverse=True)[:10]}},
             threshold={"warning_max_standardized_shift": 2.0, "breach_max_standardized_shift": 3.0},
-            details={"recent_count": len(recent_features), "baseline_count": len(baseline_features), "feature_count": len(shifts)},
+            details={"recent_count": len(recent_features), "baseline_count": len(baseline_features), "feature_count": len(shifts), "evidence": evidence},
             action_scope="model",
         ))
     return results
 
 
 def _performance_drift(db: Session) -> dict:
-    rows = db.query(ModelPrediction).filter(ModelPrediction.is_realized.is_(True)).order_by(ModelPrediction.prediction_date.desc()).limit(180).all()
-    recent, baseline = rows[:30], rows[30:120]
-    if len(recent) < MIN_PREDICTIONS or len(baseline) < MIN_PREDICTIONS:
+    """Calibration and hit rate by whole sessions, per horizon (``model_performance_monitor``)."""
+    reading = model_performance_monitor.performance_reading(db)
+    worst = reading["worst"]
+    threshold = dict(model_performance_monitor.THRESHOLDS) | {
+        "confidence": model_performance_monitor.CONFIDENCE,
+        "rule": "beyond the limit and beyond the variation between periods of one horizon",
+    }
+    details = {
+        "method": "whole sessions, per horizon, same stocks in both windows, a gap of one horizon between them",
+        "costs": "not used; this is prediction calibration evidence",
+        "horizons": reading["horizons"],
+        "evidence": {"key": reading["evidence_key"]},
+    }
+    if worst is None:
         return _check(
             "model.realized_performance", "model", "calibration_and_realized_performance", "unknown",
-            "Calibration and realized-performance degradation is unavailable until two realized windows exist.",
-            value={"recent_count": len(recent), "baseline_count": len(baseline)},
-            threshold={"minimum_samples_per_window": MIN_PREDICTIONS, "warning_brier_degradation": 0.05, "breach_brier_degradation": 0.10, "warning_hit_rate_drop": 0.10, "breach_hit_rate_drop": 0.15},
-            details={"costs": "not used; this is prediction calibration evidence"},
-            action_scope="model",
+            "Calibration and realized-performance degradation is unavailable until two windows of matured sessions exist.",
+            value={"horizons_judged": 0}, threshold=threshold, details=details, action_scope="model",
         )
-    recent_brier = mean(float(row.brier_score) for row in recent if row.brier_score is not None)
-    base_brier = mean(float(row.brier_score) for row in baseline if row.brier_score is not None)
-    recent_hit = mean(bool(row.realized_up) == (float(row.probability_up) >= 0.5) for row in recent)
-    base_hit = mean(bool(row.realized_up) == (float(row.probability_up) >= 0.5) for row in baseline)
-    brier_delta, hit_delta = recent_brier - base_brier, recent_hit - base_hit
-    status = "breach" if brier_delta >= 0.10 or hit_delta <= -0.15 else "warning" if brier_delta >= 0.05 or hit_delta <= -0.10 else "clear"
+    status = reading["status"]
+    value = {
+        "horizon_days": worst["horizon_days"], "evidence_through": worst["evidence_through"],
+        "recent_brier": worst["recent"]["brier"], "baseline_brier": worst["baseline"]["brier"],
+        "brier_degradation": worst["brier_degradation"], "brier_noise": worst["brier_noise"],
+        "recent_hit_rate": worst["recent"]["hit_rate"], "baseline_hit_rate": worst["baseline"]["hit_rate"],
+        "hit_rate_delta": worst["hit_rate_delta"], "hit_rate_noise": worst["hit_rate_noise"],
+        "recent_sessions": worst["recent"]["sessions"], "baseline_sessions": worst["baseline"]["sessions"],
+        "tripped": worst["tripped"],
+        "horizons_judged": sum(1 for item in reading["horizons"] if item["status"] != "unknown"),
+    }
+    details |= {"recent_count": worst["recent"]["predictions"], "baseline_count": worst["baseline"]["predictions"]}
     return _check(
         "model.realized_performance", "model", "calibration_and_realized_performance", status,
-        "Calibration or realized hit-rate degradation is persistent enough to review."
+        f"The {worst['horizon_days']}-session forecasts got worse by more than the limit and by more than their "
+        f"own variation explains ({', '.join(worst['tripped'])})."
         if status != "clear" else "Calibration and realized performance remain within baseline bounds.",
-        value={"recent_brier": round(recent_brier, 6), "baseline_brier": round(base_brier, 6), "brier_degradation": round(brier_delta, 6), "recent_hit_rate": round(recent_hit, 6), "baseline_hit_rate": round(base_hit, 6), "hit_rate_delta": round(hit_delta, 6)},
-        threshold={"warning_brier_degradation": 0.05, "breach_brier_degradation": 0.10, "warning_hit_rate_drop": -0.10, "breach_hit_rate_drop": -0.15},
-        details={"recent_count": len(recent), "baseline_count": len(baseline)},
-        action_scope="model",
+        value=value, threshold=threshold, details=details, action_scope="model",
     )
 
 
@@ -475,6 +491,13 @@ def _persistence_floor(db: Session) -> datetime | None:
     return max(floors) if floors else None
 
 
+def _evidence_key(check: dict) -> str | None:
+    """What a model check's reading rests on, when the check says so."""
+    if check.get("action_scope") != "model":
+        return None
+    return ((check.get("details") or {}).get("evidence") or {}).get("key")
+
+
 def _persist_breach(db: Session, check: dict, now: datetime, floor: datetime | None = None) -> dict:
     row = db.query(StockMonitoringBreach).filter_by(breach_key=check["key"]).one_or_none()
     if row is None:
@@ -484,7 +507,24 @@ def _persist_breach(db: Session, check: dict, now: datetime, floor: datetime | N
         )
         db.add(row)
         db.flush()
-    if check["status"] == "breach":
+    evidence = _evidence_key(check)
+    counted = ((row.details or {}).get("evidence") or {}).get("counted")
+    if check["status"] == "breach" and evidence is not None:
+        # A check that rests on matured evidence is counted once per piece of
+        # evidence.  The same predictions read again five minutes later are
+        # not a second observation (production, 2026-12-28: one session's
+        # reading counted 116 times in ten hours), and neither a restart nor
+        # the clock makes them new.  A breach becomes persistent when the
+        # next evidence to arrive still shows it.
+        active = row.status in {"observed", "persistent"} and counted is not None
+        if not (active and counted == evidence):
+            row.consecutive_count = row.consecutive_count + 1 if active else 1
+            row.first_observed_at = row.first_observed_at if active else now
+        row.status = "persistent" if row.consecutive_count >= 2 else "observed"
+        row.severity = "critical" if row.status == "persistent" else "warning"
+        row.resolved_at = None
+        counted = evidence
+    elif check["status"] == "breach":
         prior_recent = (
             row.status in {"observed", "persistent"}
             and _aware(row.last_observed_at)
@@ -501,7 +541,10 @@ def _persist_breach(db: Session, check: dict, now: datetime, floor: datetime | N
     else:
         row.status, row.consecutive_count, row.severity, row.resolved_at = "cleared", 0, "clear", now
     row.last_observed_at = now
-    row.observed_value, row.threshold, row.details, row.updated_at = check["value"], check["threshold"], check["details"], now
+    details = dict(check["details"])
+    if evidence is not None:
+        details["evidence"] = {"key": evidence, "counted": counted if check["status"] == "breach" else None}
+    row.observed_value, row.threshold, row.details, row.updated_at = check["value"], check["threshold"], details, now
     return {"key": check["key"], "status": row.status, "consecutive_count": row.consecutive_count}
 
 

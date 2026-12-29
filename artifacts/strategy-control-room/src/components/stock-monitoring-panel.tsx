@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert } from "l
 import { getStockMonitoring, runStockMonitoring, type StockMonitoringSnapshot } from "@/lib/api";
 import { RoleGate } from "@/components/access-control";
 import { pollWhileVisible } from "@/lib/poll-while-visible";
+import { ModelPerformanceEvidence } from "@/components/model-performance-evidence";
 
 function statusClasses(status: string): string {
   if (status === "breach") return "border-coral/30 bg-red-50 text-coral";
@@ -84,6 +85,10 @@ export function StockMonitoringPanel() {
               </div>
               <div className="mt-2 text-xs text-slate-500">Category: {check.category} · Action: {check.action_scope}</div>
             </div>
+          ))}
+          {checks.filter((check) => check.key === "model.realized_performance").map((check) => (
+            <ModelPerformanceEvidence check={check} key="model-performance-evidence"
+              counted={snapshot?.breaches.find((item) => item.key === check.key)?.consecutive_count} />
           ))}
         </div>
       </div>
