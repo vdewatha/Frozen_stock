@@ -27,7 +27,7 @@ from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import MarketPrice, Strategy, StrategySignal
