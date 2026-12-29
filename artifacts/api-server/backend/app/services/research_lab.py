@@ -88,6 +88,8 @@ def _experiments(db: Session, since: datetime) -> dict:
     rows = db.execute(select(StrategyExperiment.experiment_name, StrategyExperiment.decision)
                       .where(StrategyExperiment.created_at >= since.replace(tzinfo=None))).all()
     decisions: dict[str, int] = {}
+    from app.services.experiments import PASSING_DECISIONS
+
     for _name, decision in rows:
         decisions[decision or "undecided"] = decisions.get(decision or "undecided", 0) + 1
     total = db.execute(select(func.count()).select_from(StrategyExperiment)).scalar() or 0
@@ -103,7 +105,9 @@ def _experiments(db: Session, since: datetime) -> dict:
     except Exception as error:  # the register is a file read: report, do not fail the step
         memory = {"records": None, "error": error.__class__.__name__}
     return {"since": since.isoformat(), "completed": len(rows), "decisions": decisions, "total": total,
-            "adopted": sum(count for decision, count in decisions.items() if "adopt" in decision.lower()),
+            # The decisions that passed every gate, as the experiment runner names them. The count used to look
+            # for "adopt", a word no decision in this table contains, so it was 0 whatever happened.
+            "adopted": sum(count for decision, count in decisions.items() if decision.lower() in PASSING_DECISIONS),
             "names": [name for name, _ in rows][:10], "memory": memory}
 
 

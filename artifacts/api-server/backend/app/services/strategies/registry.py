@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from app.services.strategies.base import BaseStrategy
+from app.services.strategies.market_gate import apply_market_gate
 from app.services.strategies.market_hedge import MarketHedgeStrategy, fenced_class
 from app.services.strategies.news_tone import NewsToneStrategy
 from app.services.strategies.regime import apply_regime_gate
@@ -55,14 +56,23 @@ def is_known_strategy(slug: str) -> bool:
     return slug in STRATEGY_REGISTRY or (isinstance(slug, str) and slug.startswith(RULE_SLUG_PREFIX))
 
 
-def get_strategy(slug: str, parameters: Optional[dict] = None) -> BaseStrategy:
+def get_strategy(slug: str, parameters: Optional[dict] = None, *, market_prices=None) -> BaseStrategy:
+    """The strategy for ``slug`` behind the gates its parameters set.
+
+    ``market_prices`` (SPY daily bars) is for backtests only: with it, a row
+    that sets ``market_gate_sma`` is also held behind the SPY market gate
+    (``strategies/market_gate.py``).  Paper trading leaves it out, because the
+    entry protections already apply that gate there.
+    """
     if isinstance(slug, str) and slug.startswith(RULE_SLUG_PREFIX):
-        return _apply_gates(fenced_class(RuleStrategy)(parameters, slug=slug), parameters)
-    try:
-        strategy = fenced_class(STRATEGY_REGISTRY[slug])(parameters)
-    except KeyError as exc:
-        raise ValueError(f"Unknown strategy: {slug}") from exc
-    return _apply_gates(strategy, parameters)
+        strategy = _apply_gates(fenced_class(RuleStrategy)(parameters, slug=slug), parameters)
+    else:
+        try:
+            strategy = fenced_class(STRATEGY_REGISTRY[slug])(parameters)
+        except KeyError as exc:
+            raise ValueError(f"Unknown strategy: {slug}") from exc
+        strategy = _apply_gates(strategy, parameters)
+    return strategy if market_prices is None else apply_market_gate(strategy, parameters, market_prices)
 
 
 def _apply_gates(strategy: BaseStrategy, parameters: Optional[dict]) -> BaseStrategy:
@@ -71,5 +81,7 @@ def _apply_gates(strategy: BaseStrategy, parameters: Optional[dict]) -> BaseStra
     # the experiment engine from the signal autopsy) parameters; each is a
     # no-op when unset.  The strategy itself is a ``fenced_class``
     # (strategies/market_hedge.py), so no strategy but the hedge can buy a
-    # hedge instrument.
+    # hedge instrument.  ``market_gate_sma`` is applied by the entry
+    # protections in paper trading and by ``get_strategy(market_prices=...)``
+    # in a backtest.
     return apply_scope(apply_vix_gate(apply_regime_gate(strategy, parameters), parameters), parameters)

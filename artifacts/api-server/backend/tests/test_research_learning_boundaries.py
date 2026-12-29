@@ -66,7 +66,7 @@ def test_learning_scope_caps_candidate_budget_without_promotions(strategy, budge
         result = jobs.strategy_learning_scope_job.run("SPY", strategy, max_candidates=budget)
     experiments.assert_called_once_with(
         db, symbol="SPY", strategy_slug=strategy,
-        max_candidates=expected, apply_promotions=False,
+        max_candidates=expected, apply_promotions=False, skip_repeats=True,
     )
     assert result["paper_only"] is True
     assert result["applied_parameters"] is None

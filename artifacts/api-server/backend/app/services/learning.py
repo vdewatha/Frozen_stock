@@ -1,117 +1,122 @@
 from __future__ import annotations
 
-from app.services.risk import DEFAULT_RISK_RULES
+# What each strategy uses when its row leaves a grid key out (the defaults in
+# ``strategies/technical.py`` and ``strategies/short_term_reversion.py``;
+# ``tests/test_experiment_proposals.py`` checks them against the classes).  A
+# proposal is compared with the baseline on these effective values, so "MACD
+# 12/26/9" on a row with no parameters is seen as the baseline it is.
+PARAMETER_DEFAULTS: dict[str, dict] = {
+    "moving_average_crossover": {"short_window": 20, "long_window": 50},
+    "rsi_mean_reversion": {"buy_threshold": 30, "sell_threshold": 70},
+    "macd_momentum": {"fast_span": 12, "slow_span": 26, "signal_span": 9},
+    "model_predictive_long": {"min_probability_up": 0.56, "min_expected_return": 0.003},
+    "bollinger_mean_reversion": {"window": 20, "std_dev": 2.0, "rsi_buy": 35},
+    "channel_breakout": {"lookback": 55, "volume_window": 20},
+    "trend_pullback": {"fast_ema": 20, "slow_ema": 100, "rsi_pullback": 58},
+    "rsi2_pullback": {"entry_threshold": 10, "trend_filter_sma": 200},
+    "ibs_mean_reversion": {"entry_threshold": 0.2, "exit_threshold": 0.8},
+}
+
+# (experiment name, hypothesis, the keys each setting changes).  Every setting
+# is merged into the current parameters: the row's gates (``regime_gate``,
+# ``vix_gate``, ``market_gate_sma``), exits and symbol scope stay as they
+# trade, so the experiment tests the named change and nothing else.
+_GRID: dict[str, tuple[str, str, tuple[dict, ...]]] = {
+    "moving_average_crossover": (
+        "MA {short_window}/{long_window}",
+        "Different trend windows may reduce whipsaw losses while preserving upside capture.",
+        tuple({"short_window": short, "long_window": long} for short, long in [(10, 30), (20, 50), (50, 200)]),
+    ),
+    "rsi_mean_reversion": (
+        "RSI buy {buy_threshold} sell {sell_threshold}",
+        "Adjusted RSI thresholds may improve entries in sideways regimes.",
+        tuple({"buy_threshold": buy, "sell_threshold": sell} for buy, sell in [(25, 60), (30, 70), (35, 65)]),
+    ),
+    "macd_momentum": (
+        "MACD {fast_span}/{slow_span}/{signal_span}",
+        "Alternative MACD spans may reduce lag or avoid noisy momentum flips.",
+        tuple({"fast_span": fast, "slow_span": slow, "signal_span": signal}
+              for fast, slow, signal in [(8, 21, 5), (12, 26, 9), (16, 35, 9)]),
+    ),
+    "model_predictive_long": (
+        "Predictive gate {min_probability_up:.2f}/{min_expected_return:.3f}",
+        "Changing model probability and expected-return gates may improve paper entries without overriding "
+        "negative evidence.",
+        tuple({"min_probability_up": prob, "min_expected_return": ret}
+              for prob, ret in [(0.54, 0.002), (0.56, 0.003), (0.60, 0.004)]),
+    ),
+    "bollinger_mean_reversion": (
+        "Bollinger {window}/{std_dev} RSI {rsi_buy}",
+        "Band width and RSI confirmation changes may reduce false mean-reversion entries.",
+        tuple({"window": window, "std_dev": std_dev, "rsi_buy": rsi_buy}
+              for window, std_dev, rsi_buy in [(20, 2.0, 35), (30, 2.0, 32), (20, 2.5, 30)]),
+    ),
+    "channel_breakout": (
+        "Channel {lookback} volume {volume_window}",
+        "Different breakout lookbacks and volume filters may improve trend-confirmation quality.",
+        tuple({"lookback": lookback, "volume_window": volume_window}
+              for lookback, volume_window in [(40, 20), (55, 20), (80, 30)]),
+    ),
+    "trend_pullback": (
+        "Pullback EMA {fast_ema}/{slow_ema} RSI {rsi_pullback}",
+        "Trend and pullback thresholds may improve entries after temporary weakness in an uptrend.",
+        tuple({"fast_ema": fast, "slow_ema": slow, "rsi_pullback": rsi_pullback}
+              for fast, slow, rsi_pullback in [(15, 80, 45), (20, 100, 50), (30, 120, 48)]),
+    ),
+    "rsi2_pullback": (
+        "RSI(2) entry {entry_threshold} trend SMA {trend_filter_sma}",
+        "A deeper oversold entry or a different trend filter may avoid pullbacks that keep falling.",
+        tuple({"entry_threshold": threshold, "trend_filter_sma": trend}
+              for threshold, trend in [(5, 200), (10, 100), (15, 200)]),
+    ),
+    "ibs_mean_reversion": (
+        "IBS entry {entry_threshold} exit {exit_threshold}",
+        "Stricter IBS entries or earlier IBS exits may cut losses from weak closes that do not revert.",
+        tuple({"entry_threshold": entry, "exit_threshold": exit_}
+              for entry, exit_ in [(0.05, 0.8), (0.1, 0.6), (0.2, 0.8)]),
+    ),
+}
+
+
+def effective_parameters(strategy_slug: str, parameters: dict | None) -> dict:
+    """``parameters`` with the strategy's defaults filled in for the grid keys it leaves out."""
+    effective = dict(PARAMETER_DEFAULTS.get(strategy_slug, {})) | dict(parameters or {})
+    if "trend_filter_sma" not in (parameters or {}) and "trend_window" in effective:
+        # The short-term reversion strategies read ``trend_window`` as an older name for the same key.
+        effective["trend_filter_sma"] = effective["trend_window"]
+    return effective
+
+
+def same_effective_parameters(strategy_slug: str, first: dict | None, second: dict | None) -> bool:
+    """True when two parameter sets make the strategy behave identically (so one is not a test of the other)."""
+    return effective_parameters(strategy_slug, first) == effective_parameters(strategy_slug, second)
 
 
 def propose_parameter_experiments(strategy_slug: str, current_parameters: dict) -> list[dict]:
-    if strategy_slug == "moving_average_crossover":
-        candidates = [(10, 30), (20, 50), (50, 200)]
-        return [
-            {
-                "experiment_name": f"MA {short}/{long}",
-                "old_parameters": current_parameters,
-                "new_parameters": {"short_window": short, "long_window": long},
-                "hypothesis": "Different trend windows may reduce whipsaw losses while preserving upside capture.",
-                "decision": "queued",
-            }
-            for short, long in candidates
-        ]
-    if strategy_slug == "rsi_mean_reversion":
-        return [
-            {
-                "experiment_name": f"RSI buy {buy} sell {sell}",
-                "old_parameters": current_parameters,
-                "new_parameters": {"buy_threshold": buy, "sell_threshold": sell},
-                "hypothesis": "Adjusted RSI thresholds may improve entries in sideways regimes.",
-                "decision": "queued",
-            }
-            for buy, sell in [(25, 60), (30, 70), (35, 65)]
-        ]
-    if strategy_slug == "macd_momentum":
-        return [
-            {
-                "experiment_name": f"MACD {fast}/{slow}/{signal}",
-                "old_parameters": current_parameters,
-                "new_parameters": {"fast_span": fast, "slow_span": slow, "signal_span": signal},
-                "hypothesis": "Alternative MACD spans may reduce lag or avoid noisy momentum flips.",
-                "decision": "queued",
-            }
-            for fast, slow, signal in [(8, 21, 5), (12, 26, 9), (16, 35, 9)]
-        ]
-    if strategy_slug == "model_predictive_long":
-        return [
-            {
-                "experiment_name": f"Predictive gate {prob:.2f}/{ret:.3f}",
-                "old_parameters": current_parameters,
-                "new_parameters": {"min_probability_up": prob, "min_expected_return": ret},
-                "hypothesis": "Changing model probability and expected-return gates may improve paper entries without overriding negative evidence.",
-                "decision": "queued",
-            }
-            for prob, ret in [(0.54, 0.002), (0.56, 0.003), (0.60, 0.004)]
-        ]
-    if strategy_slug == "bollinger_mean_reversion":
-        return [
-            {
-                "experiment_name": f"Bollinger {window}/{std_dev} RSI {rsi_buy}",
-                "old_parameters": current_parameters,
-                "new_parameters": {"window": window, "std_dev": std_dev, "rsi_buy": rsi_buy},
-                "hypothesis": "Band width and RSI confirmation changes may reduce false mean-reversion entries.",
-                "decision": "queued",
-            }
-            for window, std_dev, rsi_buy in [(20, 2.0, 35), (30, 2.0, 32), (20, 2.5, 30)]
-        ]
-    if strategy_slug == "channel_breakout":
-        return [
-            {
-                "experiment_name": f"Channel {lookback} volume {volume_window}",
-                "old_parameters": current_parameters,
-                "new_parameters": {"lookback": lookback, "volume_window": volume_window},
-                "hypothesis": "Different breakout lookbacks and volume filters may improve trend-confirmation quality.",
-                "decision": "queued",
-            }
-            for lookback, volume_window in [(40, 20), (55, 20), (80, 30)]
-        ]
-    if strategy_slug == "trend_pullback":
-        return [
-            {
-                "experiment_name": f"Pullback EMA {fast}/{slow} RSI {rsi_pullback}",
-                "old_parameters": current_parameters,
-                "new_parameters": {"fast_ema": fast, "slow_ema": slow, "rsi_pullback": rsi_pullback},
-                "hypothesis": "Trend and pullback thresholds may improve entries after temporary weakness in an uptrend.",
-                "decision": "queued",
-            }
-            for fast, slow, rsi_pullback in [(15, 80, 45), (20, 100, 50), (30, 120, 48)]
-        ]
-    if strategy_slug == "rsi2_pullback":
-        return [
-            {
-                "experiment_name": f"RSI(2) entry {threshold} trend SMA {trend}",
-                "old_parameters": current_parameters,
-                "new_parameters": current_parameters | {"entry_threshold": threshold, "trend_filter_sma": trend},
-                "hypothesis": "A deeper oversold entry or a different trend filter may avoid pullbacks that keep falling.",
-                "decision": "queued",
-            }
-            for threshold, trend in [(5, 200), (10, 100), (15, 200)]
-        ]
-    if strategy_slug == "ibs_mean_reversion":
-        return [
-            {
-                "experiment_name": f"IBS entry {entry} exit {exit_}",
-                "old_parameters": current_parameters,
-                "new_parameters": current_parameters | {"entry_threshold": entry, "exit_threshold": exit_},
-                "hypothesis": "Stricter IBS entries or earlier IBS exits may cut losses from weak closes that do not revert.",
-                "decision": "queued",
-            }
-            for entry, exit_ in [(0.05, 0.8), (0.1, 0.6), (0.2, 0.8)]
-        ]
+    """The grid settings for a strategy that differ from what it runs now.
+
+    A setting equal to the current effective parameters is left out: its
+    backtest is the baseline's, so the comparison says nothing and the row
+    only inflates the count of experiments.  A strategy with no grid (the
+    ensemble, the hedge, sector reversal, discovered rules) has no proposal;
+    it used to get "Tighten risk filter", which set ``min_confidence``, a key
+    neither a strategy nor the backtester reads.
+    """
+    grid = _GRID.get(strategy_slug)
+    if grid is None:
+        return []
+    name, hypothesis, settings = grid
+    current_parameters = dict(current_parameters or {})
     return [
         {
-            "experiment_name": "Tighten risk filter",
+            "experiment_name": name.format(**changes),
             "old_parameters": current_parameters,
-            "new_parameters": current_parameters | {"min_confidence": DEFAULT_RISK_RULES["min_confidence"] + 0.04},
-            "hypothesis": "Higher confidence gating may reduce weak signals.",
+            "new_parameters": current_parameters | changes,
+            "hypothesis": hypothesis,
             "decision": "queued",
         }
+        for changes in settings
+        if not same_effective_parameters(strategy_slug, current_parameters | changes, current_parameters)
     ]
 
 

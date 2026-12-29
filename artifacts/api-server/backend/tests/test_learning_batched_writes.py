@@ -51,7 +51,8 @@ def _statements(db, work):
 def _seed(db, symbols):
     for index in range(symbols):
         db.add(Asset(symbol=f"S{index:02d}", name="x", asset_type="stock", is_active=True))
-    for slug in ("ensemble", "macd_momentum"):
+    # Two strategies with settings to test: one with none (the ensemble) is left out of a batch.
+    for slug in ("macd_momentum", "moving_average_crossover"):
         db.add(Strategy(name=slug, strategy_type=slug, parameters={}, is_active=True, current_status="research"))
     db.commit()
 
@@ -89,14 +90,14 @@ def test_a_scope_a_worker_already_took_keeps_the_workers_state(db):
     def publish(**kwargs):
         row = db.get(Dispatch, kwargs["args"][3])
         if row.symbol == "S00":
-            row.status, row.attempt_count = ("running", 1) if row.strategy_slug == "ensemble" else ("succeeded", 1)
+            row.status, row.attempt_count = ("running", 1) if row.strategy_slug == "macd_momentum" else ("succeeded", 1)
             db.commit()
         return SimpleNamespace(id=kwargs["task_id"])
 
     _batch(db, publish)
     states = {(row.symbol, row.strategy_slug): row.status for row in db.query(Dispatch)}
-    assert states == {("S00", "ensemble"): "running", ("S00", "macd_momentum"): "succeeded",
-                      ("S01", "ensemble"): "published", ("S01", "macd_momentum"): "published"}
+    assert states == {("S00", "macd_momentum"): "running", ("S00", "moving_average_crossover"): "succeeded",
+                      ("S01", "macd_momentum"): "published", ("S01", "moving_average_crossover"): "published"}
 
 
 def test_scopes_the_queue_refused_are_failed_and_recovered(db):
@@ -196,7 +197,7 @@ def _experiments(db, scores, **kwargs):
     with patch.object(experiments, "trusted_history", return_value=(prices, "test")), \
             patch.object(experiments, "propose_parameter_experiments", return_value=proposals), \
             patch("app.services.backtester.run_backtest", side_effect=run_backtest):
-        outcome = experiments.run_strategy_experiments(db, symbol="S00", strategy_slug="ensemble", **kwargs)
+        outcome = experiments.run_strategy_experiments(db, symbol="S00", strategy_slug="macd_momentum", **kwargs)
     assert not any(transactions)  # no transaction is left open while a backtest computes
     return outcome
 
@@ -226,7 +227,7 @@ def test_the_promoted_candidate_carries_its_own_experiment_id(db):
     best = db.query(StrategyExperiment).filter(StrategyExperiment.experiment_name == "c1").one()
     assert outcome["promoted_candidate"]["experiment_id"] == best.id
     assert outcome["promoted_candidate"]["parameters"] == {"w": 1}
-    assert db.query(Strategy).filter(Strategy.strategy_type == "ensemble").one().parameters == {}
+    assert db.query(Strategy).filter(Strategy.strategy_type == "macd_momentum").one().parameters == {}
 
 
 def test_a_failed_store_leaves_no_half_of_an_experiment(db):
