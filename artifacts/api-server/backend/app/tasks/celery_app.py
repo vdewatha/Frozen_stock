@@ -501,6 +501,19 @@ celery_app.conf.beat_schedule = {
         "schedule": crontab(minute=10, hour=19, day_of_week="mon-fri"),
         "options": {"expires": 6 * 60 * 60},
     },
+    # The same job later that evening and before the next open.  It does
+    # nothing when the session's cycle read every step; a cycle with a failed
+    # step or stopped by a limit is tried again, three tries a session at most.
+    "research-lab-evening-retry": {
+        "task": "app.tasks.jobs.research_lab_job",
+        "schedule": crontab(minute=10, hour=21, day_of_week="mon-fri"),
+        "options": {"expires": 2 * 60 * 60},
+    },
+    "research-lab-morning-retry": {
+        "task": "app.tasks.jobs.research_lab_job",
+        "schedule": crontab(minute=10, hour=5, day_of_week="tue-sat"),
+        "options": {"expires": 2 * 60 * 60},
+    },
     # Sunday before the experiment engine (noon): contrast the entry features
     # of each strategy's losses with its wins and record the scope candidates
     # the engine's scope template replays (signal_autopsy.py).

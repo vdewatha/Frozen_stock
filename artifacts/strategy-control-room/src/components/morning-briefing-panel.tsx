@@ -5,7 +5,8 @@ import { API_BASE_URL, authenticatedFetch, readJson } from "@/lib/api";
 
 export type MorningBriefing = {
   status: string; scope: string; enabled: boolean; session?: string; written_at?: string; stale?: boolean;
-  last_cycle: { session: string; status: string; stage: string; reason?: string | null } | null;
+  last_cycle: { session: string; status: string; stage: string; reason?: string | null; failed_steps?: string[];
+    attempts?: number; max_attempts?: number } | null;
   items: { key: string; label: string; value: string; state: string; detail: string; screen: string }[];
   sections: Record<string, string[]>;
 };
@@ -23,8 +24,15 @@ const MARK: Record<string, string> = { ok: "", watch: "Watch", problem: "Problem
 
 export function MorningBriefingView({ briefing }: { briefing: MorningBriefing }) {
   const cycle = briefing.last_cycle;
-  const stopped = cycle && cycle.status !== "completed"
-    ? `The latest cycle (${cycle.session}) ended ${cycle.status}${cycle.reason ? `: ${cycle.reason}` : ""}.` : null;
+  const again = cycle && cycle.attempts != null && cycle.max_attempts != null
+    ? cycle.attempts < cycle.max_attempts ? ` It will be tried again (try ${cycle.attempts} of ${cycle.max_attempts} done).`
+      : ` It was tried ${cycle.attempts} times and will not be tried again for that session.` : "";
+  const failed = cycle?.failed_steps ?? [];
+  const stopped = !cycle || cycle.status === "completed" ? null
+    : cycle.status === "partial"
+      ? `The cycle for ${cycle.session} could not read ${failed.length === 1 ? "one step" : `${failed.length} steps`}${failed.length ? ` (${failed.join(", ")})` : ""}.${again}`
+      : `The latest cycle (${cycle.session}) ended ${cycle.status}${cycle.reason ? `: ${cycle.reason}` : ""}.${again}`;
+  const below = cycle && cycle.session === briefing.session ? "The briefing below leaves those readings out." : "The briefing below is the last one written.";
   if (briefing.status !== "ok") {
     return <section className="short-monitor" aria-label="Morning briefing">
       <div className="section-heading"><h2><Sunrise size={17} className="mr-2 inline" />Morning briefing</h2></div>
@@ -38,7 +46,7 @@ export function MorningBriefingView({ briefing }: { briefing: MorningBriefing })
     <div className="section-heading"><h2><Sunrise size={17} className="mr-2 inline" />Morning briefing</h2>
       <span className="section-meta">after the close of {briefing.session} · research only</span></div>
     {briefing.stale && <p role="alert">This briefing is more than four days old: the overnight cycle has not completed since.</p>}
-    {stopped && <p role="alert">{stopped} The briefing below is the last completed one.</p>}
+    {stopped && <p role="alert">{stopped} {below}</p>}
     <div className="short-monitor-table"><table>
       <tbody>{briefing.items.map(item => <tr key={item.key}>
         <th scope="row"><Link href={`/${item.screen}`}>{item.label}</Link></th>

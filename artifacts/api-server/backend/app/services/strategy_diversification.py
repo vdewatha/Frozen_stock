@@ -350,7 +350,7 @@ def diversification_view(db: Session, *, days: int = DEFAULT_DAYS) -> dict[str, 
 
 def _stored(db: Session, days: int) -> Optional[dict]:
     """The reading the overnight cycle kept for this window, from its latest cycle that has one."""
-    for (detail,) in db.execute(select(ResearchLabReport.detail).where(ResearchLabReport.status == "completed")
+    for (detail,) in db.execute(select(ResearchLabReport.detail).where(ResearchLabReport.status.in_(("completed", "partial")))
                                 .order_by(ResearchLabReport.session.desc()).limit(3)).all():
         view = (((detail or {}).get("views") or {}).get("strategy_diversification") or {}).get(str(days))
         if view and view.get("status") == "ok":
