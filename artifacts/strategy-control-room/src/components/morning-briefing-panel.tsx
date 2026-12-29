@@ -1,12 +1,15 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Sunrise } from "lucide-react";
 import { Link } from "wouter";
 import { API_BASE_URL, authenticatedFetch, readJson } from "@/lib/api";
+import { RoleGate } from "@/components/access-control";
 
 export type MorningBriefing = {
   status: string; scope: string; enabled: boolean; session?: string; written_at?: string; stale?: boolean;
   last_cycle: { session: string; status: string; stage: string; reason?: string | null; failed_steps?: string[];
-    attempts?: number; max_attempts?: number } | null;
+    attempts?: number; max_attempts?: number;
+    attempt_log?: { at: string; status: string; failed?: string[]; by?: string }[] } | null;
   items: { key: string; label: string; value: string; state: string; detail: string; screen: string }[];
   sections: Record<string, string[]>;
 };
@@ -56,13 +59,47 @@ export function MorningBriefingView({ briefing }: { briefing: MorningBriefing })
       <h3 className="text-sm font-semibold">{title}</h3>
       <ul className="list-disc pl-5">{briefing.sections[key].map((line, index) => <li key={index}>{line}</li>)}</ul>
     </div>)}
+    <BriefingRuns briefing={briefing} />
     <p className="section-meta">{briefing.scope}</p>
   </section>;
+}
+
+/** Every run of the cycle for the latest session: when, how it ended, and who or what started it. */
+export function BriefingRuns({ briefing }: { briefing: MorningBriefing }) {
+  const runs = briefing.last_cycle?.attempt_log ?? [];
+  if (!runs.length) return null;
+  const when = (at: string) => new Date(at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit" });
+  return <details><summary className="text-sm">Runs for {briefing.last_cycle!.session} ({runs.length})</summary>
+    <ul className="list-disc pl-5 text-sm">{runs.map((run, index) => <li key={index}>
+      {when(run.at)} ET: {run.status}{run.failed?.length ? `, could not read ${run.failed.join(", ")}` : ""},
+      {" "}{!run.by || run.by === "schedule" ? "started by the schedule" : `asked for by ${run.by}`}</li>)}</ul>
+  </details>;
+}
+
+export async function askForRegeneration(): Promise<string> {
+  const response = await authenticatedFetch(`${API_BASE_URL}/stock-paper/morning-briefing/regenerate`, { method: "POST" });
+  if (!response.ok) return `The request was not accepted (${response.status}).`;
+  const answer = await readJson<{ status: string; reason?: string }>(response);
+  return answer.status === "queued" ? "Queued. The research worker runs the cycle now; it takes about three minutes, then reload."
+    : answer.reason ?? "The request was refused.";
+}
+
+function Regenerate() {
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return <p className="section-meta">
+    <button type="button" className="focus-ring rounded-md border border-line px-3 py-1 text-sm" disabled={busy}
+      onClick={async () => { setBusy(true); try { setNote(await askForRegeneration()); } catch { setNote("The request could not be sent."); } finally { setBusy(false); } }}>
+      Run the cycle again</button>
+    {note ? <span className="ml-2" role="status">{note}</span>
+      : <span className="ml-2">Rebuilds the report for the latest closed session. Not available during the regular session.</span>}
+  </p>;
 }
 
 export function MorningBriefingPanel() {
   const query = useQuery({ queryKey: ["morning-briefing"], queryFn: loadBriefing, refetchInterval: 900_000, retry: 1 });
   if (query.error) return <p role="status" className="section-meta">The morning briefing could not be loaded.</p>;
   if (!query.data) return null;
-  return <MorningBriefingView briefing={query.data} />;
+  return <><MorningBriefingView briefing={query.data} /><RoleGate requires="admin"><Regenerate /></RoleGate></>;
 }

@@ -47,3 +47,16 @@ test("a missing, stale or interrupted briefing says so", () => {
   assert.match(renderToStaticMarkup(<MorningBriefingView briefing={spent} />),
     /It was tried 3 times and will not be tried again for that session\./);
 });
+
+test("every run for the session is listed with who or what started it", () => {
+  const withRuns = { ...briefing, last_cycle: { ...briefing.last_cycle!, attempt_log: [
+    { at: "2026-12-11T00:10:00+00:00", status: "partial", failed: ["market"], by: "schedule" },
+    { at: "2026-12-11T02:10:00+00:00", status: "partial", failed: ["market"] },
+    { at: "2026-12-11T13:05:00+00:00", status: "completed", failed: [], by: "admin@example.test" },
+  ] } };
+  const html = renderToStaticMarkup(<MorningBriefingView briefing={withRuns} />);
+  assert.match(html, /Runs for (<!-- -->)?2026-12-10(<!-- -->)? \((<!-- -->)?3(<!-- -->)?\)/);
+  assert.match(html, /Dec 10, 7:10 PM(<!-- -->)? ET: (<!-- -->)?partial(<!-- -->)?, could not read market(<!-- -->)?,\s*(<!-- -->)?\s*(<!-- -->)?started by the schedule/);
+  assert.match(html, /Dec 11, 8:05 AM(<!-- -->)? ET: (<!-- -->)?completed(<!-- -->)?,\s*(<!-- -->)?\s*(<!-- -->)?asked for by admin@example\.test/);
+  assert.doesNotMatch(renderToStaticMarkup(<MorningBriefingView briefing={briefing} />), /Runs for/);
+});

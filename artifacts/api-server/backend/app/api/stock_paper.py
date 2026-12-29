@@ -314,6 +314,29 @@ def morning_briefing(db: Session = Depends(get_db)) -> dict:
     return briefing_view(db)
 
 
+@router.post("/morning-briefing/regenerate")
+def regenerate_morning_briefing(request: Request, db: Session = Depends(get_db)) -> dict:
+    """Ask the research worker to run the overnight cycle again for the latest session (research only).
+
+    Refused during the regular session and within ten minutes of the last run.  The request is written to the
+    audit log, and the run is kept in the report's list of attempts under the name of whoever asked.
+    """
+    from app.services.audit import write_audit_log
+    from app.services.research_lab import regeneration_refusal
+    from app.tasks.jobs import research_lab_job
+
+    _attribute(db, request)
+    actor = str(getattr(request.state, "actor", "unknown"))
+    refusal = regeneration_refusal(db)
+    if refusal is None:
+        task = research_lab_job.delay(requested_by=actor)
+    write_audit_log(db, event_type="research_lab", action="regenerate", status="refused" if refusal else "queued",
+                    message=refusal or "Overnight research cycle queued again on request.", entity_type="research_lab_report",
+                    payload={"requested_by": actor, "task_id": None if refusal else str(task.id)})
+    db.commit()
+    return {"status": "refused", "reason": refusal} if refusal else {"status": "queued", "requested_by": actor, "research_only": True}
+
+
 @router.get("/setup-shadow")
 def setup_shadow(db: Session = Depends(get_db)) -> dict:
     """Every candidate gate value's forward record from the live BUY decisions (read-only)."""
