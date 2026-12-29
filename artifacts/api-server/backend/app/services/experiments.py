@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
+import hashlib
+import json
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Optional
 
@@ -9,13 +11,68 @@ from sqlalchemy.orm import Session
 from app.models import Strategy, StrategyBacktest, StrategyExperiment
 from app.services.audit import write_audit_log, write_audit_logs
 from app.services.backtest_statistics import deflated_sharpe_ratio
-from app.services.learning import propose_parameter_experiments
+from app.services.learning import propose_parameter_experiments, same_effective_parameters
 from app.services.trusted_data import UntrustedMarketData, trusted_history
 
 # Probability that the selected candidate's true Sharpe beats the best Sharpe
 # expected from luck across all candidates tried on the same validation data.
 MIN_VALIDATION_DEFLATED_SHARPE = 0.95
 BENCHMARK_SYMBOL = "SPY"
+# The decision ``_decision`` gives a candidate that passed every gate; the
+# others are "rejected" and "needs_more_data".  Readers that count passed
+# experiments (the research lab briefing) use this, not a guess at the word.
+PASSING_DECISIONS = frozenset({"promoted"})
+# Names how a run was backtested.  It is part of the run key, so rows written
+# by an older method never stand in for a run under the current one.
+RUN_KEY_METHOD = "strategy-exits+market-gate/1"
+
+
+def experiment_run_key(strategy_slug: str, baseline_parameters: dict, candidate_parameters: dict, *,
+                       promotion_validation: bool = False) -> str:
+    """Hash of what an experiment compares: the strategy, its baseline and candidate parameters, the method."""
+    payload = {"method": RUN_KEY_METHOD, "strategy": strategy_slug, "baseline": baseline_parameters,
+               "candidate": candidate_parameters, "promotion_validation": bool(promotion_validation)}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def _last_bar_date(prices) -> Optional[date]:
+    import pandas as pd
+
+    try:
+        stamp = pd.to_datetime(prices["date"].iloc[-1], errors="coerce", utc=True)
+    except Exception:
+        return None
+    return None if pd.isna(stamp) else stamp.date()
+
+
+def known_run_keys(db: Session, *, strategy_id: int, symbol: str, last_bar: date) -> set[str]:
+    """Run keys already stored for this strategy and symbol on bars ending ``last_bar``.
+
+    A row for bars ending on a date cannot be older than that date, so only
+    the strategy's rows since the day before are read (the
+    ``strategy_id, created_at`` index), not the table.
+    """
+    since = datetime.combine(last_bar, datetime.min.time()) - timedelta(days=1)
+    rows = db.query(StrategyExperiment.paper_result_summary).filter(
+        StrategyExperiment.strategy_id == strategy_id,
+        StrategyExperiment.created_at >= since,
+        StrategyExperiment.paper_result_summary["symbol"].as_string() == symbol,
+    ).all()
+    keys: set[str] = set()
+    for (summary,) in rows:
+        run_key = (summary or {}).get("run_key") or {}
+        if run_key.get("last_bar") == last_bar.isoformat() and run_key.get("parameter_hash"):
+            keys.add(run_key["parameter_hash"])
+    return keys
+
+
+def _exits(config) -> dict:
+    """The exits a backtest ran with, for the stored row; ``take_profit_pct`` is None when there was no target."""
+    from app.services.backtester import NO_TAKE_PROFIT_PCT
+
+    return {"stop_loss_pct": config.stop_loss_pct,
+            "take_profit_pct": None if config.take_profit_pct >= NO_TAKE_PROFIT_PCT else config.take_profit_pct,
+            "max_holding_days": config.max_holding_days}
 
 
 def _decimal(value: float) -> Decimal:
@@ -142,6 +199,7 @@ def run_strategy_experiments(
     governed: bool = False,
     loss_focus: Optional[list] = None,
     current_parameters_override: Optional[dict] = None,
+    skip_repeats: bool = False,
 ) -> dict:
     """Run parameter experiments for one strategy on one symbol.
 
@@ -152,9 +210,20 @@ def run_strategy_experiments(
     ``loss_focus`` re-orders proposals by the dominant causes of recent
     attributed losses; ``current_parameters_override`` is the effective
     (governed overlay) parameter set used as the baseline.
+
+    Each parameter set is backtested with the exits its strategy trades with
+    (``backtester.strategy_backtest_config``) and behind the row's SPY market
+    gate, so the comparison is of the strategy as it is traded.  A candidate
+    equal to the baseline is never run.
+
+    ``skip_repeats=True`` (the six-hourly research batch) writes nothing for a
+    comparison already stored for the same strategy, parameters, symbol and
+    last bar date: the result would be the same rows again.  When nothing is
+    left to run the result has ``skipped`` set and no baseline.
     """
-    from app.services.backtester import BacktestConfig, run_backtest
+    from app.services.backtester import BacktestConfig, run_backtest, strategy_backtest_config
     from app.services.learning import rank_proposals_for_losses
+    from app.services.market_gate import gate_window
 
     symbol = symbol.strip().upper()
     strategy = db.query(Strategy).filter(Strategy.strategy_type == strategy_slug).one_or_none()
@@ -171,7 +240,40 @@ def run_strategy_experiments(
         current_parameters_override if current_parameters_override is not None else (strategy.parameters or {})
     )
 
+    proposals = propose_parameter_experiments(strategy_slug, current_parameters)
+    if loss_focus is not None:
+        proposals = rank_proposals_for_losses(proposals, current_parameters, list(loss_focus))
+    # A candidate that equals the baseline is the baseline's backtest again.
+    proposals = [item for item in proposals
+                 if not same_effective_parameters(strategy_slug, item["new_parameters"], current_parameters)]
+    proposals = proposals[: max(1, min(max_candidates, 10))]
+
+    def nothing_to_run(reason: str, source: Optional[str] = None) -> dict:
+        return {"symbol": symbol, "strategy": strategy_slug, "source": source, "baseline_backtest_id": None,
+                "baseline_score": None, "applied_parameters": None, "promoted_candidate": None,
+                "governed": governed, "loss_focus": list(loss_focus) if loss_focus is not None else None,
+                "experiments": [], "skipped": reason}
+
+    if skip_repeats and not proposals:
+        db.commit()
+        return nothing_to_run("no proposal differs from the current parameters")
+
     prices, source = trusted_history(db, symbol, 420, minimum=100)
+    # Candidate selection must not inspect the rows reserved for the untouched
+    # validation run of the promotion workflow: with a split, the baseline and
+    # the candidates are backtested on the training prefix only.
+    split_at = max(61, int(len(prices) * 0.8)) if apply_promotions else None
+    if split_at is not None and split_at >= len(prices) - 1:
+        split_at = None
+    last_bar = _last_bar_date(prices)
+    run_keys = [experiment_run_key(strategy_slug, current_parameters, item["new_parameters"],
+                                   promotion_validation=split_at is not None) for item in proposals]
+    known: set[str] = set()
+    if skip_repeats and last_bar is not None:
+        known = known_run_keys(db, strategy_id=strategy_id, symbol=symbol, last_bar=last_bar)
+        if all(key in known for key in run_keys):
+            db.commit()
+            return nothing_to_run("already tested on bars ending " + last_bar.isoformat(), source)
     benchmark_prices = _benchmark_prices(db, symbol)
 
     # Loading trusted history starts a database transaction. Backtests are
@@ -180,28 +282,35 @@ def run_strategy_experiments(
     # writes below open a fresh transaction and are committed at the end.
     db.commit()
 
-    config = BacktestConfig()
-    evaluation_prices = prices
-    if apply_promotions:
-        split_at = max(61, int(len(prices) * 0.8))
-        if split_at < len(prices) - 1:
-            # Candidate selection must not inspect the rows reserved for the
-            # untouched validation run. Include only the training prefix in
-            # both the baseline and candidate backtests; the validation tail
-            # gets its indicator warm-up separately below.
-            evaluation_prices = prices.iloc[:split_at].copy()
-        else:
-            split_at = None
+    base_config = BacktestConfig()
+    configs: dict[str, BacktestConfig] = {}
+
+    def config_for(parameters: dict) -> BacktestConfig:
+        # The exits a strategy trades with can depend on its parameters
+        # (``stop_loss_pct``, ``max_holding_sessions``), so each set gets its own.
+        key = json.dumps(parameters, sort_keys=True, default=str)
+        if key not in configs:
+            configs[key] = strategy_backtest_config(strategy_slug, parameters, base_config)
+        return configs[key]
+
+    # The SPY bars the market gate reads; only for a parameter set that sets
+    # the gate.  No SPY history fails closed, as it does in paper trading.
+    if not any(gate_window(item) > 0 for item in [current_parameters, *(p["new_parameters"] for p in proposals)]):
+        market_prices = None
+    elif symbol == BENCHMARK_SYMBOL:
+        market_prices = prices
     else:
-        split_at = None
+        market_prices = benchmark_prices if benchmark_prices is not None else prices.iloc[0:0]
 
-    old_result = run_backtest(symbol, strategy_slug, evaluation_prices, config, current_parameters,
-                              benchmark_prices=benchmark_prices)
+    def backtest(frame, parameters: dict) -> dict:
+        return run_backtest(symbol, strategy_slug, frame, config_for(parameters), parameters,
+                            benchmark_prices=benchmark_prices, market_prices=market_prices)
 
-    proposals = propose_parameter_experiments(strategy_slug, current_parameters)
-    if loss_focus is not None:
-        proposals = rank_proposals_for_losses(proposals, current_parameters, list(loss_focus))
-    proposals = proposals[: max(1, min(max_candidates, 10))]
+    # The validation tail gets its indicator warm-up separately below.
+    evaluation_prices = prices if split_at is None else prices.iloc[:split_at].copy()
+
+    old_result = backtest(evaluation_prices, current_parameters)
+
     experiments = []
     promoted_candidates = []
     validation_old = validation_new = None
@@ -211,24 +320,24 @@ def run_strategy_experiments(
         # tail after the split. This path is used only for the explicit
         # promotion workflow; research fan-out stays fast.
         validation_prices = prices.iloc[max(0, split_at - 60):].copy()
-        validation_old = run_backtest(symbol, strategy_slug, validation_prices, config, current_parameters,
-                                      benchmark_prices=benchmark_prices)
+        validation_old = backtest(validation_prices, current_parameters)
 
     # Run every CPU-bound backtest before persisting so multiple-testing
     # statistics can account for all trials on the same history. No database
     # transaction is open here (committed above).
     candidate_runs = []
-    for proposal in proposals:
+    for proposal, run_key in zip(proposals, run_keys):
         new_parameters = proposal["new_parameters"]
-        new_result = run_backtest(symbol, strategy_slug, evaluation_prices, config, new_parameters,
-                                  benchmark_prices=benchmark_prices)
+        new_result = backtest(evaluation_prices, new_parameters)
         candidate_validation = None
         if validation_prices is not None:
-            candidate_validation = run_backtest(symbol, strategy_slug, validation_prices, config, new_parameters,
-                                                benchmark_prices=benchmark_prices)
-        candidate_runs.append((proposal, new_result, candidate_validation))
+            candidate_validation = backtest(validation_prices, new_parameters)
+        candidate_runs.append((proposal | {"run_key": run_key}, new_result, candidate_validation))
     in_sample_trials = [old_result] + [run[1] for run in candidate_runs]
     validation_trials = [run[2] for run in candidate_runs if run[2] is not None]
+    # Every candidate above counts as a trial; one already stored for these
+    # bars is not stored a second time.
+    candidate_runs = [run for run in candidate_runs if run[0]["run_key"] not in known]
 
     # All results are known: store them together, in one short transaction
     # (a commit and several reads per candidate were most of a cheap scope).
@@ -270,6 +379,11 @@ def run_strategy_experiments(
             "delta_score": round(new_result["score"] - old_result["score"], 4),
             "old_metrics": _comparison_metrics(old_result),
             "new_metrics": _comparison_metrics(new_result),
+            "run_key": {"parameter_hash": proposal["run_key"], "method": RUN_KEY_METHOD,
+                        "last_bar": last_bar.isoformat() if last_bar is not None else None},
+            "backtest_exits": {"baseline": _exits(config_for(current_parameters)),
+                               "candidate": _exits(config_for(new_parameters)),
+                               "market_gate_applied": market_prices is not None},
             "multiple_testing": {
                 "in_sample": in_sample_dsr,
                 "validation": validation_dsr,
@@ -330,6 +444,9 @@ def run_strategy_experiments(
         _score, applied_parameters, experiment_name, _experiment_id = sorted(
             promoted_candidates, reverse=True, key=lambda row: row[0])[0]
         strategy = db.get(Strategy, strategy_id)
+        # Onto the row, never in place of it: a key the candidate does not
+        # carry (a gate, the exits, the symbol scope) stays as it was.
+        applied_parameters = dict(strategy.parameters or {}) | dict(applied_parameters)
         strategy.parameters = applied_parameters
         strategy.updated_at = datetime.utcnow()
         write_audit_log(

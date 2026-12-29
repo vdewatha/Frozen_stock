@@ -710,7 +710,7 @@ def nightly_backtest_job() -> dict:
                 stopped_at = symbol
                 break
             results.append(run_strategy_experiments(db, symbol=symbol, strategy_slug=strategy.strategy_type,
-                                                    max_candidates=3, apply_promotions=False))
+                                                    max_candidates=3, apply_promotions=False, skip_repeats=True))
         return {
             "status": "complete",
             "job": "nightly_backtest_job",
@@ -878,6 +878,8 @@ def strategy_learning_scope_job(
                 strategy_slug=strategy_slug,
                 max_candidates=scoped_candidates,
                 apply_promotions=False,
+                # The same comparison on the same bars is the same rows again.
+                skip_repeats=True,
             )
         except Exception as exc:
             if dispatch:
@@ -901,6 +903,7 @@ def strategy_learning_scope_job(
             "strategy": result["strategy"],
             "source": result["source"],
             "baseline_score": result["baseline_score"],
+            "skipped": result.get("skipped"),
             "experiments": [
                 {
                     "id": experiment.id,
@@ -919,36 +922,27 @@ def strategy_learning_scope_job(
 @celery_app.task
 def strategy_learning_batch_job(limit_symbols: int = 25, limit_strategies: int = 25, max_candidates: int = 3) -> dict:
     def work(db):
-        assets = db.query(Asset).filter(Asset.is_active.is_(True)).order_by(Asset.symbol).limit(max(1, min(limit_symbols, 25))).all()
-        from app.services.parameter_application import agenda_strategy_order
+        # The next symbols in rotation, each with the strategies that trade it;
+        # paused, retired and nothing-to-test rows are left out, and strategies
+        # implicated by recent attributed paper losses go first
+        # (app/services/learning_batch.py).
+        from app.services.learning_batch import plan_learning_scopes
 
-        # Strategies implicated by recent attributed paper losses go first.
-        # Only indicator strategies can be backtested; target-weight rows
-        # (passive_arm, defensive_tsmom_iv) failed every scope with
-        # "Unknown strategy" and raised a critical alert per symbol.
-        from app.services.strategies.registry import is_known_strategy
-
-        all_strategies = [
-            row for row in db.query(Strategy).order_by(Strategy.name).all() if is_known_strategy(row.strategy_type)
-        ]
-        by_type = {row.strategy_type: row for row in all_strategies}
-        ordered_types = agenda_strategy_order(db, [row.strategy_type for row in all_strategies])
-        strategies = [by_type[key] for key in ordered_types][: max(1, min(limit_strategies, 25))]
+        plan = plan_learning_scopes(db, limit_symbols=limit_symbols, limit_strategies=limit_strategies)
         batch_id = str(uuid4())
         dispatches = []
-        for asset in assets:
-            for strategy in strategies:
-                dispatch = StockLearningWorkerDispatch(
-                    batch_id=batch_id,
-                    symbol=asset.symbol,
-                    strategy_slug=strategy.strategy_type,
-                    max_candidates=max_candidates,
-                    # Chosen here so that publishing needs no write per scope;
-                    # a worker's claim stores the same id.
-                    task_id=str(uuid4()),
-                )
-                db.add(dispatch)
-                dispatches.append(dispatch)
+        for planned_symbol, planned_strategy in plan["scopes"]:
+            dispatch = StockLearningWorkerDispatch(
+                batch_id=batch_id,
+                symbol=planned_symbol,
+                strategy_slug=planned_strategy,
+                max_candidates=max_candidates,
+                # Chosen here so that publishing needs no write per scope;
+                # a worker's claim stores the same id.
+                task_id=str(uuid4()),
+            )
+            db.add(dispatch)
+            dispatches.append(dispatch)
         # Persist the complete plan before publishing any Celery message. A
         # worker or broker failure can therefore be recovered without losing
         # scopes that were never reached by the publisher.
@@ -957,8 +951,8 @@ def strategy_learning_batch_job(limit_symbols: int = 25, limit_strategies: int =
         # by one (then refreshing, updating and committing each) took 300 s of
         # the only research process for 450 scopes.
         scopes = [(row.id, row.symbol, row.strategy_slug, row.max_candidates, row.task_id) for row in dispatches]
-        symbols = [asset.symbol for asset in assets]
-        strategy_types = [strategy.strategy_type for strategy in strategies]
+        symbols = plan["symbols"]
+        strategy_types = plan["strategies"]
         db.commit()
         queued = []
         published = []
@@ -1008,6 +1002,8 @@ def strategy_learning_batch_job(limit_symbols: int = 25, limit_strategies: int =
             "unavailable_scopes": unavailable,
             "symbols": symbols,
             "strategies": strategy_types,
+            "active_symbols": plan["active_symbols"],
+            "rotation_after": plan["rotation_after"],
             "tasks": queued[:50],
             "paper_only": True,
             "note": "Scoped learning jobs run parameter experiments only; they do not apply promotions or execute trades.",

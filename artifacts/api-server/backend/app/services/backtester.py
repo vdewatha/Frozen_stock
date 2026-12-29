@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 import numpy as np
@@ -52,6 +52,36 @@ class BacktestConfig:
     strategy_drawdown_lock_pct: float = 0.0
     strategy_drawdown_trades: int = 10
     strategy_drawdown_lock_sessions: int = 3
+
+
+# ``take_profit_pct`` for a strategy that declares no profit target: a level
+# the price cannot reach (the scorecard's convention, ``strategy_scorecard.NO_TARGET``).
+NO_TAKE_PROFIT_PCT = 10.0
+
+
+def strategy_backtest_config(strategy_slug: str, parameters: Optional[dict] = None,
+                             base: Optional[BacktestConfig] = None) -> BacktestConfig:
+    """``base`` with the exits the strategy trades with, from its ``exit_policy()``.
+
+    ``BacktestConfig()`` alone is a 3% stop, a 6% target and 20 days, which is
+    right only for the bracket strategies.  RSI(2), IBS, sector reversal and
+    the discovered rules declare a 10% catastrophe stop, no target and a
+    10-session time stop (a row's parameters may override each), and a
+    backtest on the bracket tests a strategy that is never traded.  A policy
+    value of ``None`` keeps ``base``'s; a take-profit of 0 means no target.
+    """
+    config = base or BacktestConfig()
+    policy = get_strategy(strategy_slug, parameters).exit_policy()
+    if policy is None:
+        return config
+    changes: dict = {}
+    if policy.stop_loss_pct:
+        changes["stop_loss_pct"] = float(policy.stop_loss_pct)
+    if policy.take_profit_pct is not None:
+        changes["take_profit_pct"] = float(policy.take_profit_pct) if policy.take_profit_pct > 0 else NO_TAKE_PROFIT_PCT
+    if policy.max_holding_sessions:
+        changes["max_holding_days"] = int(policy.max_holding_sessions)
+    return replace(config, **changes)
 
 
 def normalized_score(metrics: dict) -> float:
@@ -257,9 +287,16 @@ def run_backtest(
     *,
     benchmark_prices: Optional[pd.DataFrame] = None,
     benchmark_symbol: str = "SPY",
+    market_prices: Optional[pd.DataFrame] = None,
 ) -> dict:
+    """Backtest one strategy on one symbol's daily bars.
+
+    ``market_prices`` (SPY daily bars) applies the row's ``market_gate_sma``
+    the way paper trading does; without it that gate is not simulated.
+    """
     config = config or BacktestConfig()
-    strategy = get_strategy(strategy_slug, parameters)
+    strategy = (get_strategy(strategy_slug, parameters) if market_prices is None
+                else get_strategy(strategy_slug, parameters, market_prices=market_prices))
     cash = config.starting_cash
     position = None
     trades: list[dict] = []
