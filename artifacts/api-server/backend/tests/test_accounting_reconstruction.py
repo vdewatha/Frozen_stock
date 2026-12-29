@@ -205,3 +205,30 @@ def test_empty_failure_cache_and_role(db, monkeypatch):
     view = books.reconstruction_view(db)
     assert view["status"] == "unavailable" and "RuntimeError" in view["reason"]
     assert required_role("GET", "/stock-paper/accounting-reconstruction") == "viewer"
+
+
+def test_cents_that_come_and_go_without_a_record_are_dated_and_not_called_missing(db):
+    """Seen on production: a cent from 28 November to 14 December, then gone.  A missing activity would have stayed."""
+    acct = clean_books(db)
+    acct.cash, acct.accounting_verified = Decimal("99130.00"), False
+    for row in db.execute(select(StockPaperEquitySnapshot)).scalars():
+        if row.observed_at.day in (3, 4):
+            row.cash += Decimal("0.01")
+    db.commit()
+    view = books.build(db, now=NOW)
+    cash = [d for d in view["discrepancies"] if d["kind"] == "cash"]
+    assert len(cash) == 1 and cash[0]["status"] == "explained" and cash[0]["amount"] == "0.01"
+    assert cash[0]["first_date"] == "2026-12-03"
+    assert "between 2026-12-03 and 2026-12-04" in cash[0]["what"] and "since 2026-12-08" in cash[0]["what"]
+    assert view["summary"]["unresolved"] == 0
+    # reconciled is the account's own state, not the stricter "all costs verified" flag
+    assert view["account"]["reconciled_by_the_app"] is True
+    # the same cent still there at the latest snapshot is a missing record
+    for row in db.execute(select(StockPaperEquitySnapshot)).scalars():
+        if row.observed_at.day in (8, 10):
+            row.cash += Decimal("0.01")
+    acct.cash = Decimal("99130.01")
+    db.commit()
+    view = books.build(db, now=NOW)
+    cash = [d for d in view["discrepancies"] if d["kind"] == "cash" and "Broker cash moved" in d["what"]]
+    assert len(cash) == 1 and cash[0]["status"] == "unresolved" and cash[0]["first_date"] == "2026-12-03"

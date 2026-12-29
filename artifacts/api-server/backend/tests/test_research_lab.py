@@ -20,7 +20,11 @@ NOW = datetime(2026, 12, 10, 23, 30, tzinfo=UTC)          # Thursday 18:30 ET, a
 
 
 @pytest.fixture()
-def db():
+def db(monkeypatch):
+    # The cycle's limits read this process and this machine.  Late in a full run the test process is over the
+    # task limit, which suspended two cycles here: the limit test below sets its own.
+    monkeypatch.setattr(research_shadow_book, "read_memory", lambda: None)
+    monkeypatch.setattr(settings, "research_shadow_max_rss_mb", 10 ** 6)
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     with Session(engine) as session:
@@ -81,7 +85,7 @@ def test_the_briefing_reports_each_reading_and_names_the_screen_it_comes_from():
     assert got["readiness"]["value"] == "Ready"
     assert got["independent"]["value"] == "about 3.2 of 8 strategies" and got["independent"]["state"] == "watch"
     assert got["deterioration"]["value"] == "1" and got["deterioration"]["detail"] == "RSI(2)"
-    assert got["matured"]["value"] == "300" and got["experiments"]["value"] == "2"
+    assert got["matured"]["value"] == "300" and got["experiments"]["value"] == "2 parameter trials"
     assert got["discoveries"]["value"] == "0"
     assert got["accounting"]["value"] == "1" and got["accounting"]["state"] == "problem" and "2026-12-08" in got["accounting"]["detail"]
     assert got["data"]["value"] == "Check" and "1 position(s) without stored daily bars" in got["data"]["detail"]
@@ -165,7 +169,10 @@ def test_a_cycle_writes_one_row_a_session_and_only_that_row(db):
     assert row.status == "completed" and set(row.detail["steps"].values()) == {"ok"}
     got = items(row.briefing)
     assert got["concentration"]["value"] == "High" and "60%" in got["concentration"]["detail"]
-    assert got["experiments"]["value"] == "1" and "1 rejected" in got["experiments"]["detail"]
+    assert "AAPL" in got["concentration"]["detail"]             # the largest holding is named
+    assert got["experiments"]["value"] == "1 parameter trial" and "1 rejected" in got["experiments"]["detail"]
+    # every window the strategy screen offers is kept for it: the comparison is too slow for a page
+    assert set(row.detail["views"]["strategy_diversification"]) == {"60", "120", "250"}
     assert got["regime"]["value"] == "Not available"            # no price history in this database
     # the same session again writes nothing more
     again = lab.run_cycle(db, now=NOW + timedelta(minutes=30))
@@ -216,3 +223,28 @@ def test_off_switch_empty_view_schedule_and_what_the_cycle_may_not_touch(db, mon
                  "run_experiment", "subprocess", "open("):
         assert word not in source.replace("promotes nothing", "").replace("holdout, model or setting", ""), word
     assert research_shadow_book.Guard is not None
+
+
+def test_an_account_halted_once_and_trading_again_is_not_called_halted(db):
+    """Seen on the first production cycle: halted_at keeps the date of the last halt, so "Halted" showed for a trading account."""
+    account = StockPaperAccount(broker="alpaca_paper", broker_account_id="acct", currency="USD", cash=Decimal("50000"),
+                                buying_power=Decimal("50000"), equity=Decimal("100000"), last_equity=Decimal("100000"),
+                                status="reconciled", costs_known=False, accounting_verified=False, reconciliation_required=False,
+                                unexplained_residual=False, halted_at=NOW - timedelta(days=14), halt_reason=None, raw_payload={})
+    db.add(account)
+    db.commit()
+    reading = lab._account(db)
+    assert reading["halted"] is False
+    briefing = lab.compose(readings(account=reading), None)
+    assert items(briefing)["readiness"]["value"] == "Ready"
+    assert not [line for line in briefing["sections"]["operations"] if "halted" in line]
+    account.status, account.halt_reason = "halted", "cash residual"
+    db.commit()
+    assert items(lab.compose(readings(account=lab._account(db)), None))["readiness"]["value"] == "Halted"
+
+
+def test_parameter_trials_are_called_what_they_are():
+    briefing = lab.compose(readings(experiments={"completed": 1705, "decisions": {"rejected": 1705}, "adopted": 0, "total": 9000,
+                                                 "memory": {"records": 246, "closed_families": 19}}), None)
+    assert items(briefing)["experiments"]["value"] == "1,705 parameter trials"
+    assert "The nightly parameter search recorded 1,705 trial(s) since the last cycle: 1,705 rejected." in briefing["sections"]["learned"]

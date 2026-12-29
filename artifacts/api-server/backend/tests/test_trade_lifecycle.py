@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 from app.core.security import required_role
 from app.db.base import Base
 from app.models import MarketPrice, Strategy
-from app.models import StockPaperFill, StockPaperOrder, StockPaperTrial, StockPaperTrialLot
+from app.models import StockPaperAccount, StockPaperFill, StockPaperOrder, StockPaperTrial, StockPaperTrialLot
 from app.services import trade_lifecycle as life
 from app.services.exchange_sessions import is_nyse_session
+from app.services.stock_paper_ledger import active_paper_broker_name
 
 FIRST = date(2026, 6, 1)
 DAYS = [FIRST + timedelta(days=i) for i in range(120) if is_nyse_session(FIRST + timedelta(days=i))][:70]
@@ -175,7 +176,7 @@ def test_nothing_is_written_and_the_database_is_asked_a_handful_of_times(db):
     statements = []
     event.listen(db.get_bind(), "before_cursor_execute", lambda *args: statements.append(args[2]))
     life.build(db)
-    assert len(statements) <= 6
+    assert len(statements) <= 7             # six, and one look for the paper account
     assert not [s for s in statements if s.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE"))]
     assert not db.new and not db.dirty
     after = {table.name: db.execute(select(func.count()).select_from(table)).scalar() for table in Base.metadata.sorted_tables}
@@ -199,3 +200,50 @@ def test_empty_failure_cache_and_role(db, monkeypatch):
     view = life.lifecycle_view(db)
     assert view["status"] == "unavailable" and "RuntimeError" in view["reason"]
     assert required_role("GET", "/stock-paper/trade-lifecycle") == "viewer"
+
+
+def test_the_paper_accounts_own_trades_are_followed_not_only_trial_lots(db):
+    """Seen on production: 61 closed trades, and this screen said "no positions", because they are not trial lots."""
+    add_bars(db, "AAPL", PATH)
+    add_bars(db, "KO", {})
+    add_bars(db, "XLF", {})
+    add_bars(db, "VOO", {})
+    add_bars(db, "SPY", {ENTRY: (400, 402, 399, 401), ENTRY + 5: (404, 409, 403, 408)})
+    account = StockPaperAccount(broker=active_paper_broker_name(), broker_account_id="acct", currency="USD", cash=Decimal("50000"),
+                                buying_power=Decimal("50000"), equity=Decimal("100000"), last_equity=Decimal("100000"),
+                                status="reconciled", raw_payload={})
+    strategy = Strategy(name="Dip buyer", strategy_type="x", parameters={})
+    db.add_all([account, strategy])
+    db.flush()
+
+    def order(n, symbol, side, source, **more):
+        row = StockPaperOrder(account_id=account.id, client_order_id=f"o{n}", symbol=symbol, side=side, quantity=Decimal("10"),
+                              status="filled", source=source, **more)
+        db.add(row)
+        db.flush()
+        return row
+
+    def filled(n, row, price, index, hour=15):
+        db.add(StockPaperFill(account_id=account.id, order_id=row.id, broker_activity_id=f"f{n}", symbol=row.symbol, side=row.side,
+                              quantity=Decimal("10"), price=Decimal(str(price)), cost_known=True, filled_at=at(DAYS[index], hour),
+                              raw_payload={}))
+
+    buy = order(1, "AAPL", "buy", "scheduled_paper_signal", strategy_id=strategy.id, order_class="bracket")
+    filled(1, buy, 100, ENTRY)
+    filled(2, order(2, "AAPL", "sell", "scheduled_paper_signal", leg_role="stop_loss", parent_order_id=buy.id), 97, ENTRY + 5, 19)
+    filled(3, order(3, "KO", "buy", "paper_exploration", strategy_id=strategy.id), 100, ENTRY)        # still held
+    probe = order(4, "XLF", "buy", "cost_probe")                                                      # a cost probe is not a trade
+    filled(4, probe, 100, ENTRY)
+    filled(5, order(5, "XLF", "sell", "cost_probe"), 100, ENTRY, 16)
+    filled(6, order(6, "VOO", "buy", "target_weight_book"), 100, ENTRY)                               # nor is the slow book
+    db.commit()
+    view = life.build(db)
+    assert view["status"] == "ok" and view["counts"] == {"closed": 1, "open": 1, "without_bars": 0}
+    rows = {row["symbol"]: row for row in view["positions"]}
+    assert set(rows) == {"AAPL", "KO"}
+    closed = rows["AAPL"]
+    assert closed["strategy"] == "Dip buyer" and closed["status"] == "closed" and closed["exit_reason"] == "stop"
+    assert closed["path"]["result"] == -0.03 and closed["path"]["best"] == 0.08 and closed["path"]["sessions_held"] == 6
+    assert rows["KO"]["status"] == "open" and rows["KO"]["exit_reason"] is None
+    assert view["by_strategy"][0]["name"] == "Dip buyer" and view["by_exit"][0]["name"] == "stop"
+    assert not db.new and not db.dirty

@@ -25,7 +25,7 @@ import numpy as np
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.models import MarketPrice, Strategy, StrategySignal
+from app.models import MarketPrice, ResearchLabReport, Strategy, StrategySignal
 
 NY = ZoneInfo("America/New_York")
 UTC = timezone.utc
@@ -40,6 +40,10 @@ DUPLICATE_OVERLAP, DUPLICATE_CORRELATION = 0.5, 0.8
 COMPLEMENT_OVERLAP, COMPLEMENT_CORRELATION = 0.1, 0.2
 BOOTSTRAPS = 200
 CACHE_SECONDS = 1800
+WINDOWS = (60, 120, 250)  # the windows the screen offers; the overnight cycle calculates all three
+LIVE_SIGNALS = 300_000    # above this many stored signals the comparison is left to the overnight cycle
+WAITING = ("This comparison reads every recorded signal, which takes minutes on the full record, so the overnight "
+           "research cycle calculates it after each close. The first reading appears after the next cycle.")
 BOOKKEEPING = {"source", "execution_observation", "feed", "stock_paper", "research_only", "gate_readings",
                "meta_label", "exploration", "protections", "decision_price", "reason_code"}
 SCOPE = ("Research only, from the signals each strategy recorded. One hypothetical trade is applied to every "
@@ -116,23 +120,44 @@ def _clusters(names: list[str], similarity: dict[tuple[str, str], Optional[float
     return sorted(groups, key=lambda g: (-len(g), g[0]))
 
 
-def build(db: Session, *, now: Optional[datetime] = None, days: int = DEFAULT_DAYS) -> dict[str, Any]:
+def _first(now: datetime, days: int) -> datetime:
+    return (now - timedelta(days=int(days * 1.5) + 10)).replace(tzinfo=None)
+
+
+def signal_rows(db: Session, strategy_ids: list[int], first: datetime) -> list[tuple]:
+    """One row per strategy, stock and day since ``first``, with whether a BUY was recorded.  The slow read:
+    on the full record it groups millions of signals, so it runs once a cycle and never per window."""
+    day_column = func.date(StrategySignal.signal_time)
+    return db.execute(
+        select(StrategySignal.strategy_id, StrategySignal.symbol, day_column,
+               func.max(case((StrategySignal.action == "BUY", 1), else_=0)))
+        .where(StrategySignal.strategy_id.in_(strategy_ids), StrategySignal.signal_time >= first)
+        .group_by(StrategySignal.strategy_id, StrategySignal.symbol, day_column)).all()
+
+
+def build_windows(db: Session, *, now: Optional[datetime] = None) -> dict[str, dict[str, Any]]:
+    """Every window the screen offers, from one read of the signals.  Run by the overnight research cycle."""
+    now = now or datetime.now(UTC)
+    ids = [row.id for row in db.execute(select(Strategy)).scalars()]
+    rows = signal_rows(db, ids, _first(now, max(WINDOWS))) if ids else []
+    return {str(days): build(db, now=now, days=days, rows=rows) for days in WINDOWS}
+
+
+def build(db: Session, *, now: Optional[datetime] = None, days: int = DEFAULT_DAYS,
+          rows: Optional[list[tuple]] = None) -> dict[str, Any]:
+    """``rows``: signal rows already read for a window at least this long (see ``build_windows``)."""
     from app.services.trading_universe import SECTOR_GROUPS, SECTOR_NAMES
 
     now = now or datetime.now(UTC)
     days = max(20, min(int(days), MAX_DAYS))
-    first = (now - timedelta(days=int(days * 1.5) + 10)).replace(tzinfo=None)
+    first = _first(now, days)
     strategies = {row.id: row for row in db.execute(select(Strategy)).scalars()}
     base = {"scope": SCOPE, "limits": LIMITS, "research_only": True, "generated_at": now.isoformat(),
             "hold_sessions": HOLD, "round_trip_cost_bps": COST * 10000}
     if not strategies:
         return {**base, "status": "no strategies", "strategies": [], "pairs": [], "clusters": [], "matrix": None}
-    day_column = func.date(StrategySignal.signal_time)
-    rows = db.execute(
-        select(StrategySignal.strategy_id, StrategySignal.symbol, day_column,
-               func.max(case((StrategySignal.action == "BUY", 1), else_=0)))
-        .where(StrategySignal.strategy_id.in_(list(strategies)), StrategySignal.signal_time >= first)
-        .group_by(StrategySignal.strategy_id, StrategySignal.symbol, day_column)).all()
+    if rows is None:
+        rows = signal_rows(db, list(strategies), first)
     all_days = sorted({_day(d) for _, _, d, _ in rows})[-days:]
     if not all_days:
         return {**base, "status": "no signals", "strategies": [], "pairs": [], "clusters": [], "matrix": None}
@@ -309,12 +334,25 @@ def diversification_view(db: Session, *, days: int = DEFAULT_DAYS) -> dict[str, 
     held = _CACHE.get(days)
     if held and time.monotonic() - held[0] < CACHE_SECONDS:
         return held[1]
+    empty = {"scope": SCOPE, "limits": LIMITS, "research_only": True, "strategies": [], "pairs": [], "clusters": [], "matrix": None}
     try:
-        result = build(db, days=days)
+        result = _stored(db, days)
+        if result is None:
+            # Measured on the full record: 160 s for one window.  Too long for a page, so it waits for the cycle.
+            if (db.execute(select(func.max(StrategySignal.id))).scalar() or 0) > LIVE_SIGNALS:
+                return {**empty, "status": "waiting", "reason": WAITING}
+            result = build(db, days=days)
     except Exception as error:  # a report: never break the page that shows it
-        return {"status": "unavailable", "scope": SCOPE, "limits": LIMITS, "research_only": True, "strategies": [],
-                "pairs": [], "clusters": [], "matrix": None,
-                "reason": f"The audit could not be calculated ({error.__class__.__name__})"}
-    _CACHE.clear()
+        return {**empty, "status": "unavailable", "reason": f"The audit could not be calculated ({error.__class__.__name__})"}
     _CACHE[days] = (time.monotonic(), result)
     return result
+
+
+def _stored(db: Session, days: int) -> Optional[dict]:
+    """The reading the overnight cycle kept for this window, from its latest cycle that has one."""
+    for (detail,) in db.execute(select(ResearchLabReport.detail).where(ResearchLabReport.status == "completed")
+                                .order_by(ResearchLabReport.session.desc()).limit(3)).all():
+        view = (((detail or {}).get("views") or {}).get("strategy_diversification") or {}).get(str(days))
+        if view and view.get("status") == "ok":
+            return {**view, "calculated_by": "overnight research cycle"}
+    return None

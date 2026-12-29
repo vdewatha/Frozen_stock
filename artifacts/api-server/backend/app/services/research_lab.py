@@ -20,6 +20,7 @@ book's memory and time limits, and a step that fails is recorded and skipped.
 """
 from __future__ import annotations
 
+import json
 import math
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
@@ -104,12 +105,14 @@ def _account(db: Session) -> dict:
                          .order_by(StockPaperAccount.id.desc()).limit(1)).scalar_one_or_none()
     if account is None:
         return {"present": False}
-    values = sorted((float(value) for (value,) in db.execute(
-        select(StockPaperPosition.market_value).where(StockPaperPosition.account_id == account.id,
-                                                      StockPaperPosition.quantity > 0)).all() if value is not None), reverse=True)
+    held = sorted(((float(value), symbol) for value, symbol in db.execute(
+        select(StockPaperPosition.market_value, StockPaperPosition.symbol)
+        .where(StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0)).all() if value is not None), reverse=True)
+    values = [value for value, _ in held]
     invested = sum(values)
-    return {"present": True, "status": account.status, "halted": account.halted_at is not None, "halt_reason": account.halt_reason,
+    return {"present": True, "status": account.status, "halted": account.status == "halted", "halt_reason": account.halt_reason,
             "reconciliation_required": bool(account.reconciliation_required), "positions": len(values),
+            "largest_symbol": held[0][1] if held else None,
             "largest_share": round(values[0] / invested, 4) if invested > 0 else None,
             "invested_share": round(invested / float(account.equity), 4) if account.equity and float(account.equity) > 0 else None}
 
@@ -170,7 +173,8 @@ def compose(detail: dict, previous: Optional[dict]) -> dict:
         level = ("No positions" if not account.get("positions") else "Not measured" if share is None
                  else "High" if share >= 0.5 else "Moderate" if share >= 0.25 else "Low")
         item("concentration", "Portfolio concentration", level, "watch" if level == "High" else "ok",
-             "" if share is None else f"largest holding is {share:.0%} of what is invested, across {account['positions']} positions", "portfolio/ledger")
+             "" if share is None else f"largest holding{' ' + account['largest_symbol'] if account.get('largest_symbol') else ''} is {share:.0%} of what is invested, "
+                                      f"across {account['positions']} positions", "portfolio/ledger")
         ready = not account.get("halted") and account.get("status") not in {"halted", "uninitialized"}
         item("readiness", "Trading readiness", "Ready" if ready else "Halted", "ok" if ready else "problem",
              account.get("halt_reason") or f"account status: {account.get('status')}", "risk/readiness")
@@ -215,8 +219,8 @@ def compose(detail: dict, previous: Optional[dict]) -> dict:
          f"{evidence.get('waiting', 0):,} hypothetical trades still waiting for their outcome", "research/shadow-book")
     completed = experiments.get("completed", 0)
     facts["experiments_total"] = experiments.get("total")
-    item("experiments", "New research experiments completed", str(completed), "ok",
-         ", ".join(f"{count} {decision}" for decision, count in (experiments.get("decisions") or {}).items()), "research/experiments")
+    item("experiments", "New research experiments completed", f"{completed:,} parameter trial{'' if completed == 1 else 's'}", "ok",
+         ", ".join(f"{count:,} {decision}" for decision, count in (experiments.get("decisions") or {}).items()), "research/experiments")
     discoveries = (facts.get("similarity_passes") or 0) + (experiments.get("adopted") or 0)
     item("discoveries", "Statistically supported discoveries", str(discoveries), "ok",
          "experiments adopted by rule, plus similarity methods that beat the plain average", "research/register")
@@ -224,8 +228,8 @@ def compose(detail: dict, previous: Optional[dict]) -> dict:
     if memory.get("records"):
         sections["learned"].append(f"The research memory holds {memory['records']} records; {memory.get('closed_families', 0)} families are closed.")
     if completed:
-        sections["learned"].append(f"The experiment engine recorded {completed} experiment(s): " +
-                                   ", ".join(f"{count} {decision}" for decision, count in experiments["decisions"].items()) + ".")
+        sections["learned"].append(f"The nightly parameter search recorded {completed:,} trial(s) since the last cycle: " +
+                                   ", ".join(f"{count:,} {decision}" for decision, count in experiments["decisions"].items()) + ".")
 
     # the books
     if books and books.get("status") == "ok":
@@ -318,7 +322,7 @@ def run_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
     guard, failures, detail, status, stage = Guard(), [], {}, "completed", "start"
     steps: list[tuple[str, Callable[[], dict]]] = [
         ("evidence", lambda: _evidence(db)), ("account", lambda: _account(db)),
-        ("strategies", lambda: strategy_diversification.build(db, now=now)),
+        ("strategies", lambda: strategy_diversification.build_windows(db, now=now)),
         ("positions", lambda: trade_lifecycle.build(db, now=now)),
         ("market", lambda: market_similarity.build(db, now=now)),
         ("accounts", lambda: accounting_reconstruction.build(db, now=now)),
@@ -332,9 +336,16 @@ def run_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
     except Suspended as stop:
         status, detail["suspended"] = "suspended", str(stop)
     detail["failures"] = failures
+    # The strategy comparison is too slow for a page on the full record, so every window is kept for its screen.
+    windows = detail.get("strategies") or {}
+    detail["strategies"] = windows.get(str(strategy_diversification.DEFAULT_DAYS))
+    try:
+        views = {"strategy_diversification": json.loads(json.dumps(windows, default=float))} if windows else {}
+    except (TypeError, ValueError):       # an unreadable number must not cost the briefing
+        views = {}
     briefing = compose(detail, (previous.briefing or {}).get("facts") if previous is not None else None) if status == "completed" else None
     kept = {"failures": failures, "suspended": detail.get("suspended"), "resources": guard.resources(),
-            "steps": {name: ("ok" if detail.get(name) is not None else "missing") for name, _ in steps}}
+            "steps": {name: ("ok" if detail.get(name) is not None else "missing") for name, _ in steps}, "views": views}
     row = existing or ResearchLabReport(session=session, started_at=now)
     row.started_at, row.finished_at, row.status, row.stage, row.briefing, row.detail = now, datetime.now(UTC), status, stage, briefing, kept
     db.add(row)

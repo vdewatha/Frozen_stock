@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import required_role
 from app.db.base import Base
-from app.models import MarketPrice, Strategy, StrategySignal
+from app.models import MarketPrice, ResearchLabReport, Strategy, StrategySignal
 from app.services import strategy_diversification as audit
 from app.services.exchange_sessions import is_nyse_session
 
@@ -174,3 +174,38 @@ def test_the_view_is_cached_and_open_to_viewers(db):
     first = audit.diversification_view(db, days=120)
     assert audit.diversification_view(db, days=120) is first
     assert required_role("GET", "/stock-paper/strategy-diversification") == "viewer"
+
+
+def test_every_window_comes_from_one_read_of_the_signals_and_matches_its_own_build(db):
+    market(db)
+    statements = []
+    event.listen(db.get_bind(), "before_cursor_execute", lambda *args: statements.append(args[2]))
+    windows = audit.build_windows(db, now=NOW)
+    assert set(windows) == {"60", "120", "250"}
+    assert len([s for s in statements if "GROUP BY strategy_signals.strategy_id, strategy_signals.symbol" in s]) == 1
+    for days in (60, 120):
+        assert windows[str(days)] == audit.build(db, now=NOW, days=days)
+    assert windows["60"]["window"] != windows["120"]["window"]
+
+
+def test_the_screen_serves_the_overnight_reading_and_waits_rather_than_read_the_full_record(db, monkeypatch):
+    """On production one window took 160 s to calculate inside a page request."""
+    market(db)
+    monkeypatch.setattr(audit, "LIVE_SIGNALS", 10)
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("the page must not read the full signal record")
+
+    monkeypatch.setattr(audit, "build", must_not_run)
+    waiting = audit.diversification_view(db, days=60)
+    assert waiting["status"] == "waiting" and "overnight" in waiting["reason"] and waiting["matrix"] is None
+    kept = {"status": "ok", "independent": {"effective": 2.4}, "matrix": {"names": []}, "window": {"days": 60}}
+    for day, status, views in ((8, "completed", {"60": kept}), (9, "completed", {}), (10, "suspended", {"60": {"status": "ok"}})):
+        db.add(ResearchLabReport(session=date(2026, 12, day), started_at=NOW, finished_at=NOW, status=status, stage="experiments",
+                                 briefing={}, detail={"views": {"strategy_diversification": views}}))
+    db.commit()
+    view = audit.diversification_view(db, days=60)                 # the latest completed cycle that kept one
+    assert view["status"] == "ok" and view["independent"] == {"effective": 2.4}
+    assert view["calculated_by"] == "overnight research cycle"
+    assert audit.diversification_view(db, days=60) is view         # and it is cached
+    assert audit.diversification_view(db, days=250)["status"] == "waiting"
