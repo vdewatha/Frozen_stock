@@ -129,7 +129,47 @@ def policy_exit(policy: dict, entry: float, path: list[tuple], atr: Optional[flo
     return {"return": path[-1][4] / entry - 1, "sessions": len(path), "how": "time"}
 
 
+EXIT_WORDS = {"take_profit_leg": "take profit", "stop_loss_leg": "stop", "protective_stop": "protective stop",
+              "sell_signal": "sell signal", "manual": "manual", "recovery": "recovery", "other": "other"}
+
+
 def _positions(db: Session) -> list[dict]:
+    """Every position: the governed trials' lots, then the paper account's own round trips."""
+    trial = _trial_positions(db)
+    return trial + _account_positions(db, {p["entry_order_id"] for p in trial})
+
+
+def _account_positions(db: Session, skip: set) -> list[dict]:
+    """The strategies' round trips on the paper account, rebuilt from its orders and fills as the scorecard
+    rebuilds them.  The trial lots alone left this screen empty: the account's trades are not trial lots."""
+    from app.services.paper_trade_scorecard import BOT_SOURCES, reconstruct_round_trips
+    from app.services.stock_paper_ledger import active_paper_account
+
+    account = active_paper_account(db)
+    if account is None:
+        return []
+    rebuilt = reconstruct_round_trips(db, account.id)
+    names = {key: row.name for key, row in rebuilt["strategies"].items()}
+    out = []
+    for lot in rebuilt["lots"]:
+        if lot.quantity <= 0 or lot.entered_at is None or lot.source not in BOT_SOURCES or lot.entry_order.id in skip:
+            continue
+        closed = lot.closed
+        sold = sum(float(item["quantity"]) for item in lot.exits)
+        reasons: dict[str, float] = {}
+        for item in lot.exits:
+            reasons[item["reason"]] = reasons.get(item["reason"], 0.0) + float(item["quantity"])
+        out.append({
+            "lot_id": -int(lot.entry_order.id), "entry_order_id": lot.entry_order.id, "symbol": lot.symbol,
+            "strategy": names.get(lot.strategy_id, "Unattributed"), "quantity": float(lot.quantity),
+            "entry_price": float(lot.entry_price), "entry_session": _session(lot.entered_at), "closed": closed,
+            "exit_reason": EXIT_WORDS.get(max(reasons, key=reasons.get), "other") if closed and reasons else None,
+            "exit_price": sum(float(item["quantity"]) * float(item["price"]) for item in lot.exits) / sold if closed and sold else None,
+            "exit_session": _session(max(item["filled_at"] for item in lot.exits)) if closed and lot.exits else None})
+    return out
+
+
+def _trial_positions(db: Session) -> list[dict]:
     lots = db.execute(select(StockPaperTrialLot).order_by(StockPaperTrialLot.id)).scalars().all()
     if not lots:
         return []
@@ -160,7 +200,8 @@ def _positions(db: Session) -> list[dict]:
         closed = exit_quantity >= quantity - 1e-9
         strategy_id = trials.get(lot.trial_id)
         out.append({
-            "lot_id": lot.id, "symbol": lot.symbol, "strategy": names.get(strategy_id, "Unattributed"),
+            "lot_id": lot.id, "entry_order_id": lot.entry_order_id, "symbol": lot.symbol,
+            "strategy": names.get(strategy_id, "Unattributed"),
             "quantity": quantity, "entry_price": sum(q * p for q, p, _ in entries) / quantity,
             "entry_session": _session(min(t for _, _, t in entries)),
             "closed": closed, "exit_reason": lot.exit_reason if closed else None,

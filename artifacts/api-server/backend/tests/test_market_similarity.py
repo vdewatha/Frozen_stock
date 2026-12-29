@@ -1,6 +1,6 @@
 """Market similarity: comparable past sessions from numbers known at the time, checked against the plain average."""
 import inspect
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import numpy as np
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import required_role
 from app.db.base import Base
-from app.models import MarketPrice
+from app.models import MarketPrice, Strategy, StrategySignal
 from app.services import market_similarity as sim
 from app.services.exchange_sessions import is_nyse_session
 from app.services.sector_relative import SECTOR_ETFS
@@ -143,3 +143,26 @@ def test_failure_cache_and_role(db, monkeypatch):
     view = sim.similarity_view(db)
     assert view["status"] == "unavailable" and "RuntimeError" in view["reason"]
     assert required_role("GET", "/stock-paper/market-similarity") == "viewer"
+
+
+def test_recorded_buys_on_the_comparable_sessions_are_read_one_session_at_a_time(db):
+    """The first production run failed here: comparing date(signal_time) with text is refused by PostgreSQL."""
+    closes, _ = market_closes(days=40)
+    strategy = Strategy(name="Dip buyer", strategy_type="x", parameters={})
+    db.add(strategy)
+    db.flush()
+    for day, symbol, action, hour in ((DAYS[10], "AAPL", "BUY", 14), (DAYS[10], "AAPL", "BUY", 15), (DAYS[10], "MSFT", "HOLD", 14),
+                                      (DAYS[11], "KO", "BUY", 14), (DAYS[20], "KO", "BUY", 23)):
+        db.add(StrategySignal(strategy_id=strategy.id, symbol=symbol, action=action,
+                              signal_time=datetime(day.year, day.month, day.day, hour, 35)))
+    db.commit()
+    statements = []
+    event.listen(db.get_bind(), "before_cursor_execute", lambda *args: statements.append(args[2]))
+    found = sim._strategies(db, closes, [str(DAYS[10]), str(DAYS[20])])
+    assert not [s for s in statements if "date(" in s.lower()]
+    assert found["episodes_with_signals"] == 2
+    row = found["rows"][0]
+    assert row["name"] == "Dip buyer" and row["buys"] == 2          # AAPL once for the day, KO on the other session
+    expected = [closes[symbol].iloc[i + sim.HORIZONS[0]] / closes[symbol].iloc[i] - 1 for symbol, i in (("AAPL", 10), ("KO", 20))]
+    assert row["mean"] == pytest.approx(float(np.mean(expected)), abs=1e-4)
+    assert sim._strategies(db, closes, []) == {"episodes_with_signals": 0, "rows": []}

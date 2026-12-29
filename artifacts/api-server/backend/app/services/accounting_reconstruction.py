@@ -172,14 +172,26 @@ def build(db: Session, *, now: Optional[datetime] = None) -> dict[str, Any]:
                               "effect": effect, "status": status, "confidence": confidence})
 
     # 1. Cash the broker reports that no stored activity explains: a step that is still there the next day.
-    previous = ZERO
+    previous, steps = ZERO, []
     for index, row in enumerate(daily):
         step = row["cash_difference"] - previous
         lasting = index + 1 == len(daily) or abs(daily[index + 1]["cash_difference"] - row["cash_difference"]) < CENT
         if abs(step) >= CENT and lasting:
-            add("cash", f"Broker cash moved by {_money(step)} with no stored broker activity to explain it.", row["day"], step,
-                "Realized profit, dividends or fees in every report are off by this amount until the activity is found.")
+            steps.append((row["day"], step))
             previous = row["cash_difference"]
+    off = [row for row in daily if abs(row["cash_difference"]) >= CENT]
+    if steps and abs(daily[-1]["cash_difference"]) < CENT:
+        # The difference went away with no new record.  A missing activity stays missing, so this is not one.
+        largest = max((row["cash_difference"] for row in off), key=abs)
+        matched = next(row["day"] for row in daily if row["day"] > off[-1]["day"])
+        add("cash", f"Broker cash and the rebuilt cash differed by up to {_money(largest)} between {off[0]['day'].isoformat()} and "
+                    f"{off[-1]['day'].isoformat()}, and have matched to the cent since {matched.isoformat()}.", off[0]["day"], largest,
+            "No report is off by it now. A missing activity would not have closed by itself; this is what cents rounded on "
+            "fractional-share fills look like.", status="explained")
+    else:
+        for day, step in steps:
+            add("cash", f"Broker cash moved by {_money(step)} with no stored broker activity to explain it.", day, step,
+                "Realized profit, dividends or fees in every report are off by this amount until the activity is found.")
     # 2. Activities that could not be read.
     for item in unread[:20]:
         add("activity", f"Broker activity {item['id']} ({item['type']}) could not be read: {item['why']}.",
@@ -302,7 +314,7 @@ def build(db: Session, *, now: Optional[datetime] = None) -> dict[str, Any]:
             headline - (Decimal(account.equity) - start_equity - funding), "The leading profit figure is off by this amount.")
     open_items = [d for d in discrepancies if d["status"] == "unresolved"]
     return {**base, "status": "ok",
-            "account": {"broker": account.broker, "reconciled_by_the_app": bool(account.accounting_verified),
+            "account": {"broker": account.broker, "reconciled_by_the_app": account.status == "reconciled" and not account.reconciliation_required,
                         "app_reports_unexplained_residual": bool(account.unexplained_residual)},
             "period": {"from": start_at.isoformat(), "to": last["day"].isoformat(), "snapshot_days": len(daily),
                        "activities": len(events), "activities_unread": len(unread)},

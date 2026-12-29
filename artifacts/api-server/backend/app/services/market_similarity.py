@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import numpy as np
@@ -296,13 +296,19 @@ def _strategies(db: Session, closes: pd.DataFrame, sessions: list[str]) -> dict[
     """What the strategies' recorded BUYs did after the comparable sessions, where any were recorded then."""
     if not sessions:
         return {"episodes_with_signals": 0, "rows": []}
-    day = func.date(StrategySignal.signal_time)
-    rows = db.execute(select(StrategySignal.strategy_id, StrategySignal.symbol, day)
-                      .where(StrategySignal.action == "BUY", day.in_(sessions))
-                      .group_by(StrategySignal.strategy_id, StrategySignal.symbol, day)).all()
+    names = {s.id: s.name for s in db.execute(select(Strategy)).scalars()}
+    rows: list[tuple] = []
+    for session in sorted(set(sessions)):
+        # One range per session on (strategy, time), which is indexed.  Comparing date(signal_time) with
+        # text works on SQLite only: Postgres refuses it, and it would read every stored signal.
+        start = datetime.fromisoformat(session[:10])
+        found = db.execute(select(StrategySignal.strategy_id, StrategySignal.symbol)
+                           .where(StrategySignal.strategy_id.in_(list(names)), StrategySignal.action == "BUY",
+                                  StrategySignal.signal_time >= start, StrategySignal.signal_time < start + timedelta(days=1))
+                           .group_by(StrategySignal.strategy_id, StrategySignal.symbol)).all() if names else []
+        rows.extend((strategy_id, symbol, session[:10]) for strategy_id, symbol in found)
     if not rows:
         return {"episodes_with_signals": 0, "rows": []}
-    names = {s.id: s.name for s in db.execute(select(Strategy)).scalars()}
     index = {str(d): i for i, d in enumerate(closes.index)}
     results: dict[str, list[float]] = {}
     for strategy_id, symbol, d in rows:
