@@ -3,8 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { StockRecoveryActionResult } from "@/lib/api";
-import { FlattenResult } from "./stock-recovery-panel";
+import type { StockAutoResumeStatus, StockRecoveryActionResult } from "@/lib/api";
+import { AutoResumeSection, FlattenResult } from "./stock-recovery-panel";
 
 function result(status: string, outcome: string, summary?: string): StockRecoveryActionResult {
   return {
@@ -36,4 +36,16 @@ test("a complete flatten is green, and a plain cancel shows nothing", () => {
   assert.match(renderToStaticMarkup(<FlattenResult result={result("revalidation_required", "already_closed", "No longer held: SPY 2.")} />), /bg-emerald-50/);
   assert.equal(renderToStaticMarkup(<FlattenResult result={{ ...result("failed", "sold"), summary: undefined }} />), "");
   assert.equal(renderToStaticMarkup(<FlattenResult result={null} />), "");
+});
+
+test("a halted account is named even though no recovery pause is waiting", () => {
+  const autoResume: StockAutoResumeStatus = { enabled: true, classes: {}, operator_only: [], history: [],
+    current: { halted: false, explained: false, class: null, reason: "Recovery is not halted" } };
+  const halted = renderToStaticMarkup(<AutoResumeSection autoResume={autoResume} accountStatus="halted"
+    accountHaltReason="Broker cash does not match" cashDifference />);
+  assert.match(halted, /halted by the account, not by recovery: Broker cash does not match\./);
+  assert.match(halted, /ends by itself at the first broker check where cash and shares match again/);
+  assert.match(halted, /bg-red-50/);
+  assert.doesNotMatch(halted, /No halt is waiting/);
+  assert.match(renderToStaticMarkup(<AutoResumeSection autoResume={autoResume} accountStatus="reconciled" />), /No halt is waiting for recovery\./);
 });

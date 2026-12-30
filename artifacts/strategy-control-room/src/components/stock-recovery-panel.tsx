@@ -23,9 +23,18 @@ function formatTime(value: string | null): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
-function AutoResumeSection({ autoResume }: { autoResume: StockAutoResumeStatus }) {
+/**
+ * Two separate locks stop paper trading: the recovery pause and the account's own halt.
+ * Automatic resume only looks after the first, so with no pause it must still name the second.
+ */
+export function AutoResumeSection({ autoResume, accountStatus, accountHaltReason, cashDifference }: {
+  autoResume: StockAutoResumeStatus; accountStatus?: string | null; accountHaltReason?: string | null; cashDifference?: boolean;
+}) {
   const current = autoResume.current;
-  const tone = !current.halted
+  const accountHalted = !current.halted && accountStatus === "halted";
+  const tone = accountHalted
+    ? "border-red-200 bg-red-50 text-red-950"
+    : !current.halted
     ? "border-line bg-slate-50 text-slate-700"
     : current.explained
       ? "border-emerald-200 bg-emerald-50 text-emerald-950"
@@ -37,7 +46,11 @@ function AutoResumeSection({ autoResume }: { autoResume: StockAutoResumeStatus }
         <span className="rounded border border-line bg-slate-50 px-2 py-0.5">{autoResume.enabled ? "enabled" : "disabled"}</span>
       </div>
       <div className={`rounded-md border p-3 ${tone}`} data-testid="recovery-auto-resume-current">
-        {!current.halted
+        {accountHalted
+          ? `Paper trading is halted by the account, not by recovery: ${accountHaltReason ?? "no reason recorded"}. ${cashDifference
+            ? "Automatic resume does not act on this. The halt ends by itself at the first broker check where cash and shares match again; the line-by-line check is under Portfolio, Account rebuild."
+            : "Automatic resume does not act on this."}`
+          : !current.halted
           ? "No halt is waiting for recovery."
           : current.explained
             ? `Explained technical halt (${(current.class ?? "unknown").replaceAll("_", " ")}): resumes automatically once cooldown, reconciliation, accounting, in-flight order and monitoring gates are clear.`
@@ -316,7 +329,8 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
           </div>
         ) : null}
       </div>
-      {recovery?.auto_resume ? <AutoResumeSection autoResume={recovery.auto_resume} /> : null}
+      {recovery?.auto_resume ? <AutoResumeSection autoResume={recovery.auto_resume} accountStatus={recovery.account_status}
+        accountHaltReason={recovery.account_halt_reason} cashDifference={recovery.accounting_residual} /> : null}
       {recovery?.pause_reason ? <div className="border-t border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"><strong>Recovery reason:</strong> {recovery.pause_reason}</div> : null}
     </section>
   );

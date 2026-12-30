@@ -434,12 +434,24 @@ def _attempts(row: Optional[ResearchLabReport]) -> list[dict]:
                      "suspended": (row.detail or {}).get("suspended"), "seconds": ((row.detail or {}).get("resources") or {}).get("seconds")}]
 
 
+def readiness_now(db: Session) -> dict:
+    """Whether the paper account may trade at this moment; the briefing's own reading is from when it was written."""
+    account = _account(db)
+    base = {"checked_at": datetime.now(UTC).isoformat()}
+    if not account["present"]:
+        return {**base, "value": "No account", "tradable": False, "reason": None}
+    if account["halted"]:
+        return {**base, "value": "Halted", "tradable": False, "reason": account["halt_reason"]}
+    blocks = "; ".join(HALT_WORDS.get(source, source) for source in account["halt_sources"])
+    return {**base, "value": "Not ready" if blocks else "Ready", "tradable": not blocks, "reason": blocks or None}
+
+
 def briefing_view(db: Session) -> dict:
     """``GET /stock-paper/morning-briefing``: the latest cycle that wrote a briefing, as written, and how the latest cycle went."""
     row = db.execute(select(ResearchLabReport).where(ResearchLabReport.status.in_(WRITTEN))
                      .order_by(ResearchLabReport.session.desc()).limit(1)).scalar_one_or_none()
     last = db.execute(select(ResearchLabReport).order_by(ResearchLabReport.session.desc()).limit(1)).scalar_one_or_none()
-    base = {"scope": SCOPE, "research_only": True, "enabled": bool(settings.research_lab_enabled),
+    base = {"scope": SCOPE, "research_only": True, "enabled": bool(settings.research_lab_enabled), "readiness_now": readiness_now(db),
             "last_cycle": None if last is None else {
                 "session": last.session.isoformat(), "status": _state(last), "stage": last.stage,
                 "reason": (last.detail or {}).get("suspended"),

@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import (AuditLog, MarketPrice, StockPaperAccount, StockPaperBrokerActivity, StockPaperEquitySnapshot,
-                        StockPaperFill, StockPaperPosition)
+                        StockPaperFill, StockPaperLedgerEvent, StockPaperPosition)
 
 NY = ZoneInfo("America/New_York")
 UTC = timezone.utc
@@ -187,7 +187,7 @@ def build(db: Session, *, now: Optional[datetime] = None) -> dict[str, Any]:
         add("cash", f"Broker cash and the rebuilt cash differed by up to {_money(largest)} between {off[0]['day'].isoformat()} and "
                     f"{off[-1]['day'].isoformat()}, and have matched to the cent since {matched.isoformat()}.", off[0]["day"], largest,
             "No report is off by it now. A missing activity would not have closed by itself; this is what cents rounded on "
-            "fractional-share fills look like.", status="explained")
+            "fractional-share fills look like, and fees the broker lists for a day but takes out of cash the next morning.", status="explained")
     else:
         for day, step in steps:
             add("cash", f"Broker cash moved by {_money(step)} with no stored broker activity to explain it.", day, step,
@@ -332,11 +332,56 @@ def build(db: Session, *, now: Optional[datetime] = None) -> dict[str, Any]:
                       for row in daily[-DAILY_ROWS:]][::-1]}
 
 
+def reconciliation_check(db: Session) -> dict[str, Any] | None:
+    """The last broker cash check line by line, as it was made: what decides whether the account may trade."""
+    from app.services.paper_fee_debit import REPORT_KEY
+
+    account = db.execute(select(StockPaperAccount).where(StockPaperAccount.archived_at.is_(None))
+                         .order_by(StockPaperAccount.id.desc()).limit(1)).scalar_one_or_none()
+    if account is None:
+        return None
+    event = db.execute(select(StockPaperLedgerEvent).where(StockPaperLedgerEvent.account_id == account.id,
+                                                           StockPaperLedgerEvent.event_type == "activity_reconciliation")
+                       .order_by(StockPaperLedgerEvent.id.desc()).limit(1)).scalar_one_or_none()
+    if event is None:
+        return None
+    report = event.payload or {}
+    raw = Decimal(str(report.get("unrounded_cash_residual", report.get("cash_residual"))))
+    diagnostic = report.get("cash_precision_diagnostic") or {}
+    measured = diagnostic.get("rounding_adjustment_since_baseline")
+    rounding = Decimal(str(measured)) if measured is not None else ZERO
+    waiting = report.get(REPORT_KEY) or {}
+    fees = Decimal(str(waiting.get("total") or "0"))
+    left = raw - rounding - fees
+    recent = [{"date": raw_row.get("date"), "amount": raw_row.get("net_amount"), "description": raw_row.get("description"),
+               "awaiting_debit": activity_id in {fee["activity_id"] for fee in waiting.get("fees") or []}}
+              for activity_id, raw_row in db.execute(
+                  select(StockPaperBrokerActivity.broker_activity_id, StockPaperBrokerActivity.raw_payload)
+                  .where(StockPaperBrokerActivity.account_id == account.id, StockPaperBrokerActivity.activity_type.in_(sorted(FEES)))
+                  .order_by(StockPaperBrokerActivity.id.desc()).limit(10)).all()]
+    plain = lambda value: format(value.normalize(), "f") if value else "0"  # noqa: E731
+    return {"checked_at": _aware(event.created_at).isoformat(), "matched": report.get("status") == "matched",
+            "shares_match": report.get("inventory_equation_matches"), "account_status": account.status,
+            "halt_reason": account.halt_reason, "broker_cash": plain(Decimal(account.cash)),
+            "replayed_cash": plain(Decimal(account.cash) - raw), "difference": plain(raw),
+            "rounding": plain(rounding), "rounding_measured": measured is not None,
+            "rounding_note": None if measured is not None else diagnostic.get("reason"),
+            "fees_awaiting_debit": plain(fees), "unexplained": plain(left), "recent_fees": recent}
+
+
 _CACHE: dict[str, tuple[float, dict]] = {}
 
 
 def reconstruction_view(db: Session) -> dict[str, Any]:
-    """``GET /stock-paper/accounting-reconstruction``. Cached for fifteen minutes."""
+    """``GET /stock-paper/accounting-reconstruction``: the rebuild (cached for fifteen minutes) and the current cash check (never cached)."""
+    result = _rebuilt(db)
+    try:
+        return {**result, "check": reconciliation_check(db)}
+    except Exception as error:  # a report: never break the page that shows it
+        return {**result, "check": None, "check_error": error.__class__.__name__}
+
+
+def _rebuilt(db: Session) -> dict[str, Any]:
     held = _CACHE.get("view")
     if held and time.monotonic() - held[0] < CACHE_SECONDS:
         return held[1]

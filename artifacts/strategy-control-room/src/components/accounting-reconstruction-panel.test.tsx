@@ -44,3 +44,20 @@ test("agreement and missing data are stated plainly", () => {
   const none: AccountingReconstruction = { status: "no snapshots", scope: "Read-only.", confidence_meanings: {}, figures: [], discrepancies: [], daily: [] };
   assert.match(renderToStaticMarkup(<AccountingReconstructionView report={none} />), /equity has not been recorded yet/);
 });
+
+test("the current cash check is shown line by line, with what is left over", () => {
+  const check = { checked_at: "2026-12-30T08:03:00+00:00", matched: false, shares_match: true, account_status: "halted",
+    halt_reason: "Broker cash does not match", broker_cash: "3428.76", replayed_cash: "3428.74552", difference: "0.01448", rounding: "-0.00552",
+    rounding_measured: true, rounding_note: null, fees_awaiting_debit: "0", unexplained: "0.02",
+    recent_fees: [{ date: "2026-12-29", amount: "-0.01", description: "TAF fee", awaiting_debit: false }] };
+  const html = renderToStaticMarkup(<AccountingReconstructionView report={{ ...report, check }} />);
+  assert.match(html, /The account is halted: Broker cash does not match\./);
+  assert.match(html, /Cash from replaying every broker record<\/th><td>\$3428\.74552/);
+  assert.match(html, /Of which cent rounding<\/th><td>−\$0\.00552/);
+  assert.match(html, /Unexplained<\/th><td><b>\$0\.02<\/b><\/td><td>this is what keeps the account halted/);
+  assert.match(html, /2026-12-29: -0\.01, TAF fee<\/li>/);
+  const held = renderToStaticMarkup(<AccountingReconstructionView report={{ ...report, check: { ...check, matched: true, account_status: "reconciled",
+    halt_reason: null, fees_awaiting_debit: "0.02", unexplained: "0" } }} />);
+  assert.match(held, /Cash and shares match\./);
+  assert.match(held, /nothing left over/);
+});

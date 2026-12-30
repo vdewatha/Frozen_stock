@@ -114,6 +114,11 @@ class Settings(BaseSettings):
     # per order, the reconciliation counts as matched under the account's own
     # policy instead of halting for an operator. Never a cost or trading approval.
     alpaca_paper_cent_rounding_explained: bool = True
+    # Alpaca lists the regulatory fees of a sale around 03:00 New York time the
+    # next morning and takes them out of cash some minutes later. While the gap
+    # is exactly those listed fees (at most $1, at most 24 hours) the account is
+    # held as reconciled instead of halted; see paper_fee_debit.
+    alpaca_paper_fee_debit_hold: bool = True
     # Bounded warm-up after a supervised restart (see stock_restart_grace).
     # Only stale-heartbeat / stale-data findings that predate the recorded
     # worker start are deferred, new entries stay blocked while warming up,
