@@ -509,7 +509,11 @@ def classify_recovery_halt(
     if account is None:
         account = active_paper_account(db)
     if state.status not in HALTED_RECOVERY_STATUSES:
-        return {"halted": False, "explained": False, "class": None, "reason": "Recovery is not halted"}
+        reason = "Recovery is not halted"
+        if account is not None and account.status == "halted":
+            # Two separate locks: this one is open, the account's own is not.
+            reason = f"Recovery is not paused, but the account itself is halted: {account.halt_reason or 'no reason recorded'}"
+        return {"halted": False, "explained": False, "class": None, "reason": reason}
     pause = _latest_pause_event(db)
     payload = (pause.payload or {}) if pause else {}
     base = {

@@ -13,7 +13,12 @@ export type AccountingReconstruction = {
     effect: string; status: string; confidence: string }[];
   daily: { day: string; broker_cash: string | null; rebuilt_cash: string | null; cash_difference: string | null; broker_equity: string | null;
     rebuilt_equity: string | null; equity_difference: string | null }[];
+  check?: CashCheck | null;
 };
+export type CashCheck = { checked_at: string; matched: boolean; shares_match: boolean | null; account_status: string; halt_reason: string | null;
+  broker_cash: string; replayed_cash: string; difference: string; rounding: string; rounding_measured: boolean; rounding_note: string | null;
+  fees_awaiting_debit: string; unexplained: string;
+  recent_fees: { date: string | null; amount: string | null; description: string | null; awaiting_debit: boolean }[] };
 
 async function loadReconstruction(): Promise<AccountingReconstruction> {
   const response = await authenticatedFetch(`${API_BASE_URL}/stock-paper/accounting-reconstruction`, { cache: "no-store" });
@@ -29,6 +34,35 @@ const money = (value: string | null | undefined) => {
 const LABEL: Record<string, string> = { exact: "Exact", approximate: "Approximate", modelled: "Modelled", by_subtraction: "By subtraction" };
 const KIND: Record<string, string> = { cash: "Cash", activity: "Unread record", funding: "Funding", position: "Shares", fill: "Fills",
   dividend: "Dividends", report: "Reported profit" };
+
+/** Cash to the last recorded digit: cents would hide the rounding this table is about. */
+const exact = (value: string) => `${value.startsWith("-") ? "−" : ""}$${value.replace("-", "")}`;
+
+/** The check that decides whether the account may trade, line by line. */
+export function CashCheckSection({ check }: { check: CashCheck }) {
+  const open = Number(check.unexplained) !== 0;
+  const checked = new Date(check.checked_at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit" });
+  return <section aria-label="Current broker cash check">
+    <div className="section-heading"><h2>Current broker cash check</h2>
+      <span className="section-meta">checked {checked} ET · this decides whether the account may trade</span></div>
+    <p role={check.matched && check.account_status !== "halted" ? undefined : "alert"}><b>{check.account_status === "halted"
+      ? `The account is halted: ${check.halt_reason ?? "no reason recorded"}.` : check.matched ? "Cash and shares match." : "Cash or shares do not match."}</b></p>
+    <div className="short-monitor-table"><table><tbody>
+      <tr><th scope="row">Cash the broker reports</th><td>{exact(check.broker_cash)}</td><td></td></tr>
+      <tr><th scope="row">Cash from replaying every broker record</th><td>{exact(check.replayed_cash)}</td><td>full precision, before the broker rounds each order to the cent</td></tr>
+      <tr><th scope="row">Difference</th><td>{exact(check.difference)}</td><td></td></tr>
+      <tr><th scope="row">Of which cent rounding</th><td>{check.rounding_measured ? exact(check.rounding) : "Not measured"}</td>
+        <td>{check.rounding_measured ? "added up order by order" : check.rounding_note ?? ""}</td></tr>
+      <tr><th scope="row">Of which fees listed but not charged yet</th><td>{exact(check.fees_awaiting_debit)}</td><td>the broker lists a sale's fees the next morning and charges them minutes later</td></tr>
+      <tr><th scope="row">Unexplained</th><td><b>{exact(check.unexplained)}</b></td><td>{!open ? "nothing left over" : check.account_status === "halted" ? "this is what keeps the account halted" : "waiting for the broker to post the rest"}</td></tr>
+      <tr><th scope="row">Shares match</th><td>{check.shares_match === null ? "Unknown" : check.shares_match ? "Yes" : "No"}</td><td></td></tr>
+    </tbody></table></div>
+    {check.recent_fees.length > 0 && <details><summary className="text-sm">Latest fee records from the broker ({check.recent_fees.length})</summary>
+      <ul className="list-disc pl-5 text-sm">{check.recent_fees.map((fee, index) => <li key={index}>
+        {fee.date ?? "no date"}: {fee.amount ?? "no amount"}{fee.description ? `, ${fee.description}` : ""}{fee.awaiting_debit ? " (not charged yet)" : ""}</li>)}</ul></details>}
+  </section>;
+}
 
 export function AccountingReconstructionView({ report }: { report: AccountingReconstruction }) {
   if (report.status !== "ok" || !report.summary || !report.period) {
@@ -55,6 +89,8 @@ export function AccountingReconstructionView({ report }: { report: AccountingRec
       {period.activities_unread > 0 && <p role="alert">{period.activities_unread} broker {period.activities_unread === 1 ? "activity" : "activities"} could not be read and are left out of every figure below.</p>}
       <p className="section-meta">{report.scope}</p>
     </section>
+
+    {report.check && <CashCheckSection check={report.check} />}
 
     <section>
       <div className="section-heading"><h2>Unresolved</h2><span className="section-meta">each with the first day it appears and what it distorts</span></div>
@@ -100,7 +136,7 @@ export function AccountingReconstructionView({ report }: { report: AccountingRec
 }
 
 export function AccountingReconstructionPanel() {
-  const query = useQuery({ queryKey: ["accounting-reconstruction"], queryFn: loadReconstruction, refetchInterval: 900_000, retry: 1 });
+  const query = useQuery({ queryKey: ["accounting-reconstruction"], queryFn: loadReconstruction, refetchInterval: 60_000, retry: 1 });
   if (query.error) return <p role="alert" className="workspace-error">{getErrorMessage(query.error, "Account rebuild unavailable")}</p>;
   if (!query.data) return <p role="status">Rebuilding the account from broker records...</p>;
   return <AccountingReconstructionView report={query.data} />;

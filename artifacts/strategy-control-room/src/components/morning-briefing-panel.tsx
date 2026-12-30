@@ -12,6 +12,7 @@ export type MorningBriefing = {
     attempt_log?: { at: string; status: string; failed?: string[]; by?: string }[] } | null;
   items: { key: string; label: string; value: string; state: string; detail: string; screen: string }[];
   sections: Record<string, string[]>;
+  readiness_now?: { value: string; tradable: boolean; reason: string | null; checked_at: string };
 };
 
 async function loadBriefing(): Promise<MorningBriefing> {
@@ -25,7 +26,14 @@ const SECTIONS: [string, string][] = [["changed", "What changed overnight"], ["l
   ["investigate", "Worth investigating"], ["uncertain", "What remains uncertain"], ["operations", "Operational problems"]];
 const MARK: Record<string, string> = { ok: "", watch: "Watch", problem: "Problem", unknown: "Unknown" };
 
+const eastern = (at: string) => new Date(at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric",
+  hour: "numeric", minute: "2-digit" });
+
 export function MorningBriefingView({ briefing }: { briefing: MorningBriefing }) {
+  const now = briefing.readiness_now;
+  const held = now && !now.tradable
+    ? <p role="alert"><b>Right now paper trading is {now.value.toLowerCase()}</b>{now.reason ? `: ${now.reason}` : ""} (checked {eastern(now.checked_at)} ET).
+      {briefing.written_at ? ` The briefing below was written ${eastern(briefing.written_at)} ET and does not know about anything since.` : ""}</p> : null;
   const cycle = briefing.last_cycle;
   const again = cycle && cycle.attempts != null && cycle.max_attempts != null
     ? cycle.attempts < cycle.max_attempts ? ` It will be tried again (try ${cycle.attempts} of ${cycle.max_attempts} done).`
@@ -41,6 +49,7 @@ export function MorningBriefingView({ briefing }: { briefing: MorningBriefing })
       <div className="section-heading"><h2><Sunrise size={17} className="mr-2 inline" />Morning briefing</h2></div>
       <p role="status">{!briefing.enabled ? "The overnight research cycle is switched off."
         : "No briefing yet. The overnight research cycle writes the first one after the next market close."}</p>
+      {held}
       {stopped && <p role="alert">{stopped}</p>}
       <p className="section-meta">{briefing.scope}</p>
     </section>;
@@ -48,13 +57,16 @@ export function MorningBriefingView({ briefing }: { briefing: MorningBriefing })
   return <section className="short-monitor space-y-6" aria-label="Morning briefing">
     <div className="section-heading"><h2><Sunrise size={17} className="mr-2 inline" />Morning briefing</h2>
       <span className="section-meta">after the close of {briefing.session} · research only</span></div>
+    {held}
     {briefing.stale && <p role="alert">This briefing is more than four days old: the overnight cycle has not completed since.</p>}
     {stopped && <p role="alert">{stopped} {below}</p>}
     <div className="short-monitor-table"><table>
       <tbody>{briefing.items.map(item => <tr key={item.key}>
         <th scope="row"><Link href={`/${item.screen}`}>{item.label}</Link></th>
-        <td><b>{item.value}</b>{MARK[item.state] ? <small className="ml-2">{MARK[item.state]}</small> : null}</td>
-        <td>{item.detail}</td></tr>)}</tbody></table></div>
+        {item.key === "readiness" && now
+          ? <td><b>{now.value} now</b>{now.tradable ? null : <small className="ml-2">Problem</small>}</td>
+          : <td><b>{item.value}</b>{MARK[item.state] ? <small className="ml-2">{MARK[item.state]}</small> : null}</td>}
+        <td>{item.key === "readiness" && now ? `${now.reason ? `${now.reason}. ` : ""}When written: ${item.value}` : item.detail}</td></tr>)}</tbody></table></div>
     {SECTIONS.map(([key, title]) => (briefing.sections[key] ?? []).length > 0 && <div key={key}>
       <h3 className="text-sm font-semibold">{title}</h3>
       <ul className="list-disc pl-5">{briefing.sections[key].map((line, index) => <li key={index}>{line}</li>)}</ul>
@@ -68,11 +80,9 @@ export function MorningBriefingView({ briefing }: { briefing: MorningBriefing })
 export function BriefingRuns({ briefing }: { briefing: MorningBriefing }) {
   const runs = briefing.last_cycle?.attempt_log ?? [];
   if (!runs.length) return null;
-  const when = (at: string) => new Date(at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric",
-    hour: "numeric", minute: "2-digit" });
   return <details><summary className="text-sm">Runs for {briefing.last_cycle!.session} ({runs.length})</summary>
     <ul className="list-disc pl-5 text-sm">{runs.map((run, index) => <li key={index}>
-      {when(run.at)} ET: {run.status}{run.failed?.length ? `, could not read ${run.failed.join(", ")}` : ""},
+      {eastern(run.at)} ET: {run.status}{run.failed?.length ? `, could not read ${run.failed.join(", ")}` : ""},
       {" "}{!run.by || run.by === "schedule" ? "started by the schedule" : `asked for by ${run.by}`}</li>)}</ul>
   </details>;
 }
@@ -98,7 +108,7 @@ function Regenerate() {
 }
 
 export function MorningBriefingPanel() {
-  const query = useQuery({ queryKey: ["morning-briefing"], queryFn: loadBriefing, refetchInterval: 900_000, retry: 1 });
+  const query = useQuery({ queryKey: ["morning-briefing"], queryFn: loadBriefing, refetchInterval: 60_000, retry: 1 });
   if (query.error) return <p role="status" className="section-meta">The morning briefing could not be loaded.</p>;
   if (!query.data) return null;
   return <><MorningBriefingView briefing={query.data} /><RoleGate requires="admin"><Regenerate /></RoleGate></>;

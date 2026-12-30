@@ -68,7 +68,9 @@ SERIES = {
 def test_fred_import_stores_real_series_and_derives_inflation(db, fred_key):
     economic_data.import_fallback_economic_indicators(db)  # yesterday's placeholders
     result = economic_data.import_fred_economic_indicators(db, today=date(2026, 11, 6), fetch=_fred(SERIES))
-    assert result["status"] == "complete" and result["rows_imported"] == 8  # "." is skipped
+    # "." is skipped. A placeholder is dated every 30 days back from the real today, so on some days (2026-12-30)
+    # one falls on a date below and is updated instead of imported.
+    assert result["status"] == "complete" and result["rows_imported"] + result["rows_updated"] == 8
     inflation = db.query(EconomicIndicator).filter_by(indicator_name="inflation_yoy", source="fred").one()
     assert inflation.observation_date == date(2026, 9, 1) and float(inflation.value) == pytest.approx(3.0)
     summary = economic_data.summarize_macro_context(db)

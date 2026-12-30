@@ -60,3 +60,18 @@ test("every run for the session is listed with who or what started it", () => {
   assert.match(html, /Dec 11, 8:05 AM(<!-- -->)? ET: (<!-- -->)?completed(<!-- -->)?,\s*(<!-- -->)?\s*(<!-- -->)?asked for by admin@example\.test/);
   assert.doesNotMatch(renderToStaticMarkup(<MorningBriefingView briefing={briefing} />), /Runs for/);
 });
+
+test("a halt since the briefing was written is shown first and replaces the old readiness", () => {
+  const ready = { ...briefing, items: [...briefing.items,
+    { key: "readiness", label: "Trading readiness", value: "Ready", state: "ok", detail: "account status: reconciled", screen: "risk/readiness" }] };
+  const html = renderToStaticMarkup(<MorningBriefingView briefing={{ ...ready, readiness_now: { value: "Halted", tradable: false,
+    reason: "Broker cash does not match", checked_at: "2026-12-11T08:00:00+00:00" } }} />);
+  assert.match(html, /<p role="alert"><b>Right now paper trading is halted<\/b>: Broker cash does not match \(checked Dec 11, 3:00 AM ET\)\./);
+  assert.match(html, /written Dec 10, 7:12 PM ET and does not know about anything since/);
+  assert.match(html, /<b>Halted now<\/b><small class="ml-2">Problem<\/small><\/td><td>Broker cash does not match\. When written: Ready/);
+  assert.doesNotMatch(html, /<b>Ready<\/b>/);
+  const fine = renderToStaticMarkup(<MorningBriefingView briefing={{ ...ready, readiness_now: { value: "Ready", tradable: true, reason: null,
+    checked_at: "2026-12-11T08:00:00+00:00" } }} />);
+  assert.match(fine, /<b>Ready now<\/b><\/td><td>When written: Ready/);
+  assert.doesNotMatch(fine, /role="alert"/);
+});

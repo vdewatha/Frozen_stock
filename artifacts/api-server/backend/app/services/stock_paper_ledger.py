@@ -2784,6 +2784,8 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 from app.services.paper_cash_policy import reconcile_with_policy
                 report = reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
                                                broker=account.broker, currency=account.currency)
+                from app.services.paper_fee_debit import hold_for_fee_debit
+                report = hold_for_fee_debit(db, account, report, raw_fills, prior_activity_ids, observed)
                 from app.services.paper_cost_sensitivity import evaluate
                 report["modeled_cost_sensitivity"] = evaluate(
                     account.activity_baseline, raw_fills,
