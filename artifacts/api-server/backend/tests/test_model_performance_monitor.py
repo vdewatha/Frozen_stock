@@ -255,6 +255,45 @@ def test_the_distribution_checks_name_the_newest_session_as_their_evidence(db):
     assert all(item["details"]["evidence"]["key"] == sessions(20)[-1].isoformat() for item in checks)
 
 
+def _forecasts(db, days, probability, *, stocks=STOCKS, volatility=lambda index, number: 0.02):
+    """Three horizons a stock and session, stored in ticker order as a run stores them."""
+    for number, day in enumerate(sessions(days)):
+        for index, symbol in enumerate(stocks):
+            for horizon in (1, 5, 20):
+                value = Decimal(str(round(probability(index, number), 4)))
+                db.add(ModelPrediction(symbol=symbol, prediction_date=day, horizon_days=horizon, source="x",
+                                       probability_up=value, probability_down=1 - value, expected_return=Decimal(0),
+                                       features={"volatility_20": volatility(index, number)}, is_realized=False,
+                                       created_at=datetime(day.year, day.month, day.day, 12) + timedelta(seconds=index)))
+    db.commit()
+    return {item["key"]: item for item in stock_monitoring._distribution_drift(db)}
+
+
+def test_stocks_that_differ_from_each_other_are_not_a_drift(db):
+    """Every session is the same; the last ten tickers were compared with the others and gave two breaches."""
+    found = _forecasts(db, 13, lambda index, _day: 0.75 if index >= 10 else 0.45,
+                       volatility=lambda index, _day: 0.01 if index >= 10 else 0.03 + 0.0005 * (index % 3))
+    assert {item["status"] for item in found.values()} == {"clear"}
+    assert found["model.prediction_distribution"]["details"]["recent_count"] == 3 * 60
+
+
+def test_the_same_stocks_moving_together_are_a_drift(db):
+    found = _forecasts(db, 13, lambda _index, day: 0.75 if day >= 10 else 0.5,
+                       volatility=lambda index, day: 0.02 + 0.001 * (index % 3) + (0.02 if day >= 10 else 0))
+    assert {item["status"] for item in found.values()} == {"breach"}
+    assert found["model.prediction_distribution"]["value"]["absolute_mean_shift"] == pytest.approx(0.25)
+
+
+def test_a_stock_that_just_joined_is_not_a_drift(db):
+    _forecasts(db, 13, lambda _index, _day: 0.5, stocks=STOCKS[:12])
+    found = _forecasts(db, 2, lambda _index, _day: 0.95, stocks=[f"NEW{n}" for n in range(12)])
+    assert found["model.prediction_distribution"]["status"] == "clear"
+
+
+def test_too_few_sessions_say_unknown(db):
+    assert {item["status"] for item in _forecasts(db, 7, lambda *_: 0.5).values()} == {"unknown"}
+
+
 @pytest.mark.postgres
 def test_the_check_and_its_counting_on_postgresql(postgres_schema):
     """The reads and the JSON written by the counting, on the server the app really uses."""

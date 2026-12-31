@@ -7,7 +7,7 @@ numbers are the ones in the report.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 import app.models  # noqa: F401
 import math_reference as ref
 from app.db.base import Base
-from app.models import MarketPrice, StockPaperAccount, StockPaperEquitySnapshot, Strategy
+from app.models import MarketPrice, ModelPrediction, StockPaperAccount, StockPaperEquitySnapshot, Strategy
 
 UTC = timezone.utc
 
@@ -389,13 +389,19 @@ class Rows:
         return self.rows
 
 
-def test_one_slightly_different_rsi_reading_is_not_a_drift_breach():
+def test_one_slightly_different_rsi_reading_is_not_a_drift_breach(db):
     from app.services.stock_monitoring import _distribution_drift
 
-    rows = [SimpleNamespace(probability_up=0.55, features={"rsi_14": value, "x": 0.1})
-            for value in [4.8] + [5.0] * 119]
-    check = next(item for item in _distribution_drift(Rows(rows)) if "input" in item["key"])
-    assert check["status"] == "clear"
+    for day in range(13):
+        for stock in range(10):
+            rsi = 4.8 if (day, stock) == (12, 0) else 5.0
+            db.add(ModelPrediction(symbol=f"S{stock}", prediction_date=date(2026, 11, 2) + timedelta(days=day),
+                                   horizon_days=1, source="x", probability_up=Decimal("0.55"),
+                                   probability_down=Decimal("0.45"), expected_return=Decimal("0"),
+                                   features={"rsi_14": rsi, "x": 0.1}, is_realized=False))
+    db.commit()
+    check = next(item for item in _distribution_drift(db) if "input" in item["key"])
+    assert check["status"] == "clear" and check["details"]["recent_count"] == 30
 
 
 def test_the_95th_percentile_of_ten_fills_is_the_worst_one():
