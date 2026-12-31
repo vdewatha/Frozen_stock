@@ -15,6 +15,7 @@ import {
   getClerkProxyHost,
 } from "./middlewares/clerkProxyMiddleware";
 import { readBuildInfo } from "./build-info";
+import { migrationRetryDelayMs, quickMigrationAttempts } from "./migration-retry";
 import { probeHealth } from "./health-probe";
 import { installNonBlockingStdio, logRelayStats } from "./log-relay";
 import { createStderrRouter } from "./log-lines";
@@ -594,19 +595,19 @@ function runMigration(attempt = 1): void {
       startBackendAfterMigration();
       return;
     }
-    const maxAttempts = 5;
-    if (!stopping && attempt < maxAttempts) {
-      const delayMs = 2 ** (attempt - 1) * 1000;
-      console.error(
-        `Database migration failed; retrying in ${delayMs}ms ` +
-        `(attempt ${attempt}/${maxAttempts}): code=${code} signal=${signal}`,
-      );
-      setTimeout(() => runMigration(attempt + 1), delayMs);
-      return;
+    if (stopping) return;
+    const delayMs = migrationRetryDelayMs(attempt);
+    if (attempt >= quickMigrationAttempts) {
+      startupState = "failed";
+      startupError = `database migration failed after ${attempt} attempt(s)`;
     }
-    startupState = "failed";
-    startupError = `database migration failed after ${attempt} attempt(s)`;
-    console.error(`${startupError}: code=${code} signal=${signal}`);
+    console.error(
+      `Database migration failed; retrying in ${delayMs}ms ` +
+      `(attempt ${attempt}): code=${code} signal=${signal}`,
+    );
+    setTimeout(() => {
+      if (!stopping) runMigration(attempt + 1);
+    }, delayMs);
   });
 }
 
