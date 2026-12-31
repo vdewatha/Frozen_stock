@@ -7,7 +7,7 @@ type Comparison = {
   test?: { verdict: string; effective_count: number; minimum_trades: number; low_pct: number | null; high_pct: number | null };
 };
 type HorizonRow = {
-  horizon: number; sessions: number; independent_sessions: number; top_pct: number | null; all_pct: number | null;
+  horizon: number; sessions: number; independent_sessions: number; incomplete_sessions?: number; top_pct: number | null; all_pct: number | null;
   bottom_pct: number | null; spy_pct: number | null; top_worst_pct: number | null; all_worst_pct: number | null;
   signalled_pct: number | null; comparisons: Record<string, Comparison>;
 };
@@ -35,7 +35,7 @@ export type ResearchShadow = {
     symbols_with_bars: number; bars: number; first_session: string | null; last_session: string | null;
     not_current: string[]; not_current_count: number; rejections_latest: Record<string, number>;
   };
-  sessions: { forward: number; historical: number; forward_scored: number; integrity_failed: number; first_forward: string | null };
+  sessions: { forward: number; historical: number; forward_scored: number; integrity_failed: number; first_forward: string | null; missed?: number };
   daily: {
     session: string; phase: string; frozen_at: string; candidates: number; eligible: number; rejected: number;
     with_buy_signal: number | null; horizons_scored: number[]; digest: string;
@@ -71,7 +71,8 @@ function Outcomes({ evaluation, primary }: { evaluation: Evaluation; primary?: R
       const gap = row.comparisons.top_vs_all;
       return <tr key={row.horizon}>
         <th scope="row">{row.horizon} {row.horizon === 1 ? "session" : "sessions"}{primary?.horizon === row.horizon && <small className="block font-normal">the test</small>}</th>
-        <td>{row.sessions}<small className="block">{row.independent_sessions} that do not overlap</small></td>
+        <td>{row.sessions}<small className="block">{row.independent_sessions} that do not overlap</small>
+          {(row.incomplete_sessions ?? 0) > 0 && <small className="block">{row.incomplete_sessions} not counted: over a tenth of the results missing</small>}</td>
         <td>{pct(row.top_pct)}</td><td>{pct(row.all_pct)}</td><td>{pct(row.bottom_pct)}</td><td>{pct(row.spy_pct)}</td>
         <td>{pct(row.signalled_pct)}</td><td>{pct(row.top_worst_pct)} / {pct(row.all_worst_pct)}</td>
         <td>{pct(gap?.mean_pct)}<small className="block">{gap ? `${gap.sessions} separate sessions` : ""}</small></td>
@@ -156,6 +157,7 @@ export function ResearchShadowView({ report }: { report: ResearchShadow }) {
       {report.historical_evaluation && <>
         <p className="section-meta">Recorded late ({sessions.historical} {sessions.historical === 1 ? "session" : "sessions"}): kept apart and never part of the test.</p>
         <Outcomes evaluation={report.historical_evaluation} /></>}
+      {(sessions.missed ?? 0) > 0 && <p className="section-meta">{sessions.missed} {sessions.missed === 1 ? "session" : "sessions"} since the first {sessions.missed === 1 ? "was" : "were"} recorded late or not at all, and {sessions.missed === 1 ? "is" : "are"} not part of the test.</p>}
       {sessions.integrity_failed > 0 && <p role="alert">{sessions.integrity_failed} {sessions.integrity_failed === 1 ? "session no longer matches" : "sessions no longer match"} the picks frozen at its close and is excluded.</p>}
     </section>
 

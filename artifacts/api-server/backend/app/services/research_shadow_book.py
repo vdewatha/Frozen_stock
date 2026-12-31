@@ -60,6 +60,7 @@ MAX_GAPS = 2
 MIN_PRICE = 5.0
 MIN_DOLLAR_VOLUME = 20_000_000
 MAX_CATCH_UP = 5
+MIN_RESULTS = 0.9           # share of a group that must have a result before its average stands for the group
 RESTATED = 0.002            # an adjusted close that moved this much means a split or dividend restated history
 SCOPE = ("Research only. Hypothetical entries at the next open on stocks the paper system does not trade; no order, "
          "signal, strategy change, holdout or tradable model comes from it. The list is today's, so only sessions frozen "
@@ -86,6 +87,19 @@ def _sessions(first: date, last: date) -> list[date]:
             out.append(day)
         day += timedelta(days=1)
     return out
+
+
+def last_settled(now: datetime) -> date:
+    """The latest session that can no longer be recorded in time, because the open after it has passed."""
+    day = now.astimezone(NY).date() - timedelta(days=1)
+    while not is_nyse_session(day) or session_bounds(_next_session(day))[0] > now:
+        day -= timedelta(days=1)
+    return day
+
+
+def absent(first: Optional[date], last: date, present: set[date]) -> int:
+    """Exchange sessions from ``first`` to ``last`` that are not there. The calendar decides, not the rows we have."""
+    return 0 if first is None else sum(1 for day in _sessions(first, last) if day not in present)
 
 
 def last_completed_session(now: datetime) -> date:
@@ -370,6 +384,11 @@ def _mean(values: list[float]) -> Optional[float]:
 
 
 def _summarise(rows: list[ResearchShadowCandidate]) -> dict:
+    """Averages of each group, only where ``MIN_RESULTS`` of the group has a result.
+
+    A horizon is ``complete`` when the top tenth and the whole list both do. An incomplete one keeps its
+    counts and no top average, so one lucky stock cannot stand for ten.
+    """
     horizons: dict[str, dict] = {}
     for horizon in map(str, HORIZONS):
         scored = [(row, row.outcomes[horizon]) for row in rows if isinstance(row.outcomes.get(horizon), dict)]
@@ -377,15 +396,20 @@ def _summarise(rows: list[ResearchShadowCandidate]) -> dict:
             continue
         def side(pick) -> list[dict]:
             return [outcome for row, outcome in scored if pick(row)]
-        everyone, top, bottom = side(lambda r: True), side(lambda r: r.bucket == "top"), side(lambda r: r.bucket == "bottom")
-        signalled = side(lambda r: r.buy_signals > 0)
+        def enough(pick) -> bool:
+            return len(side(pick)) >= MIN_RESULTS * sum(1 for row in rows if pick(row)) - 1e-9
+        def average(pick, field: str = "net") -> Optional[float]:
+            return _mean([o[field] for o in side(pick)]) if enough(pick) else None
+        listed, in_top, in_bottom = (lambda r: True), (lambda r: r.bucket == "top"), (lambda r: r.bucket == "bottom")
+        everyone, top, signalled = side(listed), side(in_top), side(lambda r: r.buy_signals > 0)
+        complete = bool(top) and enough(in_top) and enough(listed)
         spy = [o["spy"] for o in everyone if o.get("spy") is not None]
         horizons[horizon] = {
-            "scored": len(everyone), "all": _mean([o["net"] for o in everyone]), "top": _mean([o["net"] for o in top]),
-            "bottom": _mean([o["net"] for o in bottom]), "top_count": len(top),
+            "complete": complete, "scored": len(everyone), "listed": len(rows), "all": average(listed),
+            "top": average(in_top) if complete else None, "bottom": average(in_bottom), "top_count": len(top),
             "spy": None if not spy else round(spy[0] - settings.research_shadow_round_trip_cost_bps / 10000, 6),
-            "all_worst": _mean([o["worst"] for o in everyone]), "top_worst": _mean([o["worst"] for o in top]),
-            "signalled": _mean([o["net"] for o in signalled]), "signalled_count": len(signalled),
+            "all_worst": average(listed, "worst"), "top_worst": average(in_top, "worst") if complete else None,
+            "signalled": average(lambda r: r.buy_signals > 0), "signalled_count": len(signalled),
             "strategies": {slug: {"count": len(found), "net": _mean([o["net"] for o in found])}
                            for slug in STRATEGIES
                            if (found := side(lambda r, slug=slug: (r.signals.get(slug) or [None])[0] == "BUY"))},
@@ -564,6 +588,8 @@ def _evaluation(records: list[ResearchShadowSession]) -> dict:
                 and r.summary["horizons"][key].get("top") is not None]
         spaced = set(_spaced([day for day, _ in have], horizon))
         row: dict[str, Any] = {"horizon": horizon, "sessions": len(have), "independent_sessions": len(spaced),
+                               "incomplete_sessions": sum(1 for r in records if r.summary.get("horizons", {}).get(key, {})
+                                                          .get("complete") is False),
                                "top_pct": None, "all_pct": None, "bottom_pct": None, "spy_pct": None,
                                "top_worst_pct": None, "all_worst_pct": None, "signalled_pct": None, "comparisons": {}}
         if have:
@@ -586,7 +612,7 @@ def shadow_book_view(db: Session, *, now: Optional[datetime] = None) -> dict:
     """``GET /stock-paper/research-shadow``: read-only; a few hundred small rows."""
     from app.services.research_shadow_learner import learner_view
 
-    symbols = universe()
+    symbols, now = universe(), now or datetime.now(UTC)
     records = db.scalars(select(ResearchShadowSession).order_by(ResearchShadowSession.session.desc()).limit(520)).all()
     records.reverse()
     forward = [r for r in records if r.phase == "forward"]
@@ -620,7 +646,9 @@ def shadow_book_view(db: Session, *, now: Optional[datetime] = None) -> dict:
                      "rejections_latest": (latest.conditions.get("rejections") if latest else None) or {}},
         "sessions": {"forward": len(forward), "historical": len(historical), "forward_scored": scored_sessions,
                      "integrity_failed": sum(1 for r in records if r.summary.get("integrity") == "failed"),
-                     "first_forward": forward[0].session if forward else None},
+                     "first_forward": forward[0].session if forward else None,
+                     # Sessions since the first one that were recorded late or not at all.
+                     "missed": absent(forward[0].session if forward else None, last_settled(now), {r.session for r in forward})},
         "daily": [{"session": r.session, "phase": r.phase, "frozen_at": r.frozen_at, "candidates": r.candidates,
                    "eligible": r.eligible, "rejected": r.candidates - r.eligible,
                    "with_buy_signal": r.conditions.get("with_buy_signal"), "market": r.conditions.get("market"),

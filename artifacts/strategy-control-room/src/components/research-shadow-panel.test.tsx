@@ -56,6 +56,14 @@ test("the shadow book leads with independent sessions and names its one test", (
   assert.match(html, /312 MB<small class="block">server at 61%/);
 });
 
+test("sessions that were missed or lack results are named and left out", () => {
+  const html = renderToStaticMarkup(<ResearchShadowView report={{ ...report, sessions: { ...report.sessions, missed: 3 },
+    evaluation: { horizons: [{ ...row(5, 18, 4, true), incomplete_sessions: 2 }] } }} />);
+  assert.match(html, /2 not counted: over a tenth of the results missing/);
+  assert.match(html, /3 sessions since the first were recorded late or not at all, and are not part of the test\./);
+  assert.doesNotMatch(renderToStaticMarkup(<ResearchShadowView report={report} />), /not counted|recorded late or not at all/);
+});
+
 test("an empty book says when the first record arrives", () => {
   const empty: ResearchShadow = { ...report, sessions: { forward: 0, historical: 0, forward_scored: 0, integrity_failed: 0, first_forward: null },
     daily: [], runs: [], latest_picks: { session: null, rows: [] }, historical_evaluation: null,
