@@ -56,8 +56,8 @@ for (const [name, panel, falseClaim, honest] of claims) {
 }
 
 test("figures kept after a failed refresh say when they are from", () => {
-  const now = new Date("2026-12-31T20:00:00Z");
-  assert.match(statusLine("Internal Server Error", "2026-12-28T20:00:00Z", now), /^Internal Server Error · figures from .*Dec 28, 2026/);
+  const now = new Date(2026, 11, 31, 15, 0);
+  assert.match(statusLine("Internal Server Error", new Date(2026, 11, 28, 15, 0).toISOString(), now), /^Internal Server Error · figures from .*Dec 28, 2026/);
   assert.equal(statusLine("Internal Server Error", null, now), "Internal Server Error");
   assert.equal(statusLine("Updated 3:00:00 PM", "2026-12-31T20:00:00Z", now), "Updated 3:00:00 PM");
 });
