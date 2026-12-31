@@ -71,15 +71,15 @@ test("an empty book says when the first record arrives", () => {
 });
 
 const waiting: ShadowLearner = {
-  enabled: true, version: "learner-v1", recipe_digest: "9f775c885f9c", fits: 0, learned_from: { completed_sessions: 18, needed: 60 }, model: null,
-  record: { sessions: 0, judged_sessions: 504, first_session: null, missed: 0, integrity_failed: 0 },
+  enabled: true, version: "learner-v1", recipe_digest: "9f775c885f9c", fits: 0, learned_from: { completed_sessions: 18, needed: 60, not_recorded: 3 }, model: null,
+  record: { sessions: 0, judged_sessions: 504, first_session: null, missed: 0, incomplete: 0, integrity_failed: 0 },
   evaluation: { sessions: 0, independent_sessions: 0, top_pct: null, bottom_pct: null, beat_random_share: null, comparisons: {} },
   latest_picks: { session: null, frozen_at: null, digest: null, top: [] },
 };
 
 test("the learner says how far it is from its first fit and makes no claim", () => {
   const html = renderToStaticMarkup(<ResearchShadowView report={{ ...report, learner: waiting }} />);
-  assert.match(html, /Collecting its first lessons: 18 of 60 finished sessions\.<\/b> It makes no picks until then/);
+  assert.match(html, /Collecting its first lessons: 18 of 60 finished sessions\.<\/b> It makes no picks until then\. The book missed 3 sessions since it started, which cannot be learned from\./);
   assert.match(html, /Nothing that trades reads it/);
   assert.doesNotMatch(html, /Compared with|Current model|Latest top tenth/);
 });
@@ -88,7 +88,7 @@ test("the learner is compared with random, the formula, BUY signals and SPY, and
   const gap = (gap_pct: number | null, other_pct: number | null, role = "description only") => ({ gap_pct, other_pct, sessions: 6, role });
   const learner: ShadowLearner = { ...waiting, fits: 7,
     model: { through_session: "2027-05-14", sessions: 92, protected_left_out: 1240, weights: { ret_5: -0.03, ibs: 0.001, momentum_126: 0.02, volatility_20: -0.01 } },
-    record: { sessions: 34, judged_sessions: 504, first_session: "2027-04-01", missed: 1, integrity_failed: 1 },
+    record: { sessions: 34, judged_sessions: 504, first_session: "2027-04-01", missed: 1, incomplete: 2, integrity_failed: 1 },
     evaluation: { sessions: 29, independent_sessions: 6, top_pct: 0.31, bottom_pct: -0.1, beat_random_share: 0.57, comparisons: {
       random: { ...gap(0.12, 0.19, "the test"), test: { verdict: "collecting", effective_count: 5.6, minimum_trades: 30, low_pct: null, high_pct: null } },
       fixed_formula: gap(0.05, 0.26), buy_signals: gap(null, null), spy: gap(-0.08, 0.39) } },
@@ -103,4 +103,5 @@ test("the learner is compared with random, the formula, BUY signals and SPY, and
   assert.match(html, /1,240 protected stock-days were left out/);
   assert.match(html, /Latest top tenth \(2027-05-14, digest 0a1b2c3d4e5f\): KO, PEP/);
   assert.match(html, /1 session was not ranked in time and will not be filled in/);
+  assert.match(html, /2 sessions are missing more than a tenth of the results and do not count\./);
 });

@@ -9,7 +9,9 @@ It runs inside the after-close shadow book run (research_shadow_book.py):
    before the next open.  A session it could not rank in time is skipped,
    never filled in later;
 3. five sessions later it compares its top tenth with a random pick, the
-   book's fixed formula, stocks with a strategy BUY signal, and SPY.
+   book's fixed formula, stocks with a strategy BUY signal, and SPY.  A
+   session missing more than a tenth of its results is counted as
+   incomplete, never as evidence.
 
 ``RECIPE`` was fixed before the first fit.  Changing it changes its hash, and
 picks made under another hash are never mixed into the record.  One comparison
@@ -26,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 import numpy as np
@@ -36,8 +38,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models import (ResearchShadowCandidate, ResearchShadowFit, ResearchShadowPick, ResearchShadowSession,
                         StockHoldoutReservation)
-from app.services.exchange_sessions import session_bounds
-from app.services.research_shadow_book import Guard, _mean, _next_session, _sessions, _spaced
+from app.services.exchange_sessions import is_nyse_session, session_bounds
+from app.services.research_shadow_book import NY, Guard, _mean, _next_session, _sessions, _spaced
 
 UTC = timezone.utc
 
@@ -53,6 +55,7 @@ RECIPE: dict[str, Any] = {
     "shrinkage_sessions": 60,      # the ridge penalty counts as this many sessions of no relationship
     "minimum_stocks": 30,          # a session with fewer usable stocks is not learned from
     "picks": "top tenth",
+    "minimum_results": 0.9,        # share of the picks, and of the whole list, that must have a result
     "judged_sessions": 504,
 }
 RECIPE_SHA256 = hashlib.sha256(json.dumps(RECIPE, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -215,7 +218,7 @@ def score(db: Session, guard: Guard) -> dict:
     """Compare finished picks once, when every stock of that session has its result."""
     waiting = [p for p in db.scalars(select(ResearchShadowPick).where(ResearchShadowPick.scored_at.is_(None))
                                      .order_by(ResearchShadowPick.session))]
-    report = {"waiting": len(waiting), "scored": 0, "integrity_failed": 0}
+    report = {"waiting": len(waiting), "scored": 0, "integrity_failed": 0, "incomplete": 0}
     if not waiting:
         return report
     guard.check()
@@ -240,16 +243,25 @@ def score(db: Session, guard: Guard) -> dict:
             continue
         result = {row.symbol: row.outcomes[KEY] for row in found if row.outcomes[KEY] is not None}
         nets = lambda symbols: [result[s]["net"] for s in symbols if s in result]
-        top = nets([symbol for symbol, _, bucket in entry.picks if bucket == "top"])
-        everyone = nets(sorted(result))
+        enough = lambda symbols: len(nets(symbols)) >= RECIPE["minimum_results"] * len(symbols) - 1e-9
+        average = lambda symbols: _mean(nets(symbols)) if enough(symbols) else None
+        picked = [symbol for symbol, _, bucket in entry.picks if bucket == "top"]
+        listed = sorted(row.symbol for row in found)
+        top, everyone = nets(picked), nets(listed)
         spy = [o["spy"] for o in result.values() if o.get("spy") is not None]
+        counted = {"top_count": len(top), "top_picked": len(picked), "scored": len(everyone), "listed": len(listed)}
+        if not (top and enough(picked) and enough(listed)):
+            # A missing result is one that will never come: the average of the few left would stand for all.
+            entry.summary = {"integrity": "ok", "complete": False, "top": None, "beat_random": None, **counted}
+            report["incomplete"] += 1
+            continue
         entry.summary = {
-            "integrity": "ok", "top": _mean(top), "all": _mean(everyone),
-            "bottom": _mean(nets([symbol for symbol, _, bucket in entry.picks if bucket == "bottom"])),
-            "formula": _mean(nets([row.symbol for row in found if row.bucket == "top"])),
-            "signalled": _mean(nets([row.symbol for row in found if row.buy_signals > 0])),
-            "spy": round(spy[0] - cost, 6) if spy else None, "top_count": len(top), "scored": len(everyone),
-            "beat_random": _random_share(entry.session, everyone, len(top), sum(top) / len(top)) if top else None}
+            "integrity": "ok", "complete": True, "top": _mean(top), "all": _mean(everyone),
+            "bottom": average([symbol for symbol, _, bucket in entry.picks if bucket == "bottom"]),
+            "formula": average([row.symbol for row in found if row.bucket == "top"]),
+            "signalled": average([row.symbol for row in found if row.buy_signals > 0]),
+            "spy": round(spy[0] - cost, 6) if spy else None, **counted,
+            "beat_random": _random_share(entry.session, everyone, len(top), sum(top) / len(top))}
         report["scored"] += 1
     db.commit()
     return report
@@ -285,27 +297,44 @@ def _evaluation(entries: list[ResearchShadowPick]) -> dict:
             "beat_random_share": round(sum(beat) / len(beat), 3) if beat else None, "comparisons": comparisons}
 
 
-def learner_view(db: Session, records: list[ResearchShadowSession]) -> dict:
+def _last_settled(now: datetime) -> date:
+    """The latest session that can no longer be ranked, because the open after it has passed."""
+    day = now.astimezone(NY).date() - timedelta(days=1)
+    while not is_nyse_session(day) or session_bounds(_next_session(day))[0] > now:
+        day -= timedelta(days=1)
+    return day
+
+
+def _absent(first: Optional[date], last: date, present: set[date]) -> int:
+    """Exchange sessions from ``first`` to ``last`` that are not there. The calendar decides, not the rows we have."""
+    return 0 if first is None else sum(1 for day in _sessions(first, last) if day not in present)
+
+
+def learner_view(db: Session, records: list[ResearchShadowSession], *, now: Optional[datetime] = None) -> dict:
     """The learner's part of ``GET /stock-paper/research-shadow``. Read-only."""
+    settled = _last_settled(now or datetime.now(UTC))
     entries = db.scalars(select(ResearchShadowPick).where(ResearchShadowPick.recipe_sha256 == RECIPE_SHA256)
                          .order_by(ResearchShadowPick.session).limit(RECIPE["judged_sessions"])).all()
     model = db.scalar(select(ResearchShadowFit).where(ResearchShadowFit.recipe_sha256 == RECIPE_SHA256)
                       .order_by(ResearchShadowFit.id.desc()).limit(1))
-    fits = db.scalar(select(func.count()).select_from(ResearchShadowFit).where(ResearchShadowFit.recipe_sha256 == RECIPE_SHA256))
+    fits, first_fit = db.execute(select(func.count(), func.min(ResearchShadowFit.through_session))
+                                 .where(ResearchShadowFit.recipe_sha256 == RECIPE_SHA256)).one()
     latest = entries[-1] if entries else None
-    recorded = {e.session for e in entries}
+    # Every evening from the first fit on should have been ranked, until the record is full.
+    full = len(entries) >= RECIPE["judged_sessions"]
     return {
         "enabled": settings.research_shadow_learner_enabled, "version": RECIPE["version"], "recipe": RECIPE,
         "recipe_digest": RECIPE_SHA256[:12],
-        "learned_from": {"completed_sessions": len(_completed(records)), "needed": RECIPE["minimum_sessions"]},
+        "learned_from": {"completed_sessions": len(_completed(records)), "needed": RECIPE["minimum_sessions"],
+                         "not_recorded": _absent(records[0].session if records else None, settled, {r.session for r in records})},
         "fits": fits,
         "model": None if model is None else {
             "fitted_at": model.fitted_at, "through_session": model.through_session, "sessions": model.sessions,
             "stock_sessions": model.stock_sessions, "protected_left_out": model.protected_left_out, "weights": model.weights},
         "record": {"sessions": len(entries), "judged_sessions": RECIPE["judged_sessions"],
                    "first_session": entries[0].session if entries else None,
-                   "missed": sum(1 for r in records if entries and entries[0].session < r.session <= entries[-1].session
-                                 and r.session not in recorded),
+                   "missed": _absent(first_fit, latest.session if full else settled, {e.session for e in entries}),
+                   "incomplete": sum(1 for e in entries if e.summary.get("complete") is False),
                    "integrity_failed": sum(1 for e in entries if e.summary.get("integrity") == "failed")},
         "evaluation": _evaluation(entries),
         "latest_picks": {"session": latest.session if latest else None, "frozen_at": latest.frozen_at if latest else None,

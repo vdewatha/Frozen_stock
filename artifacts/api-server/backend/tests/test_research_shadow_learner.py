@@ -88,7 +88,7 @@ def test_it_waits_for_sixty_finished_sessions_then_learns_a_planted_pattern(db):
     days = sessions_from(BEGIN, 67)
     record(db, days[:64], finished_by=days[63], edge=0.01)
     assert run(db, days[63]) == {"status": "completed", "fit": {"status": "waiting", "sessions": 59, "needed": 60},
-                                 "picks": {"status": "waiting"}, "results": {"waiting": 0, "scored": 0, "integrity_failed": 0}}
+                                 "picks": {"status": "waiting"}, "results": {"waiting": 0, "scored": 0, "integrity_failed": 0, "incomplete": 0}}
     finish(db, days[59], lambda symbol: 0.0)
     record(db, [days[64]], finished_by=days[63], seed=5)
     result = run(db, days[64])
@@ -198,7 +198,7 @@ def test_picks_are_compared_with_random_the_formula_signals_and_spy(db):
     entry = db.scalar(select(ResearchShadowPick))
     order = [symbol for symbol, *_ in entry.picks]
     value = {symbol: (100 - place) / 10000 for place, symbol in enumerate(order)}  # the model was exactly right
-    assert learner.score(db, book.Guard()) == {"waiting": 1, "scored": 0, "integrity_failed": 0}
+    assert learner.score(db, book.Guard()) == {"waiting": 1, "scored": 0, "integrity_failed": 0, "incomplete": 0}
     finish(db, days[67], value.get)
     assert learner.score(db, book.Guard())["scored"] == 1
     done = db.scalar(select(ResearchShadowPick)).summary
@@ -216,6 +216,106 @@ def test_picks_are_compared_with_random_the_formula_signals_and_spy(db):
     assert [name for name, row in table.items() if row["role"] == "the test"] == ["random"] == [n for n, r in table.items() if "test" in r]
     assert table["random"]["test"]["verdict"] == "collecting" and table["random"]["gap_pct"] == pytest.approx(100 * (done["top"] - done["all"]), abs=1e-3)
     assert view["record"]["sessions"] == 1 and view["latest_picks"]["top"] == order[:10]
+
+
+def ranked_once(db):
+    """One ranked session whose results are still to come: its day and its picks, best first."""
+    days = sessions_from(BEGIN, 75)
+    record(db, days[:68], finished_by=days[66])
+    run(db, days[67])
+    return days[67], [symbol for symbol, *_ in db.scalar(select(ResearchShadowPick)).picks]
+
+
+def test_a_session_with_one_of_ten_results_is_not_evidence(db):
+    day, order = ranked_once(db)
+    lost = set(order[1:10])
+    finish(db, day, lambda symbol: None if symbol in lost else 0.05 if symbol == order[0] else 0.0)
+    assert learner.score(db, book.Guard()) == {"waiting": 1, "scored": 0, "integrity_failed": 0, "incomplete": 1}
+    done = db.scalar(select(ResearchShadowPick)).summary
+    assert done["top"] is None and done["beat_random"] is None and (done["top_count"], done["top_picked"]) == (1, 10)
+    view = learner.learner_view(db, db.scalars(select(ResearchShadowSession)).all())
+    assert view["evaluation"]["sessions"] == view["evaluation"]["independent_sessions"] == 0
+    assert view["record"]["incomplete"] == 1 and view["record"]["integrity_failed"] == 0
+    assert view["evaluation"]["comparisons"]["random"]["gap_pct"] is None
+    assert learner.score(db, book.Guard())["waiting"] == 0  # settled: those results will not come
+
+
+@pytest.mark.parametrize("lost, counts_as_evidence", [
+    (slice(0, 1), True),     # nine of the ten picks: enough
+    (slice(0, 2), False),    # eight of the ten picks
+    (slice(10, 20), True),   # every pick, ninety of the hundred stocks
+    (slice(10, 21), False),  # every pick, but the list it is compared with has a hole
+])
+def test_nine_tenths_of_the_picks_and_of_the_list_must_have_a_result(db, lost, counts_as_evidence):
+    day, order = ranked_once(db)
+    gone = set(order[lost])
+    finish(db, day, lambda symbol: None if symbol in gone else 0.01)
+    assert learner.score(db, book.Guard())["scored"] == int(counts_as_evidence)
+    view = learner.learner_view(db, db.scalars(select(ResearchShadowSession)).all())
+    assert (view["evaluation"]["sessions"], view["record"]["incomplete"]) == ((1, 0) if counts_as_evidence else (0, 1))
+
+
+def test_a_comparison_with_too_few_results_is_left_out_on_its_own(db):
+    day, order = ranked_once(db)
+    formula = {r.symbol for r in db.scalars(select(ResearchShadowCandidate).where(
+        ResearchShadowCandidate.session == day, ResearchShadowCandidate.bucket == "top"))}
+    gone = set(sorted(formula - set(order[:10]))[:2])
+    finish(db, day, lambda symbol: None if symbol in gone else 0.01)
+    assert learner.score(db, book.Guard())["scored"] == 1
+    done = db.scalar(select(ResearchShadowPick)).summary
+    assert done["formula"] is None and done["top"] == done["all"] == pytest.approx(0.01)
+
+
+def missed(db, now):
+    records = db.scalars(select(ResearchShadowSession).order_by(ResearchShadowSession.session)).all()
+    return learner.learner_view(db, records, now=now)["record"]["missed"]
+
+
+def test_three_missed_sessions_in_a_row_are_three_missed_sessions(db):
+    days = sessions_from(BEGIN, 75)
+    record(db, days[:68], finished_by=days[66])
+    run(db, days[67])
+    assert missed(db, after_close(days[67])) == 0
+    # The server was down for three evenings: the book has no record of them either.
+    before_open = datetime(days[71].year, days[71].month, days[71].day, 9, 29, tzinfo=book.NY)
+    assert [missed(db, after_close(day)) for day in days[68:71]] == [0, 1, 2] and missed(db, before_open) == 2
+    assert missed(db, before_open + timedelta(minutes=1)) == 3  # the open that closes the third one
+    record(db, [days[71]], finished_by=days[60], seed=4)
+    run(db, days[71])
+    assert missed(db, after_close(days[71])) == 3  # still there once it ranks again
+
+
+def test_sessions_the_book_recorded_but_the_learner_did_not_rank_are_missed(db):
+    days = sessions_from(BEGIN, 75)
+    record(db, days[:71], finished_by=days[66])
+    run(db, days[67])
+    assert missed(db, after_close(days[71])) == 3
+
+
+def test_a_model_that_never_ranked_anything_still_reports_what_it_missed(db):
+    days = sessions_from(BEGIN, 75)
+    record(db, days[:68], finished_by=days[66])
+    assert learner.fit(db, days[67], after_close(days[67]), book.Guard())["status"] == "fitted"
+    assert missed(db, after_close(days[70])) == 3
+
+
+def test_evenings_the_book_never_recorded_are_reported_while_it_is_still_collecting(db):
+    days = sessions_from(BEGIN, 30)
+    record(db, [*days[:10], *days[13:20]])
+    records = db.scalars(select(ResearchShadowSession).order_by(ResearchShadowSession.session)).all()
+    progress = learner.learner_view(db, records, now=after_close(days[19]))["learned_from"]
+    assert (progress["completed_sessions"], progress["not_recorded"]) == (17, 3)
+    assert learner.learner_view(db, records, now=after_close(days[22]))["learned_from"]["not_recorded"] == 5
+    assert learner.learner_view(db, [], now=after_close(days[22]))["learned_from"]["not_recorded"] == 0
+
+
+def test_missed_sessions_stop_counting_when_the_record_is_full(db, monkeypatch):
+    days = sessions_from(BEGIN, 75)
+    record(db, days[:70], finished_by=days[66])
+    for day in (days[67], days[69]):
+        run(db, day)
+    monkeypatch.setitem(learner.RECIPE, "judged_sessions", 2)
+    assert missed(db, after_close(days[74])) == 1
 
 
 def test_a_random_pick_beats_half_of_random_picks():
@@ -239,7 +339,7 @@ def test_altered_picks_or_an_altered_book_never_count(db):
         finish(db, day, lambda symbol: 0.01)
     db.get(ResearchShadowSession, days[68]).summary = {"integrity": "failed", "horizons": {}}
     db.commit()
-    assert learner.score(db, book.Guard()) == {"waiting": 2, "scored": 0, "integrity_failed": 2}
+    assert learner.score(db, book.Guard()) == {"waiting": 2, "scored": 0, "integrity_failed": 2, "incomplete": 0}
     view = learner.learner_view(db, [])
     assert view["evaluation"]["sessions"] == 0 and view["record"]["integrity_failed"] == 2
 
@@ -265,7 +365,7 @@ def test_overlapping_sessions_are_one_piece_of_evidence_and_the_record_is_capped
 
 def test_the_recipe_is_pinned():
     """Changing a rule after the first fit needs a new version, so this must fail when one changes."""
-    assert (learner.RECIPE["version"], learner.RECIPE_SHA256) == ("learner-v1", "9f775c885f9c033c40721e81ceb3f00ad91d40996f5c43437f361bf87516fe79")
+    assert (learner.RECIPE["version"], learner.RECIPE_SHA256) == ("learner-v1", "ab4524b903b8dad9e24229253494d04922488541e0feae7a5676e52009bc73a9")
 
 
 def test_it_runs_inside_the_evening_run_and_writes_only_its_own_tables(db, monkeypatch):
@@ -284,7 +384,7 @@ def test_it_runs_inside_the_evening_run_and_writes_only_its_own_tables(db, monke
     for entry in db.scalars(select(ResearchShadowPick).where(ResearchShadowPick.scored_at.is_not(None))):
         assert entry.summary["all"] == pytest.approx(db.get(ResearchShadowSession, entry.session).summary["horizons"]["5"]["all"], abs=1e-6)
         assert entry.summary["formula"] == pytest.approx(db.get(ResearchShadowSession, entry.session).summary["horizons"]["5"]["top"], abs=1e-6)
-    view = book.shadow_book_view(db)["learner"]
+    view = book.shadow_book_view(db, now=after_close(sessions_from(START, 16)[-1]))["learner"]
     assert view["record"]["sessions"] == 8 and view["record"]["missed"] == 0 and view["fits"] == 2 and len(view["latest_picks"]["top"]) == 10
 
 

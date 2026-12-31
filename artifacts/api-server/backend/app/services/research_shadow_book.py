@@ -582,7 +582,7 @@ def _evaluation(records: list[ResearchShadowSession]) -> dict:
     return {"horizons": table}
 
 
-def shadow_book_view(db: Session) -> dict:
+def shadow_book_view(db: Session, *, now: Optional[datetime] = None) -> dict:
     """``GET /stock-paper/research-shadow``: read-only; a few hundred small rows."""
     from app.services.research_shadow_learner import learner_view
 
@@ -629,7 +629,7 @@ def shadow_book_view(db: Session) -> dict:
         "evaluation": _evaluation(forward),
         "historical_evaluation": _evaluation(historical) if historical else None,
         "latest_picks": {"session": latest.session if latest else None, "rows": picks},
-        "learner": learner_view(db, records),
+        "learner": learner_view(db, records, now=now),
         "runs": [{"session": run.session, "started_at": run.started_at, "status": run.status, "stage": run.stage,
                   "reason": run.detail.get("reason"), "bars_added": (run.detail.get("bars") or {}).get("bars_added"),
                   "requests": (run.detail.get("bars") or {}).get("requests"),

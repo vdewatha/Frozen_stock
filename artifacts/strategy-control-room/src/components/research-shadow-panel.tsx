@@ -17,9 +17,9 @@ type LearnerComparison = {
 };
 export type ShadowLearner = {
   enabled: boolean; version: string; recipe_digest: string; fits: number;
-  learned_from: { completed_sessions: number; needed: number };
+  learned_from: { completed_sessions: number; needed: number; not_recorded: number };
   model: { through_session: string; sessions: number; protected_left_out: number; weights: Record<string, number> } | null;
-  record: { sessions: number; judged_sessions: number; first_session: string | null; missed: number; integrity_failed: number };
+  record: { sessions: number; judged_sessions: number; first_session: string | null; missed: number; incomplete: number; integrity_failed: number };
   evaluation: {
     sessions: number; independent_sessions: number; top_pct: number | null; bottom_pct: number | null;
     beat_random_share: number | null; comparisons: Record<string, LearnerComparison>;
@@ -104,7 +104,7 @@ function Learner({ learner }: { learner: ShadowLearner }) {
         {" "}{record.sessions} of at most {record.judged_sessions} sessions ranked before the next open, {evaluation.sessions} with results
         {test ? `, worth about ${Math.round(test.effective_count)} of the ${test.minimum_trades} independent sessions a verdict needs` : ""}.</p>
       : <p><b>Collecting its first lessons: {Math.min(progress.completed_sessions, progress.needed)} of {progress.needed} finished sessions.</b>
-        {" "}It makes no picks until then.</p>}
+        {" "}It makes no picks until then.{progress.not_recorded > 0 && ` The book missed ${progress.not_recorded} ${progress.not_recorded === 1 ? "session" : "sessions"} since it started, which cannot be learned from.`}</p>}
     <p className="section-meta">The one test: its top tenth minus a random pick from the same stocks, held 5 sessions, on sessions that do not overlap.
       It learns only from what this book recorded, and leaves out every stock on a date reserved for a protected holdout. Nothing that trades reads it.</p>
     {evaluation.sessions > 0 && <>
@@ -124,6 +124,7 @@ function Learner({ learner }: { learner: ShadowLearner }) {
       {model.protected_left_out > 0 && ` ${model.protected_left_out.toLocaleString("en-US")} protected stock-days were left out.`}</p>}
     {learner.latest_picks.top.length > 0 && <p className="section-meta">Latest top tenth ({learner.latest_picks.session}, digest {learner.latest_picks.digest}): {learner.latest_picks.top.join(", ")}.</p>}
     {record.missed > 0 && <p className="section-meta">{record.missed} {record.missed === 1 ? "session was" : "sessions were"} not ranked in time and will not be filled in.</p>}
+    {record.incomplete > 0 && <p className="section-meta">{record.incomplete} {record.incomplete === 1 ? "session is" : "sessions are"} missing more than a tenth of the results and {record.incomplete === 1 ? "does" : "do"} not count.</p>}
     {record.integrity_failed > 0 && <p role="alert">{record.integrity_failed} {record.integrity_failed === 1 ? "session no longer matches" : "sessions no longer match"} the picks frozen before the open: excluded.</p>}
     <p className="section-meta">Recipe {learner.version}, digest {learner.recipe_digest}, fixed before the first fit.</p>
   </section>;

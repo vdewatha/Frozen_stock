@@ -47,6 +47,7 @@
    "refit_every_sessions": 5,
    "shrinkage_sessions": 60,
    "judged_sessions": 504,
+   "minimum_results_share": 0.9,
    "round_trip_cost_bps": 25
   },
   "searches": [
