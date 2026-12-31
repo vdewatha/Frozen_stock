@@ -54,6 +54,9 @@ names these ids on the studies that used them.
 | stocks-in-play-breakout-20261112 | `2dc1aaaea1cc1aae` |
 | spy-intraday-momentum-20261112 | `abd6fea2c60df805` |
 
+A repaired copy of the first cache was built on 2026-12-30 (`research_notes/Price archive repair 20261230`): `price-archive-repair-20261230/repaired`,
+snapshot `18713c0e38a8f230`. Use it for new whole-market tests. The original stays as the studies read it.
+
 ## Writing new research data
 
 Write it in the canonical layout with `research_data.write_canonical(...)`: `securities.csv`,

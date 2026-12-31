@@ -1,0 +1,109 @@
+{
+ "id": "whole-market-bars-repair-20261230",
+ "recorded_on": "2026-12-30",
+ "origin": "session",
+ "supersedes": "whole-market-bars-forensic-audit",
+ "counts_toward_closure": false,
+ "family": "evaluation_method",
+ "title": "Whole-market price history repaired, and six finished studies re-run on it",
+ "hypothesis": "Defects in the whole-market daily bar cache (ticker reuse, wrong or missing corporate-action adjustments, frozen and partial bars) are large enough to change a published verdict.",
+ "data": "The 8,719-series Alpaca SIP daily bar cache, 2016-01-04 to 2026-11-12, with Yahoo daily prices as the second source for 4,708 series; no delisting returns",
+ "status": "failed",
+ "result": "No verdict changes. The experiment grid (13 settings), dip and breakout rules (6), shadow ranking, 8-K filings (75 signals), House purchases and news rules (12) reproduce exactly on the original cache and still fail on repaired prices.",
+ "why": "The faults are real but touch few trades: averages move by 0 to 2.5 basis points a trade against shortfalls of about 36 to 100 against SPY.",
+ "decided_on": "2026-12-30",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "A second source that covers the delisted series, or a re-run of the studies not covered here.",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "research_notes/Price archive repair 20261230/README.md"
+  ],
+  "notes": "research_notes/Price archive repair 20261230",
+  "pr": null
+ },
+ "dataset": {
+  "snapshots": [
+   {
+    "name": "dip-rules-full-market-20261112",
+    "snapshot_id": "6ddf921908c93135cb93f67c47a117c1a5b34e4d66ff1c83684f7ca98e72299e"
+   },
+   {
+    "name": "price-archive-repaired-20261230",
+    "snapshot_id": "18713c0e38a8f230b096772a4f1109505de8c2c4f51036f0711cc97c7292ec97"
+   }
+  ],
+  "note": "The second is the repaired copy of the first, built by build.py; its manifest was written after the re-runs."
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "The 26 December audit could not reach the price cache and left the scan and the re-runs open.",
+   "source": "research_notes/Price archive repair 20261230/README.md",
+   "quote": "This completes part two of `Data forensic audit 20261226`,"
+  },
+  "signal": {
+   "tags": [
+    "evaluation_method",
+    "universe"
+   ],
+   "text": "Six finished studies on the original prices, on repaired prices, and with every remaining suspicious jump cut"
+  },
+  "parameters": {
+   "gap_sessions": 20,
+   "frozen_zero_volume_sessions": 20,
+   "yahoo_step_above": 0.02,
+   "adjustment_jump_above": 0.1,
+   "relisted_gain_above": 5.0,
+   "last_session": "2026-11-11"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "us_stocks_2016_2026",
+    "symbols": null,
+    "symbol_count": 8719,
+    "start": "2016-01-04",
+    "end": "2026-11-12",
+    "kind": "daily_bars",
+    "role": "all",
+    "source": "research_notes/Shadow rank replay 20261226/README.md",
+    "quote": "8,719 series including delisted stocks, Alpaca SIP daily bars by as-of date, 2016-01-04 to 2026-11-12."
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "No strategy, gate or stored result was changed. New whole-market tests should read the repaired copy.",
+   "source": "research_notes/Price archive repair 20261230/README.md",
+   "quote": "No strategy, gate, stored result or app code was changed."
+  },
+  "uncertain": [
+   {
+    "text": "Small missed spin-offs in series Yahoo does not cover, mostly delisted names, would remain.",
+    "source": "research_notes/Price archive repair 20261230/README.md",
+    "quote": "Yahoo confirmed 4,708 of the 8,719 series."
+   },
+   {
+    "text": "Five studies were not re-run on repaired prices.",
+    "source": "research_notes/Price archive repair 20261230/README.md",
+    "quote": "Not re-run: earnings drift, insider cluster buys, stocks in play, the SPY intraday rule and the market similarity check."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "research_notes/Price archive repair 20261230/README.md",
+    "quote": "**No verdict changes on repaired prices.** Nothing that failed now passes."
+   },
+   "why": {
+    "source": "research_notes/Price archive repair 20261230/README.md",
+    "quote": "| 50-day breakout, no gate | +4.3 / -99.5 | +5.7 / -97.1 | +5.6 / -97.2 | no |"
+   },
+   "revisit_if": {
+    "source": "research_notes/Price archive repair 20261230/README.md",
+    "quote": "Yahoo confirmed 4,708 of the 8,719 series. Most of the rest are delisted, so a small missed spin-off there would remain."
+   }
+  }
+ }
+}

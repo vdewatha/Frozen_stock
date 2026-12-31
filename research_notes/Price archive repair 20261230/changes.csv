@@ -1,0 +1,2160 @@
+series,date,rule,rows,alpaca,corrected
+0001861622:OXAC,,2 non-positive prices: series dropped,1284.0,,
+0001603978:AQB,2017-01-19,3 bars before listing dropped,263.0,,
+0000002034:ACET,2019-04-03,4 carried-forward zero-volume bars dropped,367.0,,
+0000016859:SRL,2026-05-13,4 carried-forward zero-volume bars dropped,37.0,,
+0000024545:TAP.A,2017-05-09,4 carried-forward zero-volume bars dropped,258.0,,
+0000029332:DXYN,2024-10-03,4 carried-forward zero-volume bars dropped,249.0,,
+0000038984:RELY,2017-11-28,4 carried-forward zero-volume bars dropped,961.0,,
+0000042316:GV,2020-12-30,4 carried-forward zero-volume bars dropped,697.0,,
+0000045919:HHS,2020-07-13,4 carried-forward zero-volume bars dropped,351.0,,
+0000054187:MAYS,2019-10-14,4 carried-forward zero-volume bars dropped,142.0,,
+0000055135:KELYB,2016-01-05,4 carried-forward zero-volume bars dropped,441.0,,
+0000056868:PNRG,2016-02-10,4 carried-forward zero-volume bars dropped,26.0,,
+0000072444:VXRT,2025-07-08,4 carried-forward zero-volume bars dropped,250.0,,
+0000076321:PKD,2018-12-13,4 carried-forward zero-volume bars dropped,75.0,,
+0000088948:SENEB,2017-06-01,4 carried-forward zero-volume bars dropped,43.0,,
+0000100716:UNAM,2023-07-05,4 carried-forward zero-volume bars dropped,431.0,,
+0000105319:WW,2025-05-16,4 carried-forward zero-volume bars dropped,33.0,,
+0000278165:OMQS,2024-05-07,4 carried-forward zero-volume bars dropped,249.0,,
+0000311817:HMG,2019-06-20,4 carried-forward zero-volume bars dropped,44.0,,
+0000314808:VAL,2020-08-17,4 carried-forward zero-volume bars dropped,178.0,,
+0000711665:PHMD,2017-07-07,4 carried-forward zero-volume bars dropped,60.0,,
+0000720875:DYNT,2024-07-09,4 carried-forward zero-volume bars dropped,249.0,,
+0000721693:CREG,2026-07-21,4 carried-forward zero-volume bars dropped,81.0,,
+0000724742:TPHS,2024-07-31,4 carried-forward zero-volume bars dropped,249.0,,
+0000744452:BNBX,2026-07-14,4 carried-forward zero-volume bars dropped,86.0,,
+0000768408:CYAN,2024-02-20,4 carried-forward zero-volume bars dropped,273.0,,
+0000795212:TWMC,2023-06-12,4 carried-forward zero-volume bars dropped,446.0,,
+0000800457:DGICB,2017-06-08,4 carried-forward zero-volume bars dropped,48.0,,
+0000810509:NAVB,2023-10-06,4 carried-forward zero-volume bars dropped,365.0,,
+0000811212:THMO,2024-06-17,4 carried-forward zero-volume bars dropped,249.0,,
+0000811240:BIOL,2024-06-20,4 carried-forward zero-volume bars dropped,72.0,,
+0000813298:DXLG,2020-12-22,4 carried-forward zero-volume bars dropped,178.0,,
+0000819050:VICL,2023-12-19,4 carried-forward zero-volume bars dropped,314.0,,
+0000819913:HALL,2024-01-05,4 carried-forward zero-volume bars dropped,303.0,,
+0000827871:EGRX,2024-10-03,4 carried-forward zero-volume bars dropped,249.0,,
+0000834285:FRBK,2023-08-23,4 carried-forward zero-volume bars dropped,255.0,,
+0000837852:YOD,2024-07-11,4 carried-forward zero-volume bars dropped,102.0,,
+0000854800:TIO,2023-11-14,4 carried-forward zero-volume bars dropped,72.0,,
+0000857949:CGA,2025-10-14,4 carried-forward zero-volume bars dropped,250.0,,
+0000867665:AXAS,2021-08-04,4 carried-forward zero-volume bars dropped,473.0,,
+0000867773:SPWR,2024-08-16,4 carried-forward zero-volume bars dropped,169.0,,
+0000868278:PRPH,2026-01-05,4 carried-forward zero-volume bars dropped,216.0,,
+0000872912:DCTH,2017-09-15,4 carried-forward zero-volume bars dropped,660.0,,
+0000874499:GPOR,2020-11-27,4 carried-forward zero-volume bars dropped,117.0,,
+0000879682:VIVMF,2023-01-19,4 carried-forward zero-volume bars dropped,545.0,,
+0000884940:SMRT,2020-08-24,4 carried-forward zero-volume bars dropped,253.0,,
+0000885508:STRS,2026-08-10,4 carried-forward zero-volume bars dropped,67.0,,
+0000886835:SPN,2019-09-27,4 carried-forward zero-volume bars dropped,62.0,,
+0000887153:SIM,2026-02-26,4 carried-forward zero-volume bars dropped,28.0,,
+0000889348:CVU,2022-05-20,4 carried-forward zero-volume bars dropped,94.0,,
+0000890066:GLBZ,2025-12-23,4 carried-forward zero-volume bars dropped,223.0,,
+0000895126:EXE,2020-06-29,4 carried-forward zero-volume bars dropped,156.0,,
+0000896429:USAT,2019-09-26,4 carried-forward zero-volume bars dropped,291.0,,
+0000909724:TLF,2020-08-13,4 carried-forward zero-volume bars dropped,520.0,,
+0000910612:CBL,2020-11-03,4 carried-forward zero-volume bars dropped,251.0,,
+0000911216:PTN,2025-05-08,4 carried-forward zero-volume bars dropped,130.0,,
+0000922612:SMIT,2023-01-17,4 carried-forward zero-volume bars dropped,547.0,,
+0000942126:TAIT,2025-12-04,4 carried-forward zero-volume bars dropped,236.0,,
+0000943034:ISNS,2022-12-30,4 carried-forward zero-volume bars dropped,557.0,,
+0000943861:GDP,2016-01-14,4 carried-forward zero-volume bars dropped,312.0,,
+0000946486:WINT,2025-08-21,4 carried-forward zero-volume bars dropped,250.0,,
+0000946644:AIM,2025-04-07,4 carried-forward zero-volume bars dropped,49.0,,
+0000949039:DO,2020-04-27,4 carried-forward zero-volume bars dropped,486.0,,
+0001001233:SGMO,2026-05-05,4 carried-forward zero-volume bars dropped,33.0,,
+0001004989:SGRP,2026-07-23,4 carried-forward zero-volume bars dropped,79.0,,
+0001007273:BKSC,2023-09-15,4 carried-forward zero-volume bars dropped,380.0,,
+0001011509:AUMN,2024-12-16,4 carried-forward zero-volume bars dropped,249.0,,
+0001013706:WHLM,2024-12-30,4 carried-forward zero-volume bars dropped,249.0,,
+0001015155:CTHR,2025-04-25,4 carried-forward zero-volume bars dropped,214.0,,
+0001016178:CARV,2025-12-08,4 carried-forward zero-volume bars dropped,66.0,,
+0001017491:SEEL,2024-10-16,4 carried-forward zero-volume bars dropped,23.0,,
+0001019034:BKYI,2026-05-13,4 carried-forward zero-volume bars dropped,37.0,,
+0001019671:SEAC,2023-08-28,4 carried-forward zero-volume bars dropped,393.0,,
+0001022899:PTIX,2026-01-05,4 carried-forward zero-volume bars dropped,216.0,,
+0001029125:PBLA,2024-03-07,4 carried-forward zero-volume bars dropped,261.0,,
+0001029744:SOFO,2018-12-31,4 carried-forward zero-volume bars dropped,1097.0,,
+0001030997:WILC,2016-02-19,4 carried-forward zero-volume bars dropped,33.0,,
+0001035354:ELOX,2023-10-16,4 carried-forward zero-volume bars dropped,359.0,,
+0001043186:SLNG,2019-10-03,4 carried-forward zero-volume bars dropped,395.0,,
+0001050606:SALM,2024-01-19,4 carried-forward zero-volume bars dropped,294.0,,
+0001051514:SSKN,2026-02-19,4 carried-forward zero-volume bars dropped,185.0,,
+0001058623:CMLS,2025-05-02,4 carried-forward zero-volume bars dropped,210.0,,
+0001061027:VIRX,2025-02-04,4 carried-forward zero-volume bars dropped,135.0,,
+0001063537:RIBT,2023-11-08,4 carried-forward zero-volume bars dropped,342.0,,
+0001064728:BTU,2016-04-13,4 carried-forward zero-volume bars dropped,246.0,,
+0001069308:OPXA,2023-11-09,4 carried-forward zero-volume bars dropped,236.0,,
+0001074828:KNWN,2025-01-30,4 carried-forward zero-volume bars dropped,23.0,,
+0001080319:ELYS,2023-10-17,4 carried-forward zero-volume bars dropped,358.0,,
+0001084267:MOBQ,2023-12-07,4 carried-forward zero-volume bars dropped,322.0,,
+0001100397:ADXS,2021-12-23,4 carried-forward zero-volume bars dropped,813.0,,
+0001101026:ZIVO,2023-11-27,4 carried-forward zero-volume bars dropped,330.0,,
+0001101680:DZSI,2024-08-08,4 carried-forward zero-volume bars dropped,150.0,,
+0001121702:YTEN,2024-05-16,4 carried-forward zero-volume bars dropped,142.0,,
+0001122063:FTNW,2019-05-15,4 carried-forward zero-volume bars dropped,22.0,,
+0001124804:MDRX,2024-02-29,4 carried-forward zero-volume bars dropped,266.0,,
+0001131554:SNCR,2018-05-14,4 carried-forward zero-volume bars dropped,97.0,,
+0001137091:PSIX,2017-04-19,4 carried-forward zero-volume bars dropped,1935.0,,
+0001137883:BCLI,2025-07-18,4 carried-forward zero-volume bars dropped,250.0,,
+0001138978:NVOS,2024-11-06,4 carried-forward zero-volume bars dropped,249.0,,
+0001140215:REED,2023-02-16,4 carried-forward zero-volume bars dropped,525.0,,
+0001141284:ASNS,2026-04-10,4 carried-forward zero-volume bars dropped,150.0,,
+0001158172:SCOR,2017-02-08,4 carried-forward zero-volume bars dropped,330.0,,
+0001178727:COMS,2024-01-31,4 carried-forward zero-volume bars dropped,286.0,,
+0001183765:THLD,2024-12-26,4 carried-forward zero-volume bars dropped,77.0,,
+0001205922:VCNX,2024-12-18,4 carried-forward zero-volume bars dropped,249.0,,
+0001211805:MYSZ,2016-09-16,4 carried-forward zero-volume bars dropped,58.0,,
+0001213660:NFEC,2024-08-22,4 carried-forward zero-volume bars dropped,249.0,,
+0001239819:LUNA,2025-01-07,4 carried-forward zero-volume bars dropped,249.0,,
+0001253176:VAPO,2023-12-15,4 carried-forward zero-volume bars dropped,211.0,,
+0001261249:AGRX,2024-03-26,4 carried-forward zero-volume bars dropped,249.0,,
+0001289340:STXS,2016-08-04,4 carried-forward zero-volume bars dropped,777.0,,
+0001293310:HGEN,2023-07-26,4 carried-forward zero-volume bars dropped,112.0,,
+0001293818:OPGN,2024-08-20,4 carried-forward zero-volume bars dropped,249.0,,
+0001310067:SHLD,2018-10-24,4 carried-forward zero-volume bars dropped,513.0,,
+0001312073:PAY,2018-08-20,4 carried-forward zero-volume bars dropped,696.0,,
+0001314223:AMBR,2019-07-02,4 carried-forward zero-volume bars dropped,1432.0,,
+0001318641:STAB,2023-01-12,4 carried-forward zero-volume bars dropped,549.0,,
+0001326706:NAOV,2026-09-16,4 carried-forward zero-volume bars dropped,41.0,,
+0001327273:LYRA,2026-03-17,4 carried-forward zero-volume bars dropped,167.0,,
+0001330849:HERO,2016-06-15,4 carried-forward zero-volume bars dropped,851.0,,
+0001334388:PWE,2020-04-02,4 carried-forward zero-volume bars dropped,461.0,,
+0001347242:LIPO,2025-06-20,4 carried-forward zero-volume bars dropped,250.0,,
+0001347652:CORR,2023-12-04,4 carried-forward zero-volume bars dropped,56.0,,
+0001349436:SD,2016-01-07,4 carried-forward zero-volume bars dropped,187.0,,
+0001349929:VYNT,2023-05-15,4 carried-forward zero-volume bars dropped,465.0,,
+0001350102:ASTI,2016-02-25,4 carried-forward zero-volume bars dropped,1636.0,,
+0001351051:GEN,2021-03-26,4 carried-forward zero-volume bars dropped,409.0,,
+0001362705:SPP,2023-06-07,4 carried-forward zero-volume bars dropped,27.0,,
+0001368148:ATHX,2023-10-18,4 carried-forward zero-volume bars dropped,55.0,,
+0001368365:MARK,2024-02-14,4 carried-forward zero-volume bars dropped,276.0,,
+0001375365:SMCI,2018-08-23,4 carried-forward zero-volume bars dropped,349.0,,
+0001376339:MDXG,2018-11-08,4 carried-forward zero-volume bars dropped,500.0,,
+0001383701:HSTO,2023-10-05,4 carried-forward zero-volume bars dropped,280.0,,
+0001394319:TCON,2024-06-28,4 carried-forward zero-volume bars dropped,110.0,,
+0001397047:FPAY,2025-10-23,4 carried-forward zero-volume bars dropped,41.0,,
+0001403853:NES,2016-01-20,4 carried-forward zero-volume bars dropped,437.0,,
+0001407973:SONX,2023-11-22,4 carried-forward zero-volume bars dropped,332.0,,
+0001409175:CNTM,2025-05-08,4 carried-forward zero-volume bars dropped,237.0,,
+0001409269:VERO,2026-02-09,4 carried-forward zero-volume bars dropped,41.0,,
+0001410172:RBCN,2022-12-30,4 carried-forward zero-volume bars dropped,557.0,,
+0001411906:AMPE,2022-10-04,4 carried-forward zero-volume bars dropped,285.0,,
+0001419536:CBNK,2016-10-24,4 carried-forward zero-volume bars dropped,484.0,,
+0001422109:BBLU,2016-03-28,4 carried-forward zero-volume bars dropped,1652.0,,
+0001424657:CUEN,2023-12-20,4 carried-forward zero-volume bars dropped,313.0,,
+0001425627:SOBR,2026-09-16,4 carried-forward zero-volume bars dropped,41.0,,
+0001429560:TRVN,2024-10-08,4 carried-forward zero-volume bars dropped,249.0,,
+0001434647:KMPH,2020-05-21,4 carried-forward zero-volume bars dropped,160.0,,
+0001435064:CETXP,2022-01-12,4 carried-forward zero-volume bars dropped,324.0,,
+0001438731:ALJJ,2022-09-12,4 carried-forward zero-volume bars dropped,177.0,,
+0001450704:VIVK,2025-12-26,4 carried-forward zero-volume bars dropped,82.0,,
+0001451448:GMBL,2024-02-21,4 carried-forward zero-volume bars dropped,272.0,,
+0001452857:SPLP,2025-05-02,4 carried-forward zero-volume bars dropped,250.0,,
+0001452965:UTRS,2023-12-29,4 carried-forward zero-volume bars dropped,307.0,,
+0001458891:NE,2020-07-31,4 carried-forward zero-volume bars dropped,215.0,,
+0001460602:ORGS,2024-10-21,4 carried-forward zero-volume bars dropped,249.0,,
+0001470215:TW,2016-01-05,4 carried-forward zero-volume bars dropped,817.0,,
+0001471842:TAGS,2016-02-23,4 carried-forward zero-volume bars dropped,59.0,,
+0001472326:GRO,2016-11-03,4 carried-forward zero-volume bars dropped,2029.0,,
+0001476963:SCPX,2024-06-17,4 carried-forward zero-volume bars dropped,32.0,,
+0001477246:SANW,2025-08-04,4 carried-forward zero-volume bars dropped,250.0,,
+0001483510:EXPR,2024-03-07,4 carried-forward zero-volume bars dropped,31.0,,
+0001485003:SESN,2025-10-13,4 carried-forward zero-volume bars dropped,250.0,,
+0001486159:OAS,2020-10-12,4 carried-forward zero-volume bars dropped,29.0,,
+0001487198:ASPU,2023-03-31,4 carried-forward zero-volume bars dropped,495.0,,
+0001490892:COR,2021-12-28,4 carried-forward zero-volume bars dropped,420.0,,
+0001492674:TTOO,2025-02-12,4 carried-forward zero-volume bars dropped,250.0,,
+0001493566:OTIC,2022-12-23,4 carried-forward zero-volume bars dropped,73.0,,
+0001494448:EMGC,2022-11-07,4 carried-forward zero-volume bars dropped,51.0,,
+0001495584:SVVC,2023-10-26,4 carried-forward zero-volume bars dropped,351.0,,
+0001499494:XNY,2019-07-11,4 carried-forward zero-volume bars dropped,111.0,,
+0001499961:NETE,2025-10-13,4 carried-forward zero-volume bars dropped,250.0,,
+0001512922:PETV,2024-04-09,4 carried-forward zero-volume bars dropped,250.0,,
+0001513845:NBIS,2022-02-28,4 carried-forward zero-volume bars dropped,622.0,,
+0001522602:CWBR,2023-11-29,4 carried-forward zero-volume bars dropped,328.0,,
+0001522860:AFIB,2024-05-09,4 carried-forward zero-volume bars dropped,249.0,,
+0001527599:SYBX,2026-01-21,4 carried-forward zero-volume bars dropped,205.0,,
+0001528930:TAX,2018-08-02,4 carried-forward zero-volume bars dropped,1605.0,,
+0001530766:BSGM,2024-06-12,4 carried-forward zero-volume bars dropped,92.0,,
+0001532286:NINE,2026-02-02,4 carried-forward zero-volume bars dropped,40.0,,
+0001532346:BCEL,2024-03-19,4 carried-forward zero-volume bars dropped,253.0,,
+0001534133:CALC,2023-03-30,4 carried-forward zero-volume bars dropped,52.0,,
+0001538210:NEXI,2024-07-12,4 carried-forward zero-volume bars dropped,249.0,,
+0001538217:SRAX,2023-03-09,4 carried-forward zero-volume bars dropped,511.0,,
+0001538379:IBTA,2021-12-01,4 carried-forward zero-volume bars dropped,597.0,,
+0001546296:IPDN,2019-11-27,4 carried-forward zero-volume bars dropped,143.0,,
+0001552800:TTSH,2025-12-29,4 carried-forward zero-volume bars dropped,220.0,,
+0001555074:AAMC,2021-12-01,4 carried-forward zero-volume bars dropped,75.0,,
+0001556263:SYRS,2025-03-20,4 carried-forward zero-volume bars dropped,250.0,,
+0001556266:GLG,2024-09-06,4 carried-forward zero-volume bars dropped,23.0,,
+0001559998:VINO,2024-11-22,4 carried-forward zero-volume bars dropped,169.0,,
+0001563577:GRTX,2024-06-04,4 carried-forward zero-volume bars dropped,249.0,,
+0001565228:XGTI,2025-02-10,4 carried-forward zero-volume bars dropped,250.0,,
+0001566826:NXTD,2025-06-02,4 carried-forward zero-volume bars dropped,250.0,,
+0001567892:MNK,2020-10-12,4 carried-forward zero-volume bars dropped,515.0,,
+0001574232:ADXN,2020-05-11,4 carried-forward zero-volume bars dropped,26.0,,
+0001579091:CART,2020-01-02,4 carried-forward zero-volume bars dropped,934.0,,
+0001580864:VRM,2024-12-02,4 carried-forward zero-volume bars dropped,53.0,,
+0001583771:HEPA,2025-05-13,4 carried-forward zero-volume bars dropped,250.0,,
+0001591096:LENS,2019-04-25,4 carried-forward zero-volume bars dropped,1449.0,,
+0001600132:BLPH,2023-10-16,4 carried-forward zero-volume bars dropped,297.0,,
+0001602078:NMRD,2024-01-05,4 carried-forward zero-volume bars dropped,303.0,,
+0001603015:VIA,2019-12-05,4 carried-forward zero-volume bars dropped,422.0,,
+0001606698:ALPP,2024-10-18,4 carried-forward zero-volume bars dropped,249.0,,
+0001606745:LTRPA,2023-10-30,4 carried-forward zero-volume bars dropped,349.0,,
+0001609253:CRC,2020-07-16,4 carried-forward zero-volume bars dropped,73.0,,
+0001610682:USDP,2023-11-16,4 carried-forward zero-volume bars dropped,336.0,,
+0001611852:CLDC,2016-04-22,4 carried-forward zero-volume bars dropped,20.0,,
+0001612720:NEXT,2016-09-06,4 carried-forward zero-volume bars dropped,29.0,,
+0001615892:AUMAU,2016-05-26,4 carried-forward zero-volume bars dropped,174.0,,
+0001615892:AXAR,2017-01-18,4 carried-forward zero-volume bars dropped,37.0,,
+0001618835:NEOT,2022-08-11,4 carried-forward zero-volume bars dropped,193.0,,
+0001619551:OACQ,2017-01-04,4 carried-forward zero-volume bars dropped,53.0,,
+0001619917:PN,2017-11-24,4 carried-forward zero-volume bars dropped,1826.0,,
+0001620179:XELA,2024-11-08,4 carried-forward zero-volume bars dropped,249.0,,
+0001625042:ECAC,2016-04-19,4 carried-forward zero-volume bars dropped,84.0,,
+0001630113:BTCY,2024-08-05,4 carried-forward zero-volume bars dropped,249.0,,
+0001633070:AXLA,2023-11-24,4 carried-forward zero-volume bars dropped,35.0,,
+0001634379:MTCR,2023-02-09,4 carried-forward zero-volume bars dropped,90.0,,
+0001634447:JSYNU,2018-01-04,4 carried-forward zero-volume bars dropped,276.0,,
+0001634447:PECK,2018-05-31,4 carried-forward zero-volume bars dropped,73.0,,
+0001635282:RMNI,2016-08-29,4 carried-forward zero-volume bars dropped,28.0,,
+0001636050:SIOX,2023-03-23,4 carried-forward zero-volume bars dropped,501.0,,
+0001637147:ZSPC,2026-04-28,4 carried-forward zero-volume bars dropped,138.0,,
+0001640428:EVER,2017-06-09,4 carried-forward zero-volume bars dropped,265.0,,
+0001641398:WYIG,2016-01-25,4 carried-forward zero-volume bars dropped,208.0,,
+0001641614:PMTS,2020-01-17,4 carried-forward zero-volume bars dropped,390.0,,
+0001643953:PRPL,2016-01-29,4 carried-forward zero-volume bars dropped,61.0,,
+0001643988:LPTV,2024-08-09,4 carried-forward zero-volume bars dropped,249.0,,
+0001644963:ATXI,2025-03-19,4 carried-forward zero-volume bars dropped,250.0,,
+0001648087:AREB,2026-03-23,4 carried-forward zero-volume bars dropped,151.0,,
+0001650575:PAAC,2019-09-13,4 carried-forward zero-volume bars dropped,124.0,,
+0001650575:PAACU,2017-07-07,4 carried-forward zero-volume bars dropped,21.0,,
+0001651944:CNACU,2019-05-01,4 carried-forward zero-volume bars dropped,51.0,,
+0001652101:ANDA,2016-05-19,4 carried-forward zero-volume bars dropped,44.0,,
+0001653247:WTRH,2016-11-04,4 carried-forward zero-volume bars dropped,324.0,,
+0001653558:MACQU,2017-12-06,4 carried-forward zero-volume bars dropped,66.0,,
+0001655020:XOG,2020-06-25,4 carried-forward zero-volume bars dropped,144.0,,
+0001655891:TRMD,2018-06-27,4 carried-forward zero-volume bars dropped,40.0,,
+0001657853:HTZ,2020-10-30,4 carried-forward zero-volume bars dropped,258.0,,
+0001659122:KLREU,2017-06-23,4 carried-forward zero-volume bars dropped,263.0,,
+0001659122:ROSE,2016-05-18,4 carried-forward zero-volume bars dropped,363.0,,
+0001660046:IMRN,2021-05-27,4 carried-forward zero-volume bars dropped,82.0,,
+0001661181:ORGO,2018-10-31,4 carried-forward zero-volume bars dropped,31.0,,
+0001662574:GROM,2024-08-19,4 carried-forward zero-volume bars dropped,249.0,,
+0001665300:STLRU,2017-03-24,4 carried-forward zero-volume bars dropped,210.0,,
+0001668010:DBGI,2024-12-18,4 carried-forward zero-volume bars dropped,166.0,,
+0001668370:TBLT,2024-08-09,4 carried-forward zero-volume bars dropped,249.0,,
+0001671818:ONCR,2023-06-21,4 carried-forward zero-volume bars dropped,440.0,,
+0001673481:TDACU,2019-12-24,4 carried-forward zero-volume bars dropped,208.0,,
+0001674227:WORX,2020-04-22,4 carried-forward zero-volume bars dropped,198.0,,
+0001674365:APTX,2023-05-19,4 carried-forward zero-volume bars dropped,234.0,,
+0001679450:HUNT,2018-12-04,4 carried-forward zero-volume bars dropped,23.0,,
+0001680873:ATACU,2018-06-01,4 carried-forward zero-volume bars dropped,20.0,,
+0001681941:IFMK,2021-11-23,4 carried-forward zero-volume bars dropped,834.0,,
+0001683553:SPRB,2025-04-29,4 carried-forward zero-volume bars dropped,95.0,,
+0001686850:MOTS,2024-04-16,4 carried-forward zero-volume bars dropped,250.0,,
+0001690080:KBLM,2020-02-03,4 carried-forward zero-volume bars dropped,64.0,,
+0001690080:KBLMU,2018-06-14,4 carried-forward zero-volume bars dropped,511.0,,
+0001690769:AMR,2019-09-24,4 carried-forward zero-volume bars dropped,344.0,,
+0001691936:SNAX,2018-03-16,4 carried-forward zero-volume bars dropped,493.0,,
+0001692415:CODX,2026-01-14,4 carried-forward zero-volume bars dropped,38.0,,
+0001693415:TBIO,2017-02-22,4 carried-forward zero-volume bars dropped,340.0,,
+0001694665:EVLO,2023-12-12,4 carried-forward zero-volume bars dropped,319.0,,
+0001697805:BCACU,2018-10-25,4 carried-forward zero-volume bars dropped,133.0,,
+0001698514:NESR,2023-04-28,4 carried-forward zero-volume bars dropped,373.0,,
+0001701040:CISN,2016-04-08,4 carried-forward zero-volume bars dropped,26.0,,
+0001703056:ADT,2016-05-02,4 carried-forward zero-volume bars dropped,433.0,,
+0001703399:SE,2017-02-27,4 carried-forward zero-volume bars dropped,165.0,,
+0001705771:DOTAU,2018-06-01,4 carried-forward zero-volume bars dropped,41.0,,
+0001706524:UGRO,2026-08-26,4 carried-forward zero-volume bars dropped,55.0,,
+0001708176:HOFV,2025-06-27,4 carried-forward zero-volume bars dropped,250.0,,
+0001709401:RUBY,2023-03-07,4 carried-forward zero-volume bars dropped,290.0,,
+0001709941:BIOA,2018-02-09,4 carried-forward zero-volume bars dropped,1667.0,,
+0001710350:BTBT,2019-11-05,4 carried-forward zero-volume bars dropped,96.0,,
+0001712189:TH,2017-11-30,4 carried-forward zero-volume bars dropped,89.0,,
+0001717556:XSPL,2023-07-28,4 carried-forward zero-volume bars dropped,414.0,,
+0001719406:BRPAU,2018-08-21,4 carried-forward zero-volume bars dropped,475.0,,
+0001719406:NRXP,2020-05-07,4 carried-forward zero-volume bars dropped,42.0,,
+0001720821:PAE,2016-11-07,4 carried-forward zero-volume bars dropped,499.0,,
+0001726293:PACQU,2020-04-06,4 carried-forward zero-volume bars dropped,87.0,,
+0001726711:ADTX,2026-06-25,4 carried-forward zero-volume bars dropped,98.0,,
+0001729944:IMAC,2025-03-26,4 carried-forward zero-volume bars dropped,250.0,,
+0001730346:CHRA,2023-04-04,4 carried-forward zero-volume bars dropped,68.0,,
+0001730773:BSFC,2024-12-20,4 carried-forward zero-volume bars dropped,249.0,,
+0001731176:TOTAU,2019-01-29,4 carried-forward zero-volume bars dropped,466.0,,
+0001731727:LMPX,2022-08-25,4 carried-forward zero-volume bars dropped,645.0,,
+0001733257:FNCH,2024-05-28,4 carried-forward zero-volume bars dropped,249.0,,
+0001734713:BV,2018-02-01,4 carried-forward zero-volume bars dropped,102.0,,
+0001735041:GLACU,2019-08-07,4 carried-forward zero-volume bars dropped,25.0,,
+0001735041:GTEC,2018-10-11,4 carried-forward zero-volume bars dropped,21.0,,
+0001735858:FPAC.U,2020-08-28,4 carried-forward zero-volume bars dropped,67.0,,
+0001736541:NIO,2016-04-11,4 carried-forward zero-volume bars dropped,611.0,,
+0001737422:NFC.U,2019-08-29,4 carried-forward zero-volume bars dropped,50.0,,
+0001739942:SWI,2016-02-08,4 carried-forward zero-volume bars dropped,681.0,,
+0001741231:FMCIU,2018-02-23,4 carried-forward zero-volume bars dropped,132.0,,
+0001741231:TTCF,2018-02-23,4 carried-forward zero-volume bars dropped,139.0,,
+0001742927:TZAC,2026-05-14,4 carried-forward zero-volume bars dropped,126.0,,
+0001742927:TZACU,2020-01-07,4 carried-forward zero-volume bars dropped,210.0,,
+0001743858:LOAC,2019-09-11,4 carried-forward zero-volume bars dropped,62.0,,
+0001743858:LOACU,2020-01-15,4 carried-forward zero-volume bars dropped,215.0,,
+0001748621:ALACU,2019-08-19,4 carried-forward zero-volume bars dropped,391.0,,
+0001750153:HCAC,2018-10-18,4 carried-forward zero-volume bars dropped,122.0,,
+0001750153:HCACU,2016-09-07,4 carried-forward zero-volume bars dropped,604.0,,
+0001751788:DOW,2017-09-01,4 carried-forward zero-volume bars dropped,396.0,,
+0001752039:PPHI,2019-10-01,4 carried-forward zero-volume bars dropped,101.0,,
+0001758057:LAZR,2019-09-10,4 carried-forward zero-volume bars dropped,148.0,,
+0001759186:BHSEU,2021-08-04,4 carried-forward zero-volume bars dropped,69.0,,
+0001759546:RIDE,2019-05-07,4 carried-forward zero-volume bars dropped,58.0,,
+0001760542:HOOK,2025-08-08,4 carried-forward zero-volume bars dropped,210.0,,
+0001760683:ESSCU,2022-02-24,4 carried-forward zero-volume bars dropped,142.0,,
+0001766363:EDR,2019-09-27,4 carried-forward zero-volume bars dropped,399.0,,
+0001768012:LCA,2018-11-16,4 carried-forward zero-volume bars dropped,136.0,,
+0001768910:GRCYU,2021-08-24,4 carried-forward zero-volume bars dropped,226.0,,
+0001769624:AGBAU,2020-01-06,4 carried-forward zero-volume bars dropped,459.0,,
+0001769624:ILLR,2019-12-20,4 carried-forward zero-volume bars dropped,107.0,,
+0001769731:AMTD,2020-10-06,4 carried-forward zero-volume bars dropped,332.0,,
+0001770141:GIX.U,2020-01-23,4 carried-forward zero-volume bars dropped,24.0,,
+0001770141:UPH,2023-09-19,4 carried-forward zero-volume bars dropped,45.0,,
+0001772028:SCPS,2022-12-19,4 carried-forward zero-volume bars dropped,565.0,,
+0001773086:ZGYHU,2021-09-02,4 carried-forward zero-volume bars dropped,24.0,,
+0001774675:SKIL,2016-09-23,4 carried-forward zero-volume bars dropped,713.0,,
+0001779020:LOAK,2024-12-31,4 carried-forward zero-volume bars dropped,51.0,,
+0001779128:EXPCU,2020-08-13,4 carried-forward zero-volume bars dropped,21.0,,
+0001779474:SSPK,2026-04-27,4 carried-forward zero-volume bars dropped,139.0,,
+0001780097:BXRX,2023-11-16,4 carried-forward zero-volume bars dropped,70.0,,
+0001782303:BOLD,2020-01-15,4 carried-forward zero-volume bars dropped,1057.0,,
+0001784851:GLEO.U,2020-04-16,4 carried-forward zero-volume bars dropped,28.0,,
+0001785592:LFLY,2025-01-17,4 carried-forward zero-volume bars dropped,164.0,,
+0001786471:SEV,2017-09-28,4 carried-forward zero-volume bars dropped,1042.0,,
+0001788717:FXLV,2023-08-25,4 carried-forward zero-volume bars dropped,394.0,,
+0001788841:MCOM,2023-12-20,4 carried-forward zero-volume bars dropped,313.0,,
+0001789029:AEVA,2020-04-24,4 carried-forward zero-volume bars dropped,25.0,,
+0001790625:LIVK,2020-05-08,4 carried-forward zero-volume bars dropped,26.0,,
+0001796303:ROCHU,2024-04-22,4 carried-forward zero-volume bars dropped,293.0,,
+0001798270:IONM,2024-07-24,4 carried-forward zero-volume bars dropped,249.0,,
+0001801417:BYNOU,2023-07-31,4 carried-forward zero-volume bars dropped,251.0,,
+0001801602:TCAC,2023-09-05,4 carried-forward zero-volume bars dropped,388.0,,
+0001802450:LCAPU,2022-03-01,4 carried-forward zero-volume bars dropped,20.0,,
+0001802450:LIFW,2025-12-22,4 carried-forward zero-volume bars dropped,224.0,,
+0001806201:LPRO,2018-03-07,4 carried-forward zero-volume bars dropped,62.0,,
+0001807594:MLACU,2022-03-09,4 carried-forward zero-volume bars dropped,54.0,,
+0001808110:DDC,2017-11-02,4 carried-forward zero-volume bars dropped,1520.0,,
+0001809987:MIR,2020-02-10,4 carried-forward zero-volume bars dropped,134.0,,
+0001811623:PXMD,2024-05-02,4 carried-forward zero-volume bars dropped,249.0,,
+0001812173:RBOT,2026-03-03,4 carried-forward zero-volume bars dropped,177.0,,
+0001812234:CCV,2017-11-10,4 carried-forward zero-volume bars dropped,813.0,,
+0001812360:FOXO,2020-02-18,4 carried-forward zero-volume bars dropped,490.0,,
+0001813658:TMPO,2023-11-02,4 carried-forward zero-volume bars dropped,28.0,,
+0001814140:BCAC,2019-05-15,4 carried-forward zero-volume bars dropped,446.0,,
+0001814140:BCACU,2020-09-04,4 carried-forward zero-volume bars dropped,100.0,,
+0001814215:TWND,2024-06-14,4 carried-forward zero-volume bars dropped,33.0,,
+0001814287:ERESU,2023-04-21,4 carried-forward zero-volume bars dropped,25.0,,
+0001815737:FST.U,2021-10-07,4 carried-forward zero-volume bars dropped,25.0,,
+0001815849:FAII,2024-12-04,4 carried-forward zero-volume bars dropped,249.0,,
+0001815903:PTPI,2025-05-22,4 carried-forward zero-volume bars dropped,250.0,,
+0001815974:ANEB,2026-03-02,4 carried-forward zero-volume bars dropped,178.0,,
+0001816017:SPIR,2018-07-23,4 carried-forward zero-volume bars dropped,576.0,,
+0001816581:OUST,2017-06-26,4 carried-forward zero-volume bars dropped,829.0,,
+0001817153:EDTX,2020-03-31,4 carried-forward zero-volume bars dropped,254.0,,
+0001819142:SES,2020-05-18,4 carried-forward zero-volume bars dropped,434.0,,
+0001819253:BTMD,2022-07-20,4 carried-forward zero-volume bars dropped,28.0,,
+0001819404:PACE,2017-03-13,4 carried-forward zero-volume bars dropped,936.0,,
+0001819498:TWLV,2019-04-15,4 carried-forward zero-volume bars dropped,514.0,,
+0001819498:TWLVU,2023-12-15,4 carried-forward zero-volume bars dropped,192.0,,
+0001819510:ASAQ.U,2022-03-29,4 carried-forward zero-volume bars dropped,25.0,,
+0001819615:CLVR,2024-05-17,4 carried-forward zero-volume bars dropped,249.0,,
+0001820727:MUDSU,2020-06-01,4 carried-forward zero-volume bars dropped,176.0,,
+0001821146:BWACU,2021-06-30,4 carried-forward zero-volume bars dropped,118.0,,
+0001821606:TMKRU,2024-02-27,4 carried-forward zero-volume bars dropped,29.0,,
+0001821850:SUNL,2023-09-26,4 carried-forward zero-volume bars dropped,26.0,,
+0001822145:PRST,2024-08-08,4 carried-forward zero-volume bars dropped,249.0,,
+0001822912:ADERU,2022-09-30,4 carried-forward zero-volume bars dropped,73.0,,
+0001823365:GBNY,2024-10-07,4 carried-forward zero-volume bars dropped,249.0,,
+0001823466:NOTE,2026-03-26,4 carried-forward zero-volume bars dropped,160.0,,
+0001823529:ACT,2021-05-12,4 carried-forward zero-volume bars dropped,88.0,,
+0001823584:AENT,2020-02-14,4 carried-forward zero-volume bars dropped,278.0,,
+0001823766:RICE,2017-11-13,4 carried-forward zero-volume bars dropped,776.0,,
+0001823882:NBA.U,2021-06-28,4 carried-forward zero-volume bars dropped,21.0,,
+0001823945:OWL,2018-08-23,4 carried-forward zero-volume bars dropped,581.0,,
+0001824153:LHC,2020-07-16,4 carried-forward zero-volume bars dropped,156.0,,
+0001825962:QDRO,2023-09-05,4 carried-forward zero-volume bars dropped,22.0,,
+0001826000:TSIA,2023-08-10,4 carried-forward zero-volume bars dropped,405.0,,
+0001826011:PARA,2018-07-12,4 carried-forward zero-volume bars dropped,652.0,,
+0001826669:GXIIU,2021-08-31,4 carried-forward zero-volume bars dropped,52.0,,
+0001826671:INKAU,2022-07-21,4 carried-forward zero-volume bars dropped,79.0,,
+0001826892:BCAB,2026-08-31,4 carried-forward zero-volume bars dropped,52.0,,
+0001827669:OCA.U,2022-03-07,4 carried-forward zero-volume bars dropped,50.0,,
+0001828522:LWAC,2024-07-03,4 carried-forward zero-volume bars dropped,249.0,,
+0001828735:BENEU,2022-08-23,4 carried-forward zero-volume bars dropped,30.0,,
+0001828852:MOND,2024-12-06,4 carried-forward zero-volume bars dropped,51.0,,
+0001829322:SZZLU,2023-07-13,4 carried-forward zero-volume bars dropped,69.0,,
+0001829558:ANAC,2016-06-27,4 carried-forward zero-volume bars dropped,1209.0,,
+0001829953:COOL,2018-09-18,4 carried-forward zero-volume bars dropped,609.0,,
+0001830029:ADEX.U,2023-07-25,4 carried-forward zero-volume bars dropped,22.0,,
+0001830795:QFTA.U,2022-08-04,4 carried-forward zero-volume bars dropped,44.0,,
+0001831270:BITE,2016-12-23,4 carried-forward zero-volume bars dropped,1075.0,,
+0001831874:IRAA,2024-09-06,4 carried-forward zero-volume bars dropped,162.0,,
+0001831874:IRAAU,2023-06-09,4 carried-forward zero-volume bars dropped,163.0,,
+0001831978:NBSTU,2021-12-13,4 carried-forward zero-volume bars dropped,210.0,,
+0001831979:SDST,2018-02-05,4 carried-forward zero-volume bars dropped,775.0,,
+0001832415:BTTX,2024-03-18,4 carried-forward zero-volume bars dropped,254.0,,
+0001832765:EAC,2016-11-21,4 carried-forward zero-volume bars dropped,1073.0,,
+0001833909:AGAC.U,2023-07-14,4 carried-forward zero-volume bars dropped,29.0,,
+0001834105:IBO,2018-04-09,4 carried-forward zero-volume bars dropped,1634.0,,
+0001834336:FSRXU,2023-03-14,4 carried-forward zero-volume bars dropped,26.0,,
+0001834342:EVOJU,2023-01-09,4 carried-forward zero-volume bars dropped,24.0,,
+0001834518:NSTB,2024-01-29,4 carried-forward zero-volume bars dropped,288.0,,
+0001835856:AURCU,2022-06-24,4 carried-forward zero-volume bars dropped,87.0,,
+0001836100:PUCKU,2023-06-12,4 carried-forward zero-volume bars dropped,44.0,,
+0001836176:FATH,2016-11-14,4 carried-forward zero-volume bars dropped,1098.0,,
+0001836274:ACAH,2023-08-15,4 carried-forward zero-volume bars dropped,22.0,,
+0001836754:LGCY,2019-06-28,4 carried-forward zero-volume bars dropped,1320.0,,
+0001836875:NVVE,2026-07-24,4 carried-forward zero-volume bars dropped,78.0,,
+0001836981:GIG,2019-11-26,4 carried-forward zero-volume bars dropped,339.0,,
+0001837344:MBTCU,2023-01-24,4 carried-forward zero-volume bars dropped,163.0,,
+0001837929:NPAB,2023-07-21,4 carried-forward zero-volume bars dropped,65.0,,
+0001838513:GATEU,2022-11-30,4 carried-forward zero-volume bars dropped,230.0,,
+0001838527:SPAQ,2020-10-30,4 carried-forward zero-volume bars dropped,104.0,,
+0001838615:GLBL,2017-12-29,4 carried-forward zero-volume bars dropped,835.0,,
+0001838672:MACQ,2018-07-27,4 carried-forward zero-volume bars dropped,686.0,,
+0001838831:DISA,2023-06-14,4 carried-forward zero-volume bars dropped,32.0,,
+0001839341:XPDI,2023-01-03,4 carried-forward zero-volume bars dropped,265.0,,
+0001839360:FAZE,2020-02-18,4 carried-forward zero-volume bars dropped,290.0,,
+0001839608:IPVA,2024-07-10,4 carried-forward zero-volume bars dropped,249.0,,
+0001839998:DTOC,2024-06-10,4 carried-forward zero-volume bars dropped,249.0,,
+0001840292:HLGN,2019-02-12,4 carried-forward zero-volume bars dropped,905.0,,
+0001840425:OSRH,2026-08-26,4 carried-forward zero-volume bars dropped,55.0,,
+0001841125:GAMC,2026-01-05,4 carried-forward zero-volume bars dropped,216.0,,
+0001841425:CENQU,2022-08-18,4 carried-forward zero-volume bars dropped,63.0,,
+0001841993:MPAC,2018-11-12,4 carried-forward zero-volume bars dropped,645.0,,
+0001841993:MPACU,2021-12-07,4 carried-forward zero-volume bars dropped,98.0,,
+0001842384:BLNG,2018-04-12,4 carried-forward zero-volume bars dropped,866.0,,
+0001842937:HCVI,2025-04-04,4 carried-forward zero-volume bars dropped,43.0,,
+0001842939:XAGE,2025-09-12,4 carried-forward zero-volume bars dropped,250.0,,
+0001843100:SAMA,2020-12-18,4 carried-forward zero-volume bars dropped,261.0,,
+0001843248:GLEEU,2023-02-14,4 carried-forward zero-volume bars dropped,189.0,,
+0001843370:BLEU,2023-09-13,4 carried-forward zero-volume bars dropped,32.0,,
+0001843588:REE,2016-02-29,4 carried-forward zero-volume bars dropped,1360.0,,
+0001843714:ZPTA,2024-10-28,4 carried-forward zero-volume bars dropped,249.0,,
+0001843724:LNZA,2021-02-05,4 carried-forward zero-volume bars dropped,160.0,,
+0001843993:THCPU,2023-08-25,4 carried-forward zero-volume bars dropped,174.0,,
+0001844149:SPEC,2023-07-06,4 carried-forward zero-volume bars dropped,279.0,,
+0001844389:ACBAU,2021-09-28,4 carried-forward zero-volume bars dropped,324.0,,
+0001844392:MRAI,2024-05-29,4 carried-forward zero-volume bars dropped,249.0,,
+0001844419:MAQCU,2022-12-22,4 carried-forward zero-volume bars dropped,152.0,,
+0001844642:LCA,2020-12-30,4 carried-forward zero-volume bars dropped,95.0,,
+0001845459:NKGN,2025-03-05,4 carried-forward zero-volume bars dropped,250.0,,
+0001846253:OABI,2018-12-17,4 carried-forward zero-volume bars dropped,702.0,,
+0001846288:GACQU,2022-06-28,4 carried-forward zero-volume bars dropped,42.0,,
+0001846809:OTEC,2023-07-26,4 carried-forward zero-volume bars dropped,42.0,,
+0001847112:TRTL,2016-12-19,4 carried-forward zero-volume bars dropped,1188.0,,
+0001847345:PWUPU,2024-05-23,4 carried-forward zero-volume bars dropped,30.0,,
+0001847355:TGAA,2024-08-30,4 carried-forward zero-volume bars dropped,28.0,,
+0001847360:BCOW,2025-03-10,4 carried-forward zero-volume bars dropped,250.0,,
+0001847440:MITAU,2024-02-29,4 carried-forward zero-volume bars dropped,21.0,,
+0001848739:GDEV,2022-02-28,4 carried-forward zero-volume bars dropped,263.0,,
+0001848821:GTAC,2023-07-18,4 carried-forward zero-volume bars dropped,140.0,,
+0001848898:VCXA,2024-09-26,4 carried-forward zero-volume bars dropped,249.0,,
+0001848948:VCXB,2023-12-13,4 carried-forward zero-volume bars dropped,20.0,,
+0001849058:CLOEU,2022-07-07,4 carried-forward zero-volume bars dropped,202.0,,
+0001849221:PMNT,2026-06-18,4 carried-forward zero-volume bars dropped,102.0,,
+0001849475:NCAC,2023-10-10,4 carried-forward zero-volume bars dropped,24.0,,
+0001849475:NCACU,2023-02-21,4 carried-forward zero-volume bars dropped,169.0,,
+0001849548:ONYX,2024-08-15,4 carried-forward zero-volume bars dropped,20.0,,
+0001849635:DJT,2018-04-16,4 carried-forward zero-volume bars dropped,872.0,,
+0001850079:TBIO,2024-09-30,4 carried-forward zero-volume bars dropped,249.0,,
+0001850699:SVNAU,2023-01-26,4 carried-forward zero-volume bars dropped,38.0,,
+0001851182:FHLT,2023-02-23,4 carried-forward zero-volume bars dropped,43.0,,
+0001851266:LFACU,2023-05-05,4 carried-forward zero-volume bars dropped,72.0,,
+0001851612:BHAC,2016-09-06,4 carried-forward zero-volume bars dropped,918.0,,
+0001851657:VAXX,2024-05-09,4 carried-forward zero-volume bars dropped,249.0,,
+0001851959:CNDA,2018-03-19,4 carried-forward zero-volume bars dropped,907.0,,
+0001852019:IXAQ,2024-01-31,4 carried-forward zero-volume bars dropped,28.0,,
+0001852931:NHIC,2021-07-19,4 carried-forward zero-volume bars dropped,113.0,,
+0001853084:BSGAU,2022-08-08,4 carried-forward zero-volume bars dropped,62.0,,
+0001853774:MCAFU,2022-10-25,4 carried-forward zero-volume bars dropped,127.0,,
+0001853775:MCAEU,2022-03-04,4 carried-forward zero-volume bars dropped,120.0,,
+0001854275:ZCAR,2025-05-08,4 carried-forward zero-volume bars dropped,250.0,,
+0001854458:NETC.U,2023-07-17,4 carried-forward zero-volume bars dropped,73.0,,
+0001854583:ASPAU,2021-10-21,4 carried-forward zero-volume bars dropped,298.0,,
+0001854583:CAUD,2023-02-14,4 carried-forward zero-volume bars dropped,305.0,,
+0001854795:IRRX,2024-03-07,4 carried-forward zero-volume bars dropped,261.0,,
+0001855447:ROCGU,2023-01-26,4 carried-forward zero-volume bars dropped,57.0,,
+0001855485:FLAG,2020-04-13,4 carried-forward zero-volume bars dropped,393.0,,
+0001855612:GRAB,2018-08-27,4 carried-forward zero-volume bars dropped,570.0,,
+0001855693:FICV,2023-07-20,4 carried-forward zero-volume bars dropped,25.0,,
+0001856653:BIOS,2020-02-03,4 carried-forward zero-volume bars dropped,502.0,,
+0001856995:MCAAU,2023-04-11,4 carried-forward zero-volume bars dropped,289.0,,
+0001859007:ZVSA,2025-07-17,4 carried-forward zero-volume bars dropped,250.0,,
+0001859035:MCAG,2024-03-18,4 carried-forward zero-volume bars dropped,24.0,,
+0001859035:MCAGU,2022-08-08,4 carried-forward zero-volume bars dropped,303.0,,
+0001859310:MEOA,2023-05-25,4 carried-forward zero-volume bars dropped,32.0,,
+0001859795:NVX,2016-11-07,4 carried-forward zero-volume bars dropped,1318.0,,
+0001860484:RACYU,2023-01-12,4 carried-forward zero-volume bars dropped,326.0,,
+0001860871:LGSTU,2023-04-21,4 carried-forward zero-volume bars dropped,78.0,,
+0001861449:BRDS,2023-09-25,4 carried-forward zero-volume bars dropped,61.0,,
+0001861541:PGSS.U,2022-12-06,4 carried-forward zero-volume bars dropped,185.0,,
+0001862463:INAQ,2021-02-10,4 carried-forward zero-volume bars dropped,179.0,,
+0001863460:PPHP,2023-03-15,4 carried-forward zero-volume bars dropped,48.0,,
+0001863719:MNTN,2024-11-29,4 carried-forward zero-volume bars dropped,118.0,,
+0001864531:VSEE,2026-08-06,4 carried-forward zero-volume bars dropped,69.0,,
+0001865045:FATPU,2022-01-13,4 carried-forward zero-volume bars dropped,279.0,,
+0001865120:BRAC,2019-08-12,4 carried-forward zero-volume bars dropped,689.0,,
+0001865191:TGVC,2023-05-22,4 carried-forward zero-volume bars dropped,70.0,,
+0001865468:KACL,2023-04-27,4 carried-forward zero-volume bars dropped,55.0,,
+0001865468:KACLU,2022-11-17,4 carried-forward zero-volume bars dropped,462.0,,
+0001865533:HORIU,2022-06-08,4 carried-forward zero-volume bars dropped,130.0,,
+0001866226:WTMAU,2022-12-07,4 carried-forward zero-volume bars dropped,426.0,,
+0001866547:GMFIU,2022-04-25,4 carried-forward zero-volume bars dropped,162.0,,
+0001866782:CDRO,2020-03-13,4 carried-forward zero-volume bars dropped,220.0,,
+0001867729:WRD,2019-02-01,4 carried-forward zero-volume bars dropped,1443.0,,
+0001868159:LINE,2016-05-24,4 carried-forward zero-volume bars dropped,2055.0,,
+0001869141:ACAQ,2023-03-21,4 carried-forward zero-volume bars dropped,20.0,,
+0001869601:EMCG,2020-05-28,4 carried-forward zero-volume bars dropped,614.0,,
+0001869974:OCEA,2025-04-24,4 carried-forward zero-volume bars dropped,250.0,,
+0001870404:PBAX,2025-10-31,4 carried-forward zero-volume bars dropped,250.0,,
+0001870600:DTC,2025-04-23,4 carried-forward zero-volume bars dropped,59.0,,
+0001870600:SBDS,2026-04-06,4 carried-forward zero-volume bars dropped,154.0,,
+0001874218:RCAC,2024-03-04,4 carried-forward zero-volume bars dropped,264.0,,
+0001874495:FRBNU,2022-07-18,4 carried-forward zero-volume bars dropped,21.0,,
+0001879851:TMTCU,2023-10-09,4 carried-forward zero-volume bars dropped,177.0,,
+0001880343:VINE,2026-09-30,4 carried-forward zero-volume bars dropped,31.0,,
+0001880613:DRCT,2026-10-05,4 carried-forward zero-volume bars dropped,28.0,,
+0001881551:STI,2022-08-18,4 carried-forward zero-volume bars dropped,21.0,,
+0001881741:AOGO,2024-09-17,4 carried-forward zero-volume bars dropped,249.0,,
+0001882198:ATEK,2024-12-10,4 carried-forward zero-volume bars dropped,249.0,,
+0001882198:ATEK.U,2023-01-11,4 carried-forward zero-volume bars dropped,195.0,,
+0001883788:DHAI,2025-11-07,4 carried-forward zero-volume bars dropped,250.0,,
+0001883984:CLIN,2025-02-12,4 carried-forward zero-volume bars dropped,250.0,,
+0001884072:JEWL,2024-09-05,4 carried-forward zero-volume bars dropped,249.0,,
+0001884516:ROCAU,2023-04-21,4 carried-forward zero-volume bars dropped,21.0,,
+0001885461:SUAC.U,2022-11-30,4 carried-forward zero-volume bars dropped,53.0,,
+0001885998:ROCL,2024-09-11,4 carried-forward zero-volume bars dropped,21.0,,
+0001885998:ROCLU,2023-02-13,4 carried-forward zero-volume bars dropped,175.0,,
+0001886362:MGAM,2024-04-18,4 carried-forward zero-volume bars dropped,250.0,,
+0001886799:BGXX,2024-09-19,4 carried-forward zero-volume bars dropped,106.0,,
+0001889106:ATMC,2025-03-26,4 carried-forward zero-volume bars dropped,21.0,,
+0001890361:ASPCU,2022-08-04,4 carried-forward zero-volume bars dropped,603.0,,
+0001892480:HPCO,2024-09-06,4 carried-forward zero-volume bars dropped,249.0,,
+0001892922:MARXU,2023-11-07,4 carried-forward zero-volume bars dropped,121.0,,
+0001893311:LUXH,2025-01-17,4 carried-forward zero-volume bars dropped,164.0,,
+0001894057:PPYA,2024-09-06,4 carried-forward zero-volume bars dropped,47.0,,
+0001894210:QOMOU,2023-07-17,4 carried-forward zero-volume bars dropped,259.0,,
+0001894525:APUS,2026-04-06,4 carried-forward zero-volume bars dropped,21.0,,
+0001894562:PRME,2019-09-16,4 carried-forward zero-volume bars dropped,781.0,,
+0001896212:MURF,2022-07-18,4 carried-forward zero-volume bars dropped,20.0,,
+0001897087:SUPX,2017-06-27,4 carried-forward zero-volume bars dropped,1712.0,,
+0001898604:YOSH,2026-07-27,4 carried-forward zero-volume bars dropped,77.0,,
+0001899005:BMR,2016-01-28,4 carried-forward zero-volume bars dropped,1783.0,,
+0001900402:EVGRU,2022-06-13,4 carried-forward zero-volume bars dropped,205.0,,
+0001900679:TETEU,2023-03-06,4 carried-forward zero-volume bars dropped,276.0,,
+0001901305:FRZA,2024-10-10,4 carried-forward zero-volume bars dropped,43.0,,
+0001901336:ALCY,2025-01-29,4 carried-forward zero-volume bars dropped,64.0,,
+0001903392:CLRC,2024-09-30,4 carried-forward zero-volume bars dropped,30.0,,
+0001906133:ICCT,2025-05-22,4 carried-forward zero-volume bars dropped,250.0,,
+0001906364:FGMC,2023-08-28,4 carried-forward zero-volume bars dropped,365.0,,
+0001907223:WENA,2023-12-26,4 carried-forward zero-volume bars dropped,20.0,,
+0001910139:MBLY,2017-09-01,4 carried-forward zero-volume bars dropped,1296.0,,
+0001915380:DMYY,2025-09-30,4 carried-forward zero-volume bars dropped,118.0,,
+0001916331:NCI,2019-10-11,4 carried-forward zero-volume bars dropped,1139.0,,
+0001922331:GLST,2025-03-10,4 carried-forward zero-volume bars dropped,46.0,,
+0001922335:SYRA,2025-04-21,4 carried-forward zero-volume bars dropped,249.0,,
+0001922858:EFHT,2026-01-16,4 carried-forward zero-volume bars dropped,43.0,,
+0001923780:NCL,2026-06-25,4 carried-forward zero-volume bars dropped,41.0,,
+0001926599:TDAC,2021-11-01,4 carried-forward zero-volume bars dropped,824.0,,
+0001934850:FG,2020-06-02,4 carried-forward zero-volume bars dropped,631.0,,
+0001938109:PAPL,2025-05-13,4 carried-forward zero-volume bars dropped,47.0,,
+0001945422:OAKU,2025-05-23,4 carried-forward zero-volume bars dropped,45.0,,
+0001947861:NMHI,2022-07-01,4 carried-forward zero-volume bars dropped,272.0,,
+0001949543:STR,2017-09-11,4 carried-forward zero-volume bars dropped,23.0,,
+0001953926:ZBIO,2020-03-30,4 carried-forward zero-volume bars dropped,1122.0,,
+0001956648:NOEMU,2025-07-15,4 carried-forward zero-volume bars dropped,231.0,,
+0001957132:SN,2019-02-20,4 carried-forward zero-volume bars dropped,1118.0,,
+0001957538:OIO,2020-02-18,4 carried-forward zero-volume bars dropped,872.0,,
+0001961847:INHD,2026-06-09,4 carried-forward zero-volume bars dropped,36.0,,
+0001964979:ALUR,2026-03-09,4 carried-forward zero-volume bars dropped,173.0,,
+0001969928:TJGC,2026-10-15,4 carried-forward zero-volume bars dropped,20.0,,
+0001973056:BOWN,2025-07-16,4 carried-forward zero-volume bars dropped,77.0,,
+0001974138:NATL,2016-11-11,4 carried-forward zero-volume bars dropped,1742.0,,
+0001975218:NETDU,2024-10-09,4 carried-forward zero-volume bars dropped,157.0,,
+0001977303:ALTM,2022-02-23,4 carried-forward zero-volume bars dropped,468.0,,
+0001978528:QETAU,2024-04-16,4 carried-forward zero-volume bars dropped,422.0,,
+0001980088:MNR,2022-02-28,4 carried-forward zero-volume bars dropped,417.0,,
+0001983324:RMSG,2024-09-16,4 carried-forward zero-volume bars dropped,47.0,,
+0001985273:TOYO,2022-06-29,4 carried-forward zero-volume bars dropped,22.0,,
+0001986247:BYAH,2018-10-04,4 carried-forward zero-volume bars dropped,1567.0,,
+0001989930:FGL,2017-12-01,4 carried-forward zero-volume bars dropped,1733.0,,
+0001994624:STAI,2026-02-10,4 carried-forward zero-volume bars dropped,191.0,,
+0001995807:LB,2021-08-03,4 carried-forward zero-volume bars dropped,730.0,,
+0002005569:EMPG,2025-10-09,4 carried-forward zero-volume bars dropped,198.0,,
+0002007855:VG,2022-07-21,4 carried-forward zero-volume bars dropped,630.0,,
+0002008007:MAMK,2025-11-17,4 carried-forward zero-volume bars dropped,223.0,,
+0002010930:ALF,2022-10-25,4 carried-forward zero-volume bars dropped,443.0,,
+0002013807:FOXX,2021-06-22,4 carried-forward zero-volume bars dropped,307.0,,
+0002018222:JEM,2016-10-04,4 carried-forward zero-volume bars dropped,117.0,,
+0002020987:YHNAU,2025-04-08,4 carried-forward zero-volume bars dropped,267.0,,
+0002023730:GIGGU,2021-12-08,4 carried-forward zero-volume bars dropped,781.0,,
+0002023730:HDRN,2021-12-08,4 carried-forward zero-volume bars dropped,692.0,,
+0002024203:CAPN,2017-05-12,4 carried-forward zero-volume bars dropped,1875.0,,
+0002028027:NTWOU,2025-06-25,4 carried-forward zero-volume bars dropped,229.0,,
+0002028177:YOUL,2024-12-06,4 carried-forward zero-volume bars dropped,61.0,,
+0002028293:RAIN,2024-01-26,4 carried-forward zero-volume bars dropped,235.0,,
+0002029118:INR,2016-09-14,4 carried-forward zero-volume bars dropped,1346.0,,
+0002030781:SAIL,2022-08-16,4 carried-forward zero-volume bars dropped,626.0,,
+0002043630:APACU,2023-03-30,4 carried-forward zero-volume bars dropped,191.0,,
+0002046573:PTNM,2025-10-06,4 carried-forward zero-volume bars dropped,193.0,,
+0002049717:JMG,2026-01-15,4 carried-forward zero-volume bars dropped,103.0,,
+0002051380:PEW,2023-07-20,4 carried-forward zero-volume bars dropped,121.0,,
+0002052959:LION,2019-07-01,4 carried-forward zero-volume bars dropped,915.0,,
+0002057030:AXINU,2025-11-18,4 carried-forward zero-volume bars dropped,73.0,,
+0002063816:INACU,2026-02-03,4 carried-forward zero-volume bars dropped,77.0,,
+0002064307:LOGC,2025-06-04,4 carried-forward zero-volume bars dropped,250.0,,
+0002070542:AIB,2017-08-31,4 carried-forward zero-volume bars dropped,1127.0,,
+0002079106:LAFAU,2026-08-25,4 carried-forward zero-volume bars dropped,38.0,,
+0002083728:LPCVU,2026-03-24,4 carried-forward zero-volume bars dropped,55.0,,
+0002083946:WLIIU,2026-08-14,4 carried-forward zero-volume bars dropped,43.0,,
+0002085659:SVAQU,2026-08-21,4 carried-forward zero-volume bars dropped,55.0,,
+0002086545:ARTCU,2026-09-01,4 carried-forward zero-volume bars dropped,26.0,,
+0002088749:KBONU,2026-09-03,4 carried-forward zero-volume bars dropped,22.0,,
+0002088805:CMIIU,2026-07-07,4 carried-forward zero-volume bars dropped,36.0,,
+0002092446:AVAT,2023-06-20,4 carried-forward zero-volume bars dropped,407.0,,
+0002092897:AACIU,2022-06-03,4 carried-forward zero-volume bars dropped,615.0,,
+0002094265:MLAAU,2026-07-24,4 carried-forward zero-volume bars dropped,65.0,,
+0002099906:AACOU,2026-10-15,4 carried-forward zero-volume bars dropped,20.0,,
+0002111838:HYAC,2019-03-20,4 carried-forward zero-volume bars dropped,645.0,,
+0002128115:AAC,2019-10-28,4 carried-forward zero-volume bars dropped,354.0,,
+0000004281:AA,2016-11-01,5 return taken from Yahoo,,-0.7331,-0.0002
+0000004457:UHAL,2022-11-10,5 return taken from Yahoo,,-0.8987,0.0131
+0000008063:ATRO,2016-10-06,5 return taken from Yahoo,,-0.1791,-0.0559
+0000008063:ATRO,2018-10-11,5 return taken from Yahoo,,-0.1476,0.0073
+0000008063:ATRO,2026-06-15,5 return taken from Yahoo,,-0.0492,-0.0121
+0000010795:BDX,2022-04-01,5 return taken from Yahoo,,-0.0131,0.0115
+0000016859:SRL,2017-07-14,5 return taken from Yahoo,,100.3565,0.0149
+0000022356:CBSH,2018-11-29,5 return taken from Yahoo,,-0.0598,-0.0127
+0000022356:CBSH,2020-12-01,5 return taken from Yahoo,,-0.0237,0.0091
+0000022356:CBSH,2021-12-01,5 return taken from Yahoo,,-0.0473,-0.0145
+0000022356:CBSH,2024-12-03,5 return taken from Yahoo,,-0.0429,-0.0095
+0000022356:CBSH,2025-12-02,5 return taken from Yahoo,,-0.0487,-0.0204
+0000023795:CTO,2020-11-18,5 return taken from Yahoo,,0.0321,0.0088
+0000033213:EQT,2018-11-13,5 return taken from Yahoo,,-0.5714,-0.0157
+0000051143:IBM,2021-11-04,5 return taken from Yahoo,,-0.0494,-0.0057
+0000051434:IP,2021-10-01,5 return taken from Yahoo,,-0.0477,0.0058
+0000061986:MTW,2016-03-04,5 return taken from Yahoo,,-0.7615,0.0531
+0000066740:MMM,2024-04-01,5 return taken from Yahoo,,0.1052,0.0601
+0000067347:MOD,2026-10-02,5 return taken from Yahoo,,0.023,-0.0582
+0000067716:MDU,2024-11-01,5 return taken from Yahoo,,-0.024,-0.0553
+0000070866:VYX,2023-10-17,5 return taken from Yahoo,,-0.4025,-0.0261
+0000077360:PNR,2018-05-01,5 return taken from Yahoo,,-0.3339,-0.0081
+0000078003:PFE,2020-11-17,5 return taken from Yahoo,,-0.0343,0.0176
+0000093859:BH,2018-05-01,5 return taken from Yahoo,,-0.2909,0.0636
+0000096869:TRC,2017-10-02,5 return taken from Yahoo,,0.037,0.0681
+0000098677:TR,2016-03-04,5 return taken from Yahoo,,-0.0138,0.016
+0000098677:TR,2017-03-03,5 return taken from Yahoo,,-0.0381,-0.0092
+0000098677:TR,2018-03-05,5 return taken from Yahoo,,-0.0477,-0.019
+0000098677:TR,2026-03-05,5 return taken from Yahoo,,-0.0399,-0.0111
+0000099780:TRN,2018-11-01,5 return taken from Yahoo,,-0.7348,0.1054
+0000106040:WDC,2025-02-24,5 return taken from Yahoo,,0.0472,-0.0561
+0000310158:MRK,2021-06-03,5 return taken from Yahoo,,-0.0258,0.0209
+0000705432:SBSI,2017-05-25,5 return taken from Yahoo,,-0.0026,0.0213
+0000708781:CASS,2017-12-04,5 return taken from Yahoo,,-0.0991,-0.0086
+0000708781:CASS,2018-12-03,5 return taken from Yahoo,,-0.1577,0.0117
+0000717538:AROW,2017-09-19,5 return taken from Yahoo,,-0.0108,0.0192
+0000717538:AROW,2018-09-18,5 return taken from Yahoo,,-0.0307,-0.0019
+0000717538:AROW,2019-09-16,5 return taken from Yahoo,,-0.0249,0.0041
+0000721994:LKFN,2016-08-08,5 return taken from Yahoo,,-0.3296,0.0058
+0000726728:O,2021-11-15,5 return taken from Yahoo,,-0.0219,0.0093
+0000771999:DSS,2023-04-27,5 return taken from Yahoo,,-0.0636,0.0085
+0000799165:DWSN,2018-05-11,5 return taken from Yahoo,,-0.0081,0.0416
+0000849869:SLGN,2017-05-30,5 return taken from Yahoo,,-0.4982,0.0082
+0000866374:FLEX,2024-01-03,5 return taken from Yahoo,,0.0771,0.0397
+0000886163:LGND,2022-11-02,5 return taken from Yahoo,,-0.1963,0.2883
+0000893847:HWBK,2018-06-14,5 return taken from Yahoo,,-0.0041,0.0355
+0000901832:AZN,2026-02-02,5 return taken from Yahoo,,1.0309,0.0155
+0000913277:CLAR,2020-08-07,5 return taken from Yahoo,,0.1294,0.041
+0000913760:SNEX,2023-11-27,5 return taken from Yahoo,,0.4774,-0.015
+0000920148:LH,2023-07-03,5 return taken from Yahoo,,0.0346,0.0077
+0000920427:UNTY,2016-09-13,5 return taken from Yahoo,,-0.0586,0.0362
+0000920760:LEN,2025-01-21,5 return taken from Yahoo,,0.0274,-0.0283
+0001034670:ALV,2018-07-02,5 return taken from Yahoo,,-0.2896,-0.014
+0001041061:YUM,2016-11-01,5 return taken from Yahoo,,-0.2966,-0.0216
+0001070412:CNX,2017-11-29,5 return taken from Yahoo,,-0.8956,0.0025
+0001073404:GGB,2023-03-22,5 return taken from Yahoo,,0.2242,0.0066
+0001073404:GGB,2024-04-18,5 return taken from Yahoo,,-0.1678,-0.0014
+0001076378:CX,2016-04-29,5 return taken from Yahoo,,-0.0159,0.0235
+0001076378:CX,2017-05-03,5 return taken from Yahoo,,-0.057,-0.0193
+0001084048:ZD,2021-10-08,5 return taken from Yahoo,,-0.2012,-0.0814
+0001093672:PEBK,2017-12-01,5 return taken from Yahoo,,-0.1097,-0.0203
+0001101215:BFH,2021-11-08,5 return taken from Yahoo,,0.0006,0.0219
+0001122904:NTGR,2019-01-02,5 return taken from Yahoo,,-0.3575,0.0357
+0001125376:ENSG,2019-10-01,5 return taken from Yahoo,,-0.1524,-0.094
+0001132597:ITUB,2016-10-18,5 return taken from Yahoo,,-0.067,0.0263
+0001132597:ITUB,2021-10-04,5 return taken from Yahoo,,-0.1923,-0.0204
+0001132597:ITUB,2025-03-19,5 return taken from Yahoo,,0.106,0.0037
+0001132597:ITUB,2025-12-29,5 return taken from Yahoo,,-0.0397,-0.0109
+0001135152:FTI,2021-02-16,5 return taken from Yahoo,,0.1205,0.0546
+0001136869:ZBH,2022-03-01,5 return taken from Yahoo,,-0.024,0.0053
+0001141688:LARK,2018-11-30,5 return taken from Yahoo,,-0.0495,-0.0021
+0001141688:LARK,2019-11-29,5 return taken from Yahoo,,-0.0262,0.0225
+0001166003:XPO,2021-08-02,5 return taken from Yahoo,,-0.3947,0.0399
+0001166003:XPO,2022-11-01,5 return taken from Yahoo,,0.0321,0.0572
+0001177394:SNX,2020-12-01,5 return taken from Yahoo,,-0.5258,-0.0516
+0001261166:NRO,2025-01-23,5 return taken from Yahoo,,-0.0462,-0.0019
+0001275101:BOTJ,2021-06-24,5 return taken from Yahoo,,-0.0606,-0.0233
+0001305014:ASH,2017-05-15,5 return taken from Yahoo,,-0.4831,0.0565
+0001315399:PKBK,2017-05-03,5 return taken from Yahoo,,-0.0801,0.0121
+0001315399:PKBK,2020-02-14,5 return taken from Yahoo,,-0.0812,0.0112
+0001331875:FNF,2017-10-02,5 return taken from Yahoo,,-0.7778,0.0039
+0001331875:FNF,2022-12-01,5 return taken from Yahoo,,-0.045,-0.0069
+0001337068:MGYR,2021-07-15,5 return taken from Yahoo,,-0.2238,-0.052
+0001395942:OPLN,2019-06-28,5 return taken from Yahoo,,-0.5973,0.0639
+0001406234:BIP,2020-03-31,5 return taken from Yahoo,,-0.8994,0.0143
+0001408534:FGBI,2017-12-07,5 return taken from Yahoo,,-0.0186,0.0795
+0001408534:FGBI,2019-12-06,5 return taken from Yahoo,,-0.0431,0.0529
+0001408534:FGBI,2021-12-14,5 return taken from Yahoo,,-0.0438,0.0016
+0001412824:CYH,2016-04-22,5 return taken from Yahoo,,0.0261,0.2416
+0001413855:AIFU,2025-05-21,5 return taken from Yahoo,,17.5615,-0.0588
+0001420800:ENOV,2022-04-05,5 return taken from Yahoo,,-0.3988,0.0479
+0001422183:FSK,2020-06-16,5 return taken from Yahoo,,0.2028,0.0309
+0001446847:IRWD,2019-04-02,5 return taken from Yahoo,,-0.122,0.0484
+0001452477:SEVN,2017-08-17,5 return taken from Yahoo,,-0.0667,-0.0303
+0001466258:TT,2020-03-02,5 return taken from Yahoo,,-0.1137,0.0044
+0001471727:SRXH,2024-03-21,5 return taken from Yahoo,,-0.0739,0.018
+0001471727:SRXH,2025-04-30,5 return taken from Yahoo,,-0.0849,0.2354
+0001476765:GBDC,2020-04-13,5 return taken from Yahoo,,-0.0467,-0.0268
+0001498403:BLRX,2025-01-30,5 return taken from Yahoo,,-0.1532,-0.1886
+0001501072:RIV,2025-09-11,5 return taken from Yahoo,,-0.0282,0.0011
+0001503290:ACP,2019-10-15,5 return taken from Yahoo,,-0.0559,-0.0313
+0001503290:ACP,2021-05-19,5 return taken from Yahoo,,-0.062,-0.0424
+0001519751:FBIN,2022-12-15,5 return taken from Yahoo,,-0.0692,0.0891
+0001521332:APTV,2017-12-05,5 return taken from Yahoo,,-0.7163,0.0154
+0001527702:IQST,2025-12-15,5 return taken from Yahoo,,0.2938,-0.0244
+0001570585:LBTYA,2016-06-21,5 return taken from Yahoo,,-0.0863,0.0467
+0001570585:LBTYK,2016-06-21,5 return taken from Yahoo,,-0.0876,0.0508
+0001585608:JAGX,2018-06-01,5 return taken from Yahoo,,1.7348,-0.0915
+0001585855:GGZ,2017-10-20,5 return taken from Yahoo,,-0.0661,-0.0333
+0001611842:PYPD,2023-09-21,5 return taken from Yahoo,,25.479,-0.117
+0001636519:MSGS,2026-10-27,5 return taken from Yahoo,,0.0835,0.0552
+0001659166:FTV,2025-06-30,5 return taken from Yahoo,,0.0872,-0.0338
+0001674227:WORX,2019-02-04,5 return taken from Yahoo,,14.9827,-0.1674
+0001712184:LILA,2020-09-11,5 return taken from Yahoo,,-0.0641,-0.0071
+0001723596:CLBK,2026-07-21,5 return taken from Yahoo,,-0.5478,-0.0051
+0001751783:RBKB,2026-07-22,5 return taken from Yahoo,,-0.3178,-0.047
+0001770088:WIMI,2025-04-03,5 return taken from Yahoo,,-0.4072,0.1856
+0001800227:PPLI,2020-07-01,5 return taken from Yahoo,,-0.6701,0.0077
+0001800227:PPLI,2021-05-25,5 return taken from Yahoo,,-0.3716,-0.0556
+0001868419:CYCU,2025-12-15,5 return taken from Yahoo,,0.3549,-0.02
+0001874071:PDLB,2022-01-28,5 return taken from Yahoo,,-0.2925,-0.013
+0001876431:PRE,2022-05-18,5 return taken from Yahoo,,-0.2388,-0.0181
+0001878897:DOUG,2023-06-21,5 return taken from Yahoo,,0.7381,-0.0045
+0001885408:NEXR,2023-11-03,5 return taken from Yahoo,,5.8929,-0.0153
+0001893645:PLRZ,2025-05-27,5 return taken from Yahoo,,-0.24,-0.1387
+0002020795:UNIT,2025-08-04,5 return taken from Yahoo,,0.6477,-0.0081
+0002059653:LSBK,2025-07-21,5 return taken from Yahoo,,-0.2434,0.0247
+0000002230:ADX,2016-11-22,5 unresolved: cut,,-0.0032,-0.0588
+0000002230:ADX,2021-11-19,5 unresolved: cut,,-0.0031,-0.1271
+0000007431:AWI,2016-04-04,5 unresolved: cut,,-0.5662,-0.1324
+0000010329:BSET,2020-05-14,5 unresolved: cut,,-0.0066,-0.029
+0000016859:SRL,2021-05-13,5 unresolved: cut,,0.0754,-0.004
+0000016859:SRL,2021-11-12,5 unresolved: cut,,0.0444,-0.0542
+0000017313:CSWC,2019-12-19,5 unresolved: cut,,-0.0257,0.009
+0000018748:CET,2018-11-09,5 unresolved: cut,,-0.0322,-0.0071
+0000018748:CET,2019-11-15,5 unresolved: cut,,0.0042,-0.0197
+0000018748:CET,2020-11-13,5 unresolved: cut,,0.0081,-0.0201
+0000022356:CBSH,2023-12-01,5 unresolved: cut,,0.0055,0.0339
+0000024545:TAP.A,2019-03-06,5 unresolved: cut,,0.0582,0.0
+0000024545:TAP.A,2019-03-18,5 unresolved: cut,,-0.0211,0.0427
+0000025743:TXMD,2022-04-27,5 unresolved: cut,,-0.0374,0.0
+0000025743:TXMD,2022-05-04,5 unresolved: cut,,-0.0198,-0.0526
+0000037996:F,2016-01-27,5 unresolved: cut,,-0.0213,-0.0008
+0000038264:FWDI,2016-12-23,5 unresolved: cut,,0.0364,0.0154
+0000039020:FEIM,2019-08-01,5 unresolved: cut,,0.0249,-0.0209
+0000039020:FEIM,2019-08-02,5 unresolved: cut,,0.0201,-0.0154
+0000039020:FEIM,2019-08-08,5 unresolved: cut,,-0.0358,0.0161
+0000039020:FEIM,2019-08-12,5 unresolved: cut,,-0.0445,0.0
+0000039020:FEIM,2019-09-11,5 unresolved: cut,,0.0093,0.0844
+0000039020:FEIM,2019-09-17,5 unresolved: cut,,0.0702,-0.0026
+0000040417:GAM,2017-11-10,5 unresolved: cut,,-0.0055,-0.0778
+0000040417:GAM,2019-11-15,5 unresolved: cut,,0.0057,-0.0495
+0000040417:GAM,2020-11-13,5 unresolved: cut,,0.0162,-0.0475
+0000061004:LGL,2022-10-07,5 unresolved: cut,,-0.027,0.1738
+0000064463:SLNH,2023-04-18,5 unresolved: cut,,0.0612,0.04
+0000064463:SLNH,2023-06-13,5 unresolved: cut,,0.0257,0.0556
+0000064463:SLNH,2023-06-16,5 unresolved: cut,,-0.0393,0.0
+0000064463:SLNH,2023-06-26,5 unresolved: cut,,-0.0256,-0.05
+0000064463:SLNH,2023-06-30,5 unresolved: cut,,0.0241,0.0
+0000064463:SLNH,2023-07-10,5 unresolved: cut,,0.0755,0.1053
+0000065770:MVIS,2020-03-23,5 unresolved: cut,,-0.0819,-0.0556
+0000065770:MVIS,2020-03-25,5 unresolved: cut,,-0.0263,0.0
+0000065770:MVIS,2020-03-31,5 unresolved: cut,,-0.0141,-0.0556
+0000067088:MUFG,2020-03-30,5 unresolved: cut,,-0.0274,0.0015
+0000069891:FIZZ,2026-07-13,5 unresolved: cut,,0.1267,0.0183
+0000078150:PHI,2025-08-27,5 unresolved: cut,,-0.0761,-0.1013
+0000081955:RAND,2020-05-12,5 unresolved: cut,,2.1224,-0.2648
+0000081955:RAND,2024-12-16,5 unresolved: cut,,0.0,0.0462
+0000088948:SENEB,2019-04-15,5 unresolved: cut,,0.0,0.0559
+0000088948:SENEB,2019-04-18,5 unresolved: cut,,0.0226,-0.0315
+0000088948:SENEB,2019-06-28,5 unresolved: cut,,0.1051,0.0769
+0000088948:SENEB,2019-07-09,5 unresolved: cut,,-0.0059,0.0201
+0000089439:MLI,2017-03-10,5 unresolved: cut,,0.0727,-0.0765
+0000090896:SKY,2018-05-24,5 unresolved: cut,,0.0384,0.0613
+0000093314:VNRX,2026-02-23,5 unresolved: cut,,-0.0203,-0.05
+0000093314:VNRX,2026-09-23,5 unresolved: cut,,-0.0616,-0.0385
+0000093314:VNRX,2026-10-26,5 unresolved: cut,,0.0258,0.0588
+0000093314:VNRX,2026-11-10,5 unresolved: cut,,-0.078,-0.1
+0000098677:TR,2020-03-02,5 unresolved: cut,,0.0488,0.0181
+0000099614:TY,2021-12-14,5 unresolved: cut,,0.0028,-0.0908
+0000099614:TY,2022-12-09,5 unresolved: cut,,-0.0062,-0.0286
+0000099614:TY,2024-12-13,5 unresolved: cut,,0.0055,-0.0522
+0000099614:TY,2025-06-16,5 unresolved: cut,,0.0129,-0.0116
+0000099614:TY,2025-12-12,5 unresolved: cut,,-0.0083,-0.0662
+0000109657:GTBP,2026-01-02,5 unresolved: cut,,0.0408,25.0191
+0000216851:PEO,2016-11-22,5 unresolved: cut,,-0.0241,0.0098
+0000216851:PEO,2017-11-21,5 unresolved: cut,,-0.0342,0.0011
+0000216851:PEO,2018-11-23,5 unresolved: cut,,-0.0547,-0.0249
+0000216851:PEO,2020-11-20,5 unresolved: cut,,0.0006,-0.02
+0000313616:DHR,2016-07-05,5 unresolved: cut,,0.0365,0.6122
+0000715153:HMC,2026-03-30,5 unresolved: cut,,-0.0067,-0.0283
+0000717538:AROW,2020-09-16,5 unresolved: cut,,0.0198,-0.018
+0000717538:AROW,2021-09-16,5 unresolved: cut,,-0.0253,-0.0533
+0000717538:AROW,2023-09-19,5 unresolved: cut,,0.0475,-0.0137
+0000736012:INTZ,2024-01-04,5 unresolved: cut,,0.0206,0.0417
+0000738214:AMTX,2016-06-15,5 unresolved: cut,,0.0,3.0
+0000748691:KF,2018-12-21,5 unresolved: cut,,-0.0185,0.0028
+0000749647:IMNN,2017-04-20,5 unresolved: cut,,0.0641,0.0357
+0000749647:IMNN,2017-04-25,5 unresolved: cut,,-0.0081,-0.0345
+0000759828:JHI,2022-03-10,5 unresolved: cut,,-0.0163,0.0047
+0000759828:JHI,2022-03-31,5 unresolved: cut,,0.0309,0.0096
+0000768710:RELV,2016-10-03,5 unresolved: cut,,-0.8054,0.3623
+0000768710:RELV,2016-10-04,5 unresolved: cut,,0.1079,6.7553
+0000779336:IAF,2025-10-22,5 unresolved: cut,,-0.666,0.0022
+0000786035:ASG,2016-10-26,5 unresolved: cut,,-0.0217,0.0
+0000789933:NC,2017-10-02,5 unresolved: cut,,-0.6194,0.6656
+0000791718:EEA,2025-12-30,5 unresolved: cut,,-0.0059,-0.0591
+0000799195:USA,2016-10-26,5 unresolved: cut,,-0.0293,-0.006
+0000799195:USA,2018-01-25,5 unresolved: cut,,-0.0224,0.0046
+0000804116:RVT,2016-06-09,5 unresolved: cut,,-0.0202,-0.0
+0000804116:RVT,2018-12-12,5 unresolved: cut,,-0.0213,0.0071
+0000804123:TWN,2019-12-27,5 unresolved: cut,,-0.0691,-0.0025
+0000808439:TATT,2016-07-27,5 unresolved: cut,,0.0021,0.0448
+0000809559:TSI,2018-12-28,5 unresolved: cut,,-0.0132,0.0114
+0000809708:EMF,2017-12-14,5 unresolved: cut,,-0.053,-0.0014
+0000809708:EMF,2019-12-13,5 unresolved: cut,,-0.0328,0.0059
+0000813623:SWZ,2016-07-06,5 unresolved: cut,,0.0046,-0.0157
+0000813762:IEP,2018-03-09,5 unresolved: cut,,-0.0361,-0.0081
+0000813762:IEP,2018-05-11,5 unresolved: cut,,-0.0144,0.0106
+0000813762:IEP,2018-08-10,5 unresolved: cut,,-0.0463,-0.0248
+0000818033:HRTX,2026-09-11,5 unresolved: cut,,-0.0211,0.0
+0000825202:FUND,2018-12-13,5 unresolved: cut,,-0.0437,0.0036
+0000832428:SSP,2025-12-08,5 unresolved: cut,,0.0391,0.382
+0000833444:JCI,2016-01-25,5 unresolved: cut,,-0.0389,0.1164
+0000833444:JCI,2016-10-31,5 unresolved: cut,,-0.0787,0.0323
+0000842717:BRBS,2026-04-13,5 unresolved: cut,,0.0084,-0.0251
+0000844551:WDS,2025-08-29,5 unresolved: cut,,0.0012,-0.0272
+0000844965:TTI,2017-05-16,5 unresolved: cut,,0.0181,0.0498
+0000849395:CRH,2022-03-10,5 unresolved: cut,,-0.044,-0.0209
+0000850027:GRF,2016-11-21,5 unresolved: cut,,-0.0453,-0.1512
+0000850027:GRF,2019-11-21,5 unresolved: cut,,0.0059,-0.0548
+0000855683:MLSS,2026-02-25,5 unresolved: cut,,0.0268,0.0
+0000855683:MLSS,2026-04-10,5 unresolved: cut,,0.0081,0.037
+0000855886:PDT,2017-12-08,5 unresolved: cut,,-0.0284,0.0031
+0000858706:GF,2016-12-28,5 unresolved: cut,,-0.0212,0.0059
+0000858706:GF,2020-12-29,5 unresolved: cut,,-0.0107,-0.1093
+0000859796:JOF,2016-12-15,5 unresolved: cut,,-0.0547,0.0038
+0000859796:JOF,2017-12-14,5 unresolved: cut,,-0.0466,-0.002
+0000859796:JOF,2019-12-17,5 unresolved: cut,,-0.0581,-0.0076
+0000874501:OSG,2016-03-16,5 unresolved: cut,,0.0568,0.0205
+0000874501:OSG,2016-12-01,5 unresolved: cut,,-0.6571,0.029
+0000876343:LCTX,2018-11-29,5 unresolved: cut,,-0.9088,0.0424
+0000876343:LCTX,2019-08-13,5 unresolved: cut,,0.133,-0.0316
+0000876343:LCTX,2019-08-19,5 unresolved: cut,,-0.03,0.087
+0000880406:HERZ,2025-11-21,5 unresolved: cut,,-0.0227,0.3194
+0000880406:HERZ,2025-12-31,5 unresolved: cut,,-0.1074,0.1309
+0000882291:AEMD,2019-09-20,5 unresolved: cut,,-0.0279,0.0
+0000882291:AEMD,2023-05-24,5 unresolved: cut,,-0.0232,0.0
+0000882291:AEMD,2025-10-16,5 unresolved: cut,,-0.921,-0.2143
+0000884121:HQL,2016-11-23,5 unresolved: cut,,-0.0136,0.0084
+0000885462:GURE,2025-11-18,5 unresolved: cut,,0.0,0.1236
+0000885462:GURE,2025-11-21,5 unresolved: cut,,0.0,-0.0354
+0000885462:GURE,2025-11-26,5 unresolved: cut,,0.0,-0.2126
+0000885462:GURE,2025-12-02,5 unresolved: cut,,0.0,0.635
+0000885462:GURE,2025-12-04,5 unresolved: cut,,0.0,0.2
+0000885462:GURE,2025-12-05,5 unresolved: cut,,1.184,0.7278
+0000886128:FCEL,2019-06-25,5 unresolved: cut,,-0.1581,-0.1111
+0000886128:FCEL,2019-07-01,5 unresolved: cut,,0.3719,0.3333
+0000890821:ENVB,2025-01-27,5 unresolved: cut,,-0.0262,-0.9352
+0000893847:HWBK,2020-06-12,5 unresolved: cut,,0.0509,-0.0069
+0000893847:HWBK,2021-06-14,5 unresolved: cut,,0.0062,-0.0376
+0000897322:GILT,2016-02-29,5 unresolved: cut,,0.9892,-0.0052
+0000897322:GILT,2020-11-12,5 unresolved: cut,,0.0594,-0.0111
+0000897802:SPE,2016-12-19,5 unresolved: cut,,-0.0303,0.0096
+0000897802:SPE,2018-12-18,5 unresolved: cut,,-0.0867,0.006
+0000904112:MSD,2023-12-14,5 unresolved: cut,,0.8794,0.0151
+0000909327:SUZ,2025-12-22,5 unresolved: cut,,-0.0095,-0.0296
+0000910406:HAIN,2026-10-28,5 unresolved: cut,,-0.1027,-0.1333
+0000910406:HAIN,2026-11-04,5 unresolved: cut,,0.0373,0.0714
+0000910406:HAIN,2026-11-05,5 unresolved: cut,,-0.0959,-0.0667
+0000912147:RMT,2016-06-09,5 unresolved: cut,,-0.0245,-0.004
+0000912147:RMT,2018-12-12,5 unresolved: cut,,-0.0109,0.015
+0000912242:MAC,2020-04-21,5 unresolved: cut,,0.3459,-0.0227
+0000913277:CLAR,2020-05-08,5 unresolved: cut,,0.2055,0.0753
+0000916793:SILC,2016-03-31,5 unresolved: cut,,-0.0003,0.0299
+0000917100:IFN,2024-11-21,5 unresolved: cut,,0.0249,-0.0042
+0000917100:IFN,2025-11-21,5 unresolved: cut,,-0.0023,-0.0358
+0000917851:VALE,2018-08-03,5 unresolved: cut,,0.0139,0.0402
+0000919893:TDF,2017-09-08,5 unresolved: cut,,-0.0671,-0.0057
+0000921114:ARMP,2018-12-21,5 unresolved: cut,,0.2368,0.2632
+0000921114:ARMP,2018-12-26,5 unresolved: cut,,0.0003,0.05
+0000921114:ARMP,2018-12-28,5 unresolved: cut,,0.1054,0.0526
+0000921114:ARMP,2019-01-03,5 unresolved: cut,,-0.0222,-0.0417
+0000922864:AIV,2019-02-21,5 unresolved: cut,,-0.0217,0.0168
+0000922864:AIV,2020-11-03,5 unresolved: cut,,0.513,0.1271
+0000925741:BCDA,2019-08-08,5 unresolved: cut,,0.0322,-0.66
+0000931427:TGS,2025-06-30,5 unresolved: cut,,-0.0167,-0.0509
+0000932695:CYD,2018-06-28,5 unresolved: cut,,-0.0699,0.0308
+0000945394:SVC,2019-07-26,5 unresolved: cut,,0.0205,-0.002
+0001000177:NAT,2025-09-12,5 unresolved: cut,,-0.0033,-0.0336
+0001000177:NAT,2025-12-08,5 unresolved: cut,,-0.0111,-0.0455
+0001001290:BAP,2020-04-08,5 unresolved: cut,,0.0305,0.104
+0001005731:IDT,2016-06-02,5 unresolved: cut,,-0.7222,-0.0003
+0001005731:IDT,2018-03-27,5 unresolved: cut,,-0.6622,-0.2012
+0001006281:PLX,2019-10-03,5 unresolved: cut,,-0.0267,-0.0476
+0001006837:VATE,2021-08-13,5 unresolved: cut,,1.2436,-0.0339
+0001006837:VATE,2025-10-27,5 unresolved: cut,,0.5553,-0.0766
+0001006837:VATE,2026-04-13,5 unresolved: cut,,0.1992,0.09
+0001019034:BKYI,2023-11-15,5 unresolved: cut,,0.057,0.0
+0001026662:CLWT,2018-06-14,5 unresolved: cut,,-0.0829,-0.1712
+0001026662:CLWT,2019-10-09,5 unresolved: cut,,0.0487,-0.3009
+0001026662:CLWT,2021-03-03,5 unresolved: cut,,0.0378,-0.3773
+0001026662:CLWT,2022-01-24,5 unresolved: cut,,0.0346,-0.3083
+0001032975:LOGI,2016-09-23,5 unresolved: cut,,-0.006,0.0211
+0001040971:SLG,2020-12-14,5 unresolved: cut,,0.0215,-0.0119
+0001043219:NLY,2021-06-29,5 unresolved: cut,,0.0144,-0.01
+0001043219:NLY,2021-09-29,5 unresolved: cut,,0.0123,-0.0128
+0001043219:NLY,2021-12-30,5 unresolved: cut,,0.0223,-0.005
+0001043219:NLY,2022-03-30,5 unresolved: cut,,0.0131,-0.0166
+0001043219:NLY,2022-06-29,5 unresolved: cut,,0.0247,-0.0117
+0001043219:NLY,2022-09-29,5 unresolved: cut,,-0.0108,-0.0556
+0001049659:SID,2018-08-29,5 unresolved: cut,,0.1173,0.0327
+0001049659:SID,2022-05-11,5 unresolved: cut,,-0.0086,0.0133
+0001049659:SID,2023-05-10,5 unresolved: cut,,-0.0263,0.0207
+0001051514:SSKN,2024-01-02,5 unresolved: cut,,-0.0545,8.4546
+0001055160:MFA,2016-09-26,5 unresolved: cut,,-0.0221,0.004
+0001059142:GHI,2021-12-30,5 unresolved: cut,,0.0164,-0.0121
+0001059142:GHI,2022-09-29,5 unresolved: cut,,0.0304,-0.016
+0001059142:GHI,2022-12-29,5 unresolved: cut,,0.0365,-0.0204
+0001059142:GHI,2023-09-28,5 unresolved: cut,,0.0638,-0.002
+0001059142:GHI,2023-12-28,5 unresolved: cut,,0.058,0.0012
+0001066923:FTFT,2025-02-03,5 unresolved: cut,,-0.0238,0.0
+0001066923:FTFT,2025-02-10,5 unresolved: cut,,-0.0073,-0.04
+0001066923:FTFT,2025-03-07,5 unresolved: cut,,0.0216,0.0455
+0001066923:FTFT,2025-03-19,5 unresolved: cut,,0.0267,0.0
+0001067294:CBRL,2017-07-12,5 unresolved: cut,,-0.0297,-0.0087
+0001069394:FSI,2019-03-05,5 unresolved: cut,,-0.0052,0.0205
+0001069394:FSI,2024-04-29,5 unresolved: cut,,0.0262,-0.0137
+0001075880:KZIA,2024-03-13,5 unresolved: cut,,0.0831,0.0476
+0001075880:KZIA,2024-03-20,5 unresolved: cut,,0.095,0.12
+0001080720:GUT,2024-09-09,5 unresolved: cut,,-0.0778,-0.054
+0001082324:VHC,2018-02-06,5 unresolved: cut,,-0.0072,0.0303
+0001083220:XELB,2025-12-24,5 unresolved: cut,,-0.6835,-0.0504
+0001083301:WULF,2021-12-14,5 unresolved: cut,,-0.4012,-0.2976
+0001094972:UGP,2025-12-12,5 unresolved: cut,,0.0208,-0.02
+0001119083:MNDO,2024-03-19,5 unresolved: cut,,-0.0235,0.0
+0001119083:MNDO,2025-03-25,5 unresolved: cut,,0.0352,0.0601
+0001123452:ASR,2025-09-29,5 unresolved: cut,,-0.022,-0.0431
+0001123452:ASR,2025-11-26,5 unresolved: cut,,0.0104,-0.0139
+0001123799:WIT,2019-03-15,5 unresolved: cut,,0.0176,-0.2367
+0001123799:WIT,2026-01-27,5 unresolved: cut,,0.023,0.0
+0001130598:TRAW,2020-09-10,5 unresolved: cut,,0.1216,0.0909
+0001132597:ITUB,2018-02-16,5 unresolved: cut,,-0.0208,0.004
+0001132597:ITUB,2019-02-22,5 unresolved: cut,,-0.0152,0.0185
+0001138723:ARAY,2026-10-19,5 unresolved: cut,,-0.0816,-0.125
+0001140102:HQI,2019-09-13,5 unresolved: cut,,-0.0256,0.0
+0001140536:WTW,2021-12-30,5 unresolved: cut,,0.0381,-0.0021
+0001141688:LARK,2020-12-01,5 unresolved: cut,,0.0013,-0.0406
+0001141688:LARK,2022-12-01,5 unresolved: cut,,0.0231,-0.0184
+0001157557:CIG,2021-05-03,5 unresolved: cut,,0.6476,-0.0836
+0001157557:CIG,2022-05-19,5 unresolved: cut,,0.0331,-0.2056
+0001157557:CIG,2023-12-22,5 unresolved: cut,,-0.0014,0.0237
+0001157557:CIG,2026-07-02,5 unresolved: cut,,0.0097,0.0311
+0001166663:TEN,2020-06-19,5 unresolved: cut,,-0.0262,-0.0552
+0001166663:TEN,2025-12-15,5 unresolved: cut,,0.0059,-0.0158
+0001167419:RIOT,2016-04-05,5 unresolved: cut,,0.0236,0.1483
+0001173204:CNVS,2016-02-19,5 unresolved: cut,,0.0698,0.0455
+0001173204:CNVS,2016-02-24,5 unresolved: cut,,0.0688,0.0455
+0001173204:CNVS,2023-06-02,5 unresolved: cut,,0.0051,0.0323
+0001181412:SPCX,2026-06-17,5 unresolved: cut,,-0.0495,-0.0926
+0001205922:VCNX,2023-08-28,5 unresolved: cut,,0.0364,0.0
+0001210708:STRR,2024-06-17,5 unresolved: cut,,-0.7959,0.0204
+0001211805:MYSZ,2019-11-20,5 unresolved: cut,,-0.9302,0.0466
+0001219120:AVK,2024-09-20,5 unresolved: cut,,-0.0296,-0.0034
+0001227857:NCZ,2017-07-12,5 unresolved: cut,,0.0016,0.0288
+0001260221:TDG,2025-09-02,5 unresolved: cut,,0.0655,-0.0031
+0001270131:SCD,2016-10-19,5 unresolved: cut,,0.0207,-0.0039
+0001270131:SCD,2016-11-16,5 unresolved: cut,,0.0279,0.0031
+0001273441:GTE,2020-03-23,5 unresolved: cut,,0.0212,0.0556
+0001280784:HTGC,2023-05-15,5 unresolved: cut,,0.0037,0.0342
+0001287750:ARCC,2019-06-13,5 unresolved: cut,,-0.0183,0.004
+0001287750:ARCC,2019-12-13,5 unresolved: cut,,-0.0263,-0.0054
+0001289340:STXS,2019-09-09,5 unresolved: cut,,-0.012,0.0312
+0001289877:SFL,2025-09-12,5 unresolved: cut,,-0.0074,-0.0314
+0001289877:SFL,2025-12-12,5 unresolved: cut,,-0.0178,-0.042
+0001293613:KYN,2018-01-04,5 unresolved: cut,,0.0165,-0.0065
+0001318885:DSX,2021-11-30,5 unresolved: cut,,-0.0564,0.0769
+0001320375:BOE,2025-12-22,5 unresolved: cut,,0.1158,0.002
+0001328581:BCC,2023-05-31,5 unresolved: cut,,-0.0668,-0.0289
+0001331284:DHT,2025-08-18,5 unresolved: cut,,0.0037,-0.0179
+0001332283:BDJ,2022-12-15,5 unresolved: cut,,0.0074,-0.0164
+0001335730:MFG,2020-03-30,5 unresolved: cut,,-0.0081,0.0208
+0001336917:UA,2016-04-08,5 unresolved: cut,,-0.4935,0.0592
+0001336917:UA,2016-04-13,5 unresolved: cut,,0.0377,0.0036
+0001336917:UA,2016-10-27,5 unresolved: cut,,-0.0129,-0.0353
+0001336917:UA,2016-11-28,5 unresolved: cut,,0.0186,0.0891
+0001336917:UA,2016-12-07,5 unresolved: cut,,-0.1264,0.0638
+0001336917:UAA,2016-04-13,5 unresolved: cut,,0.0036,0.0377
+0001336917:UAA,2016-10-27,5 unresolved: cut,,-0.0353,-0.0129
+0001336917:UAA,2016-11-28,5 unresolved: cut,,0.0891,0.0186
+0001336917:UAA,2016-12-07,5 unresolved: cut,,0.27,0.043
+0001337298:FF,2024-03-25,5 unresolved: cut,,0.5055,0.0291
+0001337298:FF,2024-04-10,5 unresolved: cut,,-0.2997,0.007
+0001342874:TX,2025-11-10,5 unresolved: cut,,0.0111,-0.0141
+0001356115:NXDT,2024-06-28,5 unresolved: cut,,0.0877,0.0635
+0001366868:GSAT,2020-10-08,5 unresolved: cut,,0.0315,0.0
+0001366868:GSAT,2020-11-20,5 unresolved: cut,,-0.0076,-0.0313
+0001367644:EBS,2016-08-01,5 unresolved: cut,,-0.5362,-0.0725
+0001375365:SMCI,2020-01-15,5 unresolved: cut,,0.0259,-0.0007
+0001376139:CVI,2023-08-11,5 unresolved: cut,,-0.011,0.0164
+0001377630:NCMI,2023-03-17,5 unresolved: cut,,-0.2616,-0.2143
+0001377630:NCMI,2023-03-23,5 unresolved: cut,,0.0607,0.0
+0001377630:NCMI,2023-04-11,5 unresolved: cut,,0.5503,0.6154
+0001378590:BLIN,2019-04-04,5 unresolved: cut,,-0.0305,-0.0556
+0001379006:NNVC,2019-06-13,5 unresolved: cut,,0.0118,0.0417
+0001386067:EOD,2018-03-13,5 unresolved: cut,,0.0008,-0.0273
+0001397183:IVDA,2026-11-03,5 unresolved: cut,,0.0341,0.0
+0001400897:SRV,2020-06-12,5 unresolved: cut,,0.0968,-0.04
+0001401257:FET,2020-03-24,5 unresolved: cut,,0.1956,0.25
+0001401257:FET,2020-03-27,5 unresolved: cut,,-0.0857,-0.1111
+0001410098:CRMD,2018-05-02,5 unresolved: cut,,-0.0216,0.0
+0001410098:CRMD,2018-05-09,5 unresolved: cut,,-0.0263,-0.0476
+0001411579:AMC,2022-08-22,5 unresolved: cut,,-0.0551,-0.4195
+0001411579:AMC,2023-08-23,5 unresolved: cut,,0.3832,-0.2314
+0001411690:BNGO,2025-01-17,5 unresolved: cut,,-0.0592,-0.0952
+0001411906:AMPE,2018-08-10,5 unresolved: cut,,0.1368,0.1613
+0001411906:AMPE,2018-08-16,5 unresolved: cut,,0.0377,0.0159
+0001412824:CYH,2016-05-02,5 unresolved: cut,,-0.7938,-0.1751
+0001413855:AIFU,2025-04-10,5 unresolved: cut,,-0.079,-0.1176
+0001413855:AIFU,2025-04-17,5 unresolved: cut,,-0.0551,0.0
+0001413855:AIFU,2025-05-05,5 unresolved: cut,,-0.1109,-0.1429
+0001413855:AIFU,2025-05-08,5 unresolved: cut,,-0.0269,0.0
+0001413855:AIFU,2025-05-16,5 unresolved: cut,,0.0063,0.0588
+0001414932:OCSL,2017-12-14,5 unresolved: cut,,-0.0125,0.0139
+0001414932:OCSL,2022-03-14,5 unresolved: cut,,0.0245,0.0028
+0001414932:OCSL,2022-06-14,5 unresolved: cut,,0.0262,0.0008
+0001414932:OCSL,2022-09-14,5 unresolved: cut,,0.0206,-0.0046
+0001414932:OCSL,2022-12-14,5 unresolved: cut,,0.0459,-0.0015
+0001419945:TNK,2023-05-19,5 unresolved: cut,,0.0057,0.0317
+0001420529:AACG,2018-08-27,5 unresolved: cut,,1.7162,1.7917
+0001422183:FSK,2023-06-13,5 unresolved: cut,,-0.0293,0.0037
+0001427925:TLPH,2022-05-05,5 unresolved: cut,,-0.0651,-0.0455
+0001427925:TLPH,2022-08-29,5 unresolved: cut,,0.0435,0.069
+0001427925:TLPH,2022-09-06,5 unresolved: cut,,-0.0732,-0.1
+0001437071:IVR,2016-09-23,5 unresolved: cut,,-0.0354,-0.0103
+0001437071:IVR,2020-03-27,5 unresolved: cut,,0.061,-0.0467
+0001437071:IVR,2020-05-20,5 unresolved: cut,,0.982,-0.0801
+0001439288:ZWS,2021-10-05,5 unresolved: cut,,-0.4911,0.0564
+0001444192:GRCE,2020-10-13,5 unresolved: cut,,0.063,0.1
+0001444192:GRCE,2020-10-16,5 unresolved: cut,,-0.0155,-0.0476
+0001444192:GRCE,2020-11-06,5 unresolved: cut,,-0.021,-0.0526
+0001444406:EC,2019-04-23,5 unresolved: cut,,-0.0504,0.0028
+0001448397:SHIP,2020-05-04,5 unresolved: cut,,0.0066,0.0714
+0001448397:SHIP,2020-05-13,5 unresolved: cut,,-0.0468,0.0
+0001448397:SHIP,2020-05-29,5 unresolved: cut,,-0.0241,-0.0769
+0001448397:SHIP,2020-06-04,5 unresolved: cut,,0.111,0.1667
+0001448397:SHIP,2022-03-24,5 unresolved: cut,,-0.029,-0.0085
+0001449792:PPSI,2024-12-17,5 unresolved: cut,,0.2317,-0.0704
+0001451448:GMBL,2023-12-19,5 unresolved: cut,,-0.1673,-0.2
+0001464343:ATLC,2018-05-03,5 unresolved: cut,,0.0255,0.0
+0001464343:ATLC,2018-05-08,5 unresolved: cut,,-0.0664,-0.0404
+0001464591:GPRK,2020-02-24,5 unresolved: cut,,0.0133,-0.0401
+0001464591:GPRK,2025-08-19,5 unresolved: cut,,-0.0557,-0.0767
+0001468091:VEON,2018-08-13,5 unresolved: cut,,-0.0206,-0.0536
+0001471055:BSBR,2016-01-12,5 unresolved: cut,,-0.0023,0.0296
+0001471055:BSBR,2018-01-08,5 unresolved: cut,,-0.0122,0.0109
+0001471055:BSBR,2021-10-22,5 unresolved: cut,,-0.064,-0.0228
+0001471420:STK,2019-02-15,5 unresolved: cut,,-0.0095,0.0106
+0001472215:JLS,2017-12-26,5 unresolved: cut,,-0.022,0.0011
+0001474167:COSM,2022-12-16,5 unresolved: cut,,1.7891,68.7273
+0001474167:COSM,2025-10-20,5 unresolved: cut,,-0.9498,0.0048
+0001478102:DMO,2018-12-28,5 unresolved: cut,,-0.023,0.0136
+0001481241:PSHG,2020-11-02,5 unresolved: cut,,-0.0141,8.8837
+0001481241:PSHG,2022-07-26,5 unresolved: cut,,0.0105,0.0435
+0001488039:ATOS,2017-12-28,5 unresolved: cut,,0.0422,0.0
+0001491419:LVO,2023-09-05,5 unresolved: cut,,0.1706,-0.0667
+0001492674:TTOO,2022-10-13,5 unresolved: cut,,-0.0893,44.5357
+0001496749:HEQ,2017-12-08,5 unresolved: cut,,-0.0187,0.0031
+0001497253:VIVS,2026-09-25,5 unresolved: cut,,-0.0062,-0.0435
+0001497253:VIVS,2026-10-01,5 unresolved: cut,,-0.0212,0.0
+0001497253:VIVS,2026-10-16,5 unresolved: cut,,-0.0825,-0.0588
+0001497253:VIVS,2026-10-30,5 unresolved: cut,,-0.0197,-0.0625
+0001498403:BLRX,2025-01-21,5 unresolved: cut,,0.0345,0.1
+0001498403:BLRX,2025-01-23,5 unresolved: cut,,0.0404,0.0909
+0001498403:BLRX,2025-01-28,5 unresolved: cut,,0.041,0.0
+0001499505:AGRO,2025-11-03,5 unresolved: cut,,-0.0006,-0.0223
+0001499543:NOAH,2026-07-09,5 unresolved: cut,,0.0602,0.0035
+0001499620:TAL,2016-03-08,5 unresolved: cut,,0.0129,-0.0173
+0001499620:TAL,2016-05-10,5 unresolved: cut,,0.0304,0.0007
+0001499620:TAL,2016-06-15,5 unresolved: cut,,0.0603,0.0168
+0001499849:LND,2016-10-24,5 unresolved: cut,,0.0385,0.0078
+0001499849:LND,2018-10-17,5 unresolved: cut,,-0.0187,-0.0632
+0001499849:LND,2025-10-24,5 unresolved: cut,,0.0168,-0.016
+0001500881:EU,2026-09-30,5 unresolved: cut,,-0.0383,-0.0609
+0001503584:CMRE,2025-05-07,5 unresolved: cut,,0.0307,-0.2354
+0001504234:BGX,2018-12-28,5 unresolved: cut,,-0.0291,-0.0046
+0001505497:BRTX,2026-01-02,5 unresolved: cut,,0.0383,19.766
+0001506184:IMMP,2026-01-02,5 unresolved: cut,,0.0315,19.6294
+0001508478:ARCO,2021-07-13,5 unresolved: cut,,0.1872,-0.0188
+0001508655:TSLX,2020-06-12,5 unresolved: cut,,0.0734,0.0341
+0001513363:FDUS,2018-12-06,5 unresolved: cut,,-0.0381,-0.008
+0001513363:FDUS,2023-06-20,5 unresolved: cut,,-0.0344,-0.0047
+0001514281:MITT,2019-06-27,5 unresolved: cut,,0.0428,0.0102
+0001514281:MITT,2019-09-27,5 unresolved: cut,,0.0176,-0.0111
+0001514281:MITT,2019-12-30,5 unresolved: cut,,0.0218,-0.0071
+0001518621:ORC,2022-08-30,5 unresolved: cut,,0.0227,-0.035
+0001521332:APTV,2026-04-01,5 unresolved: cut,,0.0556,-0.1058
+0001525221:VTOL,2020-06-12,5 unresolved: cut,,0.0345,0.5523
+0001527541:WHLR,2018-03-28,5 unresolved: cut,,0.1987,0.0565
+0001527541:WHLR,2024-06-20,5 unresolved: cut,,0.0458,-0.8257
+0001527541:WHLR,2025-11-28,5 unresolved: cut,,-0.4823,0.0355
+0001529113:XTIA,2018-09-04,5 unresolved: cut,,-0.6627,0.014
+0001529113:XTIA,2023-03-15,5 unresolved: cut,,1.5613,-0.3768
+0001529377:ACRE,2018-03-28,5 unresolved: cut,,0.0115,-0.0112
+0001530238:JOYY,2021-12-10,5 unresolved: cut,,0.0932,0.0266
+0001533998:DRIO,2019-11-18,5 unresolved: cut,,0.038,19.7729
+0001544206:CGBD,2018-12-27,5 unresolved: cut,,-0.0113,0.0173
+0001546296:IPDN,2026-08-26,5 unresolved: cut,,-0.0493,0.0
+0001546296:IPDN,2026-09-01,5 unresolved: cut,,-0.0159,-0.0769
+0001546383:JXG,2016-05-26,5 unresolved: cut,,-0.029,-0.05
+0001546383:JXG,2025-01-08,5 unresolved: cut,,-0.1949,2.2203
+0001555177:EMES,2026-03-03,5 unresolved: cut,,0.0,-0.0493
+0001555177:EMES,2026-03-31,5 unresolved: cut,,0.0,0.0393
+0001555177:EMES,2026-04-08,5 unresolved: cut,,0.1122,0.0588
+0001555177:EMES,2026-06-11,5 unresolved: cut,,0.0,0.0423
+0001555177:EMES,2026-06-15,5 unresolved: cut,,0.0,0.0342
+0001555177:EMES,2026-06-18,5 unresolved: cut,,0.0541,0.0312
+0001565025:ABEV,2025-12-22,5 unresolved: cut,,-0.0272,-0.0763
+0001566044:YARW,2026-07-24,5 unresolved: cut,,0.0035,-0.023
+0001567094:CNH,2020-04-20,5 unresolved: cut,,0.0371,0.0065
+0001567094:CNH,2022-01-03,5 unresolved: cut,,-0.1382,-0.0101
+0001569187:AHRT,2023-04-03,5 unresolved: cut,,0.0258,0.0042
+0001569187:AHRT,2023-06-27,5 unresolved: cut,,0.0287,0.0065
+0001569187:AHRT,2023-09-29,5 unresolved: cut,,0.0239,-0.001
+0001569187:AHRT,2024-03-27,5 unresolved: cut,,0.0456,0.02
+0001569187:AHRT,2024-06-27,5 unresolved: cut,,0.0307,0.0073
+0001575965:GLPI,2020-05-12,5 unresolved: cut,,0.0073,-0.0607
+0001577670:LADR,2016-12-22,5 unresolved: cut,,-0.0269,-0.0058
+0001578348:ICMB,2024-05-23,5 unresolved: cut,,0.0773,0.0283
+0001578987:BANX,2016-03-17,5 unresolved: cut,,-0.0084,0.0116
+0001582554:MTNB,2026-01-02,5 unresolved: cut,,0.058,14.8703
+0001589061:GYRO,2016-06-16,5 unresolved: cut,,-0.0393,-0.0033
+0001591588:GOLD,2018-03-22,5 unresolved: cut,,0.0324,0.008
+0001591588:GOLD,2019-01-02,5 unresolved: cut,,0.0658,0.0314
+0001610820:BCTX,2021-03-02,5 unresolved: cut,,-0.0857,0.0
+0001610820:BCTX,2021-03-05,5 unresolved: cut,,0.0222,0.0
+0001610820:BCTX,2021-03-08,5 unresolved: cut,,-0.0217,-0.4706
+0001610820:BCTX,2025-01-29,5 unresolved: cut,,0.0659,14.9459
+0001613780:DBVT,2024-11-29,5 unresolved: cut,,0.2724,5.3622
+0001624326:PAVM,2024-01-11,5 unresolved: cut,,0.002,-0.1364
+0001630472:TRTX,2024-06-18,5 unresolved: cut,,0.0683,0.0189
+0001641631:XAIR,2019-07-17,5 unresolved: cut,,-0.0833,-0.1104
+0001641631:XAIR,2019-07-22,5 unresolved: cut,,-0.0223,0.0
+0001641631:XAIR,2019-07-24,5 unresolved: cut,,-0.0374,-0.0172
+0001643953:PRPL,2016-01-25,5 unresolved: cut,,0.0031,0.0299
+0001643953:PRPL,2016-01-28,5 unresolved: cut,,0.0082,-0.018
+0001654126:ZIM,2023-04-04,5 unresolved: cut,,0.046,0.1447
+0001654126:ZIM,2024-12-02,5 unresolved: cut,,0.0263,0.0772
+0001654126:ZIM,2025-03-24,5 unresolved: cut,,0.0118,0.0662
+0001655891:TRMD,2018-06-26,5 unresolved: cut,,-0.0704,0.0
+0001659617:MBRX,2026-01-02,5 unresolved: cut,,0.0937,20.8731
+0001675033:GECC,2017-12-28,5 unresolved: cut,,-0.0168,0.0033
+0001675033:GECC,2020-09-29,5 unresolved: cut,,-0.0336,-0.0541
+0001675033:GECC,2020-10-29,5 unresolved: cut,,-0.0832,-0.1068
+0001687187:METC,2023-06-22,5 unresolved: cut,,0.0874,-0.1548
+0001699150:IR,2020-03-02,5 unresolved: cut,,-0.1172,0.0003
+0001699150:IR,2020-03-12,5 unresolved: cut,,-0.0706,-0.0915
+0001707919:CENN,2018-06-20,5 unresolved: cut,,4.3459,0.0692
+0001707919:CENN,2023-12-01,5 unresolved: cut,,0.0394,-0.8961
+0001708441:MYND,2023-12-13,5 unresolved: cut,,0.3154,-0.24
+0001724755:GHG,2022-01-13,5 unresolved: cut,,-0.1121,-0.0249
+0001724755:GHG,2025-10-31,5 unresolved: cut,,0.0637,0.0359
+0001725033:XYF,2025-09-26,5 unresolved: cut,,0.0008,-0.0387
+0001734342:AMTB,2023-08-29,5 unresolved: cut,,0.026,0.0
+0001734342:AMTB,2023-09-01,5 unresolved: cut,,0.0398,0.0
+0001734342:AMTB,2023-09-12,5 unresolved: cut,,-0.0005,0.0597
+0001743905:RVSN,2026-02-03,5 unresolved: cut,,-0.1442,-0.9714
+0001754301:FOX,2019-03-19,5 unresolved: cut,,-0.225,-0.0321
+0001770450:XRX,2017-01-03,5 unresolved: cut,,0.198,0.3764
+0001772253:FLNG,2025-06-05,5 unresolved: cut,,-0.0057,0.0253
+0001778114:AIO,2020-12-18,5 unresolved: cut,,0.0511,0.0053
+0001794338:IGIC,2025-04-04,5 unresolved: cut,,-0.1011,-0.0694
+0001798749:JBIO,2025-04-29,5 unresolved: cut,,0.0347,-0.8891
+0001805284:RKT,2025-03-20,5 unresolved: cut,,0.075,0.017
+0001806524:LGHL,2026-05-04,5 unresolved: cut,,-0.8255,0.047
+0001810560:REVB,2026-01-02,5 unresolved: cut,,0.017,6.1137
+0001815776:LENZ,2024-03-15,5 unresolved: cut,,-0.0401,0.3633
+0001815779:HAFN,2024-12-05,5 unresolved: cut,,-0.0069,0.0627
+0001815779:HAFN,2026-03-05,5 unresolved: cut,,-0.0458,-0.0239
+0001816007:LU,2024-06-04,5 unresolved: cut,,0.01,0.0357
+0001816736:IRON,2022-12-30,5 unresolved: cut,,0.4733,-0.5089
+0001818093:SKIN,2026-01-02,5 unresolved: cut,,0.0072,19.1439
+0001823584:AENT,2023-07-03,5 unresolved: cut,,0.0824,-0.1636
+0001826011:PARA,2025-03-17,5 unresolved: cut,,-0.0226,0.0187
+0001826011:PARA,2025-06-16,5 unresolved: cut,,0.0543,0.1485
+0001826011:PARA,2025-09-15,5 unresolved: cut,,-0.0928,-0.0733
+0001826011:PARA,2025-12-18,5 unresolved: cut,,-0.0614,-0.0183
+0001829118:TUYA,2024-09-11,5 unresolved: cut,,0.0377,-0.0008
+0001829118:TUYA,2025-09-11,5 unresolved: cut,,0.0666,0.0437
+0001831979:SDST,2026-10-23,5 unresolved: cut,,0.0,-0.5385
+0001831979:SDST,2026-11-06,5 unresolved: cut,,0.0,0.1667
+0001831979:SDST,2026-11-09,5 unresolved: cut,,0.0,0.4286
+0001833756:DRS,2022-11-23,5 unresolved: cut,,0.4227,-0.0198
+0001836057:BTX,2022-10-17,5 unresolved: cut,,-0.949,0.0202
+0001836057:BTX,2025-02-14,5 unresolved: cut,,0.7168,-0.0077
+0001836242:TKLF,2025-09-30,5 unresolved: cut,,0.0769,0.0548
+0001836242:TKLF,2026-10-13,5 unresolved: cut,,0.1029,0.0479
+0001839285:HCTI,2025-05-20,5 unresolved: cut,,0.0659,0.1111
+0001839285:HCTI,2025-05-22,5 unresolved: cut,,-0.175,-0.125
+0001839285:HCTI,2025-05-27,5 unresolved: cut,,0.0345,0.0
+0001839285:HCTI,2025-05-29,5 unresolved: cut,,0.569,0.5
+0001839285:HCTI,2025-06-02,5 unresolved: cut,,-0.037,0.0
+0001839285:HCTI,2025-06-09,5 unresolved: cut,,0.1231,0.0
+0001845097:AMBP,2025-11-03,5 unresolved: cut,,-0.0258,-0.0532
+0001847064:PSQH,2026-11-10,5 unresolved: cut,,0.0,-0.4107
+0001850235:HEPS,2023-03-30,5 unresolved: cut,,2.8286,-0.0074
+0001853070:SOAR,2022-01-26,5 unresolved: cut,,0.0071,-0.013
+0001869467:SVRN,2022-12-21,5 unresolved: cut,,0.1796,-0.8823
+0001873875:IXHL,2023-11-30,5 unresolved: cut,,7.2371,1.0593
+0001877333:THCH,2022-09-29,5 unresolved: cut,,-0.0876,0.0
+0001877333:THCH,2022-09-30,5 unresolved: cut,,-0.1797,0.0
+0001877333:THCH,2022-10-07,5 unresolved: cut,,-0.1022,-0.4393
+0001877971:POM,2026-10-20,5 unresolved: cut,,-0.6246,0.2524
+0001878057:SGHC,2026-02-02,5 unresolved: cut,,0.0449,-0.0095
+0001885408:NEXR,2024-11-20,5 unresolved: cut,,0.1231,13.6
+0001885408:NEXR,2026-11-06,5 unresolved: cut,,0.1001,0.7573
+0001893645:PLRZ,2025-05-20,5 unresolved: cut,,-0.2121,-0.2857
+0001893645:PLRZ,2025-05-21,5 unresolved: cut,,0.0385,0.0
+0001911545:GITS,2025-01-27,5 unresolved: cut,,0.5673,30.4433
+0001922446:DEC,2024-08-29,5 unresolved: cut,,0.0211,0.045
+0001922446:DEC,2025-02-27,5 unresolved: cut,,-0.0316,-0.0111
+0001932737:AIIO,2026-06-03,5 unresolved: cut,,-0.8978,0.0217
+0001935979:BHVN,2022-09-28,5 unresolved: cut,,-0.0018,-0.064
+0001935979:BHVN,2022-09-29,5 unresolved: cut,,-0.0026,-0.1105
+0001935979:BHVN,2022-10-03,5 unresolved: cut,,0.0042,0.1111
+0001935979:BHVN,2022-10-04,5 unresolved: cut,,-0.9453,0.213
+0001941131:TORO,2025-04-15,5 unresolved: cut,,0.4441,-0.1907
+0001952073:MSGE,2023-04-21,5 unresolved: cut,,0.1204,-0.0494
+0001953021:MPU,2026-08-24,5 unresolved: cut,,0.0121,0.0476
+0001953021:MPU,2026-08-28,5 unresolved: cut,,-0.0177,-0.0435
+0001958140:BATRA,2016-05-19,5 unresolved: cut,,-0.0571,0.0221
+0001958140:BATRK,2016-05-19,5 unresolved: cut,,-0.0714,0.0075
+0001964954:ECO,2025-08-22,5 unresolved: cut,,0.0173,-0.0087
+0001964954:ECO,2025-12-02,5 unresolved: cut,,0.0108,-0.0099
+0001965473:CCG,2026-07-20,5 unresolved: cut,,-0.0232,33.1667
+0001972529:BTOC,2026-01-02,5 unresolved: cut,,0.0552,15.8923
+0001992243:TE,2023-05-18,5 unresolved: cut,,-0.021,-0.0419
+0001993727:SNT,2021-09-23,5 unresolved: cut,,0.9,0.1084
+0002000230:BRIA,2025-09-15,5 unresolved: cut,,-0.0401,-0.0902
+0002020795:UNIT,2017-03-29,5 unresolved: cut,,-0.0092,0.0139
+0002022416:SLXN,2024-11-29,5 unresolved: cut,,0.0877,8.7895
+0002055116:KG,2025-05-28,5 unresolved: cut,,27.6957,0.4348
+0002058584:DKI,2026-01-02,5 unresolved: cut,,0.1044,54.2215
+0002058584:DKI,2026-05-11,5 unresolved: cut,,0.0432,15.6964
+0002058897:CIB,2024-03-28,5 unresolved: cut,,0.0311,0.0043
+0002058897:CIB,2024-06-27,5 unresolved: cut,,0.005,0.0342
+0002058897:CIB,2025-03-31,5 unresolved: cut,,0.0032,0.1085
+0002065812:FSSL,2025-11-28,5 unresolved: cut,,0.0195,-0.0117
+0000029669:RRD,2016-10-03,6 adjustment-made jump: cut,,-0.8107,
+0000039899:TGNA,2017-06-01,6 adjustment-made jump: cut,,-0.7845,
+0000075208:OSG,2016-12-01,6 adjustment-made jump: cut,,-0.8741,
+0000101829:UTX,2020-04-03,6 adjustment-made jump: cut,,-0.7097,
+0000104894:WRE,2026-10-23,6 adjustment-made jump: cut,,58.0,
+0000353184:AIRT,2019-06-10,6 adjustment-made jump: cut,,0.4895,
+0000814549:EBIX,2016-08-02,6 adjustment-made jump: cut,,1.8658,
+0000883975:STEM,2025-06-23,6 adjustment-made jump: cut,,-0.951,
+0000894315:SITC,2018-07-02,6 adjustment-made jump: cut,,-0.9211,
+0000896156:ETH,2024-11-20,6 adjustment-made jump: cut,,-0.9005,
+0000896493:GPUS,2023-06-22,6 adjustment-made jump: cut,,0.3203,
+0000908311:CMCT,2019-09-03,6 adjustment-made jump: cut,,1.7367,
+0001006837:VATE,2017-01-05,6 adjustment-made jump: cut,,0.6263,
+0001017968:EDGW,2018-10-30,6 adjustment-made jump: cut,,0.3231,
+0001035354:ELOX,2026-06-09,7 gap of 20+ sessions: cut,,-0.738,
+0001070304:IX,2025-02-27,6 adjustment-made jump: cut,,3.9635,
+0001087294:CPIX,2026-08-03,6 adjustment-made jump: cut,,0.3619,
+0001114483:ITGR,2016-03-14,6 adjustment-made jump: cut,,-0.6975,
+0001122976:POL,2023-10-20,6 adjustment-made jump: cut,,-0.9801,
+0001282648:HK,2016-09-09,6 adjustment-made jump: cut,,-0.9707,
+0001302028:MNTX,2023-06-22,6 adjustment-made jump: cut,,-0.4921,
+0001302028:MNTX,2023-06-26,6 adjustment-made jump: cut,,0.2153,
+0001308606:SRC,2018-06-01,6 adjustment-made jump: cut,,-0.9128,
+0001342958:KUST,2025-05-07,6 adjustment-made jump: cut,,-0.9058,
+0001355096:QVCGA,2021-02-26,6 adjustment-made jump: cut,,0.2297,
+0001371446:FBRC,2017-05-25,6 adjustment-made jump: cut,,0.8201,
+0001411906:AMPE,2016-01-05,6 adjustment-made jump: cut,,-0.8085,
+0001413855:AIFU,2025-05-19,6 adjustment-made jump: cut,,-0.9494,
+0001420529:AACG,2017-06-08,6 adjustment-made jump: cut,,0.1308,
+0001427570:RSLS,2018-06-04,6 adjustment-made jump: cut,,-0.942,
+0001427570:RSLS,2018-11-08,6 adjustment-made jump: cut,,-0.9927,
+0001428875:TMX,2018-10-01,6 adjustment-made jump: cut,,-0.6715,
+0001435064:CETXP,2020-06-29,6 adjustment-made jump: cut,,0.9899,
+0001435064:CETXP,2020-09-29,6 adjustment-made jump: cut,,0.8756,
+0001435064:CETXP,2021-03-30,6 adjustment-made jump: cut,,0.5125,
+0001435064:CETXP,2021-09-29,6 adjustment-made jump: cut,,0.8479,
+0001435064:CETXP,2022-03-30,6 adjustment-made jump: cut,,2.0952,
+0001449792:PPSI,2019-10-08,6 adjustment-made jump: cut,,0.2905,
+0001464963:TCRD,2020-03-19,6 adjustment-made jump: cut,,0.2552,
+0001527709:MCEP,2020-03-24,6 adjustment-made jump: cut,,-0.7467,
+0001575771:EGIF,2020-07-27,6 adjustment-made jump: cut,,2.4103,
+0001582086:BCRH,2020-03-18,6 adjustment-made jump: cut,,5.8478,
+0001585389:SST,2025-06-12,6 adjustment-made jump: cut,,-0.8999,
+0001594617:LQ,2018-05-30,6 adjustment-made jump: cut,,-0.4745,
+0001595974:RUBI,2025-12-02,6 adjustment-made jump: cut,,-0.9675,
+0001595974:RUBI,2026-02-12,6 adjustment-made jump: cut,,-0.8783,
+0001595974:RUBI,2026-04-09,6 adjustment-made jump: cut,,-0.9028,
+0001595974:RUBI,2026-06-26,6 adjustment-made jump: cut,,-0.9567,
+0001595974:RUBI,2026-10-30,6 adjustment-made jump: cut,,-0.9617,
+0001599947:TERP,2017-10-17,6 adjustment-made jump: cut,,0.3476,
+0001608638:CIVI,2017-05-01,6 adjustment-made jump: cut,,-0.9911,
+0001610114:SNR,2018-11-15,6 adjustment-made jump: cut,,-0.7561,
+0001611231:MXPT,2016-04-26,6 adjustment-made jump: cut,,3.8869,
+0001630472:TRTX,2020-03-26,6 adjustment-made jump: cut,,0.9298,
+0001633932:EPIX,2025-08-25,6 adjustment-made jump: cut,,2.2795,
+0001653909:BIRD,2026-08-21,6 adjustment-made jump: cut,,0.1343,
+0001672619:IMRA,2025-05-23,6 adjustment-made jump: cut,,0.1624,
+0001734750:MOVE,2026-04-07,6 adjustment-made jump: cut,,0.5931,
+0001735858:FPAC.U,2020-12-03,7 gap of 20+ sessions: cut,,-0.6902,
+0001737422:NFC.U,2019-12-10,6 adjustment-made jump: cut,,-0.4944,
+0001739942:SWI,2021-07-30,6 adjustment-made jump: cut,,-0.5083,
+0001750153:HCACU,2025-11-21,7 gap of 20+ sessions: cut,,-0.6852,
+0001781983:APRE,2023-02-13,6 adjustment-made jump: cut,,-0.95,
+0001784535:PTACU,2026-05-15,7 gap of 20+ sessions: cut,,-0.7069,
+0001790982:ARNC,2020-04-01,6 adjustment-made jump: cut,,-0.8923,
+0001821393:AAN,2020-12-01,6 adjustment-made jump: cut,,-0.9269,
+0001828536:NXU,2023-12-27,6 adjustment-made jump: cut,,-0.9934,
+0001828536:NXU,2025-03-31,6 adjustment-made jump: cut,,-0.9508,
+0001842556:HNR,2017-04-24,6 adjustment-made jump: cut,,4.8843,
+0001844149:SPEC,2022-08-26,6 adjustment-made jump: cut,,-0.75,
+0001873875:IXHL,2026-02-26,6 adjustment-made jump: cut,,-0.9649,
+0001937987:FBYD,2024-12-10,6 adjustment-made jump: cut,,0.4555,
+0001957538:OIO,2026-04-24,6 adjustment-made jump: cut,,-0.5844,
+0001969928:TJGC,2026-05-26,6 adjustment-made jump: cut,,-0.6667,
+0002005951:SW,2016-05-16,6 adjustment-made jump: cut,,-0.8449,
+0002022308:KIDZ,2026-03-09,6 adjustment-made jump: cut,,-0.9814,
+0002034520:GIBO,2026-06-29,6 adjustment-made jump: cut,,-0.96,
+0000002034:ACET,2020-09-16,7 gap of 20+ sessions: cut,,113.4981,
+0000076321:PKD,2019-04-03,7 gap of 20+ sessions: cut,,34.9629,
+0000314808:VAL,2021-05-03,7 gap of 20+ sessions: cut,,70.8182,
+0000741815:HH,2026-10-16,7 gap of 20+ sessions: cut,,33.7203,
+0000748592:NTN,2016-06-17,6b relisted equity: cut,,46.2464,
+0000796764:PRXI,2026-06-24,7 gap of 20+ sessions: cut,,72.8485,
+0000813298:DXLG,2021-09-08,7 gap of 20+ sessions: cut,,30.7027,
+0000822370:MYND,2019-07-18,6b relisted equity: cut,,7.3761,
+0000867773:SPWR,2025-04-22,7 gap of 20+ sessions: cut,,12.2736,
+0000872912:DCTH,2020-05-01,7 gap of 20+ sessions: cut,,75.6767,
+0000874499:GPOR,2020-03-13,6b relisted equity: cut,,5.85,
+0000874499:GPOR,2021-05-18,7 gap of 20+ sessions: cut,,526.4765,
+0000884940:SMRT,2021-08-25,7 gap of 20+ sessions: cut,,161.3816,
+0000886835:SPN,2019-12-26,7 gap of 20+ sessions: cut,,31.445,
+0000895419:WOLF,2025-09-29,6b relisted equity: cut,,17.2645,
+0000896493:NILE,2019-08-06,6b relisted equity: cut,,28.3128,
+0000910612:CBL,2021-11-02,7 gap of 20+ sessions: cut,,334.6098,
+0000911216:PTN,2025-11-12,7 gap of 20+ sessions: cut,,116.322,
+0000943861:GDP,2017-04-11,7 gap of 20+ sessions: cut,,102.804,
+0000949039:DO,2022-03-30,7 gap of 20+ sessions: cut,,6.9923,
+0001017491:SEEL,2019-01-24,6b relisted equity: cut,,16.4921,
+0001040719:WAC,2018-02-12,6b relisted equity: cut,,16.0833,
+0001064728:BTU,2017-04-04,7 gap of 20+ sessions: cut,,12.1653,
+0001080056:TST,2019-04-26,6b relisted equity: cut,,9.1614,
+0001158780:PSTI,2019-07-25,6b relisted equity: cut,,9.6338,
+0001194833:BNOX,2024-12-24,6b relisted equity: cut,,25.1952,
+0001236275:SSNT,2024-06-06,6b relisted equity: cut,,12.4887,
+0001253689:GLYC,2025-06-16,6b relisted equity: cut,,99.6051,
+0001255474:WLL,2020-09-02,6b relisted equity: cut,,33.4178,
+0001281774:CLUB,2026-05-06,7 gap of 20+ sessions: cut,,127.6787,
+0001282648:HK,2016-09-12,6b relisted equity: cut,,34.785,
+0001309082:LEI,2019-07-08,6b relisted equity: cut,,16.2619,
+0001310067:SHLD,2020-11-06,7 gap of 20+ sessions: cut,,69.344,
+0001326089:SNDE,2019-11-26,6b relisted equity: cut,,9.0,
+0001330849:HERO,2019-10-31,7 gap of 20+ sessions: cut,,11.3197,
+0001334388:PWE,2022-01-31,7 gap of 20+ sessions: cut,,44.5828,
+0001351051:GEN,2022-11-08,7 gap of 20+ sessions: cut,,50.436,
+0001357459:SNCA,2019-07-18,6b relisted equity: cut,,19.7317,
+0001385544:ZINC,2026-06-02,7 gap of 20+ sessions: cut,,326.451,
+0001403853:NES,2017-10-12,7 gap of 20+ sessions: cut,,57.5139,
+0001422109:BBLU,2022-10-17,7 gap of 20+ sessions: cut,,244.6229,
+0001427570:RSLS,2019-07-25,6b relisted equity: cut,,8.334,
+0001432364:AZUL,2026-06-01,7 gap of 20+ sessions: cut,,16.76,
+0001458891:NE,2021-06-09,7 gap of 20+ sessions: cut,,119.7155,
+0001472326:GRO,2024-11-27,7 gap of 20+ sessions: cut,,14.9128,
+0001486159:OAS,2020-11-20,7 gap of 20+ sessions: cut,,198.9312,
+0001498382:KTRA,2024-10-18,6b relisted equity: cut,,28.2479,
+0001517130:PME,2022-12-22,6b relisted equity: cut,,2299.0,
+0001532286:NINE,2026-03-31,7 gap of 20+ sessions: cut,,12.986,
+0001555177:EMES,2025-05-15,7 gap of 20+ sessions: cut,,94.5438,
+0001567892:MNK,2022-10-27,7 gap of 20+ sessions: cut,,20.2,
+0001574235:PULM,2019-02-06,6b relisted equity: cut,,9.3424,
+0001580864:VRM,2025-02-20,7 gap of 20+ sessions: cut,,5.1876,
+0001591096:LENS,2025-01-29,7 gap of 20+ sessions: cut,,77.483,
+0001609253:CRC,2020-10-28,7 gap of 20+ sessions: cut,,11.7194,
+0001615219:SLRX,2019-07-22,6b relisted equity: cut,,18.4463,
+0001619917:PN,2025-03-04,7 gap of 20+ sessions: cut,,10.1944,
+0001628945:HLTH,2026-07-21,7 gap of 20+ sessions: cut,,582.2166,
+0001637715:RPHM,2024-10-07,6b relisted equity: cut,,9.2473,
+0001641614:PMTS,2021-08-05,7 gap of 20+ sessions: cut,,22.064,
+0001655020:XOG,2021-01-21,7 gap of 20+ sessions: cut,,109.9057,
+0001657853:HTZ,2021-11-09,7 gap of 20+ sessions: cut,,13.7022,
+0001659122:ROSE,2021-12-06,7 gap of 20+ sessions: cut,,26.2375,
+0001661181:ORGO,2019-01-09,6b relisted equity: cut,,5.1272,
+0001670349:USWS,2022-08-05,6b relisted equity: cut,,5.087,
+0001709941:BIOA,2024-09-26,7 gap of 20+ sessions: cut,,113.5091,
+0001758057:LAZR,2026-06-30,7 gap of 20+ sessions: cut,,267.5855,
+0001781983:APRE,2023-02-14,6b relisted equity: cut,,16.2996,
+0001786471:SEV,2025-10-16,7 gap of 20+ sessions: cut,,37.6473,
+0001818844:VIRI,2024-10-09,6b relisted equity: cut,,17.2581,
+0001819142:SES,2019-07-22,6b relisted equity: cut,,7.3909,
+0001826011:PARA,2021-02-12,7 gap of 20+ sessions: cut,,48.2718,
+0001832765:EAC,2021-03-01,7 gap of 20+ sessions: cut,,67.6423,
+0001836754:LGCY,2024-09-26,7 gap of 20+ sessions: cut,,100.7722,
+0001839341:XPDI,2024-01-24,7 gap of 20+ sessions: cut,,44.8056,
+0001843588:REE,2021-07-23,7 gap of 20+ sessions: cut,,66.6159,
+0001868159:LINE,2024-07-25,7 gap of 20+ sessions: cut,,447.8861,
+0001873875:IXHL,2026-02-27,6b relisted equity: cut,,24.3892,
+0001930510:VCIG,2023-05-02,6b relisted equity: cut,,5.4677,
+0001934245:SPGC,2025-03-17,6b relisted equity: cut,,18.8,
+0001938109:PAPL,2025-07-22,7 gap of 20+ sessions: cut,,39.9357,
+0001957132:SN,2023-07-31,7 gap of 20+ sessions: cut,,116.3148,
+0001981546:CBK,2025-10-02,7 gap of 20+ sessions: cut,,67.7717,
+0001997711:LPA,2024-05-30,6b relisted equity: cut,,6.8416,
+0002010930:ALF,2024-08-01,7 gap of 20+ sessions: cut,,89.189,
+0002022308:KIDZ,2026-03-10,6b relisted equity: cut,,43.376,
+0002028293:RAIN,2025-01-02,7 gap of 20+ sessions: cut,,5.0331,
+0002034520:GIBO,2026-06-30,6b relisted equity: cut,,17.16,
+0002035832:AKTS,2026-01-09,7 gap of 20+ sessions: cut,,601.1505,
+0002128115:AAC,2021-03-25,7 gap of 20+ sessions: cut,,19.5625,
+0000016859:SRL,2026-07-08,7 gap of 20+ sessions: cut,,-0.1429,
+0000024545:TAP.A,2017-06-08,7 gap of 20+ sessions: cut,,-0.1,
+0000024545:TAP.A,2020-08-21,7 gap of 20+ sessions: cut,,-0.0922,
+0000024545:TAP.A,2020-10-15,7 gap of 20+ sessions: cut,,-0.0089,
+0000024545:TAP.A,2021-09-20,7 gap of 20+ sessions: cut,,-0.0774,
+0000024545:TAP.A,2023-03-10,7 gap of 20+ sessions: cut,,-0.1518,
+0000024545:TAP.A,2023-12-14,7 gap of 20+ sessions: cut,,0.0187,
+0000024545:TAP.A,2024-01-17,7 gap of 20+ sessions: cut,,-0.0197,
+0000024545:TAP.A,2024-04-26,7 gap of 20+ sessions: cut,,-0.0853,
+0000024545:TAP.A,2024-12-11,7 gap of 20+ sessions: cut,,0.0368,
+0000024545:TAP.A,2025-05-06,7 gap of 20+ sessions: cut,,-0.0236,
+0000038984:RELY,2021-09-23,7 gap of 20+ sessions: cut,,110.6102,
+0000042316:GV,2023-10-09,7 gap of 20+ sessions: cut,,-0.9763,
+0000045919:HHS,2021-12-01,7 gap of 20+ sessions: cut,,1.9703,
+0000054187:MAYS,2019-11-14,7 gap of 20+ sessions: cut,,-0.0571,
+0000054187:MAYS,2024-02-14,7 gap of 20+ sessions: cut,,0.0027,
+0000054187:MAYS,2024-06-04,7 gap of 20+ sessions: cut,,-0.006,
+0000054187:MAYS,2024-08-27,7 gap of 20+ sessions: cut,,-0.0009,
+0000054187:MAYS,2025-06-20,7 gap of 20+ sessions: cut,,0.0715,
+0000054187:MAYS,2025-11-20,7 gap of 20+ sessions: cut,,0.0042,
+0000055135:KELYB,2016-02-18,7 gap of 20+ sessions: cut,,0.0058,
+0000055135:KELYB,2016-05-09,7 gap of 20+ sessions: cut,,0.0099,
+0000055135:KELYB,2016-10-04,7 gap of 20+ sessions: cut,,0.5438,
+0000055135:KELYB,2017-02-13,7 gap of 20+ sessions: cut,,-0.0649,
+0000055135:KELYB,2017-03-27,7 gap of 20+ sessions: cut,,0.0196,
+0000055135:KELYB,2017-11-02,7 gap of 20+ sessions: cut,,0.2173,
+0000055135:KELYB,2018-06-27,7 gap of 20+ sessions: cut,,-0.1683,
+0000055135:KELYB,2019-02-15,7 gap of 20+ sessions: cut,,0.1213,
+0000055135:KELYB,2019-06-28,7 gap of 20+ sessions: cut,,0.0929,
+0000055135:KELYB,2019-09-09,7 gap of 20+ sessions: cut,,-0.1046,
+0000055135:KELYB,2019-11-01,7 gap of 20+ sessions: cut,,-0.1133,
+0000055135:KELYB,2023-11-10,7 gap of 20+ sessions: cut,,0.0263,
+0000056868:PNRG,2016-03-18,7 gap of 20+ sessions: cut,,-0.3039,
+0000088948:SENEB,2017-07-05,7 gap of 20+ sessions: cut,,-0.0731,
+0000088948:SENEB,2020-06-11,7 gap of 20+ sessions: cut,,-0.1245,
+0000311817:HMG,2019-07-22,7 gap of 20+ sessions: cut,,0.0024,
+0000311817:HMG,2019-08-29,7 gap of 20+ sessions: cut,,-0.0437,
+0000711665:PHMD,2017-10-02,7 gap of 20+ sessions: cut,,0.1261,
+0000800457:DGICB,2017-07-18,7 gap of 20+ sessions: cut,,0.0034,
+0000800457:DGICB,2019-03-01,7 gap of 20+ sessions: cut,,0.0851,
+0000887153:SIM,2026-04-08,7 gap of 20+ sessions: cut,,0.1153,
+0000889348:CVU,2022-10-05,7 gap of 20+ sessions: cut,,-0.2575,
+0000895126:EXE,2021-02-10,7 gap of 20+ sessions: cut,,2.7972,
+0000896429:USAT,2020-11-19,7 gap of 20+ sessions: cut,,0.8945,
+0000909724:TLF,2022-09-07,7 gap of 20+ sessions: cut,,1.0494,
+0001017907:FAC,2026-06-08,7 gap of 20+ sessions: cut,,16.037,
+0001019034:BKYI,2026-07-08,7 gap of 20+ sessions: cut,,0.5351,
+0001029744:SOFO,2022-01-25,7 gap of 20+ sessions: cut,,4.7692,
+0001030997:WILC,2016-04-07,7 gap of 20+ sessions: cut,,-0.0348,
+0001043186:SLNG,2021-04-29,7 gap of 20+ sessions: cut,,0.2813,
+0001059272:BEBE,2026-02-06,7 gap of 20+ sessions: cut,,1.6533,
+0001065860:LIME,2026-07-01,7 gap of 20+ sessions: cut,,14.8537,
+0001122063:FTNW,2019-06-17,7 gap of 20+ sessions: cut,,-0.2258,
+0001131227:HOS,2026-09-02,7 gap of 20+ sessions: cut,,33.4563,
+0001131554:SNCR,2018-10-01,7 gap of 20+ sessions: cut,,-0.0043,
+0001137091:PSIX,2024-12-26,7 gap of 20+ sessions: cut,,3.6884,
+0001140215:REED,2025-12-05,7 gap of 20+ sessions: cut,,-0.0216,
+0001158172:SCOR,2018-06-01,7 gap of 20+ sessions: cut,,0.0521,
+0001211805:MYSZ,2016-12-08,7 gap of 20+ sessions: cut,,0.0095,
+0001289340:STXS,2019-09-06,7 gap of 20+ sessions: cut,,2.6304,
+0001312073:PAY,2021-05-26,7 gap of 20+ sessions: cut,,0.2423,
+0001314223:AMBR,2025-03-13,7 gap of 20+ sessions: cut,,-0.1571,
+0001349436:SD,2016-10-04,7 gap of 20+ sessions: cut,,129.0095,
+0001350102:ASTI,2022-08-24,7 gap of 20+ sessions: cut,,-0.9697,
+0001362705:SPP,2023-07-31,7 gap of 20+ sessions: cut,,3.359,
+0001375365:SMCI,2020-01-14,7 gap of 20+ sessions: cut,,0.7252,
+0001376339:MDXG,2020-11-04,7 gap of 20+ sessions: cut,,0.9754,
+0001411906:AMPE,2022-11-22,7 gap of 20+ sessions: cut,,-0.4293,
+0001419536:CBNK,2018-09-26,7 gap of 20+ sessions: cut,,-0.3202,
+0001434647:KMPH,2021-01-08,7 gap of 20+ sessions: cut,,0.699,
+0001435064:CETXP,2022-02-28,7 gap of 20+ sessions: cut,,-0.1667,
+0001450704:VIVK,2026-04-27,7 gap of 20+ sessions: cut,,-0.5503,
+0001470215:TW,2019-04-04,7 gap of 20+ sessions: cut,,-0.7089,
+0001471842:TAGS,2016-03-24,7 gap of 20+ sessions: cut,,0.0832,
+0001471842:TAGS,2018-12-06,7 gap of 20+ sessions: cut,,-0.0211,
+0001489993:MOBI,2026-05-08,7 gap of 20+ sessions: cut,,4.4907,
+0001490892:COR,2023-08-30,7 gap of 20+ sessions: cut,,0.056,
+0001494448:EMGC,2022-12-20,7 gap of 20+ sessions: cut,,0.0317,
+0001494448:EMGC,2023-05-01,7 gap of 20+ sessions: cut,,0.0123,
+0001499494:XNY,2019-08-13,7 gap of 20+ sessions: cut,,-0.0224,
+0001513845:NBIS,2024-10-21,7 gap of 20+ sessions: cut,,0.056,
+0001524566:WLTH,2025-12-12,7 gap of 20+ sessions: cut,,0.7045,
+0001528930:TAX,2024-12-18,7 gap of 20+ sessions: cut,,1.653,
+0001534133:CALC,2023-06-14,7 gap of 20+ sessions: cut,,0.168,
+0001537435:TGEN,2025-05-06,7 gap of 20+ sessions: cut,,2.9889,
+0001538379:IBTA,2024-04-18,7 gap of 20+ sessions: cut,,3.073,
+0001546296:IPDN,2020-06-24,7 gap of 20+ sessions: cut,,0.6703,
+0001555074:AAMC,2022-03-21,7 gap of 20+ sessions: cut,,-0.1201,
+0001556266:GLG,2024-10-09,7 gap of 20+ sessions: cut,,-0.5149,
+0001574232:ADXN,2020-06-17,7 gap of 20+ sessions: cut,,0.6195,
+0001579091:CART,2023-09-19,7 gap of 20+ sessions: cut,,1.5824,
+0001603015:VIA,2021-08-10,7 gap of 20+ sessions: cut,,-0.5592,
+0001603015:VIA,2025-09-12,7 gap of 20+ sessions: cut,,3.503,
+0001611852:CLDC,2016-05-20,7 gap of 20+ sessions: cut,,0.0031,
+0001612720:NEXT,2016-10-17,7 gap of 20+ sessions: cut,,0.002,
+0001615892:AUMAU,2016-07-26,7 gap of 20+ sessions: cut,,0.0,
+0001615892:AUMAU,2016-12-08,7 gap of 20+ sessions: cut,,-0.0035,
+0001615892:AUMAU,2017-01-31,7 gap of 20+ sessions: cut,,0.0066,
+0001615892:AUMAU,2017-04-21,7 gap of 20+ sessions: cut,,-0.0079,
+0001615892:AUMAU,2017-07-11,7 gap of 20+ sessions: cut,,-0.0119,
+0001615892:AUMAU,2017-09-19,7 gap of 20+ sessions: cut,,0.001,
+0001615892:AXAR,2017-03-13,7 gap of 20+ sessions: cut,,-0.008,
+0001619551:OACQ,2017-02-13,7 gap of 20+ sessions: cut,,0.0338,
+0001619551:OACQ,2017-05-03,7 gap of 20+ sessions: cut,,0.0048,
+0001625042:ECAC,2016-05-17,7 gap of 20+ sessions: cut,,-0.0049,
+0001625042:ECAC,2016-08-29,7 gap of 20+ sessions: cut,,-0.0012,
+0001625042:ECAC,2016-10-03,7 gap of 20+ sessions: cut,,0.001,
+0001625042:ECAC,2016-11-02,7 gap of 20+ sessions: cut,,0.0059,
+0001634447:JSYNU,2018-02-05,7 gap of 20+ sessions: cut,,0.0065,
+0001634447:JSYNU,2018-05-25,7 gap of 20+ sessions: cut,,-0.1837,
+0001634447:JSYNU,2018-07-17,7 gap of 20+ sessions: cut,,0.1863,
+0001634447:JSYNU,2018-08-15,7 gap of 20+ sessions: cut,,0.0187,
+0001634447:JSYNU,2019-05-24,7 gap of 20+ sessions: cut,,-0.0678,
+0001634447:PECK,2018-07-25,7 gap of 20+ sessions: cut,,-0.0047,
+0001634447:PECK,2019-03-08,7 gap of 20+ sessions: cut,,0.0905,
+0001635282:RMNI,2016-10-07,7 gap of 20+ sessions: cut,,0.002,
+0001640428:EVER,2018-06-28,7 gap of 20+ sessions: cut,,-0.0754,
+0001641398:WYIG,2016-02-26,7 gap of 20+ sessions: cut,,-0.0032,
+0001641398:WYIG,2016-10-04,7 gap of 20+ sessions: cut,,0.0111,
+0001641398:WYIG,2016-12-19,7 gap of 20+ sessions: cut,,-0.002,
+0001641398:WYIG,2017-03-06,7 gap of 20+ sessions: cut,,0.004,
+0001641398:WYIG,2017-08-31,7 gap of 20+ sessions: cut,,0.022,
+0001641398:WYIG,2017-11-09,7 gap of 20+ sessions: cut,,-0.0037,
+0001641398:WYIG,2018-02-07,7 gap of 20+ sessions: cut,,0.0228,
+0001641398:WYIG,2018-05-14,7 gap of 20+ sessions: cut,,-0.11,
+0001643953:PRPL,2016-03-07,7 gap of 20+ sessions: cut,,0.0183,
+0001643953:PRPL,2016-07-18,7 gap of 20+ sessions: cut,,-0.0061,
+0001648087:AREB,2026-04-27,7 gap of 20+ sessions: cut,,-0.8297,
+0001650575:PAAC,2020-03-12,7 gap of 20+ sessions: cut,,1.2556,
+0001650575:PAACU,2017-08-07,7 gap of 20+ sessions: cut,,-0.2327,
+0001651944:CNACU,2019-06-14,7 gap of 20+ sessions: cut,,0.0,
+0001651944:CNACU,2019-08-15,7 gap of 20+ sessions: cut,,0.0199,
+0001652101:ANDA,2016-06-17,7 gap of 20+ sessions: cut,,0.0062,
+0001652101:ANDA,2017-10-11,7 gap of 20+ sessions: cut,,-0.0059,
+0001653247:WTRH,2016-12-22,7 gap of 20+ sessions: cut,,-0.0071,
+0001653558:MACQU,2018-01-16,7 gap of 20+ sessions: cut,,-0.0009,
+0001653558:MACQU,2018-02-23,7 gap of 20+ sessions: cut,,-0.0028,
+0001653558:MACQU,2018-09-10,7 gap of 20+ sessions: cut,,-0.0573,
+0001655891:TRMD,2018-07-26,7 gap of 20+ sessions: cut,,0.0591,
+0001655891:TRMD,2019-03-19,7 gap of 20+ sessions: cut,,0.2852,
+0001659122:KLREU,2017-08-16,7 gap of 20+ sessions: cut,,-0.0758,
+0001659122:KLREU,2017-09-21,7 gap of 20+ sessions: cut,,-0.2301,
+0001659122:KLREU,2018-04-10,7 gap of 20+ sessions: cut,,-0.2886,
+0001659122:KLREU,2018-10-18,7 gap of 20+ sessions: cut,,-0.1789,
+0001659122:KLREU,2019-03-29,7 gap of 20+ sessions: cut,,0.1462,
+0001659122:KLREU,2019-09-11,7 gap of 20+ sessions: cut,,-0.1591,
+0001659122:KLREU,2019-10-30,7 gap of 20+ sessions: cut,,-0.0811,
+0001659122:ROSE,2016-06-22,7 gap of 20+ sessions: cut,,0.004,
+0001660046:IMRN,2021-09-23,7 gap of 20+ sessions: cut,,-0.1443,
+0001661181:ORGO,2019-01-08,7 gap of 20+ sessions: cut,,0.3241,
+0001665300:STLRU,2017-04-24,7 gap of 20+ sessions: cut,,-0.0163,
+0001665300:STLRU,2017-12-11,7 gap of 20+ sessions: cut,,0.0029,
+0001665300:STLRU,2018-01-18,7 gap of 20+ sessions: cut,,0.0029,
+0001665300:STLRU,2018-04-30,7 gap of 20+ sessions: cut,,-0.012,
+0001665300:STLRU,2018-09-25,7 gap of 20+ sessions: cut,,-0.0047,
+0001665300:STLRU,2018-10-25,7 gap of 20+ sessions: cut,,0.0,
+0001673481:TDACU,2020-02-24,7 gap of 20+ sessions: cut,,-0.0022,
+0001673481:TDACU,2020-03-31,7 gap of 20+ sessions: cut,,0.0,
+0001673481:TDACU,2020-05-28,7 gap of 20+ sessions: cut,,-0.0097,
+0001673481:TDACU,2020-07-01,7 gap of 20+ sessions: cut,,0.2101,
+0001673481:TDACU,2020-11-19,7 gap of 20+ sessions: cut,,0.146,
+0001674227:WORX,2020-08-10,7 gap of 20+ sessions: cut,,-0.4613,
+0001679450:HUNT,2019-01-09,7 gap of 20+ sessions: cut,,0.0111,
+0001680873:ATACU,2018-06-29,7 gap of 20+ sessions: cut,,0.0047,
+0001690080:KBLM,2020-03-04,7 gap of 20+ sessions: cut,,-0.0093,
+0001690080:KBLM,2020-06-08,7 gap of 20+ sessions: cut,,0.007,
+0001690080:KBLMU,2018-07-26,7 gap of 20+ sessions: cut,,0.0191,
+0001690080:KBLMU,2018-09-20,7 gap of 20+ sessions: cut,,0.0952,
+0001690080:KBLMU,2018-10-24,7 gap of 20+ sessions: cut,,-0.0142,
+0001690080:KBLMU,2019-02-12,7 gap of 20+ sessions: cut,,-0.0057,
+0001690080:KBLMU,2019-04-03,7 gap of 20+ sessions: cut,,0.0209,
+0001690080:KBLMU,2019-05-15,7 gap of 20+ sessions: cut,,0.0,
+0001690080:KBLMU,2019-07-26,7 gap of 20+ sessions: cut,,0.0362,
+0001690080:KBLMU,2019-10-28,7 gap of 20+ sessions: cut,,-0.022,
+0001690080:KBLMU,2019-12-11,7 gap of 20+ sessions: cut,,-0.0001,
+0001690080:KBLMU,2020-01-24,7 gap of 20+ sessions: cut,,0.0019,
+0001690080:KBLMU,2020-03-24,7 gap of 20+ sessions: cut,,0.0596,
+0001690080:KBLMU,2020-04-23,7 gap of 20+ sessions: cut,,-0.046,
+0001690080:KBLMU,2020-06-17,7 gap of 20+ sessions: cut,,0.0849,
+0001690080:KBLMU,2020-10-21,7 gap of 20+ sessions: cut,,-0.1664,
+0001697805:BCACU,2019-01-08,7 gap of 20+ sessions: cut,,-0.0083,
+0001697805:BCACU,2019-02-26,7 gap of 20+ sessions: cut,,-0.0398,
+0001697805:BCACU,2019-05-14,7 gap of 20+ sessions: cut,,-0.1764,
+0001698514:NESR,2024-10-22,7 gap of 20+ sessions: cut,,2.566,
+0001701040:CISN,2016-05-16,7 gap of 20+ sessions: cut,,-0.0133,
+0001703056:ADT,2018-01-19,7 gap of 20+ sessions: cut,,-0.7048,
+0001703399:SE,2017-10-20,7 gap of 20+ sessions: cut,,-0.6003,
+0001705771:DOTAU,2018-06-29,7 gap of 20+ sessions: cut,,0.1215,
+0001705771:DOTAU,2018-08-20,7 gap of 20+ sessions: cut,,-0.0093,
+0001710350:BTBT,2020-03-25,7 gap of 20+ sessions: cut,,-0.1742,
+0001712189:TH,2018-04-16,7 gap of 20+ sessions: cut,,0.0,
+0001716947:LACQ,2021-07-02,7 gap of 20+ sessions: cut,,0.0813,
+0001719406:BRPAU,2018-09-27,7 gap of 20+ sessions: cut,,0.0,
+0001719406:BRPAU,2018-11-26,7 gap of 20+ sessions: cut,,0.0144,
+0001719406:BRPAU,2019-02-14,7 gap of 20+ sessions: cut,,-0.0085,
+0001719406:BRPAU,2019-06-07,7 gap of 20+ sessions: cut,,-0.0047,
+0001719406:BRPAU,2019-08-20,7 gap of 20+ sessions: cut,,0.0113,
+0001719406:BRPAU,2019-12-13,7 gap of 20+ sessions: cut,,-0.0093,
+0001719406:BRPAU,2020-01-29,7 gap of 20+ sessions: cut,,0.0097,
+0001719406:BRPAU,2020-03-09,7 gap of 20+ sessions: cut,,-0.0074,
+0001719406:BRPAU,2020-04-28,7 gap of 20+ sessions: cut,,0.0548,
+0001719406:BRPAU,2020-06-09,7 gap of 20+ sessions: cut,,-0.0317,
+0001719406:BRPAU,2020-09-10,7 gap of 20+ sessions: cut,,-0.2412,
+0001719406:BRPAU,2020-12-14,7 gap of 20+ sessions: cut,,0.9005,
+0001719406:BRPAU,2021-03-29,7 gap of 20+ sessions: cut,,-0.3188,
+0001719406:BRPAU,2021-04-28,7 gap of 20+ sessions: cut,,0.0736,
+0001719406:NRXP,2020-06-09,7 gap of 20+ sessions: cut,,-0.0056,
+0001719406:NRXP,2020-11-05,7 gap of 20+ sessions: cut,,-0.0041,
+0001726293:PACQU,2020-05-08,7 gap of 20+ sessions: cut,,0.0115,
+0001726293:PACQU,2020-07-06,7 gap of 20+ sessions: cut,,0.0361,
+0001726293:PACQU,2020-08-12,7 gap of 20+ sessions: cut,,0.055,
+0001731176:TOTAU,2019-04-01,7 gap of 20+ sessions: cut,,0.001,
+0001731176:TOTAU,2019-05-31,7 gap of 20+ sessions: cut,,-0.0163,
+0001731176:TOTAU,2019-08-20,7 gap of 20+ sessions: cut,,0.0117,
+0001731176:TOTAU,2019-10-31,7 gap of 20+ sessions: cut,,0.0095,
+0001731176:TOTAU,2020-01-29,7 gap of 20+ sessions: cut,,0.0152,
+0001731176:TOTAU,2020-03-09,7 gap of 20+ sessions: cut,,-0.0178,
+0001731176:TOTAU,2020-07-13,7 gap of 20+ sessions: cut,,0.0476,
+0001731176:TOTAU,2020-09-14,7 gap of 20+ sessions: cut,,0.1818,
+0001731176:TOTAU,2020-12-28,7 gap of 20+ sessions: cut,,0.5862,
+0001734713:BV,2018-06-28,7 gap of 20+ sessions: cut,,2.9087,
+0001735041:GLACU,2019-09-12,7 gap of 20+ sessions: cut,,-0.0366,
+0001735041:GTEC,2018-11-09,7 gap of 20+ sessions: cut,,-0.0018,
+0001736541:NIO,2018-09-12,7 gap of 20+ sessions: cut,,-0.5501,
+0001737422:NFC.U,2019-11-08,7 gap of 20+ sessions: cut,,0.014,
+0001741231:FMCIU,2020-01-16,7 gap of 20+ sessions: cut,,0.0233,
+0001742927:TZACU,2020-03-24,7 gap of 20+ sessions: cut,,-0.0339,
+0001742927:TZACU,2020-05-13,7 gap of 20+ sessions: cut,,0.0038,
+0001742927:TZACU,2020-11-18,7 gap of 20+ sessions: cut,,0.1298,
+0001743858:LOAC,2019-11-08,7 gap of 20+ sessions: cut,,0.0026,
+0001743858:LOAC,2020-02-19,7 gap of 20+ sessions: cut,,0.009,
+0001743858:LOACU,2020-03-09,7 gap of 20+ sessions: cut,,0.0047,
+0001743858:LOACU,2020-04-07,7 gap of 20+ sessions: cut,,-0.0091,
+0001743858:LOACU,2020-05-21,7 gap of 20+ sessions: cut,,-0.0097,
+0001743858:LOACU,2020-07-14,7 gap of 20+ sessions: cut,,0.0188,
+0001743858:LOACU,2020-10-22,7 gap of 20+ sessions: cut,,0.0948,
+0001743858:LOACU,2020-12-16,7 gap of 20+ sessions: cut,,-0.0167,
+0001748621:ALACU,2019-09-25,7 gap of 20+ sessions: cut,,0.0038,
+0001748621:ALACU,2020-03-18,7 gap of 20+ sessions: cut,,-0.0601,
+0001748621:ALACU,2020-04-20,7 gap of 20+ sessions: cut,,0.048,
+0001748621:ALACU,2020-08-10,7 gap of 20+ sessions: cut,,0.0106,
+0001748621:ALACU,2020-09-28,7 gap of 20+ sessions: cut,,0.0185,
+0001748621:ALACU,2021-10-18,7 gap of 20+ sessions: cut,,-0.3812,
+0001748621:ALACU,2021-12-07,7 gap of 20+ sessions: cut,,-0.0998,
+0001748621:ALACU,2022-02-18,7 gap of 20+ sessions: cut,,0.0378,
+0001750153:HCACU,2016-10-07,7 gap of 20+ sessions: cut,,-0.0059,
+0001750153:HCACU,2019-03-01,7 gap of 20+ sessions: cut,,-0.0505,
+0001750153:HCACU,2020-05-14,7 gap of 20+ sessions: cut,,0.0,
+0001750153:HCACU,2026-08-31,7 gap of 20+ sessions: cut,,0.0019,
+0001750153:HCACU,2026-10-19,7 gap of 20+ sessions: cut,,-0.0058,
+0001750704:HAWK,2026-05-07,7 gap of 20+ sessions: cut,,-0.247,
+0001751788:DOW,2019-04-02,7 gap of 20+ sessions: cut,,-0.156,
+0001752039:PPHI,2019-11-14,7 gap of 20+ sessions: cut,,0.0,
+0001752039:PPHI,2020-01-31,7 gap of 20+ sessions: cut,,0.0595,
+0001752039:PPHI,2020-03-09,7 gap of 20+ sessions: cut,,-0.0532,
+0001752039:PPHI,2020-06-25,7 gap of 20+ sessions: cut,,0.1261,
+0001758057:LAZR,2019-10-09,7 gap of 20+ sessions: cut,,-0.005,
+0001759186:BHSEU,2021-09-22,7 gap of 20+ sessions: cut,,0.0059,
+0001759186:BHSEU,2022-03-28,7 gap of 20+ sessions: cut,,0.0166,
+0001759546:RIDE,2019-06-18,7 gap of 20+ sessions: cut,,-0.0102,
+0001759546:RIDE,2019-10-07,7 gap of 20+ sessions: cut,,0.002,
+0001760683:ESSCU,2022-04-26,7 gap of 20+ sessions: cut,,-0.0261,
+0001760683:ESSCU,2022-10-03,7 gap of 20+ sessions: cut,,-0.0867,
+0001768910:GRCYU,2021-10-18,7 gap of 20+ sessions: cut,,-0.0039,
+0001768910:GRCYU,2021-12-27,7 gap of 20+ sessions: cut,,-0.0086,
+0001768910:GRCYU,2022-06-21,7 gap of 20+ sessions: cut,,0.0288,
+0001768910:GRCYU,2022-11-17,7 gap of 20+ sessions: cut,,0.026,
+0001768910:GRCYU,2023-03-14,7 gap of 20+ sessions: cut,,0.055,
+0001769624:AGBAU,2020-02-11,7 gap of 20+ sessions: cut,,0.0039,
+0001769624:AGBAU,2020-07-09,7 gap of 20+ sessions: cut,,0.0176,
+0001769624:AGBAU,2020-09-21,7 gap of 20+ sessions: cut,,0.0093,
+0001769624:AGBAU,2021-03-24,7 gap of 20+ sessions: cut,,0.0702,
+0001769624:AGBAU,2021-07-16,7 gap of 20+ sessions: cut,,0.2272,
+0001769624:AGBAU,2021-09-29,7 gap of 20+ sessions: cut,,-0.1056,
+0001769624:AGBAU,2022-10-05,7 gap of 20+ sessions: cut,,0.0523,
+0001769624:ILLR,2020-02-11,7 gap of 20+ sessions: cut,,0.003,
+0001769731:AMTD,2022-01-31,7 gap of 20+ sessions: cut,,-0.9009,
+0001770141:GIX.U,2020-02-27,7 gap of 20+ sessions: cut,,-0.0093,
+0001770141:UPH,2023-11-21,7 gap of 20+ sessions: cut,,-0.1919,
+0001773086:ZGYHU,2021-10-07,7 gap of 20+ sessions: cut,,0.0387,
+0001779128:EXPCU,2020-09-14,7 gap of 20+ sessions: cut,,0.0105,
+0001782303:BOLD,2024-03-28,7 gap of 20+ sessions: cut,,-0.7624,
+0001784851:GLEO.U,2020-05-27,7 gap of 20+ sessions: cut,,-0.0219,
+0001786471:SEV,2021-11-17,7 gap of 20+ sessions: cut,,0.7387,
+0001789029:AEVA,2020-06-01,7 gap of 20+ sessions: cut,,-0.0102,
+0001790625:LIVK,2020-06-16,7 gap of 20+ sessions: cut,,0.0124,
+0001796303:ROCHU,2024-07-25,7 gap of 20+ sessions: cut,,0.178,
+0001796303:ROCHU,2025-12-08,7 gap of 20+ sessions: cut,,-0.4101,
+0001796303:ROCHU,2026-03-02,7 gap of 20+ sessions: cut,,-0.1172,
+0001796303:ROCHU,2026-05-29,7 gap of 20+ sessions: cut,,1.3726,
+0001796303:ROCHU,2026-09-18,7 gap of 20+ sessions: cut,,-0.5073,
+0001801417:BYNOU,2023-08-28,7 gap of 20+ sessions: cut,,0.0141,
+0001801417:BYNOU,2023-10-27,7 gap of 20+ sessions: cut,,0.1011,
+0001801417:BYNOU,2024-04-19,7 gap of 20+ sessions: cut,,0.0128,
+0001801417:BYNOU,2024-06-06,7 gap of 20+ sessions: cut,,0.0314,
+0001801417:BYNOU,2024-08-05,7 gap of 20+ sessions: cut,,0.0903,
+0001801417:BYNOU,2024-11-11,7 gap of 20+ sessions: cut,,0.0009,
+0001801417:BYNOU,2025-01-02,7 gap of 20+ sessions: cut,,0.008,
+0001802450:LCAPU,2022-03-29,7 gap of 20+ sessions: cut,,0.0005,
+0001806201:LPRO,2018-04-20,7 gap of 20+ sessions: cut,,0.0,
+0001806201:LPRO,2018-07-03,7 gap of 20+ sessions: cut,,0.0,
+0001807594:MLACU,2022-04-12,7 gap of 20+ sessions: cut,,0.0109,
+0001807594:MLACU,2022-12-15,7 gap of 20+ sessions: cut,,0.0007,
+0001808110:DDC,2023-11-17,7 gap of 20+ sessions: cut,,-0.5639,
+0001812234:CCV,2021-02-05,7 gap of 20+ sessions: cut,,-0.5087,
+0001814287:ERESU,2023-05-26,7 gap of 20+ sessions: cut,,0.0353,
+0001815737:FST.U,2021-11-11,7 gap of 20+ sessions: cut,,0.0142,
+0001819142:SES,2022-02-04,7 gap of 20+ sessions: cut,,1.556,
+0001819253:BTMD,2022-08-29,7 gap of 20+ sessions: cut,,0.168,
+0001819498:TWLV,2021-04-29,7 gap of 20+ sessions: cut,,-0.0308,
+0001819498:TWLV,2026-01-09,7 gap of 20+ sessions: cut,,-0.0861,
+0001819498:TWLVU,2024-01-17,7 gap of 20+ sessions: cut,,0.0009,
+0001819498:TWLVU,2024-04-16,7 gap of 20+ sessions: cut,,-0.0601,
+0001819498:TWLVU,2025-12-12,7 gap of 20+ sessions: cut,,-0.0826,
+0001819498:TWLVU,2026-04-14,7 gap of 20+ sessions: cut,,0.0,
+0001819498:TWLVU,2026-08-17,7 gap of 20+ sessions: cut,,-0.0039,
+0001819498:TWLVU,2026-10-15,7 gap of 20+ sessions: cut,,0.0,
+0001819510:ASAQ.U,2022-05-04,7 gap of 20+ sessions: cut,,0.0,
+0001820727:MUDSU,2022-05-05,7 gap of 20+ sessions: cut,,0.0065,
+0001820727:MUDSU,2022-06-06,7 gap of 20+ sessions: cut,,-0.0084,
+0001821146:BWACU,2021-08-02,7 gap of 20+ sessions: cut,,-0.002,
+0001821146:BWACU,2022-09-21,7 gap of 20+ sessions: cut,,0.0097,
+0001821146:BWACU,2023-01-18,7 gap of 20+ sessions: cut,,0.0092,
+0001821146:BWACU,2023-03-02,7 gap of 20+ sessions: cut,,0.0047,
+0001821146:BWACU,2023-05-25,7 gap of 20+ sessions: cut,,-0.0137,
+0001821606:TMKRU,2024-04-09,7 gap of 20+ sessions: cut,,0.0123,
+0001822912:ADERU,2022-11-04,7 gap of 20+ sessions: cut,,0.003,
+0001822912:ADERU,2023-06-14,7 gap of 20+ sessions: cut,,0.0173,
+0001822912:ADERU,2023-09-08,7 gap of 20+ sessions: cut,,0.0009,
+0001823584:AENT,2023-06-30,7 gap of 20+ sessions: cut,,-0.6871,
+0001823882:NBA.U,2021-07-28,7 gap of 20+ sessions: cut,,0.0109,
+0001825962:QDRO,2023-10-05,7 gap of 20+ sessions: cut,,-0.0019,
+0001826669:GXIIU,2021-10-15,7 gap of 20+ sessions: cut,,0.0034,
+0001826669:GXIIU,2022-04-05,7 gap of 20+ sessions: cut,,-0.0005,
+0001826671:INKAU,2022-08-18,7 gap of 20+ sessions: cut,,-0.002,
+0001826671:INKAU,2022-11-28,7 gap of 20+ sessions: cut,,0.015,
+0001827669:OCA.U,2022-05-17,7 gap of 20+ sessions: cut,,0.0329,
+0001828735:BENEU,2022-10-05,7 gap of 20+ sessions: cut,,-0.0415,
+0001829322:SZZLU,2023-09-08,7 gap of 20+ sessions: cut,,-0.0608,
+0001829322:SZZLU,2023-11-09,7 gap of 20+ sessions: cut,,0.0073,
+0001830029:ADEX.U,2023-08-24,7 gap of 20+ sessions: cut,,-0.0459,
+0001830795:QFTA.U,2022-09-07,7 gap of 20+ sessions: cut,,-0.004,
+0001830795:QFTA.U,2023-03-21,7 gap of 20+ sessions: cut,,0.002,
+0001831874:IRAAU,2023-07-13,7 gap of 20+ sessions: cut,,0.0,
+0001831874:IRAAU,2023-08-29,7 gap of 20+ sessions: cut,,-0.0194,
+0001831874:IRAAU,2024-01-19,7 gap of 20+ sessions: cut,,0.0029,
+0001831874:IRAAU,2024-05-29,7 gap of 20+ sessions: cut,,-0.0274,
+0001831978:NBSTU,2022-01-21,7 gap of 20+ sessions: cut,,-0.009,
+0001831978:NBSTU,2023-05-08,7 gap of 20+ sessions: cut,,-0.0067,
+0001831978:NBSTU,2023-09-19,7 gap of 20+ sessions: cut,,-0.0207,
+0001831978:NBSTU,2024-01-16,7 gap of 20+ sessions: cut,,0.0047,
+0001831978:NBSTU,2024-03-22,7 gap of 20+ sessions: cut,,0.0177,
+0001831978:NBSTU,2024-05-06,7 gap of 20+ sessions: cut,,0.0302,
+0001831978:NBSTU,2024-06-18,7 gap of 20+ sessions: cut,,-0.0186,
+0001833213:PGRW,2026-11-10,7 gap of 20+ sessions: cut,,1.472,
+0001834105:IBO,2024-10-04,7 gap of 20+ sessions: cut,,-0.9489,
+0001834336:FSRXU,2023-04-20,7 gap of 20+ sessions: cut,,0.0362,
+0001834342:EVOJU,2023-02-13,7 gap of 20+ sessions: cut,,-0.0371,
+0001835856:AURCU,2022-08-18,7 gap of 20+ sessions: cut,,-0.014,
+0001835856:AURCU,2022-09-27,7 gap of 20+ sessions: cut,,0.0025,
+0001835856:AURCU,2023-05-16,7 gap of 20+ sessions: cut,,0.0029,
+0001836100:PUCKU,2023-07-14,7 gap of 20+ sessions: cut,,0.0048,
+0001836100:PUCKU,2024-01-17,7 gap of 20+ sessions: cut,,-0.0028,
+0001836274:ACAH,2023-09-15,7 gap of 20+ sessions: cut,,0.0077,
+0001837344:MBTCU,2023-03-09,7 gap of 20+ sessions: cut,,0.0009,
+0001837344:MBTCU,2023-05-15,7 gap of 20+ sessions: cut,,0.0046,
+0001837344:MBTCU,2023-09-08,7 gap of 20+ sessions: cut,,0.0,
+0001837344:MBTCU,2023-10-30,7 gap of 20+ sessions: cut,,0.0714,
+0001837929:NPAB,2023-09-22,7 gap of 20+ sessions: cut,,0.0277,
+0001837929:NPAB,2023-10-27,7 gap of 20+ sessions: cut,,0.0047,
+0001838513:GATEU,2023-01-13,7 gap of 20+ sessions: cut,,-0.0059,
+0001838513:GATEU,2023-11-30,7 gap of 20+ sessions: cut,,0.0033,
+0001838513:GATEU,2024-03-12,7 gap of 20+ sessions: cut,,-0.0167,
+0001838513:GATEU,2024-06-18,7 gap of 20+ sessions: cut,,-0.0341,
+0001838513:GATEU,2024-07-29,7 gap of 20+ sessions: cut,,-0.0075,
+0001838513:GATEU,2024-12-11,7 gap of 20+ sessions: cut,,-0.0215,
+0001838831:DISA,2023-08-01,7 gap of 20+ sessions: cut,,0.0059,
+0001841425:CENQU,2022-10-13,7 gap of 20+ sessions: cut,,-0.0054,
+0001841425:CENQU,2022-11-17,7 gap of 20+ sessions: cut,,0.0059,
+0001841993:MPACU,2022-01-06,7 gap of 20+ sessions: cut,,-0.0501,
+0001841993:MPACU,2022-03-16,7 gap of 20+ sessions: cut,,-0.0144,
+0001841993:MPACU,2022-06-29,7 gap of 20+ sessions: cut,,-0.0242,
+0001841993:MPACU,2022-09-22,7 gap of 20+ sessions: cut,,0.0111,
+0001843100:SAMA,2021-11-29,7 gap of 20+ sessions: cut,,-0.2306,
+0001843100:SAMA,2023-08-07,7 gap of 20+ sessions: cut,,0.007,
+0001843248:GLEEU,2023-03-27,7 gap of 20+ sessions: cut,,0.0754,
+0001843248:GLEEU,2023-07-20,7 gap of 20+ sessions: cut,,-0.0233,
+0001843248:GLEEU,2023-10-26,7 gap of 20+ sessions: cut,,-0.0138,
+0001843370:BLEU,2023-10-27,7 gap of 20+ sessions: cut,,0.0048,
+0001843993:THCPU,2023-10-05,7 gap of 20+ sessions: cut,,0.0138,
+0001843993:THCPU,2024-04-11,7 gap of 20+ sessions: cut,,0.0186,
+0001843993:THCPU,2024-05-17,7 gap of 20+ sessions: cut,,0.0461,
+0001843993:THCPU,2024-07-12,7 gap of 20+ sessions: cut,,-0.0158,
+0001843993:THCPU,2024-11-14,7 gap of 20+ sessions: cut,,0.0657,
+0001844149:SPEC,2023-08-17,7 gap of 20+ sessions: cut,,-0.0196,
+0001844389:ACBAU,2021-11-01,7 gap of 20+ sessions: cut,,0.0,
+0001844389:ACBAU,2022-01-28,7 gap of 20+ sessions: cut,,-0.0266,
+0001844389:ACBAU,2022-06-06,7 gap of 20+ sessions: cut,,-0.0546,
+0001844389:ACBAU,2022-11-10,7 gap of 20+ sessions: cut,,0.0038,
+0001844389:ACBAU,2022-12-22,7 gap of 20+ sessions: cut,,0.0095,
+0001844389:ACBAU,2023-12-19,7 gap of 20+ sessions: cut,,-0.0262,
+0001844389:ACBAU,2024-02-20,7 gap of 20+ sessions: cut,,0.0205,
+0001844389:ACBAU,2024-05-03,7 gap of 20+ sessions: cut,,0.0033,
+0001844419:MAQCU,2023-02-03,7 gap of 20+ sessions: cut,,-0.0414,
+0001844419:MAQCU,2024-01-02,7 gap of 20+ sessions: cut,,-0.0374,
+0001844419:MAQCU,2024-07-01,7 gap of 20+ sessions: cut,,0.0145,
+0001845149:CBRG,2026-05-15,7 gap of 20+ sessions: cut,,0.0336,
+0001846288:GACQU,2022-07-29,7 gap of 20+ sessions: cut,,0.004,
+0001846288:GACQU,2022-10-25,7 gap of 20+ sessions: cut,,0.0108,
+0001846809:OTEC,2023-08-24,7 gap of 20+ sessions: cut,,0.0072,
+0001846809:OTEC,2023-10-19,7 gap of 20+ sessions: cut,,0.0,
+0001847112:TRTL,2021-09-09,7 gap of 20+ sessions: cut,,-0.0112,
+0001847345:PWUPU,2024-07-09,7 gap of 20+ sessions: cut,,-0.075,
+0001847355:TGAA,2024-10-10,7 gap of 20+ sessions: cut,,0.0,
+0001847440:MITAU,2024-04-01,7 gap of 20+ sessions: cut,,0.0176,
+0001848739:GDEV,2023-03-16,7 gap of 20+ sessions: cut,,-0.1004,
+0001848821:GTAC,2023-10-26,7 gap of 20+ sessions: cut,,-0.0087,
+0001848821:GTAC,2024-04-24,7 gap of 20+ sessions: cut,,-0.008,
+0001848821:GTAC,2024-10-14,7 gap of 20+ sessions: cut,,-0.0043,
+0001848948:VCXB,2024-01-12,7 gap of 20+ sessions: cut,,0.0,
+0001849058:CLOEU,2022-08-23,7 gap of 20+ sessions: cut,,-0.0157,
+0001849058:CLOEU,2022-11-11,7 gap of 20+ sessions: cut,,0.0646,
+0001849058:CLOEU,2023-06-02,7 gap of 20+ sessions: cut,,0.0372,
+0001849058:CLOEU,2023-12-21,7 gap of 20+ sessions: cut,,-0.0883,
+0001849058:CLOEU,2024-05-02,7 gap of 20+ sessions: cut,,-0.0139,
+0001849475:NCAC,2023-11-13,7 gap of 20+ sessions: cut,,0.008,
+0001849475:NCACU,2023-06-15,7 gap of 20+ sessions: cut,,0.0351,
+0001849475:NCACU,2023-09-08,7 gap of 20+ sessions: cut,,-0.0109,
+0001849475:NCACU,2023-11-17,7 gap of 20+ sessions: cut,,0.0376,
+0001849548:ONYX,2024-09-13,7 gap of 20+ sessions: cut,,0.0009,
+0001850699:SVNAU,2023-03-22,7 gap of 20+ sessions: cut,,0.0097,
+0001851182:FHLT,2023-03-27,7 gap of 20+ sessions: cut,,0.0031,
+0001851182:FHLT,2024-04-04,7 gap of 20+ sessions: cut,,0.1132,
+0001851266:LFACU,2023-06-14,7 gap of 20+ sessions: cut,,-0.0374,
+0001851266:LFACU,2023-09-15,7 gap of 20+ sessions: cut,,0.0102,
+0001851612:BHAC,2016-10-18,7 gap of 20+ sessions: cut,,-0.003,
+0001851612:BHAC,2017-12-22,7 gap of 20+ sessions: cut,,-0.0499,
+0001851612:BHAC,2018-03-01,7 gap of 20+ sessions: cut,,0.0,
+0001851612:BHAC,2018-06-25,7 gap of 20+ sessions: cut,,0.0984,
+0001851612:BHAC,2021-11-30,7 gap of 20+ sessions: cut,,-0.1028,
+0001851959:CNDA,2021-10-22,7 gap of 20+ sessions: cut,,-0.4216,
+0001852019:IXAQ,2024-03-12,7 gap of 20+ sessions: cut,,0.0,
+0001853084:BSGAU,2022-09-06,7 gap of 20+ sessions: cut,,-0.0304,
+0001853084:BSGAU,2023-01-05,7 gap of 20+ sessions: cut,,0.0425,
+0001853084:BSGAU,2023-03-07,7 gap of 20+ sessions: cut,,0.0075,
+0001853774:MCAFU,2023-01-10,7 gap of 20+ sessions: cut,,0.0,
+0001853774:MCAFU,2023-06-27,7 gap of 20+ sessions: cut,,0.0287,
+0001853774:MCAFU,2023-09-06,7 gap of 20+ sessions: cut,,0.0,
+0001853775:MCAEU,2022-04-04,7 gap of 20+ sessions: cut,,-0.0106,
+0001853775:MCAEU,2022-10-12,7 gap of 20+ sessions: cut,,0.002,
+0001853775:MCAEU,2023-02-03,7 gap of 20+ sessions: cut,,-0.1188,
+0001854458:NETC.U,2023-08-17,7 gap of 20+ sessions: cut,,-0.0106,
+0001854458:NETC.U,2023-11-21,7 gap of 20+ sessions: cut,,0.0129,
+0001854583:ASPAU,2021-11-22,7 gap of 20+ sessions: cut,,0.0222,
+0001854583:ASPAU,2022-05-10,7 gap of 20+ sessions: cut,,0.0138,
+0001854583:ASPAU,2022-07-29,7 gap of 20+ sessions: cut,,0.0181,
+0001854583:ASPAU,2022-11-01,7 gap of 20+ sessions: cut,,-0.001,
+0001854583:ASPAU,2023-01-06,7 gap of 20+ sessions: cut,,-0.0129,
+0001854583:ASPAU,2023-07-14,7 gap of 20+ sessions: cut,,-0.0183,
+0001854583:ASPAU,2023-10-13,7 gap of 20+ sessions: cut,,-0.0445,
+0001854583:CAUD,2023-04-03,7 gap of 20+ sessions: cut,,0.0019,
+0001854583:CAUD,2023-06-21,7 gap of 20+ sessions: cut,,0.0,
+0001855447:ROCGU,2023-03-01,7 gap of 20+ sessions: cut,,-0.0052,
+0001855447:ROCGU,2023-04-20,7 gap of 20+ sessions: cut,,-0.026,
+0001855693:FICV,2023-08-24,7 gap of 20+ sessions: cut,,-0.0076,
+0001856995:MCAAU,2023-05-10,7 gap of 20+ sessions: cut,,0.0159,
+0001856995:MCAAU,2023-10-24,7 gap of 20+ sessions: cut,,0.0467,
+0001856995:MCAAU,2023-12-13,7 gap of 20+ sessions: cut,,-0.0,
+0001856995:MCAAU,2024-03-12,7 gap of 20+ sessions: cut,,0.0322,
+0001856995:MCAAU,2024-06-21,7 gap of 20+ sessions: cut,,0.0208,
+0001856995:MCAAU,2024-10-01,7 gap of 20+ sessions: cut,,0.0043,
+0001859035:MCAG,2024-04-22,7 gap of 20+ sessions: cut,,0.0103,
+0001859035:MCAGU,2022-09-23,7 gap of 20+ sessions: cut,,0.009,
+0001859035:MCAGU,2023-01-25,7 gap of 20+ sessions: cut,,0.0199,
+0001859035:MCAGU,2023-03-17,7 gap of 20+ sessions: cut,,0.0496,
+0001859035:MCAGU,2023-05-05,7 gap of 20+ sessions: cut,,0.0499,
+0001859035:MCAGU,2023-09-08,7 gap of 20+ sessions: cut,,0.0,
+0001859035:MCAGU,2024-05-02,7 gap of 20+ sessions: cut,,0.0428,
+0001859795:NVX,2022-02-02,7 gap of 20+ sessions: cut,,0.4883,
+0001860160:FLY,2025-08-07,7 gap of 20+ sessions: cut,,2.5437,
+0001860871:LGSTU,2023-05-26,7 gap of 20+ sessions: cut,,0.0217,
+0001860871:LGSTU,2024-01-18,7 gap of 20+ sessions: cut,,0.0183,
+0001861541:PGSS.U,2023-01-06,7 gap of 20+ sessions: cut,,0.0029,
+0001861541:PGSS.U,2023-02-27,7 gap of 20+ sessions: cut,,-0.0032,
+0001861541:PGSS.U,2023-06-09,7 gap of 20+ sessions: cut,,0.0142,
+0001861541:PGSS.U,2023-09-08,7 gap of 20+ sessions: cut,,0.0149,
+0001861541:PGSS.U,2023-11-15,7 gap of 20+ sessions: cut,,0.0419,
+0001861541:PGSS.U,2024-01-18,7 gap of 20+ sessions: cut,,0.0118,
+0001861541:PGSS.U,2024-04-18,7 gap of 20+ sessions: cut,,-0.0708,
+0001863460:PPHP,2023-04-24,7 gap of 20+ sessions: cut,,0.0123,
+0001863460:PPHP,2024-03-12,7 gap of 20+ sessions: cut,,-0.0072,
+0001863719:MNTN,2025-05-22,7 gap of 20+ sessions: cut,,1.2627,
+0001865045:FATPU,2022-06-01,7 gap of 20+ sessions: cut,,-0.0129,
+0001865045:FATPU,2022-11-21,7 gap of 20+ sessions: cut,,0.011,
+0001865045:FATPU,2023-03-21,7 gap of 20+ sessions: cut,,0.0115,
+0001865045:FATPU,2023-09-05,7 gap of 20+ sessions: cut,,-0.049,
+0001865045:FATPU,2023-11-08,7 gap of 20+ sessions: cut,,-0.0063,
+0001865120:BRAC,2023-09-06,7 gap of 20+ sessions: cut,,0.013,
+0001865120:BRAC,2024-10-16,7 gap of 20+ sessions: cut,,0.0009,
+0001865191:TGVC,2023-06-22,7 gap of 20+ sessions: cut,,0.0019,
+0001865191:TGVC,2023-08-15,7 gap of 20+ sessions: cut,,0.0142,
+0001865191:TGVC,2023-10-04,7 gap of 20+ sessions: cut,,0.0075,
+0001865468:KACL,2023-06-09,7 gap of 20+ sessions: cut,,0.0009,
+0001865468:KACL,2024-08-08,7 gap of 20+ sessions: cut,,0.0041,
+0001865468:KACLU,2023-01-06,7 gap of 20+ sessions: cut,,0.0039,
+0001865468:KACLU,2023-02-27,7 gap of 20+ sessions: cut,,0.069,
+0001865468:KACLU,2023-12-19,7 gap of 20+ sessions: cut,,0.0727,
+0001865468:KACLU,2024-05-17,7 gap of 20+ sessions: cut,,0.1159,
+0001865468:KACLU,2024-07-29,7 gap of 20+ sessions: cut,,-0.0207,
+0001865468:KACLU,2024-09-16,7 gap of 20+ sessions: cut,,0.0647,
+0001865468:KACLU,2024-10-16,7 gap of 20+ sessions: cut,,-0.0136,
+0001865533:HORIU,2022-07-08,7 gap of 20+ sessions: cut,,0.003,
+0001865533:HORIU,2022-09-12,7 gap of 20+ sessions: cut,,0.001,
+0001865533:HORIU,2022-11-14,7 gap of 20+ sessions: cut,,0.014,
+0001865533:HORIU,2023-02-21,7 gap of 20+ sessions: cut,,0.0112,
+0001866226:WTMAU,2023-01-06,7 gap of 20+ sessions: cut,,0.0079,
+0001866226:WTMAU,2023-04-10,7 gap of 20+ sessions: cut,,0.0225,
+0001866226:WTMAU,2023-09-08,7 gap of 20+ sessions: cut,,0.0084,
+0001866226:WTMAU,2024-02-02,7 gap of 20+ sessions: cut,,0.0044,
+0001866226:WTMAU,2024-07-16,7 gap of 20+ sessions: cut,,0.0517,
+0001866226:WTMAU,2024-12-27,7 gap of 20+ sessions: cut,,0.1091,
+0001866547:GMFIU,2022-06-02,7 gap of 20+ sessions: cut,,-0.007,
+0001866547:GMFIU,2022-07-26,7 gap of 20+ sessions: cut,,-0.001,
+0001866547:GMFIU,2023-02-22,7 gap of 20+ sessions: cut,,0.0059,
+0001866547:GMFIU,2023-08-04,7 gap of 20+ sessions: cut,,0.0152,
+0001866547:GMFIU,2023-10-16,7 gap of 20+ sessions: cut,,0.0017,
+0001866547:GMFIU,2024-06-13,7 gap of 20+ sessions: cut,,0.0545,
+0001867729:WRD,2024-10-25,7 gap of 20+ sessions: cut,,-0.0247,
+0001869141:ACAQ,2023-04-19,7 gap of 20+ sessions: cut,,-0.0206,
+0001869601:EMCG,2022-09-30,7 gap of 20+ sessions: cut,,-0.5009,
+0001869601:EMCG,2025-05-16,7 gap of 20+ sessions: cut,,0.0025,
+0001874495:FRBNU,2022-08-16,7 gap of 20+ sessions: cut,,0.002,
+0001877971:POM,2025-10-08,7 gap of 20+ sessions: cut,,-0.8219,
+0001879851:TMTCU,2023-12-11,7 gap of 20+ sessions: cut,,-0.0182,
+0001879851:TMTCU,2024-01-17,7 gap of 20+ sessions: cut,,-0.0056,
+0001879851:TMTCU,2024-03-01,7 gap of 20+ sessions: cut,,0.0056,
+0001879851:TMTCU,2024-07-26,7 gap of 20+ sessions: cut,,0.0198,
+0001879851:TMTCU,2024-09-13,7 gap of 20+ sessions: cut,,-0.0018,
+0001881551:STI,2022-09-19,7 gap of 20+ sessions: cut,,-0.004,
+0001882198:ATEK.U,2023-04-20,7 gap of 20+ sessions: cut,,0.0246,
+0001882198:ATEK.U,2023-09-08,7 gap of 20+ sessions: cut,,-0.0156,
+0001882198:ATEK.U,2023-12-11,7 gap of 20+ sessions: cut,,0.0046,
+0001882198:ATEK.U,2024-05-15,7 gap of 20+ sessions: cut,,-0.1,
+0001882198:ATEK.U,2024-07-30,7 gap of 20+ sessions: cut,,0.0,
+0001884516:ROCAU,2023-05-22,7 gap of 20+ sessions: cut,,0.0345,
+0001885461:SUAC.U,2023-01-11,7 gap of 20+ sessions: cut,,0.0119,
+0001885461:SUAC.U,2023-06-14,7 gap of 20+ sessions: cut,,0.0338,
+0001885998:ROCL,2024-10-10,7 gap of 20+ sessions: cut,,-0.0018,
+0001885998:ROCLU,2023-03-24,7 gap of 20+ sessions: cut,,0.0029,
+0001885998:ROCLU,2023-08-23,7 gap of 20+ sessions: cut,,0.0136,
+0001885998:ROCLU,2024-02-05,7 gap of 20+ sessions: cut,,0.0264,
+0001885998:ROCLU,2024-05-16,7 gap of 20+ sessions: cut,,0.0576,
+0001885998:ROCLU,2024-10-25,7 gap of 20+ sessions: cut,,-0.0398,
+0001889106:ATMC,2025-04-25,7 gap of 20+ sessions: cut,,0.0009,
+0001890361:ASPCU,2024-11-08,7 gap of 20+ sessions: cut,,0.4011,
+0001890361:ASPCU,2026-10-12,7 gap of 20+ sessions: cut,,-0.0742,
+0001892922:MARXU,2023-12-13,7 gap of 20+ sessions: cut,,-0.0009,
+0001892922:MARXU,2024-04-30,7 gap of 20+ sessions: cut,,0.0074,
+0001892922:MARXU,2024-07-31,7 gap of 20+ sessions: cut,,0.0174,
+0001892922:MARXU,2024-10-08,7 gap of 20+ sessions: cut,,0.0108,
+0001894057:PPYA,2024-10-10,7 gap of 20+ sessions: cut,,-0.0018,
+0001894057:PPYA,2024-12-09,7 gap of 20+ sessions: cut,,0.0036,
+0001894210:QOMOU,2024-04-05,7 gap of 20+ sessions: cut,,0.0577,
+0001894210:QOMOU,2024-06-12,7 gap of 20+ sessions: cut,,0.015,
+0001894210:QOMOU,2024-07-31,7 gap of 20+ sessions: cut,,0.0245,
+0001894525:APUS,2026-05-05,7 gap of 20+ sessions: cut,,0.5957,
+0001894562:PRME,2022-10-20,7 gap of 20+ sessions: cut,,-0.2378,
+0001896212:MURF,2022-08-15,7 gap of 20+ sessions: cut,,0.005,
+0001899005:BMR,2023-02-28,7 gap of 20+ sessions: cut,,-0.8467,
+0001900402:EVGRU,2022-07-29,7 gap of 20+ sessions: cut,,0.001,
+0001900402:EVGRU,2022-10-13,7 gap of 20+ sessions: cut,,0.004,
+0001900402:EVGRU,2023-12-12,7 gap of 20+ sessions: cut,,0.0117,
+0001900402:EVGRU,2024-02-15,7 gap of 20+ sessions: cut,,0.0098,
+0001900402:EVGRU,2024-06-26,7 gap of 20+ sessions: cut,,0.0348,
+0001900679:TETEU,2023-04-19,7 gap of 20+ sessions: cut,,-0.0057,
+0001900679:TETEU,2023-08-11,7 gap of 20+ sessions: cut,,-0.0209,
+0001900679:TETEU,2023-11-09,7 gap of 20+ sessions: cut,,0.0044,
+0001900679:TETEU,2023-12-20,7 gap of 20+ sessions: cut,,0.0044,
+0001900679:TETEU,2024-03-04,7 gap of 20+ sessions: cut,,0.0096,
+0001900679:TETEU,2024-05-06,7 gap of 20+ sessions: cut,,0.0301,
+0001900679:TETEU,2024-07-22,7 gap of 20+ sessions: cut,,0.0276,
+0001900679:TETEU,2024-10-25,7 gap of 20+ sessions: cut,,0.0366,
+0001901336:ALCY,2025-02-27,7 gap of 20+ sessions: cut,,0.0036,
+0001901336:ALCY,2025-08-11,7 gap of 20+ sessions: cut,,0.0239,
+0001903392:CLRC,2024-11-11,7 gap of 20+ sessions: cut,,0.0034,
+0001907223:WENA,2024-01-25,7 gap of 20+ sessions: cut,,0.0065,
+0001910139:MBLY,2022-10-26,7 gap of 20+ sessions: cut,,-0.5377,
+0001916331:NCI,2024-04-23,7 gap of 20+ sessions: cut,,-0.6606,
+0001926599:TDAC,2025-02-13,7 gap of 20+ sessions: cut,,-0.3388,
+0001934850:FG,2022-12-01,7 gap of 20+ sessions: cut,,1.2804,
+0001945422:OAKU,2025-06-24,7 gap of 20+ sessions: cut,,-0.0043,
+0001945422:OAKU,2026-03-23,7 gap of 20+ sessions: cut,,-0.0033,
+0001947861:NMHI,2022-08-03,7 gap of 20+ sessions: cut,,0.0111,
+0001949543:STR,2017-10-12,7 gap of 20+ sessions: cut,,-0.0094,
+0001953926:ZBIO,2024-09-13,7 gap of 20+ sessions: cut,,0.7988,
+0001956648:NOEMU,2025-09-30,7 gap of 20+ sessions: cut,,-0.0015,
+0001956648:NOEMU,2026-04-24,7 gap of 20+ sessions: cut,,-0.0179,
+0001956648:NOEMU,2026-07-08,7 gap of 20+ sessions: cut,,0.0,
+0001956648:NOEMU,2026-09-02,7 gap of 20+ sessions: cut,,0.0033,
+0001961847:INHD,2026-07-31,7 gap of 20+ sessions: cut,,-0.5442,
+0001974138:NATL,2023-10-17,7 gap of 20+ sessions: cut,,-0.3436,
+0001975218:NETDU,2024-12-11,7 gap of 20+ sessions: cut,,0.0066,
+0001975218:NETDU,2025-04-15,7 gap of 20+ sessions: cut,,-0.0322,
+0001975218:NETDU,2025-06-25,7 gap of 20+ sessions: cut,,-0.0149,
+0001975218:NETDU,2025-09-08,7 gap of 20+ sessions: cut,,0.0035,
+0001975218:NETDU,2025-10-15,7 gap of 20+ sessions: cut,,0.0079,
+0001978528:QETAU,2024-05-21,7 gap of 20+ sessions: cut,,0.0068,
+0001978528:QETAU,2024-07-26,7 gap of 20+ sessions: cut,,-0.0153,
+0001978528:QETAU,2024-10-11,7 gap of 20+ sessions: cut,,0.0029,
+0001978528:QETAU,2025-03-19,7 gap of 20+ sessions: cut,,0.0159,
+0001978528:QETAU,2025-06-13,7 gap of 20+ sessions: cut,,0.0178,
+0001978528:QETAU,2025-10-28,7 gap of 20+ sessions: cut,,0.0231,
+0001978528:QETAU,2026-02-27,7 gap of 20+ sessions: cut,,0.019,
+0001978528:QETAU,2026-04-15,7 gap of 20+ sessions: cut,,0.0638,
+0001978528:QETAU,2026-05-20,7 gap of 20+ sessions: cut,,0.0,
+0001978528:QETAU,2026-10-07,7 gap of 20+ sessions: cut,,0.3275,
+0001980088:MNR,2023-10-25,7 gap of 20+ sessions: cut,,-0.1255,
+0001983324:RMSG,2024-11-20,7 gap of 20+ sessions: cut,,-0.8984,
+0001985273:TOYO,2022-08-01,7 gap of 20+ sessions: cut,,0.004,
+0001989930:FGL,2024-10-23,7 gap of 20+ sessions: cut,,-0.8984,
+0001995807:LB,2024-06-28,7 gap of 20+ sessions: cut,,-0.7104,
+0002007855:VG,2025-01-24,7 gap of 20+ sessions: cut,,0.1432,
+0002013649:CHA,2025-04-17,7 gap of 20+ sessions: cut,,0.2264,
+0002013807:FOXX,2022-10-25,7 gap of 20+ sessions: cut,,0.001,
+0002014337:NPT,2025-10-22,7 gap of 20+ sessions: cut,,-0.6416,
+0002018222:JEM,2016-11-09,7 gap of 20+ sessions: cut,,-0.009,
+0002018222:JEM,2017-04-24,7 gap of 20+ sessions: cut,,0.0095,
+0002018222:JEM,2017-09-05,7 gap of 20+ sessions: cut,,-0.039,
+0002018222:JEM,2018-04-04,7 gap of 20+ sessions: cut,,0.0082,
+0002018222:JEM,2025-06-09,7 gap of 20+ sessions: cut,,-0.8682,
+0002019410:CAI,2025-06-18,7 gap of 20+ sessions: cut,,-0.5,
+0002020987:YHNAU,2025-05-07,7 gap of 20+ sessions: cut,,0.0097,
+0002020987:YHNAU,2025-06-10,7 gap of 20+ sessions: cut,,0.0,
+0002020987:YHNAU,2025-11-21,7 gap of 20+ sessions: cut,,0.0163,
+0002020987:YHNAU,2025-12-23,7 gap of 20+ sessions: cut,,-0.0071,
+0002020987:YHNAU,2026-04-29,7 gap of 20+ sessions: cut,,0.0427,
+0002020987:YHNAU,2026-07-30,7 gap of 20+ sessions: cut,,-0.0028,
+0002023730:GIGGU,2025-06-13,7 gap of 20+ sessions: cut,,-0.0003,
+0002023730:GIGGU,2025-09-29,7 gap of 20+ sessions: cut,,0.0496,
+0002023730:GIGGU,2026-05-20,7 gap of 20+ sessions: cut,,-0.4573,
+0002024203:CAPN,2024-10-24,7 gap of 20+ sessions: cut,,13.2143,
+0002026053:PS,2026-04-29,7 gap of 20+ sessions: cut,,0.0779,
+0002027265:MB,2025-04-10,7 gap of 20+ sessions: cut,,-0.8875,
+0002028027:NTWOU,2025-07-29,7 gap of 20+ sessions: cut,,0.0087,
+0002028027:NTWOU,2025-09-17,7 gap of 20+ sessions: cut,,-0.0039,
+0002028027:NTWOU,2026-01-26,7 gap of 20+ sessions: cut,,-0.0346,
+0002028027:NTWOU,2026-05-08,7 gap of 20+ sessions: cut,,0.0,
+0002028027:NTWOU,2026-08-18,7 gap of 20+ sessions: cut,,0.1737,
+0002028177:YOUL,2025-01-16,7 gap of 20+ sessions: cut,,-0.0062,
+0002028177:YOUL,2025-04-04,7 gap of 20+ sessions: cut,,0.0153,
+0002029118:INR,2016-11-07,7 gap of 20+ sessions: cut,,0.0,
+0002029118:INR,2018-07-09,7 gap of 20+ sessions: cut,,-0.0087,
+0002029118:INR,2019-02-22,7 gap of 20+ sessions: cut,,-0.0579,
+0002029118:INR,2019-06-19,7 gap of 20+ sessions: cut,,0.145,
+0002029118:INR,2019-08-15,7 gap of 20+ sessions: cut,,0.0033,
+0002029118:INR,2025-01-31,7 gap of 20+ sessions: cut,,-0.4597,
+0002030781:SAIL,2025-02-13,7 gap of 20+ sessions: cut,,-0.6628,
+0002043630:APAC,2025-11-21,7 gap of 20+ sessions: cut,,-0.153,
+0002043630:APACU,2023-06-29,7 gap of 20+ sessions: cut,,0.0721,
+0002043630:APACU,2023-12-12,7 gap of 20+ sessions: cut,,0.0023,
+0002043630:APACU,2025-09-30,7 gap of 20+ sessions: cut,,-0.176,
+0002046042:JCAP,2025-06-26,7 gap of 20+ sessions: cut,,0.0765,
+0002047148:CTW,2025-08-06,7 gap of 20+ sessions: cut,,-0.8251,
+0002049717:JMG,2025-12-10,7 gap of 20+ sessions: cut,,-0.5337,
+0002050501:BLUW,2025-07-31,7 gap of 20+ sessions: cut,,0.0362,
+0002052959:LION,2021-12-09,7 gap of 20+ sessions: cut,,-0.68,
+0002052959:LION,2024-05-14,7 gap of 20+ sessions: cut,,0.5683,
+0002054696:NIQ,2025-07-23,7 gap of 20+ sessions: cut,,0.4771,
+0002057030:AXINU,2026-01-06,7 gap of 20+ sessions: cut,,0.0,
+0002057030:AXINU,2026-02-06,7 gap of 20+ sessions: cut,,0.001,
+0002057030:AXINU,2026-05-26,7 gap of 20+ sessions: cut,,0.0436,
+0002058707:ATTO,2026-08-05,7 gap of 20+ sessions: cut,,45.4475,
+0002063816:INACU,2026-03-05,7 gap of 20+ sessions: cut,,0.0019,
+0002063816:INACU,2026-08-26,7 gap of 20+ sessions: cut,,0.0039,
+0002063816:INACU,2026-10-02,7 gap of 20+ sessions: cut,,0.0415,
+0002064177:BPAC,2026-01-06,7 gap of 20+ sessions: cut,,-0.0544,
+0002067129:NP,2025-10-01,7 gap of 20+ sessions: cut,,-0.225,
+0002070542:AIB,2022-02-23,7 gap of 20+ sessions: cut,,-0.6056,
+0002070542:AIB,2026-03-17,7 gap of 20+ sessions: cut,,-0.7528,
+0002079106:LAFAU,2026-10-19,7 gap of 20+ sessions: cut,,-0.002,
+0002080019:GIW,2025-10-27,7 gap of 20+ sessions: cut,,-0.0331,
+0002080921:APC,2026-02-12,7 gap of 20+ sessions: cut,,-0.7589,
+0002083728:LPCVU,2026-04-23,7 gap of 20+ sessions: cut,,0.005,
+0002083946:WLIIU,2026-10-15,7 gap of 20+ sessions: cut,,-0.0019,
+0002085091:RVI,2026-03-06,7 gap of 20+ sessions: cut,,6.0,
+0002085659:SVAQU,2026-10-12,7 gap of 20+ sessions: cut,,-0.0019,
+0002085659:SVAQU,2026-11-10,7 gap of 20+ sessions: cut,,-0.001,
+0002086545:ARTCU,2026-10-08,7 gap of 20+ sessions: cut,,0.0059,
+0002087450:LEGO,2026-03-16,7 gap of 20+ sessions: cut,,-0.1156,
+0002088749:KBONU,2026-10-06,7 gap of 20+ sessions: cut,,-0.0068,
+0002088805:CMIIU,2026-10-21,7 gap of 20+ sessions: cut,,-0.0174,
+0002092897:AACIU,2022-07-05,7 gap of 20+ sessions: cut,,0.004,
+0002092897:AACIU,2022-11-23,7 gap of 20+ sessions: cut,,0.0,
+0002092897:AACIU,2022-12-28,7 gap of 20+ sessions: cut,,0.0171,
+0002092897:AACIU,2023-03-03,7 gap of 20+ sessions: cut,,-0.0383,
+0002092897:AACIU,2023-04-19,7 gap of 20+ sessions: cut,,0.011,
+0002092897:AACIU,2023-10-30,7 gap of 20+ sessions: cut,,0.0047,
+0002092897:AACIU,2024-01-16,7 gap of 20+ sessions: cut,,-0.0102,
+0002092897:AACIU,2024-03-18,7 gap of 20+ sessions: cut,,0.0202,
+0002092897:AACIU,2024-05-10,7 gap of 20+ sessions: cut,,0.0145,
+0002092897:AACIU,2024-07-15,7 gap of 20+ sessions: cut,,0.0437,
+0002092897:AACIU,2025-05-21,7 gap of 20+ sessions: cut,,-0.0891,
+0002092897:AACIU,2025-10-15,7 gap of 20+ sessions: cut,,0.0351,
+0002092897:AACIU,2026-02-18,7 gap of 20+ sessions: cut,,-0.1683,
+0002092897:AACIU,2026-09-25,7 gap of 20+ sessions: cut,,0.0178,
+0002094073:CTAA,2026-04-16,7 gap of 20+ sessions: cut,,-0.6053,
+0002094265:MLAAU,2026-08-26,7 gap of 20+ sessions: cut,,0.001,
+0002094265:MLAAU,2026-11-04,7 gap of 20+ sessions: cut,,-0.0,
+0002098707:BRKH,2026-07-14,7 gap of 20+ sessions: cut,,-0.1467,
+0002099093:HCIC,2026-03-30,7 gap of 20+ sessions: cut,,-0.0179,
+0002110117:ITG,2026-07-01,7 gap of 20+ sessions: cut,,-0.4142,
+0002111838:HYAC,2019-07-23,7 gap of 20+ sessions: cut,,-0.1646,
+0002111838:HYAC,2021-04-28,7 gap of 20+ sessions: cut,,0.0557,
+0002111838:HYAC,2023-09-15,7 gap of 20+ sessions: cut,,0.1275,
+0002111838:HYAC,2026-11-09,7 gap of 20+ sessions: cut,,-0.0763,
+0002112446:JATT,2026-04-17,7 gap of 20+ sessions: cut,,0.2868,
+0002128115:AAC,2026-08-27,7 gap of 20+ sessions: cut,,-0.0593,
+0002129056:JONE,2026-09-03,7 gap of 20+ sessions: cut,,3.6197,
