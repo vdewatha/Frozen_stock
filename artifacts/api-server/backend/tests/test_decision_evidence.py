@@ -173,3 +173,45 @@ def test_overlapping_results_are_worth_fewer_when_the_reader_says_how_long_they_
     independent = [float(value) for value in rng.normal(0, 0.01, 400)]
     assert sequential_verdict(independent, overlap=20)["effective_count"] > 200
     assert sequential_verdict(values[:3], overlap=20)["verdict"] == "collecting"
+
+
+def _pick(symbol, net, market, probability, day=0, **signals):
+    return {"run_id": "r", "date": pd.Timestamp("2026-01-05") + pd.Timedelta(days=day), "symbol": symbol, "net": net,
+            "market": market, "excess": net - market, "probability": probability, "signals": signals or None}
+
+
+def test_where_the_results_came_from_adds_up_by_hand():
+    trades = [_pick("A", 0.04, 0.01, 0.9), _pick("A", -0.02, -0.01, 0.8), _pick("B", 0.01, 0.0, 0.7),
+              _pick("C", -0.03, 0.01, 0.6), _pick("D", 0.02, 0.01, 0.55), _pick("E", -0.01, -0.03, 0.51)]
+    out = evidence.attribution(trades, [{"day_market": [0.01, -0.03]}, {"day_market": [0.05]}])
+    assert out["split"] == pytest.approx({"net_pct": 100 * 0.01 / 6, "market_pct": -100 * 0.01 / 6,
+                                          "selection_pct": 100 * 0.02 / 6, "any_day_market_pct": 1.0})
+    assert [(row["group"], row["trades"], round(row["net_pct"], 6)) for row in out["confidence"]] == [
+        ("lowest third", 2, 0.5), ("middle third", 2, -1.0), ("highest third", 2, 1.0)]
+    # A flat day is not a day the universe rose, and is not one it fell with our loss either.
+    assert [row["trades"] for row in out["market_days"]] == [3, 3]
+    assert out["losses"] == {"trades": 3, "universe_also_fell": 2, "pick_trailed_universe": 2}
+    assert [row["symbol"] for row in out["best_symbols"]] == ["A", "D", "B"]
+    assert [row["symbol"] for row in out["worst_symbols"]] == ["C", "E", "B"]
+    assert out["best_symbols"][0]["total_net_pct"] == pytest.approx(2.0) and out["signals"] == []
+
+
+def test_a_signals_halves_are_compared_with_the_usual_error():
+    rng = random.Random(2)
+    excess = [rng.gauss(0.03 if i % 2 else 0.0, 0.01) for i in range(80)]
+    trades = [_pick("A", value, 0.0, 0.5, day=i, side=float(i % 2), flat=1.0) for i, value in enumerate(excess)]
+    row, = evidence.attribution(trades, [])["signals"]  # "flat" never splits the trades, so it is left out
+    high, low = pd.Series(excess[1::2]), pd.Series(excess[::2])
+    error = (high.var() / 40 + low.var() / 40) ** 0.5
+    assert (row["signal"], row["high_trades"], row["low_trades"]) == ("side", 40, 40)
+    assert row["gap_pct"] == pytest.approx(100 * (high.mean() - low.mean()))
+    assert row["t"] == pytest.approx((high.mean() - low.mean()) / error, rel=0.01) and row["verdict"] == "high_better"
+    flipped = [trade | {"signals": {"side": 1.0 - trade["signals"]["side"]}} for trade in trades]
+    assert evidence.attribution(flipped, [])["signals"][0]["verdict"] == "low_better"
+    assert evidence.attribution(trades[:20], [])["signals"][0]["verdict"] == "too_few"
+
+
+def test_identical_results_get_a_verdict_only_once_there_are_enough():
+    assert sequential_verdict([0.01] * (MIN_TRADES - 1))["verdict"] == "collecting"
+    assert [sequential_verdict([value] * MIN_TRADES)["verdict"] for value in (0.01, -0.01, 0.0)] == [
+        "adds_value", "loses_value", "undecided"]

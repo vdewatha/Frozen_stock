@@ -115,3 +115,36 @@ class ProtectiveExitTests(unittest.TestCase):
         with Session(self.engine) as db:
             self.assertEqual(db.get(PaperExecutionAccount, 1).quantity, Decimal(2))
             self.assertEqual(db.scalar(select(func.count()).select_from(PaperExternalFill)), 1)
+
+    def test_an_entry_needs_both_an_identity_and_a_fill_to_be_looked_up(self):
+        from app.models.execution import PaperOrderIntent
+
+        entry_id = self.enter()
+        self.client.trade.reset_mock()
+        with Session(self.engine) as db:
+            context, filled = (lambda row: (row.provider_context, row.filled_quantity))(db.get(PaperOrderIntent, entry_id))
+        for values in ({"provider_context": context, "filled_quantity": 0},
+                       {"provider_context": None, "filled_quantity": filled}):
+            with self.subTest(values), Session(self.engine) as db:
+                db.query(PaperOrderIntent).filter_by(id=entry_id).update(values)
+                db.commit()
+                self.assertEqual(reconcile_provider_exits(self.factory, self.client)["imported_external_fills"], 0)
+        self.client.trade.assert_not_called()
+
+    def test_an_exit_that_stays_open_keeps_trading_stopped_and_its_close_is_recorded_once(self):
+        self.enter()
+        self.exit_order.update(filled=0, cost=0, safe_price=None)
+        result = reconcile_provider_exits(self.factory, self.client)
+        self.assertEqual((result["imported_external_fills"], result["eligible_for_qualification"]), (0, False))
+        with Session(self.engine) as db:
+            self.assertTrue(db.get(PaperExecutionAccount, 1).kill_switch)
+        # A cancel that never filled leaves no record; one that part-filled leaves one closing note.
+        self.exit_order.update(filled=1, cost=95, safe_price=95)
+        reconcile_provider_exits(self.factory, self.client)
+        self.exit_order.update(status="canceled", is_open=False)
+        for _ in range(2):
+            reconcile_provider_exits(self.factory, self.client)
+        with Session(self.engine) as db:
+            rows = db.scalars(select(PaperExternalFill).order_by(PaperExternalFill.id)).all()
+            self.assertEqual([(row.reason, row.quantity) for row in rows],
+                             [("provider_external_exit", 1), ("provider_exit_terminal", 0)])
