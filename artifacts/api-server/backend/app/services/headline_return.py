@@ -84,7 +84,7 @@ def _broker_price(db: Session, account, symbol: str, close_day: date) -> Optiona
     """The broker's price for ``symbol`` read with the account's equity, when it is newer than ``close_day``'s close."""
     row = db.execute(select(StockPaperPosition.observed_at, StockPaperPosition.current_price).where(
         StockPaperPosition.account_id == account.id, StockPaperPosition.symbol == symbol,
-        StockPaperPosition.quantity > 0, StockPaperPosition.current_price > 0)).first()
+        StockPaperPosition.quantity > 0, StockPaperPosition.current_price > 0).limit(1)).first()
     bounds = session_bounds(close_day)
     if row is None or bounds is None or account.last_reconciled_at is None:
         return None
