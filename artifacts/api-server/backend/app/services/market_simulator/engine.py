@@ -149,11 +149,10 @@ class _Run:
         first_open = session_bounds(sessions[0])[0]
         self.clock = SimClock(resume.clock_now if resume else first_open - timedelta(minutes=30))
         self.store = AsOfStore(dataset, self.clock)
-        self.feed = MarketFeed(self.store, config.symbols)
+        self.feed = self.make_feed()
         if resume is None:
             self.database = SimDatabase(self.clock)
-            self.broker = SimBroker(self.store, self.clock, cash=config.starting_cash, seed=config.seed,
-                                    assumptions=execution)
+            self.broker = self.make_broker(execution)
             self.decisions, self.equity = [], []
             self.counters = {"cycles": 0, "skipped_cycles": 0, "halts": [], "signals": 0}
         else:
@@ -164,6 +163,21 @@ class _Run:
             self.counters = {**resume.counters, "halts": list(resume.counters["halts"])}
         self.resumed_at = resume.at if resume else None
         self.daily_memo = evidence.DailyHistoryMemo()
+
+    # What a special-purpose run replaces (``crisis.py``).
+
+    def make_feed(self) -> MarketFeed:
+        return MarketFeed(self.store, self.config.symbols)
+
+    def make_broker(self, execution: ExecutionAssumptions) -> SimBroker:
+        return SimBroker(self.store, self.clock, cash=self.config.starting_cash, seed=self.config.seed,
+                         assumptions=execution)
+
+    def minutes(self, day: date) -> tuple[int, ...]:
+        return self.config.minutes_after_open
+
+    def install(self, patches) -> None:
+        """Extra patches for the length of the run."""
 
     @contextmanager
     def session(self):
@@ -203,8 +217,6 @@ class _Run:
                                            "reason": state.get("reason") or state.get("halt_reason")})
 
     def step(self, moment: datetime, first: bool) -> None:
-        from app.services.stock_paper_autotrader import run_stock_paper_signal_cycle
-
         self.clock.advance_to(moment)
         self.broker.advance()
         with self.session() as db:
@@ -214,8 +226,17 @@ class _Run:
                 self.daily_memo.forget()
             evidence.pin_session_inputs(self.store, moment)
             self.feed.load_minutes(db, moment)
-            self._reconcile(db)
-            result = run_stock_paper_signal_cycle(db)
+            self._work(db, moment)
+
+    def _work(self, db, moment: datetime) -> None:
+        """The app's own jobs at one decision time."""
+        self._reconcile(db)
+        self._cycle(db, moment)
+
+    def _cycle(self, db, moment: datetime) -> None:
+        from app.services.stock_paper_autotrader import run_stock_paper_signal_cycle
+
+        result = run_stock_paper_signal_cycle(db)
         self.counters["cycles"] += 1
         self.counters["signals"] += int(result.get("signal_count") or 0)
         if result.get("status") == "skipped":
@@ -252,7 +273,8 @@ class _Run:
 
 
 def replay(config: SimulationConfig, dataset: Dataset, *, branch: Branch = AS_LIVE, events: Sequence[Mapping] = (),
-           checkpoint_at: datetime | None = None, resume: Checkpoint | None = None, progress=None) -> ReplayResult:
+           checkpoint_at: datetime | None = None, resume: Checkpoint | None = None, progress=None,
+           run_type: type["_Run"] = _Run) -> ReplayResult:
     """Run ``config`` over ``dataset`` and return every decision, order and fill.
 
     ``checkpoint_at`` saves the state just before the first decision at or
@@ -264,7 +286,7 @@ def replay(config: SimulationConfig, dataset: Dataset, *, branch: Branch = AS_LI
     assert_window_allowed(config, dataset)
     code_commit()
     preload_services()
-    run = _Run(config, dataset, branch, resume, events)
+    run = run_type(config, dataset, branch, resume, events)
     checkpoint = None
     previous_level = logging.getLogger("app").level
     logging.getLogger("app").setLevel(logging.CRITICAL)
@@ -278,6 +300,7 @@ def replay(config: SimulationConfig, dataset: Dataset, *, branch: Branch = AS_LI
                 run.daily_memo.install(patches)
             if branch.install is not None:
                 branch.install(patches, config.seed)
+            run.install(patches)
             if resume is None:
                 run.setup()
             lineup = run.lineup()
@@ -285,7 +308,7 @@ def replay(config: SimulationConfig, dataset: Dataset, *, branch: Branch = AS_LI
                 closes = session_bounds(day)[1] + DAILY_PUBLICATION_LAG
                 if closes <= run.clock.now:
                     continue
-                for position, moment in enumerate(cycle_times(day, config.minutes_after_open)):
+                for position, moment in enumerate(cycle_times(day, run.minutes(day))):
                     if run.resumed_at is not None and moment < run.resumed_at:
                         continue
                     for since, values in config.dated_settings:

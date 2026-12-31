@@ -146,6 +146,29 @@ vdewatha/Frozen_stock#151 made them live, so the old behaviour became the branch
 - The stock list and strategy line-up are today's. Production also has the rule `rule_131a87e5c1`, which the seeded
   line-up lacks.
 
+## Crash, outage and bad-data scenarios
+
+`scripts/run_crisis_scenarios.py` asks a different question: does the bot stay safe when the market or its suppliers
+fail? The prices are invented from a seed. It says nothing about profit and must not be used to choose or tune a rule.
+
+```bash
+PYTHONPATH=. python scripts/run_crisis_scenarios.py run --seeds 1 --out /tmp/crisis.json
+PYTHONPATH=. python scripts/run_crisis_scenarios.py run --only outage_in_crash --out /tmp/one.json
+PYTHONPATH=. python scripts/run_crisis_scenarios.py breaks --out /tmp/breaks.json
+```
+
+- **Scenarios and pass marks** are in `app/services/market_simulator/crisis_rules.json`. Its hash is pinned in
+  `crisis.py`, so a changed list refuses to run until the pin is changed too.
+- **More of the app runs than in a replay.** Every step also runs missing-stop repair, monitoring, the watchdog,
+  automatic resume and automatic revalidation, in that order, every five minutes around the shock.
+- **The broker misbehaves as scripted** (`crisis_broker.py`): unreachable, lost replies, part fills, late activity, a
+  failed event stream, dropped stops. It never rejects an order at random.
+- **`breaks`** switches off one protection at a time. Every pass mark must catch its break, or the command fails.
+- **"Met trouble"** in the table counts the runs in which the scripted fault touched something. A run that met nothing
+  is not a pass.
+
+Also replaced here: the worker heartbeat check, the memory check and the paper venue approval.
+
 ## What was reused, wrapped or left alone
 
 | Module | Decision | Why |
@@ -167,5 +190,6 @@ vdewatha/Frozen_stock#151 made them live, so the old behaviour became the branch
 - `reports/market-simulator-paper-comparison-20261226.md`: how well it reproduces recorded paper decisions
 - `reports/market-simulator-branches-20261226.md`: three years under four alternatives
 - `reports/market-simulator-fork-20261226.md`: one entry declined, and what followed
+- `reports/crisis-scenarios-20261230.md`: crashes, outages and bad data
 
-Tests: `PYTHONPATH=. python -m pytest tests/test_market_simulator.py`.
+Tests: `PYTHONPATH=. python -m pytest tests/test_market_simulator.py tests/test_crisis_scenarios.py`.
