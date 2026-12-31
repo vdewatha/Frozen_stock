@@ -90,7 +90,7 @@
 .short-profit-observations summary { cursor: pointer; padding: 8px 0; }
 .short-monitor select { max-width: 150px; padding: 7px 10px; border: 1px solid #ccd5dc; border-radius: 4px; background: #fff; font-size: 12px; }
 @media (max-width: 640px) { .short-monitor-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.page-panels > section, .page-panels > div > section { min-width: 0; }
+.page-panels > *, .page-panels > div > section, .short-monitor > * { min-width: 0; }
 /* Existing feature panels keep their internal controls but share an unframed page surface. */
 .page-panels > section.rounded-md, .page-panels > section.rounded-lg, .page-panels > div.rounded-md, .page-panels > div.rounded-lg { border: 0; border-radius: 0; background: transparent; padding: 0; box-shadow: none; }
 .page-panels section > h2, .section-heading h2 { font-size: 15px; font-weight: 600; }

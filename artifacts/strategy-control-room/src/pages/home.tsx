@@ -11,7 +11,7 @@ import { StockRecoveryPanel } from "@/components/stock-recovery-panel";
 import { ApiError, getAuthConfig, getAuthSession, getDashboard, getErrorMessage, setAccessToken, setAuthMode, type AuthSession, type DashboardSnapshot } from "@/lib/api";
 import { workspacePages, resolveWorkspacePage } from "@/lib/workspace-navigation";
 import { PaperOverviewPanel } from "@/components/paper-overview-panel";
-import { lazyPanel, PanelLoader } from "@/components/lazy-panel";
+import { lazyPanel, PanelLoader, Panels } from "@/components/lazy-panel";
 import "@/components/paper-overview.css";
 
 // Loaded when their section is opened. The overview, the kill switch, the
@@ -135,15 +135,15 @@ function PageContent({ page, section, dashboard, session }: { page: string; sect
   const client = useQueryClient();
   // The kill-switch label reads the risk rule from the workspace snapshot, so refetch it after any safety action.
   const refreshWorkspace = () => void client.invalidateQueries({ queryKey: ["workspace-session"] });
-  if (page === "overview") return <><ShortPilotNotice /><PaperOverviewPanel /><MorningBriefingPanel /></>;
+  if (page === "overview") return <Panels><ShortPilotNotice /><PaperOverviewPanel /><MorningBriefingPanel /></Panels>;
   const views: Record<string, ReactNode> = {
-    "markets/iex": <IexResearchPanel />, "markets/consolidated": <DelayedSipPanel />, "markets/history": <MarketLab />, "markets/context": <><RegimeMonitorLab /><EconomicContextLab /><NewsSentimentLab /></>,
+    "markets/iex": <IexResearchPanel />, "markets/consolidated": <DelayedSipPanel />, "markets/history": <MarketLab />, "markets/context": <Panels><RegimeMonitorLab /><EconomicContextLab /><NewsSentimentLab /></Panels>,
     "portfolio/ledger": <StockPaperLedgerPanel />, "portfolio/shorts": <ShortPilotMonitor />, "portfolio/scorecard": <PaperScorecardPanel />, "portfolio/weekly": <WeeklyReportPanel />, "portfolio/rebuild": <AccountingReconstructionPanel />, "portfolio/equity": <EquitySection dashboard={dashboard} />,
-    "learning/scoreboard": <div className="space-y-8"><LearningScoreboardPanel /><LearningTracePanel /></div>, "learning/cycles": <StockLearningCyclePanel />, "learning/training": <div className="space-y-8"><TrainingForecastPanel /><StockTrainingLab /></div>, "learning/evaluation": <ForwardPaperEvaluationPanel />, "learning/performance": <ModelPerformanceLab />, "learning/after-entry": <TradeLifecyclePanel />, "learning/losses": <div className="space-y-8"><DecisionReviewPanel /><LossAlternativesPanel /><LossFeedbackPanel /></div>,
-    "research/runs": <ResearchControlRoom />, "research/scalp": <ResearchOnly><ScalpResearchPanel /></ResearchOnly>, "research/register": <HypothesisRegisterPanel />, "research/shadow-book": <ResearchShadowPanel />, "research/independence": <StrategyDiversificationPanel />, "research/similar-markets": <MarketSimilarityPanel />, "research/experiments": <ExperimentManagerLab />, "research/library": <StrategyLibrary dashboard={dashboard} />, "research/models": <ResearchOnly><ModelLab /></ResearchOnly>, "research/signals": <ResearchOnly><PredictionScanner /><OpportunityRadar /></ResearchOnly>, "research/memory": <ResearchOnly><MemoryReplayPanel /></ResearchOnly>,
-    "risk/readiness": <ReadinessChecklist />, "risk/limits": <RiskSettingsPanel initialRule={dashboard.risk_rules[0] ?? null} onSafetyAction={refreshWorkspace} />, "risk/broker": <><PaperVenueGovernancePanel /><BrokerSafetyLab /></>, "risk/recovery": <StockRecoveryPanel onKillSwitchChange={refreshWorkspace} />,
+    "learning/scoreboard": <Panels className="space-y-8"><LearningScoreboardPanel /><LearningTracePanel /></Panels>, "learning/cycles": <StockLearningCyclePanel />, "learning/training": <Panels className="space-y-8"><TrainingForecastPanel /><StockTrainingLab /></Panels>, "learning/evaluation": <ForwardPaperEvaluationPanel />, "learning/performance": <ModelPerformanceLab />, "learning/after-entry": <TradeLifecyclePanel />, "learning/losses": <Panels className="space-y-8"><DecisionReviewPanel /><LossAlternativesPanel /><LossFeedbackPanel /></Panels>,
+    "research/runs": <ResearchControlRoom />, "research/scalp": <ResearchOnly><ScalpResearchPanel /></ResearchOnly>, "research/register": <HypothesisRegisterPanel />, "research/shadow-book": <ResearchShadowPanel />, "research/independence": <StrategyDiversificationPanel />, "research/similar-markets": <MarketSimilarityPanel />, "research/experiments": <ExperimentManagerLab />, "research/library": <StrategyLibrary dashboard={dashboard} />, "research/models": <ResearchOnly><ModelLab /></ResearchOnly>, "research/signals": <ResearchOnly><Panels><PredictionScanner /><OpportunityRadar /></Panels></ResearchOnly>, "research/memory": <ResearchOnly><MemoryReplayPanel /></ResearchOnly>,
+    "risk/readiness": <ReadinessChecklist />, "risk/limits": <RiskSettingsPanel initialRule={dashboard.risk_rules[0] ?? null} onSafetyAction={refreshWorkspace} />, "risk/broker": <Panels><PaperVenueGovernancePanel /><BrokerSafetyLab /></Panels>, "risk/recovery": <StockRecoveryPanel onKillSwitchChange={refreshWorkspace} />,
     "activity/notifications": <NotificationCenter />, "activity/audit": <AuditHistoryPanel />,
-    "system/health": <DeploymentMonitorPanel />, "system/monitoring": <StockMonitoringPanel />, "system/hardening": <OperationalHardeningPanel />, "system/live": <><LiveOperationsPanel /><LivePilotPanel /><LiveMandatePanel /></>, "system/access": <AccessSettings session={session} />,
+    "system/health": <DeploymentMonitorPanel />, "system/monitoring": <StockMonitoringPanel />, "system/hardening": <OperationalHardeningPanel />, "system/live": <Panels><LiveOperationsPanel /><LivePilotPanel /><LiveMandatePanel /></Panels>, "system/access": <AccessSettings session={session} />,
   };
   return views[`${page}/${section}`] ?? <p role="status">Section not found.</p>;
 }
