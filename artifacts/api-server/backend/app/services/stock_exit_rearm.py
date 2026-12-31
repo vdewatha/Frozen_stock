@@ -17,6 +17,13 @@ and with ``type: limit``. Fractional quantities can only be simple DAY orders,
 so a fractional remainder is reported and left to the app-side protective
 stop.
 
+One case is a sale instead of a resting order. A stop placed above the market
+is refused or fires at once, so shares whose price is already at or below their
+stop normally wait for the app-side stop. That one does not run while the
+account is halted or recovery is paused, and the shares then had no protection
+at all until the resume. In that case only, in the regular session, their
+uncovered whole shares are sold at the market (``paper_sell_below_stop_while_paused``).
+
 Safety contract:
 
 * It only submits SELL exit orders, never an entry. The quantity is limited by
@@ -47,12 +54,14 @@ from decimal import Decimal, InvalidOperation, ROUND_DOWN
 import hashlib
 import logging
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import RiskRule, StockPaperRecoveryState, Strategy
 from app.models.stock_paper import StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition
+from app.services.exchange_sessions import session_bounds
 from app.services.stock_paper_ledger import (
     ENTRY_EXIT_ORDER_CLASSES,
     MAX_BROKER_SNAPSHOT_AGE,
@@ -92,6 +101,7 @@ REJECTION_BACKOFF = timedelta(minutes=60)
 # A fresh app-side sell reservation is about to replace exits; give it this long.
 RESERVED_SELL_GRACE = timedelta(minutes=10)
 UNCERTAIN_STATUSES = frozenset({"unknown", "submitting"})
+ET = ZoneInfo("America/New_York")
 
 
 def _dec(value: Any) -> Decimal | None:
@@ -106,6 +116,11 @@ def _dec(value: Any) -> Decimal | None:
 
 def _fmt(value: Decimal) -> str:
     return format(value.normalize(), "f")
+
+
+def _session_open(now: datetime) -> bool:
+    bounds = session_bounds(now.astimezone(ET).date())
+    return bounds is not None and _utc(bounds[0]) <= now < _utc(bounds[1])
 
 
 def is_rearm_order(order: StockPaperOrder) -> bool:
@@ -295,6 +310,8 @@ def _payload(order: StockPaperOrder) -> dict:
     qty = str(order.quantity.to_integral_value())
     payload = {"symbol": order.symbol, "qty": qty, "side": "sell", "time_in_force": "gtc",
                "client_order_id": order.client_order_id}
+    if order.order_type == "market":
+        return payload | {"type": "market", "time_in_force": "day"}
     stop = str(order.stop_price.quantize(_price_tick(order.stop_price)))
     if order.order_class == "oco":
         take = str(order.take_profit_price.quantize(_price_tick(order.take_profit_price)))
@@ -341,7 +358,8 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
         except StockPaperError:
             legs = []  # reconciliation adopts the child by client-id lookup
     _event(db, account, "exit_rearm", "submitted",
-           "Broker-side protective exit re-armed",
+           "Shares with no stop, already below it, sold at the market during a pause"
+           if order.order_type == "market" else "Broker-side protective exit re-armed",
            {"order_id": order_id, "client_order_id": order.client_order_id, "broker_order_id": broker_id,
             "symbol": order.symbol, "quantity": str(order.quantity), "order_class": order.order_class,
             "stop_price": str(order.stop_price), "take_profit_price":
@@ -559,12 +577,14 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                 lots.append(lot | {"status": "skipped", "reason": str(exc)})
                 continue
             stop_price, take_price = plan["stop_price"], plan["take_profit_price"]
-            if price <= stop_price:
+            breached = price <= stop_price
+            if breached and not ((halted or paused) and settings.paper_sell_below_stop_while_paused
+                                 and _session_open(now)):
                 lots.append(lot | {"status": "skipped", "stop_price": str(stop_price), "reason": (
                     "price is already at or beyond the stop; the app-side protective stop exits it"
                     + (" once trading resumes" if halted or paused else ""))})
                 continue
-            if take_price is not None and price >= take_price:
+            if breached or (take_price is not None and price >= take_price):
                 take_price = None  # a take-profit below the market would sell at once
             # Each submission ends the account lock, so an operator's Cancel
             # orders can land in the middle of this run: nothing goes out after it.
@@ -578,7 +598,8 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
             oco = take_price is not None
             order = StockPaperOrder(
                 account_id=account.id, client_order_id=client_order_id, symbol=symbol, side="sell",
-                quantity=whole, order_type="limit" if oco else "stop", time_in_force="gtc",
+                quantity=whole, order_type="market" if breached else "limit" if oco else "stop",
+                time_in_force="day" if breached else "gtc",
                 limit_price=take_price if oco else None, reserved_cash=Decimal("0"), status="reserved",
                 source=anchor.source if anchor is not None else REARM_SOURCE,
                 strategy_id=owner, trial_id=None,
@@ -590,7 +611,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
             db.flush()
             outcome = _submit(db, account, gateway, order)
             lots.append(lot | {"status": outcome, "order_id": order.id, "quantity": _fmt(whole),
-                               "order_class": "oco" if oco else "stop",
+                               "order_class": "market" if breached else "oco" if oco else "stop",
                                "stop_price": str(stop_price),
                                "take_profit_price": str(take_price) if take_price is not None else None})
             if outcome == "unknown":

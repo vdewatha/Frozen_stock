@@ -164,6 +164,10 @@ class Settings(BaseSettings):
     # Re-arm may also run while the account is halted or the kill switch is on.
     # Protective exits reduce risk. Recovery cancel/flatten always blocks it.
     paper_exit_rearm_while_halted: bool = True
+    # While halted or paused the app-side stop does not run. Shares with no live
+    # stop whose price is already below it are then sold at the market, in the
+    # regular session only. Off: they wait for the resume.
+    paper_sell_below_stop_while_paused: bool = True
     # A bracket entry that stays partially filled this long is cancelled, so its
     # filled shares can be covered by an OCO. Bracket legs only activate on a
     # complete fill.

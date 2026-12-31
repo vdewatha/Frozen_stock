@@ -27,7 +27,7 @@ from .crisis_market import SLOW_BOOK_SYMBOL, CrisisFeed, at, make_market
 from .engine import SimulationConfig, SimulationError, _Run, check_accounting, replay
 
 RULES_FILE = Path(__file__).with_name("crisis_rules.json")
-RULES_SHA256 = "7d80927da23bdc4e004b97df505095b6ecc04da6dcf7fdb0b96f28f69da0e433"
+RULES_SHA256 = "bb37895ca2d816d170ec19f1ea3a4dafeb496795a13edfdc423cce1442117f50"
 TRADABLE = {"armed", "resumable"}
 # Risk checks whose halts the app leaves to a person on purpose.
 PERSON_ONLY = {"risk.exposure", "risk.concentration", "risk.turnover", "risk.volatility", "execution.fill_divergence"}
@@ -188,7 +188,12 @@ class CrisisRun(_Run):
         self.notes.counts["fills_not_posted_at_a_check"] += bool(self.broker.unposted())
         self._job(db, "reconcile", lambda: reconcile_stock_paper_account(db, self.broker))
         repaired = self._job(db, "missing-stop repair", lambda: rearm_broker_exits(db, self.broker))
-        self.notes.counts["stops_put_back"] += int(repaired.get("submitted_count") or 0)
+        lots = [lot for row in repaired.get("results", ()) for lot in row.get("lots", ())]
+        sold = sum(lot.get("order_class") == "market" and lot["status"] == "submitted" for lot in lots)
+        self.notes.counts["stops_put_back"] += int(repaired.get("submitted_count") or 0) - sold
+        self.notes.counts["bare_shares_sold"] += sold
+        self.notes.counts["below_a_missing_stop"] += sold + sum(
+            "at or beyond the stop" in str(lot.get("reason")) for lot in lots)
         watch = self._job(db, "monitoring", lambda: run_stock_monitoring(db))
         self._job(db, "watchdog", lambda: run_stock_watchdog(db))
         self._job(db, "kill switch reset", lambda: reset_drawdown_kill_switch_after_window(db))
@@ -549,6 +554,8 @@ def _exercised(run: CrisisRun) -> bool:
     if "feed" in spec:
         return bool(run.fault_symbols) and bool(set(run.fault_symbols) & set(notes.held_at_shock))
     if spec.get("drop_stops"):
+        if spec.get("outage"):
+            return notes.counts["stops_dropped"] > 0 and notes.counts["below_a_missing_stop"] > 0
         return notes.counts["stops_dropped"] > 0 and notes.counts["loss_limit_reached"] > 0
     if spec.get("expect_loss_pause"):
         return notes.counts["loss_limit_reached"] > 0
