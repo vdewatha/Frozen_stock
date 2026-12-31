@@ -4,6 +4,7 @@ import hashlib
 import random
 from datetime import datetime, timezone
 
+import numpy as np
 import pandas as pd
 import pytest
 from sqlalchemy import create_engine
@@ -159,3 +160,16 @@ def test_no_stored_predictions_is_reported_not_raised(db):
     result = decision_evidence(db)
     assert result["status"] == "unavailable" and "next training run" in result["reason"]
     assert result["sequential"]["verdict"] == "none" and result["attribution"] == {"trades": 0}
+
+
+def test_overlapping_results_are_worth_fewer_when_the_reader_says_how_long_they_overlap():
+    """Each figure averages the next 20 daily moves, so neighbours up to 20 apart share some of them."""
+    rng = np.random.default_rng(5)
+    moves = rng.normal(0, 0.01, 420)
+    values = [float(moves[i:i + 20].mean() + noise) for i, noise in enumerate(rng.normal(0, 0.004, 400))]
+    plain, aware = sequential_verdict(values), sequential_verdict(values, overlap=20)
+    assert plain == sequential_verdict(values, overlap=0) == sequential_verdict(values, overlap=5)
+    assert aware["effective_count"] < 0.8 * plain["effective_count"]
+    independent = [float(value) for value in rng.normal(0, 0.01, 400)]
+    assert sequential_verdict(independent, overlap=20)["effective_count"] > 200
+    assert sequential_verdict(values[:3], overlap=20)["verdict"] == "collecting"

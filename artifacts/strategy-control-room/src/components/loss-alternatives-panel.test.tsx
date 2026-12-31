@@ -3,7 +3,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LossAlternativesView, type LossAlternatives, type LossWithAlternatives } from "./loss-alternatives-panel";
 
-const summary = { blocked: 4, scored: 3, open: 1, mean_net_bps: 100, win_rate: 0.6667, verdict: "too early", evidence: "27 more scored trades before judging" };
+const summary = { blocked: 4, scored: 3, open: 1, mean_net_bps: 100, win_rate: 0.6667, verdict: "too early", evidence: "3 days compared with other stocks the same day, worth 3 separate ones; 30 needed", versus_bps: -40, compared_with: "other stocks the same day" };
 const loss: LossWithAlternatives = {
   attribution_id: 7, symbol: "AAPL", strategy: "rsi_mean_reversion", entry_session: "2026-11-02", closed_at: "2026-11-04T20:00:00+00:00",
   exit_cause: "catastrophe_stop", loss_net_bps: -300, cause: "signal_wrong", alternatives: 4, scored: 3, open: 1, profitable: 2,
@@ -12,7 +12,7 @@ const loss: LossWithAlternatives = {
 };
 const report: LossAlternatives = {
   status: "ok", verdict: "1 of 1 losing trades had other BUY signals that session with a finished replay.",
-  method: "Each losing trade is matched to the BUY signals the app saw and withheld.", min_scored: 30, gate_costs_as_of: "2026-11-06",
+  method: "Each losing trade is matched to the BUY signals the app saw and withheld.", min_days: 30, gate_costs_as_of: "2026-11-06",
   window: { sessions: 60, first_session: "2026-08-14", last_session: "2026-11-06" },
   totals: { losses: 1, losses_with_alternatives: 1, losses_with_scored_alternatives: 1, losses_with_a_profitable_alternative: 1,
     losses_where_average_alternative_was_profitable: 1, mean_loss_bps: -300, alternatives: summary },
@@ -34,14 +34,16 @@ test("each loss is shown next to the day's other buy signals, with the best one 
   assert.match(html, /MSFT \+5\.00%/);
   assert.match(html, /held back by entry cap/);
   assert.match(html, /No reason for holding trades back has earned a lesson yet/);
-  assert.match(html, /27 more scored trades before judging/);
+  assert.match(html, /worth 3 separate ones; 30 needed/);
+  assert.match(html, /-0\.40% a day/);
+  assert.match(html, /over at least 30 separate days/);
   assert.match(html, /67% won/);
 });
 
-test("a lesson is listed once a reason has enough profitable replays", () => {
+test("a lesson is listed once a reason has earned one", () => {
   const html = renderToStaticMarkup(<LossAlternativesView report={{ ...report,
-    lessons: [{ gate: "entry_cap", scored: 30, mean_net_bps: 200, win_rate: 1, lesson: "The BUYs withheld for 'entry_cap' averaged +2.00% after costs over 30 replays: test this gate." }] }} />);
-  assert.match(html, /averaged \+2\.00% after costs over 30 replays/);
+    lessons: [{ gate: "entry_cap", scored: 30, mean_net_bps: 200, win_rate: 1, lesson: "On 40 days the BUYs withheld for 'entry_cap' did 2.00% a day better than other stocks the same day: test this gate." }] }} />);
+  assert.match(html, /did 2\.00% a day better than other stocks the same day/);
   assert.doesNotMatch(html, /has earned a lesson yet/);
 });
 
@@ -58,7 +60,7 @@ test("days with nothing to compare say so instead of showing numbers", () => {
 });
 
 test("before the first evening report the screen explains the wait and shows no tables", () => {
-  const html = renderToStaticMarkup(<LossAlternativesView report={{ status: "waiting", gate_costs_as_of: null, min_scored: 30,
+  const html = renderToStaticMarkup(<LossAlternativesView report={{ status: "waiting", gate_costs_as_of: null, min_days: 30,
     verdict: "No gate-cost report yet; the first runs after the next session's close.", method: "m", totals: null, by_gate: [], lessons: [], losses: [] }} />);
   assert.match(html, /No gate-cost report yet/);
   assert.match(html, /waiting for the first evening report/);

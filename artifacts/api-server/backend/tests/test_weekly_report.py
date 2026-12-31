@@ -9,6 +9,7 @@ from app.db.base import Base
 from app.models import AuditLog, Notification, Strategy
 from app.services import weekly_report as weekly
 from app.services.audit import write_audit_log
+from app.services.gate_cost import RULE
 
 # Saturday 2026-11-07, 9:07 ET.
 NOW = datetime(2026, 11, 7, 14, 7, tzinfo=timezone.utc)
@@ -161,12 +162,13 @@ def test_change_sentences_are_plain_language_over_sample_payloads():
                                             "verdict": "costly", "mean_net_bps": 22.0}]}},
                at=datetime(2026, 11, 4, 22, 20, tzinfo=timezone.utc)),
         _audit("stock_paper", "gate_cost", "recorded", "gate costs through 2026-11-05",
-               {"report": {"as_of": "2026-11-05", "window": {"sessions": 60},
+               {"report": {"as_of": "2026-11-05", "window": {"sessions": 60}, "rule": RULE,
                            "totals": {"blocked": 44, "scored": 33, "open": 5},
                            "by_strategy": [{"gate": "market_gate", "strategy_type": "channel_breakout",
-                                            "verdict": "costly", "mean_net_bps": 19.0},
+                                            "verdict": "costly", "versus_bps": 19.0, "compared_with": "holding cash"},
                                            {"gate": "earnings_blackout", "strategy_type": "rsi2_pullback",
-                                            "verdict": "earning its keep", "mean_net_bps": -14.0},
+                                            "verdict": "earning its keep", "versus_bps": -14.0,
+                                            "compared_with": "other stocks the same day"},
                                            {"gate": "vix_gate", "strategy_type": "rsi2_pullback",
                                             "verdict": "too early", "mean_net_bps": 3.0}]}},
                at=datetime(2026, 11, 5, 22, 20, tzinfo=timezone.utc)),
@@ -208,8 +210,10 @@ def test_change_sentences_are_plain_language_over_sample_payloads():
     assert len(gate) == 1  # only the latest report of the window
     assert gate[0]["sentence"] == (
         "Through 2026-11-05, the gate-cost audit scored 33 of the 44 BUYs the entry gates withheld over the last "
-        "60 sessions; costly so far: market gate on channel_breakout (+19 bps per blocked trade); earning their "
-        "keep: earnings blackout on rsi2_pullback (-14 bps per blocked trade).")
+        "60 sessions; costly so far: market gate on channel_breakout (+19 bps a day against holding cash); earning their "
+        "keep: earnings blackout on rsi2_pullback (-14 bps a day against other stocks the same day).")
+    old = weekly.gate_cost_sentence(next(row for row in rows if row["message"] == "gate costs through 2026-11-04"))   # judged under an older rule: its verdict is not repeated
+    assert "2026-11-04" in old and old.endswith("no gate has been shown to cost more than it saves.")
     healing = [item for item in items if item["source"] == "self_healing"]
     assert len(healing) == 1  # run rows are bookkeeping, not changes
     assert healing[0]["sentence"].startswith("On Nov 6 at 10:15 ET, self-healing found 2 traded symbols have no "
@@ -237,7 +241,7 @@ def test_change_sentences_cope_with_thin_payloads():
         "On Nov 3, change z1 on x went live: None. Before it, the last 0 trades averaged no measured return. "
         "So far: watching.",
         "Through Nov 3, the gate-cost audit scored 0 of the 0 BUYs the entry gates withheld over the last ? "
-        "sessions; no gate is costing more than it saves yet.",
+        "sessions; no gate has been shown to cost more than it saves.",
     ]
 
 
