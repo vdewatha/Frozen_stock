@@ -7,8 +7,11 @@ a model.
 1. **Did we buy the right stock?**  On each session a trade was opened, the
    app also saw other BUY signals and withheld them.  ``gate_cost`` replays
    every withheld BUY from that session's open under its strategy's tested exits,
-   with costs.  Here the trades taken on a session are set against the
-   average of that session's withheld BUYs in other symbols.
+   with costs, and every BUY that was sent the same way.  The replays of the
+   trades taken on a session are set against the average of that session's
+   withheld BUYs in other symbols: one entry time, one exit plan per
+   strategy, one cost model, and open trades on both sides at their latest
+   price.  Real fills would compare our execution with a replay's.
 2. **Did we reject a better opportunity?**  The same comparison, counted by
    session.  The single best withheld trade of a day is hindsight (among
    several, one nearly always wins) and is counted apart, never judged.
@@ -25,8 +28,7 @@ market move, so every comparison is first reduced to one number per session,
 and the session series is then read with ``decision_evidence
 .sequential_verdict``: valid however often it is read, with the session count
 shrunk when results run in streaks, and no verdict below 30 effective
-sessions.  Taken trades are real fills and withheld ones are replays from the
-next open, so a small gap between them is execution, not selection.
+sessions.
 """
 from __future__ import annotations
 
@@ -40,13 +42,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.services.decision_evidence import sequential_verdict
-from app.services.gate_cost import latest_gate_costs
+from app.services.gate_cost import latest_gate_costs, trade_value
 
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
-VERSION = "decision-review-v1"
+VERSION = "decision-review-v2"
 MAX_SESSIONS = 60
-SCOPE = ("Diagnostic only. Withheld trades are replays, not fills. One figure per session, so trades that "
+SCOPE = ("Diagnostic only. Taken and withheld trades are both replays, not fills. One figure per session, so trades that "
          "share a day's market move are not counted as separate evidence. Nothing here changes a strategy, "
          "a gate or a model.")
 VERDICT_TEXT = {
@@ -66,14 +68,6 @@ def _bps(value: Optional[float]) -> Optional[float]:
 
 def _mean(values: list[float]) -> Optional[float]:
     return fmean(values) if values else None
-
-
-def _net(row) -> float:
-    return float(row.net_return if row.net_return is not None else row.gross_return)
-
-
-def _session(row) -> str:
-    return _utc(row.opened_at).astimezone(ET).date().isoformat()
 
 
 def _test(values: list[float]) -> dict:
@@ -98,18 +92,20 @@ def _say(test: Mapping, above: str, below: str) -> str:
     return text
 
 
-def _selection(rows: list, by_session: Mapping[str, list[dict]]) -> dict:
+def _selection(replays: Iterable[Mapping], by_session: Mapping[str, list[dict]]) -> dict:
     taken: dict[str, list] = defaultdict(list)
-    for row in rows:
-        taken[_session(row)].append(row)
+    for trade in replays:
+        if trade_value(trade) is not None:
+            taken[str(trade["session"])].append(trade)
     sessions = []
     for session in sorted(taken):
-        symbols = {str(row.symbol).upper() for row in taken[session]}
-        others = [float(trade["net_return"]) for trade in by_session.get(session, [])
-                  if trade.get("status") == "scored" and trade.get("symbol") not in symbols]
+        symbols = {trade["symbol"] for trade in taken[session]}
+        # A signal two gates stopped is one signal.
+        others = list({(trade["symbol"], trade["strategy"]): value for trade in by_session.get(session, [])
+                       if trade.get("symbol") not in symbols and (value := trade_value(trade)) is not None}.values())
         if not others:
             continue
-        ours = fmean(_net(row) for row in taken[session])
+        ours = fmean(trade_value(trade) for trade in taken[session])
         sessions.append({"session": session, "taken": len(taken[session]), "withheld": len(others),
                          "taken_net_bps": _bps(ours), "withheld_mean_bps": _bps(fmean(others)),
                          "difference_bps": _bps(ours - fmean(others)),
@@ -169,8 +165,9 @@ def _filters(trades: Iterable[Mapping]) -> list[dict]:
     """Per gate: its withheld BUYs, one mean per session, read with the same test."""
     by_gate: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     for trade in trades:
-        if trade.get("status") == "scored" and trade.get("session") and trade.get("gate"):
-            by_gate[str(trade["gate"])][str(trade["session"])].append(float(trade["net_return"]))
+        value = trade_value(trade)
+        if value is not None and trade.get("session") and trade.get("gate"):
+            by_gate[str(trade["gate"])][str(trade["session"])].append(value)
     out = []
     for gate, sessions in by_gate.items():
         returns = [value for values in sessions.values() for value in values]
@@ -201,12 +198,11 @@ def build_decision_review(rows: Iterable, gate_report: Optional[Mapping], signal
     for trade in gate_report.get("trades") or []:
         if trade.get("session"):
             by_session[str(trade["session"])].append(trade)
-    first = str((gate_report.get("window") or {}).get("first_session") or "")
     return base | {
         "status": "ok", "reason": None, "window": gate_report.get("window"),
         "replays_as_of": gate_report.get("as_of"),
         "replays_truncated": int(gate_report.get("trades_truncated") or 0),
-        "selection": _selection([row for row in rows if _session(row) >= first], by_session),
+        "selection": _selection(gate_report.get("taken") or [], by_session),
         "filters": _filters(gate_report.get("trades") or []),
     }
 
