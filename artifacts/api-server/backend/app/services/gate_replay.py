@@ -29,7 +29,7 @@ A *setup* is the gate configuration the strategy trades with:
   the decision bar is under the level, ``"above"`` only at or over it;
 * ``earnings_blackout_sessions``: no entry when an earnings report lands
   within the next N sessions (the live ``earnings_calendar`` rule, replayed
-  from the ``earn_surprise`` reaction bars that ``earnings_history`` attaches);
+  from the ``earn_report_day`` bars that ``earnings_history`` attaches);
 * ``sector_gate_sma``: no entry in a symbol while its sector ETF's close is at
   or below its N-day average (``market_gate.sector_symbol`` names the ETF;
   ``sector_gate_on``); the ETF frames come from ``frames`` (or ``sectors=``),
@@ -71,7 +71,7 @@ import numpy as np
 import pandas as pd
 
 from app.services import meta_label_primary as primary
-from app.services.earnings_history import SURPRISE_COLUMN
+from app.services.earnings_history import REPORT_DAY_COLUMN, SURPRISE_COLUMN
 from app.services.market_gate import above_sma, sector_symbol, spy_above_sma
 from app.services.meta_label import REVERSION_BARRIER
 from app.services.seed import RSI2_WIDENED_SCOPE
@@ -293,13 +293,16 @@ def breadth_gate_on(frame: pd.DataFrame, breadth_series: Optional[pd.Series], mi
 
 
 def earnings_gate_on(frame: pd.DataFrame, sessions: int) -> np.ndarray:
-    """Per bar: no report reacts within the next ``sessions`` bars (decision on bar t, entry at t+1)."""
-    if not sessions or SURPRISE_COLUMN not in frame:
+    """Per bar: no report on the entry session or the ``sessions`` after it (decision on bar t, entry at t+1).
+
+    The same days as ``earnings_calendar.earnings_blackout``, except that a
+    report without a time of day is unknown here and blocks nothing.
+    """
+    if not sessions or REPORT_DAY_COLUMN not in frame:
         return np.ones(len(frame), dtype=bool)
-    reaction = np.flatnonzero(np.isfinite(frame[SURPRISE_COLUMN].to_numpy(float)))
     allowed = np.ones(len(frame), dtype=bool)
-    for bar in reaction:
-        allowed[max(bar - sessions, 0):bar] = False
+    for bar in np.flatnonzero(frame[REPORT_DAY_COLUMN].to_numpy(float) > 0):
+        allowed[max(bar - sessions - 1, 0):bar] = False
     return allowed
 
 
