@@ -3289,10 +3289,11 @@ def _validate_signal_buy(db: Session, account: StockPaperAccount, symbol: str, s
     pending = [row for row in pending if row.signal_id != signal_id]
     target_book = _book_symbols_or_empty(db)
     exposure = {row.symbol: float((row.market_value or Decimal("0")) / account.equity) for row in positions if account.equity > 0}
-    for row in pending:
-        # App-side sells carry their lot's strategy for attribution; they
-        # close a position (already counted above) rather than open one.
-        if row.strategy_id and not (row.side == "sell" and not row.leg_role):
+    # Only a waiting buy opens a position.  A sell, the resting stop and target
+    # of a held lot included, closes one that is already counted above.
+    entries = [row for row in pending if row.side == "buy"]
+    for row in entries:
+        if row.strategy_id:
             strategy_counts[str(row.strategy_id)] = strategy_counts.get(str(row.strategy_id), 0) + 1
     daily_drawdown = float(max(Decimal("0"), (account.last_equity or account.equity) - account.equity) / (account.last_equity or account.equity))
     approved, reason = approve_trade(
@@ -3301,7 +3302,7 @@ def _validate_signal_buy(db: Session, account: StockPaperAccount, symbol: str, s
         # (they still count toward the gross-exposure cap through ``exposure``).
         PortfolioState(daily_drawdown=daily_drawdown,
                        open_positions_count=sum(1 for row in positions if row.symbol not in target_book)
-                       + sum(1 for row in pending if row.source != TARGET_WEIGHT_SOURCE),
+                       + sum(1 for row in entries if row.source != TARGET_WEIGHT_SOURCE),
                        open_positions_by_symbol=exposure, open_positions_by_strategy=strategy_counts,
                        total_equity=float(account.equity), kill_switch_enabled=bool(rules.get("kill_switch_enabled"))),
         StrategyState(status=strategy.current_status, drawdown=float(evidence.verified_drawdown),
