@@ -187,6 +187,20 @@ class BracketLedgerTests(unittest.TestCase):
             with self.assertRaisesRegex(StockPaperError, "whole-share"):
                 self.reserve_entry(db, signal, quantity=Decimal("1.5"))
 
+    def test_an_exit_on_the_wrong_side_of_the_entry_price_is_refused(self):
+        # A stop at or above the entry price would sell the moment the BUY fills.
+        with Session(self.engine) as db, ExitStack() as stack:
+            self.gates(stack)
+            _strategy, signal = self.seed(db)
+            for stop, take in (("100", "103"), ("101", "103"), ("0", "103"), ("97", "100"), ("101", None), (None, "99")):
+                with self.subTest(stop=stop, take=take), self.assertRaisesRegex(StockPaperError, "bracket the entry price"):
+                    reserve_stock_paper_order(
+                        db, symbol="SPY", side="buy", quantity=Decimal("2"), reference_price=Decimal("100"),
+                        idempotency_key=f"wrong-{stop}-{take}", source=EXPLORATION_SOURCE, signal_id=signal.id,
+                        exit_plan={"order_class": "bracket" if stop and take else "oto",
+                                   "stop_price": stop and Decimal(stop), "take_profit_price": take and Decimal(take)})
+            self.assertEqual(db.query(StockPaperOrder).count(), 0)
+
     def test_a_half_cent_entry_price_is_sent_on_a_valid_tick(self):
         # 2026-11-17: limits such as 656.335 went out unrounded and Alpaca
         # rejected them (HTTP 422, 42210000). A buy rounds up to the cent.
