@@ -53,6 +53,7 @@ from app.services.exploration_budget import (
 from app.services.market_events import cached_events, event_blackout
 from app.services.market_gauges import breadth_gate_min, entry_context, gauge_size_scale, latest_gauges
 from app.services.entry_protections import (
+    SELL_KEY_LIMIT,
     SELL_RETRY_LIMIT,
     load_entry_protections,
     load_exploration_date_caps,
@@ -624,6 +625,45 @@ def _aware(value: datetime) -> datetime:
 EXIT_RETRY_STATUSES = CANCELLED_ORDER_STATUSES | {"rejected"}
 
 
+def _session_exit_sells(db: Session, account_id: int, symbol: str, now: datetime, statuses) -> list:
+    day_start = datetime.combine(now.astimezone(ET).date(), datetime.min.time(), tzinfo=ET).astimezone(UTC)
+    return db.query(StockPaperOrder).filter(
+        StockPaperOrder.account_id == account_id,
+        StockPaperOrder.symbol == symbol,
+        StockPaperOrder.side == "sell",
+        StockPaperOrder.leg_role.is_(None),
+        StockPaperOrder.source.in_({SCHEDULED_SOURCE, EXPLORATION_SOURCE}),
+        StockPaperOrder.status.in_(statuses),
+        StockPaperOrder.created_at >= day_start,
+    ).all()
+
+
+def exit_sells_exhausted(db: Session, account_id: int, symbol: str, now: datetime) -> bool:
+    """Whether the app has used up this session's exit sells for a symbol, so it sends no more today."""
+    ended = _session_exit_sells(db, account_id, symbol, now, EXIT_RETRY_STATUSES)
+    return sum(not _never_sent(row) for row in ended) > SELL_RETRY_LIMIT
+
+
+def _filled_before_a_rebuy(db: Session, account_id: int, symbol: str, now: datetime) -> int:
+    """This session's filled exit sells that a later BUY fill followed: their keys are spent.
+
+    Only a BUY after the sale proves these are new shares.  A sale the broker
+    filled while the position still shows its shares keeps its key, so the
+    same shares cannot be sold twice.
+    """
+    filled = [row.id for row in _session_exit_sells(db, account_id, symbol, now, {"filled"})]
+    if not filled:
+        return 0
+    fills = db.query(StockPaperFill.order_id, StockPaperFill.side, StockPaperFill.filled_at).filter(
+        StockPaperFill.account_id == account_id, StockPaperFill.symbol == symbol).all()
+    bought = max((_aware(at) for _, side, at in fills if side == "buy" and at), default=None)
+    sold: dict[int, datetime] = {}
+    for order_id, _, at in fills:
+        if order_id in filled and at:
+            sold[order_id] = max(sold.get(order_id, _aware(at)), _aware(at))
+    return sum(1 for at in sold.values() if bought is not None and bought > at)
+
+
 def _sell_key(db: Session, account_id: int, symbol: str, base: str, now: datetime) -> str:
     """The idempotency key for this session's next app-side exit sell.
 
@@ -638,23 +678,17 @@ def _sell_key(db: Session, account_id: int, symbol: str, base: str, now: datetim
     every cycle until the close: a QQQ protective stop rejected at 10:36 ET on
     2026-11-17 could not be re-sent all afternoon. A rejection now advances
     the key after ``paper_exit_reject_retry_minutes``, inside the same
-    ``SELL_RETRY_LIMIT``.
+    ``SELL_RETRY_LIMIT``.  A sell that was never sent moves the key on without
+    using up a try, and so does a filled one once the symbol was bought again:
+    a second stop at the same price that day would otherwise find the first
+    one's order and send nothing.
     """
-    day_start = datetime.combine(now.astimezone(ET).date(), datetime.min.time(), tzinfo=ET).astimezone(UTC)
-    ended = db.query(StockPaperOrder).filter(
-        StockPaperOrder.account_id == account_id,
-        StockPaperOrder.symbol == symbol,
-        StockPaperOrder.side == "sell",
-        StockPaperOrder.leg_role.is_(None),
-        StockPaperOrder.source.in_({SCHEDULED_SOURCE, EXPLORATION_SOURCE}),
-        StockPaperOrder.status.in_(EXIT_RETRY_STATUSES),
-        StockPaperOrder.created_at >= day_start,
-    ).all()
-    attempt = len(ended)
-    if attempt > SELL_RETRY_LIMIT:
+    ended = _session_exit_sells(db, account_id, symbol, now, EXIT_RETRY_STATUSES)
+    attempt = len(ended) + _filled_before_a_rebuy(db, account_id, symbol, now)
+    if sum(not _never_sent(row) for row in ended) > SELL_RETRY_LIMIT or attempt > SELL_KEY_LIMIT:
         raise StockPaperError(
             f"exit sell for {symbol} was re-issued {SELL_RETRY_LIMIT} times this session without filling; "
-            "the broker-side exit re-arm keeps protecting it"
+            "the broker-side exit re-arm protects it, or sells it if it is already below its stop"
         )
     wait = timedelta(minutes=settings.paper_exit_reject_retry_minutes)
     rejected = [_aware(row.updated_at or row.created_at) for row in ended if row.status == "rejected"]
