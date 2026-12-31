@@ -10,8 +10,6 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-import pytest
-
 from app.models.stock_paper import StockPaperOrder
 from app.services import entry_protections as rules
 from app.services.entry_protections import EntryProtections, FillRecord, ProtectionConfig, reconstruct_trades
