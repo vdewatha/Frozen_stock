@@ -295,8 +295,16 @@ function readParents(): Map<number, number> {
   return parents;
 }
 
-export function readSample(children: Map<number, string>, now: Date = new Date()): Sample {
+// The kernel text one sample was built from. It stays out of the sample itself,
+// which /api/startup publishes whole.
+export type RawKernelText = { meminfo: string | null; vmstat: string | null };
+
+export function readSample(children: Map<number, string>, now: Date = new Date(), raw?: RawKernelText): Sample {
   const meminfo = read("/proc/meminfo");
+  if (raw) {
+    raw.meminfo = meminfo;
+    raw.vmstat = read("/proc/vmstat");
+  }
   const current = read("/sys/fs/cgroup/memory.current");
   const max = read("/sys/fs/cgroup/memory.max");
   const stat = read("/sys/fs/cgroup/memory.stat");
@@ -336,13 +344,134 @@ export function readSample(children: Map<number, string>, now: Date = new Date()
 // "programs" is that process's memory; "unaccounted" is held by neither a
 // program, a tmpfs file nor the kernel (a VM host reclaiming memory, say).
 export function kernelBreakdown(meminfo: string): string[] {
-  const [total, available] = [kib(meminfo, "MemTotal"), kib(meminfo, "MemAvailable")];
   const parts = ([["programs", "AnonPages"], ["shared-memory", "Shmem"], ["kernel-slab", "SUnreclaim"], ["page-tables", "PageTables"]] as const)
     .map(([name, key]) => [name, kib(meminfo, key)] as const);
   const rows = parts.flatMap(([name, bytes]) => (bytes === null ? [] : [`${name}:${mib(bytes)}`]));
-  if (total === null || available === null || rows.length < parts.length) return rows;
-  const named = parts.reduce((sum, [, bytes]) => sum + (bytes ?? 0), 0);
-  return [...rows, `unaccounted:${mib(Math.max(0, total - available - named))}`];
+  const rest = unaccountedBytes(meminfo);
+  return rest === null ? rows : [...rows, `unaccounted:${mib(rest)}`];
+}
+
+const NAMED_PARTS = ["AnonPages", "Shmem", "SUnreclaim", "PageTables"] as const;
+
+// Used memory that is neither a program's, a tmpfs file's nor the kernel's own
+// tables; null when a part is missing, since the rest cannot then be told apart.
+export function unaccountedBytes(meminfo: string): number | null {
+  const [total, available] = [kib(meminfo, "MemTotal"), kib(meminfo, "MemAvailable")];
+  const parts = NAMED_PARTS.map((key) => kib(meminfo, key));
+  if (total === null || available === null || parts.some((bytes) => bytes === null)) return null;
+  return Math.max(0, total - available - parts.reduce<number>((sum, bytes) => sum + (bytes ?? 0), 0));
+}
+
+// ------------------------------------------------------------ spikes
+//
+// 2026-12-30: the hourly peaks of 4.7, 5.9 and 6.8 GiB were each one spike of
+// under a minute. The per-minute lines stayed at 2.6-3.0 GiB all evening, the
+// programs held their usual 2.1-2.4 GiB throughout, memory pressure was zero
+// and no job was running that could explain it; the extra was "unaccounted".
+// The same spikes show at any hour of the day back to 12-23. Four figures a
+// sample cannot say what held it, so a spike now keeps the kernel's whole
+// memory table, set against the last calm sample: the fields that moved name
+// the holder (free memory taken with nothing else rising points outside the
+// VM; file cache, locked or huge pages point inside it).
+
+// Every "Name: N kB" line of /proc/meminfo, in bytes.
+export function memoryTable(meminfo: string): Map<string, number> {
+  const table = new Map<string, number>();
+  for (const match of meminfo.matchAll(/^([A-Za-z_()0-9]+):\s+(\d+)\s+kB\s*$/gm)) table.set(match[1], Number(match[2]) * 1024);
+  return table;
+}
+
+function signedMib(bytes: number): string {
+  return `${bytes >= 0 ? "+" : "-"}${mib(Math.abs(bytes))}`;
+}
+
+// "Field:+123MiB" for every field that moved by at least minBytes, largest move first.
+export function tableChanges(before: Map<string, number>, during: Map<string, number>, minBytes = 64 * 1024 * 1024): string[] {
+  const rows: [string, number][] = [];
+  for (const [name, bytes] of during) {
+    const delta = bytes - (before.get(name) ?? 0);
+    if (Math.abs(delta) >= minBytes) rows.push([name, delta]);
+  }
+  return rows.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([name, delta]) => `${name}:${signedMib(delta)}`);
+}
+
+// Counters that only move when memory leaves the page allocator without going
+// to a program: a balloon driver handing pages to the VM host, pages set aside
+// while memory is compacted, huge pages being reserved.
+const SPIKE_COUNTERS = /^(balloon_\w+|nr_isolated_\w+|nr_free_cma|nr_unevictable|compact_isolated|compact_stall|htlb_buddy_alloc_success)\s+(\d+)$/gm;
+
+export function counterChanges(before: string | null, during: string | null): string[] {
+  if (!before || !during) return [];
+  const parse = (text: string) => new Map([...text.matchAll(SPIKE_COUNTERS)].map((match) => [match[1], Number(match[2])] as const));
+  const was = parse(before);
+  return [...parse(during)].map(([name, value]) => [name, value - (was.get(name) ?? 0)] as const)
+    .filter(([, delta]) => delta !== 0).map(([name, delta]) => `${name}:${delta > 0 ? "+" : ""}${delta}`);
+}
+
+export type Spike = {
+  started_at: string;
+  // The worst sample of the spike; every figure below is read at that moment.
+  at: string;
+  ended_at: string | null;
+  seconds: number | null;
+  samples: number;
+  used: string; available: string; unaccounted: string; unaccounted_bytes: number;
+  pressure_full10: number | null;
+  // The last sample before the spike, which "changed" and "counters" are set against.
+  calm_at: string | null;
+  changed: string[];
+  counters: string[];
+  table: string[];
+};
+
+export type SpikeTracker = { calm: { at: string; meminfo: string; vmstat: string | null } | null; open: Spike | null };
+
+export const SPIKES_KEPT = 24;
+
+// One record per spike, however many samples it lasts. Returns the spike that
+// started or ended on this sample, for the log.
+export function trackSpike(
+  tracker: SpikeTracker, spikes: Spike[], sample: Sample, raw: RawKernelText, minBytes: number,
+): { spikes: Spike[]; started?: Spike; ended?: Spike } {
+  const rest = raw.meminfo === null ? null : unaccountedBytes(raw.meminfo);
+  if (raw.meminfo === null || rest === null || !sample.memory) return { spikes };
+  if (rest < minBytes) {
+    tracker.calm = { at: sample.at, meminfo: raw.meminfo, vmstat: raw.vmstat };
+    if (!tracker.open) return { spikes };
+    const ended: Spike = {
+      ...tracker.open, ended_at: sample.at,
+      seconds: Math.round((Date.parse(sample.at) - Date.parse(tracker.open.started_at)) / 1000),
+    };
+    tracker.open = null;
+    return { spikes: [...spikes.slice(0, -1), ended], ended };
+  }
+  const calm = tracker.calm;
+  const during = memoryTable(raw.meminfo);
+  const worst = (): Omit<Spike, "started_at" | "samples" | "ended_at" | "seconds"> => ({
+    at: sample.at,
+    used: mib(sample.memory!.usedBytes), available: mib(sample.memory!.availableBytes),
+    unaccounted: mib(rest), unaccounted_bytes: rest,
+    pressure_full10: sample.memoryPressure.full10,
+    calm_at: calm?.at ?? null,
+    changed: calm ? tableChanges(memoryTable(calm.meminfo), during) : [],
+    counters: calm ? counterChanges(calm.vmstat, raw.vmstat) : [],
+    // Fields under 16 MiB cannot hold a spike and would only pad /api/startup.
+    table: [...during].filter(([, bytes]) => bytes >= 16 * 1024 * 1024).map(([name, bytes]) => `${name}:${mib(bytes)}`),
+  });
+  if (!tracker.open) {
+    tracker.open = { started_at: sample.at, ended_at: null, seconds: null, samples: 1, ...worst() };
+    return { spikes: [...spikes, tracker.open].slice(-SPIKES_KEPT), started: tracker.open };
+  }
+  tracker.open = rest > tracker.open.unaccounted_bytes
+    ? { ...tracker.open, ...worst(), samples: tracker.open.samples + 1 }
+    : { ...tracker.open, samples: tracker.open.samples + 1 };
+  return { spikes: [...spikes.slice(0, -1), tracker.open] };
+}
+
+export function formatSpike(spike: Spike): string {
+  const length = spike.seconds === null ? "started" : `ended after ${spike.seconds}s (${spike.samples} samples)`;
+  return `[resources] spike ${length}: unaccounted=${spike.unaccounted} used=${spike.used} avail=${spike.available} `
+    + `psi_mem_full10=${spike.pressure_full10 ?? "na"} changed=${spike.changed.join(",") || "-"} counters=${spike.counters.join(",") || "-"}`;
 }
 
 // One row per clock hour: that hour's highest memory use and who held it.
@@ -422,6 +551,7 @@ export type ResourceGuardStats = {
   peak_at: string | null;
   peak_top: string[];
   hourly_peaks: HourlyPeak[];
+  spikes: Spike[];
   kills: { at: string; label: string; pid: number; rss: string; reason: string; scope: "task process" | "worker" }[];
 };
 
@@ -433,7 +563,7 @@ export function startResourceGuard(options: {
   env?: NodeJS.ProcessEnv;
 }): ResourceGuardStats {
   const env = options.env ?? process.env;
-  const stats: ResourceGuardStats = { enabled: env.MEMORY_GUARD !== "false", last_sample: null, peak_used_bytes: null, peak_at: null, peak_top: [], hourly_peaks: [], kills: [] };
+  const stats: ResourceGuardStats = { enabled: env.MEMORY_GUARD !== "false", last_sample: null, peak_used_bytes: null, peak_at: null, peak_top: [], hourly_peaks: [], spikes: [], kills: [] };
   if (env.RESOURCE_SAMPLER === "false") return stats;
   const log = options.log ?? ((line) => console.log(line));
   const warn = options.warn ?? ((line) => console.error(line));
@@ -443,11 +573,20 @@ export function startResourceGuard(options: {
   const sampleMs = Math.max(5_000, Number(env.RESOURCE_SAMPLE_SECONDS ?? 5) * 1000);
   const logEvery = Math.max(1, Math.round(60_000 / sampleMs));
   const state: GuardState = { strikes: 0, lastKillAt: null };
+  // About an eighth of the 8 GiB VM; calm samples show 0.4-0.5 GiB unaccounted.
+  const spikeBytes = Math.max(64, Number(env.RESOURCE_SPIKE_MIN_MB ?? 1024)) * 1024 * 1024;
+  const tracker: SpikeTracker = { calm: null, open: null };
   let tick = 0;
   const timer = setInterval(() => {
     try {
-      const sample = readSample(options.children);
+      const raw: RawKernelText = { meminfo: null, vmstat: null };
+      const sample = readSample(options.children, new Date(), raw);
       stats.last_sample = sample;
+      const spike = trackSpike(tracker, stats.spikes, sample, raw, spikeBytes);
+      stats.spikes = spike.spikes;
+      // Logged as well: the record above is lost at the next boot.
+      if (spike.started) log(formatSpike(spike.started));
+      if (spike.ended) log(formatSpike(spike.ended));
       if (sample.memory && (stats.peak_used_bytes === null || sample.memory.usedBytes > stats.peak_used_bytes)) {
         stats.peak_used_bytes = sample.memory.usedBytes;
         stats.peak_at = sample.at;
