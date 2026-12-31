@@ -52,6 +52,20 @@ def _week_key(now: datetime) -> str:
     return f"{year}-W{week:02d}"
 
 
+def _reported_until(now: datetime) -> datetime:
+    """The end of the week a report made at ``now`` is about.
+
+    The report is due on Saturday.  One that was missed is caught up on a
+    weekday, and is still about the week that ended: labelled with the new
+    week it kept that week's own report from ever being written.
+    """
+    local = now.astimezone(ET)
+    if local.weekday() >= 5:
+        return now
+    monday = datetime.combine(local.date() - timedelta(days=local.weekday()), datetime.min.time(), tzinfo=ET)
+    return (monday - timedelta(seconds=1)).astimezone(UTC)
+
+
 def _bps(value: Optional[float]) -> Optional[float]:
     return None if value is None else round(value * 10_000, 1)
 
@@ -402,13 +416,14 @@ def latest_weekly_report(db: Session) -> Optional[dict]:
 
 
 def record_weekly_report(db: Session, *, now: Optional[datetime] = None) -> dict:
-    """Store this ISO week's report once and raise an info notification."""
+    """Store one report per ISO week, about the week that ended, and raise an info notification."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
-    week = _week_key(now)
+    until = _reported_until(now)
+    week = _week_key(until)
     latest = latest_weekly_report(db)
     if latest and latest.get("week") == week:
         return {"status": "complete", "recorded": False, "week": week, "reason": "report already recorded this week"}
-    report = build_weekly_report(db, now=now)
+    report = build_weekly_report(db, now=until) | {"generated_at": now.isoformat()}
     write_audit_log(db, event_type="stock_paper", action=REPORT_ACTION, status="recorded",
                     message=f"Weekly paper performance report {week}", payload={"report": report})
     db.commit()

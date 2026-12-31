@@ -854,9 +854,19 @@ def _snapshot_payload(scorecard: dict) -> dict:
 
 
 def record_scorecard_snapshot(db: Session, *, days: int = 30, now: Optional[datetime] = None) -> dict:
-    """Append one scorecard snapshot per New York date (idempotent per date)."""
+    """Append one scorecard snapshot per completed session (idempotent per session).
+
+    A snapshot missed after the close is caught up the next morning.  It is
+    still the finished session's: under the new date it would keep that day's
+    own snapshot from being taken after its close.
+    """
+    from app.services.gate_cost import last_completed_session
+
     now = _utc(now or datetime.now(UTC))
-    as_of_date = now.astimezone(ET).date().isoformat()
+    session = last_completed_session(now)
+    as_of_date = session.isoformat()
+    day_end = datetime.combine(session + timedelta(days=1), datetime.min.time(), tzinfo=ET) - timedelta(seconds=1)
+    until = min(now, day_end.astimezone(UTC))
     existing = [
         row for row in db.query(StockPaperLedgerEvent).filter(
             StockPaperLedgerEvent.account_id.is_(None),
@@ -865,12 +875,13 @@ def record_scorecard_snapshot(db: Session, *, days: int = 30, now: Optional[date
         if (row.payload or {}).get("as_of_date") == as_of_date
     ]
     if existing:
-        return {"status": "complete", "recorded": False, "reason": "snapshot already recorded for this date",
+        return {"status": "complete", "recorded": False, "reason": "snapshot already recorded for this session",
                 "as_of_date": as_of_date, "event_id": existing[0].id, "paper_only": True, "live_authorized": False}
-    scorecard = build_scorecard(db, days=days, now=now)
+    scorecard = build_scorecard(db, days=days, now=until)
     payload = _snapshot_payload(scorecard) | {
         "as_of_date": as_of_date,
-        "operations": operations_summary(db, now=now),
+        "generated_at": now.isoformat(),
+        "operations": operations_summary(db, now=until),
     }
     row = StockPaperLedgerEvent(account_id=None, event_type=SNAPSHOT_EVENT_TYPE, status="recorded",
                                 reason=None, actor="system", payload=payload)

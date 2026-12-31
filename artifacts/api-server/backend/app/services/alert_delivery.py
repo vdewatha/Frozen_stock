@@ -247,12 +247,20 @@ def deliver_pending_alerts(
             "channels": configured_channels()}
 
 
+DIGEST_HOUR = 17  # New York time, as in the job schedule
+
+
 def queue_daily_digest(db: Session, *, now: datetime | None = None) -> dict:
-    """Queue one digest per New York date summarising the last 24 hours."""
+    """Queue one digest per New York date summarising the last 24 hours.
+
+    It is due at 17:00.  One caught up the next morning is still the day
+    before's, so that it does not use up the new day's digest.
+    """
     from app.services.intraday_data import NY
 
     now = now or _now()
-    day = now.astimezone(NY).date().isoformat()
+    local = now.astimezone(NY)
+    day = (local.date() - timedelta(days=local.hour < DIGEST_HOUR)).isoformat()
     since = (now - timedelta(hours=24)).replace(tzinfo=None)
     counts = dict(db.execute(select(Notification.severity, func.count()).where(
         Notification.created_at >= since).group_by(Notification.severity)).all())
