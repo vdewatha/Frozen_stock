@@ -63,12 +63,15 @@ def _pct(value):
     return None if value is None else 100 * value
 
 
-def dependence_factor(values: list[float]) -> tuple[float, float | None]:
+def dependence_factor(values: list[float], overlap: int = 0) -> tuple[float, float | None]:
     """(variance inflation of the mean from serial correlation, lag-1 correlation).
 
     The larger of two estimates, floored at 1: a first-order one with the usual
     small-sample correction, which holds up in short lists, and a Bartlett
     (Newey-West) sum over up to ``MAX_LAG`` lags, which catches longer memory.
+    ``overlap`` is how many steps two results can share a holding period for:
+    the sum is then also taken that far (up to a quarter of the list), and the
+    larger one counts.
     """
     count = len(values)
     if count < 3:
@@ -78,14 +81,16 @@ def dependence_factor(values: list[float]) -> tuple[float, float | None]:
     base = float(centred @ centred)
     if base <= 0:
         return 1.0, None
-    lags = min(MAX_LAG, count - 1, int(1.5 * count ** (1 / 3)))
-    correlations = [float(centred[k:] @ centred[:-k]) / base for k in range(1, lags + 1)]
+    short = min(MAX_LAG, count - 1, int(1.5 * count ** (1 / 3)))
+    reach = max(short, min(overlap, count // 4))
+    correlations = [float(centred[k:] @ centred[:-k]) / base for k in range(1, reach + 1)]
     first = min(max(correlations[0] + (1 + 3 * correlations[0]) / count, 0.0), 0.9)
-    summed = 1 + 2 * sum((1 - k / (lags + 1)) * value for k, value in enumerate(correlations, 1))
+    summed = max(1 + 2 * sum((1 - k / (lags + 1)) * value for k, value in enumerate(correlations[:lags], 1))
+                 for lags in {short, reach})
     return max(1.0, (1 + first) / (1 - first), summed), correlations[0]
 
 
-def sequential_verdict(values: list[float]) -> dict[str, Any]:
+def sequential_verdict(values: list[float], *, overlap: int = 0) -> dict[str, Any]:
     """Always-valid test of mean == 0 on a growing list of per-trade excess returns."""
     count = len(values)
     result = {"count": count, "effective_count": float(count), "serial_correlation": None,
@@ -100,7 +105,7 @@ def sequential_verdict(values: list[float]) -> dict[str, Any]:
             result["verdict"] = "adds_value" if mean > 0 else "loses_value" if mean < 0 else "undecided"
             result["low_pct"] = result["high_pct"] = 100 * mean
         return result
-    factor, correlation = dependence_factor(values)
+    factor, correlation = dependence_factor(values, overlap)
     effective = count / factor
     result.update(effective_count=effective, serial_correlation=correlation)
     # Normal mixture over the true mean with prior variance spread^2 / MIN_TRADES,

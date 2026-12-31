@@ -586,10 +586,9 @@ class Settings(BaseSettings):
     # of scripts/replay_verdicts.py (reports/verdict-replay-20261107.md).
     experiment_multiplicity_hurdle: bool = True
     # Gate cost: each withheld BUY of the last N sessions is replayed under the
-    # strategy's tested exits; a gate needs min_scored resolved trades before
-    # it is called costly or earning its keep (gate_cost.py).
-    gate_cost_lookback_sessions: int = Field(default=60, ge=1, le=250)
-    gate_cost_min_scored: int = Field(default=30, ge=1, le=500)
+    # strategy's tested exits.  The window must outlast the longest holding
+    # time: a day is judged only once that is over (gate_cost.py).
+    gate_cost_lookback_sessions: int = Field(default=60, ge=30, le=250)
     # Setup shadow: every candidate gate value is decided alongside the live
     # one on each BUY and scored from the next open; the per-candidate
     # record covers the last N sessions (setup_shadow.py).

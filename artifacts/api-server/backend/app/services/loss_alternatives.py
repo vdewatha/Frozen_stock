@@ -21,9 +21,10 @@ apart:
 
 The lesson comes from the pattern across many losses, not from one day:
 ``by_gate`` groups the alternatives of all loss days by the reason they were
-withheld.  A reason whose withheld trades averaged a net profit over at least
-``MIN_SCORED`` scored trades is listed in ``lessons`` as worth a test; fewer
-trades is ``too early``.  Nothing here places, blocks or exits an order, and
+withheld, judged like the gate-cost report itself: one figure a day, against
+the other listed stocks bought that day (or cash, for a gate that stops the
+whole day).  A reason whose withheld trades did better beyond chance is listed
+in ``lessons`` as worth a test; anything else is no lesson.  Nothing here places, blocks or exits an order, and
 nothing changes a strategy: the experiment engine's pre-registered rule stays
 the only way a gate is changed.
 
@@ -40,11 +41,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.services.gate_cost import COSTLY, latest_gate_costs, summarise, trade_value
+from app.services.decision_evidence import MIN_TRADES
+from app.services.gate_cost import COSTLY, TOO_EARLY, compared_with, latest_gate_costs, summarise, trade_value
 
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
-VERSION = "loss-alternatives-v2"
+VERSION = "loss-alternatives-v3"
 MAX_LOSSES = 200
 ALTERNATIVE_KEYS = ("symbol", "strategy", "gate", "reason", "status", "entry_date", "exit_date", "barrier",
                     "net_return", "win")
@@ -99,7 +101,7 @@ def alternatives_for(row, by_session: Mapping[str, list[dict]]) -> dict:
     }
 
 
-def _verdict(losses: list[dict], pooled: Mapping, min_scored: int) -> str:
+def _verdict(losses: list[dict], pooled: Mapping) -> str:
     judged = [loss for loss in losses if loss["valued"]]
     if not losses:
         return "No losing trades in the window."
@@ -110,19 +112,17 @@ def _verdict(losses: list[dict], pooled: Mapping, min_scored: int) -> str:
     text = (f"{len(judged)} of {len(losses)} losing trades had other BUY signals that session with a "
             f"replay; on {with_winner} of those days at least one would have made money (hindsight). "
             f"Taken together the {pooled['valued']} alternatives averaged {pooled['mean_net_bps'] / 100:+.2f}% after costs")
-    if pooled["scored"] < min_scored:
-        return text + f": too few to judge ({min_scored} needed)."
-    if pooled["mean_net_bps"] > 0:
-        return text + ": on average the trades passed over on loss days made money. See the lessons by reason."
-    return text + ": on average the trades passed over on loss days lost money too, so swapping would not have helped."
+    if pooled["verdict"] == TOO_EARLY:
+        return text + f". Too early to judge: {pooled['evidence']}."
+    if pooled["verdict"] == COSTLY:
+        return text + ", and did better than other stocks bought the same day, beyond chance. See the lessons by reason."
+    return text + ", and did worse than other stocks bought the same day, beyond chance: swapping would not have helped."
 
 
-def build_loss_alternatives(rows: Iterable, gate_report: Optional[Mapping], *, now: Optional[datetime] = None,
-                            min_scored: Optional[int] = None) -> dict:
+def build_loss_alternatives(rows: Iterable, gate_report: Optional[Mapping], *, now: Optional[datetime] = None) -> dict:
     """Join losing trades to the withheld BUYs of their entry session (pure; no database)."""
     now = _utc(now or datetime.now(UTC))
-    min_scored = int(min_scored if min_scored is not None else settings.gate_cost_min_scored)
-    base = {"version": VERSION, "generated_at": now.isoformat(), "min_scored": min_scored, "method": METHOD,
+    base = {"version": VERSION, "generated_at": now.isoformat(), "min_days": MIN_TRADES, "method": METHOD,
             "paper_only": True, "mutates_strategy_state": False}
     if not gate_report:
         return base | {"status": "waiting", "gate_costs_as_of": None, "losses": [], "by_gate": [], "lessons": [],
@@ -145,16 +145,17 @@ def build_loss_alternatives(rows: Iterable, gate_report: Optional[Mapping], *, n
         for trade in by_session.get(session, []):
             if symbols - {trade.get("symbol")}:  # an alternative to at least one of the day's losses
                 pool[(trade.get("symbol"), trade.get("strategy"), session, trade.get("gate"))] = trade
-    pooled = summarise(pool.values(), min_scored=min_scored)
+    pooled = summarise(pool.values())
     groups: dict[str, list[dict]] = defaultdict(list)
     for trade in pool.values():
         groups[str(trade.get("gate"))].append(trade)
-    by_gate = sorted(({"gate": gate} | summarise(trades, min_scored=min_scored) for gate, trades in groups.items()),
+    by_gate = sorted(({"gate": gate} | summarise(trades, against=compared_with(gate)) for gate, trades in groups.items()),
                      key=lambda item: (-(item["scored"]), item["gate"]))
     lessons = [{"gate": item["gate"], "scored": item["scored"], "valued": item["valued"], "mean_net_bps": item["mean_net_bps"],
-                "win_rate": item["win_rate"],
-                "lesson": (f"On days a trade was opened that lost, the BUYs withheld for '{item['gate']}' averaged "
-                           f"{item['mean_net_bps'] / 100:+.2f}% after costs over {item['valued']} replays: test this gate."),
+                "win_rate": item["win_rate"], "days_compared": item["days_compared"], "versus_bps": item["versus_bps"],
+                "lesson": (f"On {item['days_compared']} days a trade was opened that lost, the BUYs withheld for "
+                           f"'{item['gate']}' did {item['versus_bps'] / 100:.2f}% a day better than "
+                           f"{item['compared_with']}: test this gate."),
                 "auto_apply": False}
                for item in by_gate if item["verdict"] == COSTLY]
     loss_returns = [loss["loss_net_bps"] for loss in losses]
@@ -171,7 +172,7 @@ def build_loss_alternatives(rows: Iterable, gate_report: Optional[Mapping], *, n
             "alternatives": pooled,
         },
         "by_gate": by_gate, "lessons": lessons,
-        "verdict": _verdict(losses, pooled, min_scored),
+        "verdict": _verdict(losses, pooled),
         "losses": losses[:MAX_LOSSES], "losses_truncated": max(len(losses) - MAX_LOSSES, 0),
     }
 

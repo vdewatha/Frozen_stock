@@ -263,24 +263,26 @@ def experiment_sentence(row: Any, verdicts: Mapping[str, dict]) -> Optional[str]
 
 def gate_cost_sentence(row: Any) -> Optional[str]:
     """The latest gate-cost report as one sentence: what the gates cost, and the verdicts so far."""
+    from app.services.gate_cost import RULE
+
     r = _row(row)
     report = r["payload"].get("report") or {}
     totals = report.get("totals") or {}
     window = report.get("window") or {}
-    pairs = report.get("by_strategy") or []
+    # A report judged under an older rule carries no verdict worth repeating.
+    pairs = (report.get("by_strategy") or []) if report.get("rule") == RULE else []
     costly = [item for item in pairs if item.get("verdict") == "costly"]
     earning = [item for item in pairs if item.get("verdict") == "earning its keep"]
 
     def pair(item: Mapping) -> str:
-        mean = item.get("mean_net_bps")
-        return (f"{_words(item.get('gate'))} on {item.get('strategy_type')}"
-                + (f" ({float(mean):+.0f} bps per blocked trade)" if mean is not None else ""))
+        return (f"{_words(item.get('gate'))} on {item.get('strategy_type')} ({float(item['versus_bps']):+.0f} bps a day "
+                f"against {item['compared_with']})")
 
     text = (f"Through {report.get('as_of') or _when(r['created_at'])}, the gate-cost audit scored "
             f"{totals.get('scored', 0)} of the {totals.get('blocked', 0)} BUYs the entry gates withheld over the "
             f"last {window.get('sessions', '?')} sessions")
     text += ("; costly so far: " + ", ".join(pair(item) for item in costly) if costly
-             else "; no gate is costing more than it saves yet")
+             else "; no gate has been shown to cost more than it saves")
     if earning:
         text += "; earning their keep: " + ", ".join(pair(item) for item in earning)
     return text + "."

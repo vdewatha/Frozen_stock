@@ -3,7 +3,7 @@ import { Undo2 } from "lucide-react";
 import { API_BASE_URL, authenticatedFetch, getErrorMessage, readJson } from "@/lib/api";
 import { StatusPill } from "@/components/status-pill";
 
-type Summary = { blocked: number; scored: number; open: number; valued?: number; mean_net_bps: number | null; win_rate: number | null; verdict: string; evidence: string };
+type Summary = { blocked: number; scored: number; open: number; valued?: number; mean_net_bps: number | null; win_rate: number | null; verdict: string; evidence: string; versus_bps?: number | null; compared_with?: string };
 export type LossAlternative = { symbol: string; strategy: string; gate: string; net_return: number; entry_date?: string; exit_date?: string; barrier?: string; status?: string };
 export type LossWithAlternatives = {
   attribution_id: number; symbol: string; strategy: string; entry_session: string; closed_at: string; exit_cause: string;
@@ -12,7 +12,7 @@ export type LossWithAlternatives = {
   best: LossAlternative | null; winners: LossAlternative[];
 };
 export type LossAlternatives = {
-  status: "ok" | "waiting"; verdict: string; method: string; min_scored: number; gate_costs_as_of: string | null;
+  status: "ok" | "waiting"; verdict: string; method: string; min_days: number; gate_costs_as_of: string | null;
   window?: { sessions: number; first_session: string; last_session: string } | null;
   totals: {
     losses: number; losses_with_alternatives: number; losses_with_scored_alternatives: number;
@@ -65,14 +65,16 @@ export function LossAlternativesView({ report }: { report: LossAlternatives }) {
 
     {report.status === "ok" && <section>
       <div className="section-heading"><h2>Lessons</h2>
-        <span className="section-meta">a reason is flagged after {report.min_scored} finished replays, if all its replays averaged a profit · nothing is changed automatically</span></div>
+        <span className="section-meta">a reason is flagged only if its trades beat their comparison beyond chance, over at least {report.min_days} separate days · nothing is changed automatically</span></div>
       {report.lessons.length ? <ul>{report.lessons.map(item => <li key={item.gate}>{item.lesson}</li>)}</ul>
         : <p className="section-meta">No reason for holding trades back has earned a lesson yet.</p>}
       {report.by_gate.length > 0 && <div className="short-monitor-table"><table>
-        <thead><tr><th>Why the trade was held back</th><th>Replayed</th><th>Average result</th><th>Won</th><th>Reading</th></tr></thead>
+        <thead><tr><th>Why the trade was held back</th><th>Replayed</th><th>Average result</th><th>Against its comparison</th><th>Won</th><th>Reading</th></tr></thead>
         <tbody>{report.by_gate.map(item => <tr key={item.gate}>
           <th scope="row">{label(item.gate)}<small className="block font-normal">{item.blocked} held back · {item.open} still open, counted at the latest price</small></th>
-          <td>{item.valued ?? item.scored}</td><td>{pct(item.mean_net_bps)}</td><td>{share(item.win_rate)}</td>
+          <td>{item.valued ?? item.scored}</td><td>{pct(item.mean_net_bps)}</td>
+          <td>{item.versus_bps === null || item.versus_bps === undefined ? "Not yet" : `${pct(item.versus_bps)} a day`}<small className="block">{item.compared_with ?? ""}</small></td>
+          <td>{share(item.win_rate)}</td>
           <td><StatusPill status={item.verdict} /><small className="block">{item.evidence}</small></td>
         </tr>)}</tbody></table></div>}
     </section>}

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import pandas as pd
+
 from app.core.security import required_role
 from app.services import loss_alternatives as la
 from app.services.audit import write_audit_log
@@ -39,7 +41,7 @@ def test_a_loss_is_matched_to_the_buys_withheld_on_its_entry_session(db):  # noq
                       _alt("COST", None, status="open"),
                       _alt("AAPL", 0.09),                       # the losing trade's own symbol: not an alternative
                       _alt("JPM", 0.08, session="2026-11-03")])  # another day: not an alternative
-    out = la.build_loss_alternatives([row], report, now=NOW, min_scored=30)
+    out = la.build_loss_alternatives([row], report, now=NOW)
     loss = out["losses"][0]
     assert loss["entry_session"] == "2026-11-02" and loss["loss_net_bps"] == -300.0 and loss["cause"] == "signal_wrong"
     assert (loss["alternatives"], loss["scored"], loss["open"], loss["profitable"]) == (4, 3, 1, 2)
@@ -56,7 +58,7 @@ def test_a_loss_is_matched_to_the_buys_withheld_on_its_entry_session(db):  # noq
 def test_an_unfinished_alternative_counts_at_its_latest_price(db):  # noqa: F811
     row = _loss(db)
     ahead = _alt("COST", None, status="open") | {"marked_return": 0.04, "entry_date": "2026-11-02"}
-    out = la.build_loss_alternatives([row], _report([_alt("MSFT", -0.03), ahead]), now=NOW, min_scored=1)
+    out = la.build_loss_alternatives([row], _report([_alt("MSFT", -0.03), ahead]), now=NOW)
     loss = out["losses"][0]
     assert (loss["scored"], loss["open"], loss["valued"], loss["profitable"]) == (1, 1, 2, 1)
     assert loss["mean_net_bps"] == 50.0 and loss["best"]["symbol"] == "COST"
@@ -67,32 +69,41 @@ def test_an_unfinished_alternative_counts_at_its_latest_price(db):  # noqa: F811
 def test_one_winner_among_losers_is_reported_as_hindsight_not_as_a_lesson(db):  # noqa: F811
     row = _loss(db)
     report = _report([_alt("MSFT", 0.06)] + [_alt(f"S{i}", -0.03) for i in range(35)])
-    out = la.build_loss_alternatives([row], report, now=NOW, min_scored=30)
+    out = la.build_loss_alternatives([row], report, now=NOW)
     loss = out["losses"][0]
     assert loss["profitable"] == 1 and loss["best"]["symbol"] == "MSFT"
     assert loss["average_alternative_profitable"] is False and loss["mean_net_bps"] < 0
     assert out["lessons"] == []
-    assert "lost money too" in out["verdict"]
+    assert "Too early to judge: no day can be compared yet" in out["verdict"]
 
 
-def test_a_reason_needs_enough_profitable_replays_before_it_becomes_a_lesson(db):  # noqa: F811
-    row = _loss(db)
-    few = la.build_loss_alternatives([row], _report([_alt(f"S{i}", 0.02) for i in range(10)]), now=NOW, min_scored=30)
-    assert few["lessons"] == [] and "too few to judge" in few["verdict"]
-    assert few["by_gate"][0]["verdict"] == "too early"
-    enough = la.build_loss_alternatives(
-        [row], _report([_alt(f"S{i}", 0.02) for i in range(30)] + [_alt(f"V{i}", -0.02, gate="vix_gate") for i in range(30)]),
-        now=NOW, min_scored=30)
-    assert [item["gate"] for item in enough["lessons"]] == ["entry_cap"]
-    assert enough["lessons"][0]["auto_apply"] is False and enough["lessons"][0]["scored"] == 30
-    assert {item["gate"]: item["verdict"] for item in enough["by_gate"]} == {
-        "entry_cap": "costly", "vix_gate": "earning its keep"}
+def test_a_reason_becomes_a_lesson_only_when_its_trades_beat_their_comparison_over_many_days(db):  # noqa: F811
+    days = [day.date() for day in pd.bdate_range("2026-08-17", periods=40)]
+    rows = [_loss(db, opened=datetime(day.year, day.month, day.day, 15, tzinfo=UTC)) for day in days]
+
+    def alternatives(gate, own, peers, count=40):
+        return [_alt("MSFT", own + 0.001 * (-1) ** i, session=day.isoformat(), gate=gate)
+                | {"settled_return": own + 0.001 * (-1) ** i, "same_day_return": peers} for i, day in enumerate(days[:count])]
+
+    few = la.build_loss_alternatives(rows, _report(alternatives("entry_cap", 0.02, 0.0, count=10)), now=NOW)
+    assert few["lessons"] == [] and few["by_gate"][0]["verdict"] == "too early"
+    assert "Too early to judge: 10 days compared with other stocks the same day" in few["verdict"]
+    out = la.build_loss_alternatives(rows, _report(
+        alternatives("entry_cap", 0.02, 0.0) + alternatives("sector_cap", 0.02, 0.03)      # both made money ...
+        + alternatives("vix_gate", 0.02, 0.02)), now=NOW)
+    assert {item["gate"]: item["verdict"] for item in out["by_gate"]} == {
+        "entry_cap": "costly", "sector_cap": "earning its keep", "vix_gate": "costly"}     # ... one of them more than cash only
+    assert out["lessons"][0]["auto_apply"] is False and out["lessons"][0]["days_compared"] == 40
+    lessons = {item["gate"]: item["lesson"] for item in out["lessons"]}
+    assert lessons["entry_cap"] == ("On 40 days a trade was opened that lost, the BUYs withheld for 'entry_cap' did 2.00% a day "
+                                    "better than other stocks the same day: test this gate.")
+    assert "better than holding cash" in lessons["vix_gate"]
 
 
 def test_two_losses_the_same_day_count_each_alternative_once(db):  # noqa: F811
     first, second = _loss(db, "AAPL"), _loss(db, "MSFT")
     report = _report([_alt("MSFT", 0.05), _alt("NVDA", 0.01)])
-    out = la.build_loss_alternatives([first, second], report, now=NOW, min_scored=30)
+    out = la.build_loss_alternatives([first, second], report, now=NOW)
     by_symbol = {loss["symbol"]: loss for loss in out["losses"]}
     assert by_symbol["AAPL"]["alternatives"] == 2 and by_symbol["MSFT"]["alternatives"] == 1
     assert out["totals"]["alternatives"]["blocked"] == 2

@@ -93,13 +93,12 @@ def test_unfinished_winners_no_longer_disappear_from_the_average():
     assert abs(summary["mean_net_bps"] + cost) < 25        # nothing but costs, which is the truth here
 
 
-def test_a_verdict_counts_open_trades_but_waits_for_thirty_finished_ones():
+def test_the_totals_count_open_trades_and_decide_nothing():
     finished = [{"status": "scored", "net_return": -0.03} for _ in range(30)]
     still_open = [{"status": "open", "marked_return": 0.04} for _ in range(30)]
-    both = gc.summarise([*finished, *still_open], min_scored=30)
-    assert both["mean_net_bps"] == 50.0 and both["finished_mean_net_bps"] == -300.0 and both["verdict"] == gc.COSTLY
+    both = gc.summarise([*finished, *still_open])
+    assert both["mean_net_bps"] == 50.0 and both["finished_mean_net_bps"] == -300.0 and both["verdict"] == gc.TOO_EARLY
     assert (both["scored"], both["open"], both["valued"], both["win_rate"]) == (30, 30, 60, 0.5)
-    assert gc.summarise([*finished[:29], *still_open], min_scored=30)["verdict"] == gc.TOO_EARLY
 
 
 def test_sent_buys_are_replayed_like_the_blocked_ones(db):  # noqa: F811
@@ -117,7 +116,8 @@ def test_sent_buys_are_replayed_like_the_blocked_ones(db):  # noqa: F811
         loads.append(symbol)
         return frame
 
-    report = gc.build_gate_costs(db, now=NOW, loader=loader, policies={"channel_breakout": BRACKET}, opens=lambda *_: None)
+    report = gc.build_gate_costs(db, now=NOW, loader=loader, policies={"channel_breakout": BRACKET}, opens=lambda *_: None,
+                                 listed=["AAPL", "MSFT"])
     assert [(t["symbol"], t["session"]) for t in report["taken"]] == [("AAPL", frame["date"][40])]
     assert [t["symbol"] for t in report["trades"]] == ["MSFT"]
     assert report["taken"][0]["net_return"] == report["trades"][0]["net_return"]  # same prices, same replay
@@ -235,37 +235,189 @@ def test_session_window_counts_nyse_sessions():
 
 # ----------------------------------------------------------------- verdicts
 
-def _scored(net_returns, gate="market_gate", strategy="channel_breakout"):
-    return [{"symbol": "AAPL", "strategy": strategy, "session": f"2026-10-{1 + i % 28:02d}", "gate": gate,
-             "status": "scored", "net_return": float(value), "win": value > 0} for i, value in enumerate(net_returns)]
+def _days(count, start="2026-01-05"):
+    return pd.bdate_range(start, periods=count).strftime("%Y-%m-%d")
 
 
-def test_costly_and_earning_its_keep_need_thirty_scored_trades():
-    winners = _scored([0.02] * 20 + [-0.01] * 10)
-    losers = _scored([-0.02] * 20 + [0.01] * 10)
-    assert gc.summarise(winners)["verdict"] == gc.COSTLY
-    assert gc.summarise(losers)["verdict"] == gc.EARNING
-    early = gc.summarise(winners[:29])
-    assert early["verdict"] == gc.TOO_EARLY and early["evidence"] == "1 more finished trades before judging"
-    assert gc.summarise(winners[:29] + [{**winners[0], "status": "open"}] * 5)["verdict"] == gc.TOO_EARLY
-    assert gc.summarise(winners[:10], min_scored=10)["verdict"] == gc.COSTLY
-    summary = gc.summarise(winners)
-    assert summary["mean_net_bps"] == 100.0 and summary["win_rate"] == pytest.approx(0.6667)
-    assert summary["forfeited_profit_bps"] == 4000.0 and summary["avoided_losses_bps"] == 1000.0
-    assert summary["net_bps"] == 3000.0 and summary["net_profit_forfeited"] == 3000.0
-    assert gc.verdict(30, 0.0) == gc.NEUTRAL and gc.verdict(30, None) == gc.TOO_EARLY
+def _settled(own, peers=0.0, gate="sector_gate", strategy="channel_breakout", per_day=1, count=40, **extra):
+    """``per_day`` settled blocked trades on each of ``count`` days; ``own`` and ``peers`` are values or functions of the day."""
+    value = lambda source, i: float(source(i) if callable(source) else source)  # noqa: E731
+    return [{"symbol": f"S{k}", "strategy": strategy, "session": day, "gate": gate, "status": "scored",
+             "net_return": value(own, i), "settled_return": value(own, i), "same_day_return": value(peers, i), **extra}
+            for i, day in enumerate(_days(count)) for k in range(per_day)]
+
+
+def _wobble(i):
+    return 0.004 * (-1) ** i
+
+
+def test_a_stock_picking_gate_is_judged_against_other_stocks_the_same_day_not_by_what_the_market_did():
+    market = lambda i: 0.03 + _wobble(i)  # noqa: E731  (every stock rises 3%)
+    random = gc.summarise(_settled(market, lambda i: 0.03 - _wobble(i // 2)))
+    assert random["mean_net_bps"] == 300.0 and random["verdict"] == gc.TOO_EARLY   # the old rule: costly
+    assert random["evidence"] == "40 days compared with other stocks the same day: no difference beyond chance yet"
+    worse = gc.summarise(_settled(market, 0.05))
+    assert worse["mean_net_bps"] == 300.0 and worse["versus_bps"] == -200.0 and worse["verdict"] == gc.EARNING
+    better = gc.summarise(_settled(lambda i: -0.03 + _wobble(i), -0.05))
+    assert better["mean_net_bps"] == -300.0 and better["verdict"] == gc.COSTLY
+    assert better["evidence"] == "40 days compared: 200 bps a day better than other stocks the same day"
+    assert better["versus_low_bps"] < 200.0 < better["versus_high_bps"]
+
+
+def test_a_gate_that_stops_the_whole_day_is_judged_against_holding_cash():
+    """Its blocked trades match the other stocks exactly: the same-day comparison would call a costly gate harmless."""
+    trades = _settled(lambda i: 0.02 + _wobble(i), lambda i: 0.02 + _wobble(i), gate="market_gate")
+    gates = {item["gate"]: item for item in gc.aggregate(trades)["gates"]}
+    assert gates["market_gate"]["compared_with"] == gc.CASH and gates["market_gate"]["verdict"] == gc.COSTLY
+    assert gates["market_gate"]["versus_bps"] == 200.0
+    assert gc.compared_with("sector_gate") == gc.compared_with("shadow") == gc.SAME_DAY
+    from app.services.entry_protections import EntryProtections  # the names must stay the ones the cycle writes
+    import inspect
+
+    source = inspect.getsource(inspect.getmodule(EntryProtections))
+    for gate in gc.WHOLE_DAY_GATES - {"vix_gate", "announcement_blackout", "kill_switch"}:
+        assert f'_block("{gate}"' in source
+    assert gc.gate_for_reason("VIX gate below: VIX 27.0") in gc.WHOLE_DAY_GATES
+
+
+def test_many_trades_on_few_days_are_few_days():
+    crowded = gc.summarise(_settled(lambda i: 0.05 + _wobble(i), per_day=20, count=5))
+    assert crowded["scored"] == 100 and crowded["days_compared"] == 5 and crowded["verdict"] == gc.TOO_EARLY
+    assert crowded["evidence"] == "5 days compared with other stocks the same day, worth 5 separate ones; 30 needed"
+    assert gc.summarise([])["evidence"] == "no day can be compared yet"
+    # A streak is worth fewer days than its length.
+    streak = gc.summarise(_settled(lambda i: 0.05 if i < 20 else -0.01))
+    assert streak["days_compared"] == 40 and streak["days_worth"] < 10 and streak["verdict"] == gc.TOO_EARLY
+
+
+def test_trades_without_a_comparison_count_in_the_totals_only():
+    trades = _settled(0.02, count=31)
+    for trade in trades[:5]:
+        trade.pop("same_day_return")
+    summary = gc.summarise(trades)
+    assert summary["valued"] == 31 and summary["days_compared"] == 26
+    assert gc.daily_figures(trades, gc.CASH)[0] == ["2026-01-05", 1, 0.02]
 
 
 def test_aggregate_reports_per_gate_and_per_strategy():
-    trades = _scored([0.02] * 30) + _scored([-0.03] * 30, strategy="rsi2_pullback") + _scored([0.01] * 3, gate="vix_gate")
+    trades = (_settled(lambda i: 0.02 + _wobble(i)) + _settled(lambda i: -0.05 + _wobble(i), strategy="rsi2_pullback")
+              + _settled(0.01, gate="earnings_blackout", count=3))
     totals = gc.aggregate(trades)
     gates = {item["gate"]: item for item in totals["gates"]}
     # Across strategies the gate avoids more than it forfeits; per strategy the picture differs.
-    assert gates["market_gate"]["blocked"] == 60 and gates["market_gate"]["verdict"] == gc.EARNING
-    assert gates["vix_gate"]["verdict"] == gc.TOO_EARLY
+    assert gates["sector_gate"]["blocked"] == 80 and gates["sector_gate"]["verdict"] == gc.EARNING
+    assert gates["sector_gate"]["days_compared"] == 40 and gates["sector_gate"]["versus_bps"] == -150.0
+    assert gates["earnings_blackout"]["verdict"] == gc.TOO_EARLY
     pairs = {(item["gate"], item["strategy_type"]): item["verdict"] for item in totals["by_strategy"]}
-    assert pairs == {("market_gate", "channel_breakout"): gc.COSTLY, ("market_gate", "rsi2_pullback"): gc.EARNING,
-                     ("vix_gate", "channel_breakout"): gc.TOO_EARLY}
+    assert pairs == {("sector_gate", "channel_breakout"): gc.COSTLY, ("sector_gate", "rsi2_pullback"): gc.EARNING,
+                     ("earnings_blackout", "channel_breakout"): gc.TOO_EARLY}
+
+
+def test_a_gates_day_is_the_average_of_its_trades_not_of_its_strategies():
+    trades = _settled(0.04, count=2, per_day=3) + _settled(-0.04, count=2, per_day=1, strategy="rsi2_pullback")
+    gate, = gc.aggregate(trades)["gates"]
+    assert gate["days_compared"] == 2 and gate["versus_bps"] == 200.0      # (3 x 400 - 400) / 4
+
+
+# ----------------------------------------------------- the same-day comparison
+
+LISTED = [f"P{i}" for i in range(12)]
+
+
+def _market(db, bars=70, own=0.5, peers=0.2):
+    _strategy(db, "channel_breakout")
+    frames = {symbol: _frame(100 + np.arange(bars) * peers) for symbol in LISTED}
+    frames["AAPL"] = _frame(100 + np.arange(bars) * own)
+    return frames
+
+
+def _compare(db, frames, trades, listed=None):
+    return gc.same_day_returns(db, trades, loader=frames.get, policies={"channel_breakout": BRACKET},
+                               listed=listed or [*LISTED, "AAPL"])
+
+
+def test_a_blocked_trade_is_set_against_the_other_listed_stocks_of_its_day(db):  # noqa: F811
+    frames = _market(db)
+    session = frames["AAPL"]["date"][10]
+    trade, = _compare(db, frames, [_trade(session)])
+    alone = gc.score_trade(_trade(session), frames["AAPL"], BRACKET)
+    peer = gc.score_trade(_trade(session), frames["P0"], BRACKET)
+    assert trade["settled_return"] == alone["net_return"] and trade["same_day_return"] == peer["net_return"]
+    assert trade["settled_return"] > trade["same_day_return"]        # the stock itself is not in its own average
+    # Too few comparable stocks: no comparison. An ETF is never set against stocks, nor a stock off the list against it.
+    few, = _compare(db, frames, [_trade(session)], listed=["AAPL", *LISTED[:9]])
+    assert "settled_return" in few and "same_day_return" not in few
+    etf, = _compare(db, frames | {"SPY": frames["P0"]}, [_trade(session, symbol="SPY")], listed=[*LISTED, "SPY"])
+    assert "same_day_return" not in etf
+    off, = _compare(db, frames, [_trade(session)], listed=LISTED)
+    assert "settled_return" not in off
+
+
+def test_a_trade_is_judged_only_when_its_whole_holding_time_is_over(db):  # noqa: F811
+    """The rise hits its target within days; counting it then would let quick finishers in before slow ones."""
+    frames = _market(db, bars=40, own=2.0)
+    dates = frames["AAPL"]["date"]
+    covered, short = _compare(db, frames, [_trade(dates[19]), _trade(dates[20])])   # 20 sessions after bar 19 is bar 39
+    assert gc.score_trade(_trade(dates[20]), frames["AAPL"], BRACKET)["status"] == "scored"
+    assert "settled_return" in covered and "settled_return" not in short and "same_day_return" not in short
+    # A comparison stock whose bars stop early is left out, not counted at whatever finished.
+    frames["P0"] = _frame(100 - np.arange(25) * 3.0)
+    again, = _compare(db, frames, [_trade(dates[19])])
+    assert again["same_day_return"] == covered["same_day_return"]
+
+
+def test_indicator_exits_are_each_stocks_own(db):  # noqa: F811
+    _strategy(db, "rsi2_pullback")
+    frames = {symbol: _frame(100 + np.sin(np.arange(60) / 2.0 + i) * 3) for i, symbol in enumerate(["AAPL", *LISTED])}
+    session = frames["AAPL"]["date"][20]
+    trade, = gc.same_day_returns(db, [_trade(session, strategy="rsi2_pullback")], loader=frames.get,
+                                 policies={"rsi2_pullback": REVERSION}, listed=list(frames))
+    expected = [gc.score_trades(db, [_trade(session, strategy="rsi2_pullback", symbol=symbol)], loader=frames.get,
+                                policies={"rsi2_pullback": REVERSION}, opens=lambda *_: None)[0]["net_return"] for symbol in frames]
+    assert trade["settled_return"] == expected[0]
+    assert trade["same_day_return"] == pytest.approx(np.mean(expected[1:]), abs=1e-6)
+
+
+def test_judged_days_are_kept_after_they_leave_the_window(db, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(settings, "gate_cost_lookback_sessions", 30)
+    monkeypatch.setattr(settings, "paper_execution_symbols", [*LISTED, "AAPL"])
+    frames = _market(db, bars=70)                                        # 2026-08-03 to 2026-11-06
+    _seed_blocks(db, frames["AAPL"], 20, gate_reason="sector group XLK is full", first_bar=20)
+    kwargs = {"loader": frames.get, "policies": {"channel_breakout": BRACKET}, "opens": lambda *_: None}
+
+    def run(day):
+        cut = {symbol: frame[frame["date"] <= day] for symbol, frame in frames.items()}
+        at = datetime.fromisoformat(f"{day}T22:30:00+00:00")
+        gc.record_gate_costs(db, now=at, **(kwargs | {"loader": cut.get}))
+        return gc.latest_gate_costs(db)
+
+    dates = frames["AAPL"]["date"]
+    first = run(dates[48])                                               # bars 20-28 are settled
+    pair = first["evidence_days"][0]
+    assert [day for day, _count, _mean in pair["days"]] == list(dates[20:29]) and pair["gate"] == "sector_cap"
+    run(dates[54])
+    later = run(dates[60])                                               # the window now starts after bar 20
+    assert later["window"]["first_session"] > dates[20]
+    kept = later["evidence_days"][0]["days"]
+    assert [day for day, _count, _mean in kept] == list(dates[20:40]) and kept[:9] == pair["days"]
+    assert later["by_strategy"][0]["days_compared"] == 20 > later["by_strategy"][0]["blocked"] - 1
+    # The same session run again measures its window again and counts nothing twice.
+    assert gc.record_gate_costs(db, now=datetime.fromisoformat(f"{dates[60]}T23:30:00+00:00"), force=True, **kwargs)["recorded"]
+    assert gc.latest_gate_costs(db)["evidence_days"] == later["evidence_days"]
+
+
+def test_a_report_judged_under_the_old_rule_is_replaced_and_teaches_nothing(db):  # noqa: F811
+    frames = _market(db)
+    old = _report([("market_gate", "channel_breakout", gc.COSTLY, 40, 25.0)]) | {
+        "evidence_days": [{"gate": "market_gate", "strategy_type": "channel_breakout", "days": [["2026-01-05", 1, 0.5]]}]}
+    old.pop("rule")
+    write_audit_log(db, event_type="stock_paper", action=gc.ACTION, status="recorded", message="x", payload={"report": old})
+    db.flush()
+    assert gc.costly_gate_lessons(db) == []
+    board = gc.scoreboard_gate_costs(db)
+    assert board["status"] == "waiting" and board["costly"] == [] and "old verdict rule" in board["detail"]
+    result = gc.record_gate_costs(db, now=NOW, loader=frames.get, policies={"channel_breakout": BRACKET}, opens=lambda *_: None)
+    assert result["recorded"] and gc.latest_gate_costs(db)["evidence_days"] == []
 
 
 # ---------------------------------------------------------- stored report
@@ -277,9 +429,15 @@ def _seed_blocks(db, frame, count, *, gate_reason, strategy="channel_breakout", 
         _outcome_row(db, at, [{"symbol": symbol, "strategy": strategy, "status": "skipped", "reason": gate_reason}])
 
 
+def _quick_verdict(values, **options):
+    from app.services.decision_evidence import sequential_verdict
+
+    return sequential_verdict(values, **options) | ({"verdict": "adds_value"} if len(values) == 8 else {})
+
+
 def test_report_is_recorded_once_per_session_and_feeds_the_views(db, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(settings, "gate_cost_min_scored", 5)
     monkeypatch.setattr(settings, "gate_cost_lookback_sessions", 60)
+    monkeypatch.setattr(gc, "sequential_verdict", _quick_verdict)   # eight days are all this window holds
     _strategy(db, "channel_breakout")
     _strategy(db, "rsi2_pullback")
     rising = _frame(100 + np.arange(70) * 0.6, start="2026-08-03")   # ends 2026-11-06
@@ -306,6 +464,7 @@ def test_report_is_recorded_once_per_session_and_feeds_the_views(db, monkeypatch
     assert latest["totals"]["scored"] == 9 and latest["totals"]["open"] == 3
     pairs = {(item["gate"], item["strategy_type"]): item for item in latest["by_strategy"]}
     market = pairs[("market_gate", "channel_breakout")]
+    assert market["compared_with"] == gc.CASH and market["days_compared"] == 8
     assert market["verdict"] == gc.COSTLY and market["win_rate"] == 1.0 and market["net_profit_forfeited"] > 0
     assert pairs[("earnings_blackout", "channel_breakout")]["open"] == 3
     assert pairs[("earnings_blackout", "rsi2_pullback")]["verdict"] == gc.TOO_EARLY
@@ -313,7 +472,7 @@ def test_report_is_recorded_once_per_session_and_feeds_the_views(db, monkeypatch
     assert latest["trades"][-1]["exit_plan"]["indicator_exit"] is True   # RSI(2) row's own plan
 
     view = gc.gate_costs_view(db)
-    assert view["latest"]["as_of"] == "2026-11-06" and view["min_scored"] == 5 and view["paper_only"]
+    assert view["latest"]["as_of"] == "2026-11-06" and view["min_days"] == 30 and view["paper_only"]
     board = gc.scoreboard_gate_costs(db)
     assert board["status"] == "ok" and board["costly"][0]["gate"] == "market_gate"
     assert "9 scored, 3 still open at their latest value; 1 gate/strategy pairs are costly" in board["detail"]
@@ -344,8 +503,9 @@ def test_intraday_bars_supply_the_opening_print(db):  # noqa: F811
 # -------------------------------------------------------------- engine hook
 
 def _report(pairs):
-    return {"as_of": "2026-11-06", "by_strategy": [
+    return {"as_of": "2026-11-06", "rule": gc.RULE, "by_strategy": [
         {"gate": gate, "strategy_type": strategy, "verdict": verdict, "scored": scored, "blocked": scored + 2,
+         "days_compared": scored, "versus_bps": mean, "compared_with": gc.compared_with(gate),
          "mean_net_bps": mean, "net_bps": mean * scored} for gate, strategy, verdict, scored, mean in pairs]}
 
 
@@ -361,7 +521,9 @@ def test_costly_gates_become_lessons_that_plan_the_matching_template():
     assert [(l["strategy_type"], l["cause"], l["count"]) for l in lessons] == [
         ("channel_breakout", "costly_market_gate", 40), ("rsi2_pullback", "costly_earnings_blackout", 35),
         ("channel_breakout", "costly_vix_gate", 31)]
-    assert "forfeits more than it saves" in lessons[0]["lesson"] and lessons[0]["auto_apply"] is False
+    assert lessons[0]["lesson"] == ("Over 40 days the trades the market_gate gate stopped, taken with the strategy's tested "
+                                    "exits, did 25.0 bps a day better than holding cash: the gate forfeits more than it saves.")
+    assert "better than other stocks the same day" in lessons[1]["lesson"] and lessons[0]["auto_apply"] is False
     assert [t.name for t in engine.templates_for({"costly_market_gate"})] == ["market_gate"]
     assert [t.name for t in engine.templates_for({"costly_vix_gate"})] == ["vix_gate"]
     assert [t.name for t in engine.templates_for({"costly_earnings_blackout"})] == ["earnings_blackout"]
@@ -462,7 +624,7 @@ def test_job_route_and_beat_are_wired():
     assert celery_app.conf.task_routes["app.tasks.jobs.gate_cost_job"] == {"queue": "learning"}
     assert required_role("GET", "/stock-paper/gate-costs") == "viewer"
     assert callable(jobs.gate_cost_job)
-    assert settings.gate_cost_lookback_sessions == 60 and settings.gate_cost_min_scored == 30 == gc.MIN_SCORED
+    assert settings.gate_cost_lookback_sessions == 60 and gc.MIN_TRADES == 30
 
 
 def test_a_gated_buy_on_a_research_row_is_recorded_as_the_gate_not_as_research_only(db):  # noqa: F811

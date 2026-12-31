@@ -1,0 +1,92 @@
+{
+ "id": "gate-cost-audit-daily-20261231",
+ "recorded_on": "2026-12-31",
+ "origin": "session",
+ "supersedes": "gate-cost-audit",
+ "counts_toward_closure": false,
+ "family": "market_timing_gates",
+ "title": "What the trades blocked by entry gates would have earned",
+ "hypothesis": "A restriction pays for itself only if the trades it blocks do worse, day by day, than other stocks bought the same day, or than cash when it stops the whole day.",
+ "data": "blocked paper BUYs of the last 60 sessions, own paper trades, start not recorded to end not recorded",
+ "status": "collecting",
+ "result": "No verdicts yet under the new rule. The old rule gave a random restriction a verdict nearly every time, half the time 'costly'; the new one in 2-11% of three-year runs.",
+ "why": "Trades blocked on one day share that day's market, so 30 trades and the sign of their average mostly repeated what the market did.",
+ "decided_on": "2026-12-31",
+ "next_decision": null,
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": null,
+ "sources": {
+  "reports": [
+   "reports/restriction-verdicts-20261231.md"
+  ],
+  "notes": null,
+  "pr": null
+ },
+ "research": {
+  "kind": "measurement",
+  "tried_because": {
+   "text": "All 11 verdicts under the old rule matched the market's direction and rested on fewer than 30 trading days.",
+   "source": "reports/restriction-verdicts-20261231.md",
+   "quote": "All 11 real verdicts matched the market's\ndirection"
+  },
+  "signal": {
+   "tags": [
+    "attribution",
+    "regime_gate",
+    "market_gate",
+    "vix_gate"
+   ],
+   "text": "Each blocked BUY is replayed from its session's open with the strategy's tested exits and costs, then compared with other listed stocks of the day or with cash."
+  },
+  "parameters": {
+   "lookback_sessions": 60,
+   "min_effective_days": 30,
+   "min_comparable_stocks": 10,
+   "costly": "daily difference above 0 in the sequential test",
+   "earning_its_keep": "below 0 in the same test"
+  },
+  "searches": [],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "blocked paper BUYs of the last 60 sessions",
+    "symbols": null,
+    "start": null,
+    "end": null,
+    "kind": "own_paper_trades",
+    "role": "not recorded",
+    "source": "reports/restriction-verdicts-20261231.md",
+    "quote": "Days are kept after they leave the 60-session window."
+   }
+  ],
+  "disposition": {
+   "state": "measurement_only",
+   "text": "Runs daily on paper. A costly verdict can start an experiment for six restrictions; nothing is changed by the verdict itself.",
+   "source": "reports/restriction-verdicts-20261231.md",
+   "quote": "A verdict still changes nothing by itself."
+  },
+  "uncertain": [
+   {
+    "text": "False verdicts stay above 5% when a restriction keeps blocking the same or similar stocks.",
+    "source": "reports/restriction-verdicts-20261231.md",
+    "quote": "False verdicts are above 5% when a restriction keeps blocking the same or similar stocks."
+   },
+   {
+    "text": "Trades are scored one by one, so the result is not portfolio profit.",
+    "source": "reports/restriction-verdicts-20261231.md",
+    "quote": "Trades are scored one by one, so the result is not portfolio profit."
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "reports/restriction-verdicts-20261231.md",
+    "quote": "Most restrictions will read \"too early\" for months."
+   },
+   "why": {
+    "source": "reports/restriction-verdicts-20261231.md",
+    "quote": "Trades withheld\non one day share that day's market, so the sign mostly repeated what the market did."
+   }
+  }
+ }
+}
