@@ -231,6 +231,19 @@ def test_the_blackout_can_be_turned_off_and_never_blocks_on_no_calendar(monkeypa
     assert market_events.event_blackout(None, et(2026, 11, 5, 15), holds_overnight=True) is None
 
 
+@pytest.mark.parametrize("now,blocked", [
+    (et(2026, 4, 1, 15), False),     # Wednesday: Thursday is still a session before the report
+    (et(2026, 4, 2, 15), True),      # Thursday: a position is held through Friday's report
+    (et(2026, 4, 6, 15), False),     # Monday: it is out
+])
+def test_a_report_on_a_day_the_exchange_is_closed_still_stops_the_buys_before_it(monkeypatch, now, blocked):
+    """The jobs report of Good Friday, 3 April 2026."""
+    monkeypatch.setattr(settings, "market_event_blackout_enabled", True)
+    events = [{"kind": "jobs", "date": "2026-04-03", "time_et": "08:30"}]
+    result = market_events.event_blackout(events, now, holds_overnight=True)
+    assert (result is not None) == blocked
+
+
 def test_events_inside_a_hold():
     assert market_events.events_between(EVENTS, et(2026, 11, 5, 15), et(2026, 11, 17, 10)) == ["jobs", "cpi"]
     assert market_events.events_between(EVENTS, et(2026, 11, 6, 9), et(2026, 11, 6, 15)) == []

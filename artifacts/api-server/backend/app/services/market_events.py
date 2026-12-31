@@ -10,8 +10,9 @@ Three events move the whole market on a known date:
 
 Blackout, for BUYs only (exits are never blocked):
 
-* strategies that hold overnight skip the whole session before each event,
-  and the FOMC day until 14:30 ET (half an hour after the statement);
+* strategies that hold overnight skip the whole session before each event
+  (the last one before it when the exchange is closed that day), and the
+  FOMC day until 14:30 ET (half an hour after the statement);
 * intraday strategies close the same day, so only the FOMC morning applies.
 
 The calendar is refreshed daily into the audit log (no table, no migration).
@@ -231,7 +232,9 @@ def event_blackout(events: Optional[list[dict]], now: datetime, *, holds_overnig
             return {"status": "skipped", "event_blackout": event,
                     "reason": f"{name} at {moment.strftime('%H:%M')} ET today; no new BUYs until "
                               f"{(moment + FOMC_SETTLE).strftime('%H:%M')} ET"}
-        if holds_overnight and day > today and _next_session(today) == day:
+        # Up to and including the next session: a report on a day the exchange is
+        # closed (jobs on Good Friday 2026-04-03) comes out while the position is held.
+        if holds_overnight and today < day <= _next_session(today):
             return {"status": "skipped", "event_blackout": event,
                     "reason": f"{name} on {day.isoformat()} at {moment.strftime('%H:%M')} ET; an overnight "
                               "position would be held through it"}
