@@ -694,6 +694,13 @@ def run_stock_monitoring(db: Session, *, source: str = "stock_monitoring_job") -
     if warmup:
         persistent_safety = [key for key in persistent_safety if key not in warmup["deferred"]]
         actions.append(warmup)
+    # Everything below locks in the order every pause and resume uses: recovery
+    # row, account, then the audit writers' lock, which the warm-up record above
+    # took first. Kept through a pause that waits for the account (over a minute
+    # during a reconciliation), it stopped every other audit writer, the kill
+    # switch included.
+    db.commit()
+    record_stock_monitor_heartbeat(db, observed_at=now)
     if settings.paper_monitor_offhours_deferral_enabled and _market_closed_for_monitoring(now):
         # Persistence keeps counting, so a breach still present shortly before
         # the open pauses then; overnight lag alone no longer flips the kill
@@ -715,7 +722,6 @@ def run_stock_monitoring(db: Session, *, source: str = "stock_monitoring_job") -
         monitor_key=MONITOR_KEY, status=overall, generated_at=now,
         checks=checks, actions=actions, source=source,
     )
-    record_stock_monitor_heartbeat(db, observed_at=now)
     db.add(snapshot)
     write_audit_log(db, event_type="stock_monitoring", action="evaluate", status=overall, message=f"Stock monitoring completed with status {overall}.", entity_type="stock_monitoring", payload={"checks": checks, "actions": actions, "source": source})
     db.commit()

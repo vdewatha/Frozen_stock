@@ -147,3 +147,22 @@ def test_unrelated_halt_is_never_overridden(ready):
         reserve_probe(db, broker, RUN, now=NOW)
     assert account.halt_reason == "Operator stop"
     assert not broker.sent
+
+
+@pytest.mark.parametrize("engine", [pytest.param("postgresql", marks=pytest.mark.postgres)], indirect=True)
+def test_a_probe_is_refused_while_a_pause_holds_the_recovery_state(engine):
+    """The probe's review mark is what stops trading around it: without the mark, nothing is sent or reserved."""
+    broker = Broker()
+    with Session(engine) as db:
+        db.add(StockPaperRecoveryState(id=1, status="armed", flatten_policy="none", updated_by="test"))
+        db.commit()
+    with Session(engine) as pause, Session(engine) as db:
+        pause.query(StockPaperRecoveryState).with_for_update().one()
+        with pytest.raises(RuntimeError, match="nothing was sent"):
+            reserve_probe(db, broker, RUN, now=NOW)
+    assert not broker.sent
+    with Session(engine) as db:
+        assert db.query(StockPaperAccount).one().status == "reconciled"
+        assert db.query(StockPaperLedgerEvent).filter_by(event_type="paper_probe_reservation").count() == 0
+        # Free again, the same run goes ahead.
+        assert reserve_probe(db, broker, RUN, now=NOW) == "paper-test"

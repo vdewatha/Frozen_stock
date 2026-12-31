@@ -2355,21 +2355,27 @@ def run_stock_watchdog(db: Session) -> dict:
     )
 
     state = _state(db)
+    # Decide (once per supervised boot) before this run refreshes the watchdog
+    # heartbeat, so the previous generation's heartbeat is the evidence used.
+    grace = open_restart_grace(
+        db,
+        now=_now(),
+        recovery_status=state.status,
+        prior_watchdog_heartbeat_at=state.last_watchdog_heartbeat_at,
+        source="stock_watchdog",
+    )
+    # Recording that decision takes the audit writers' lock, and a pause below
+    # can wait over a minute for an account a reconciliation holds. Keeping the
+    # lock through that wait stopped every other audit writer, the kill switch
+    # included.
+    db.commit()
+    state = _state(db)
     account = active_paper_account(db)
     # Read the clock after the evidence. ``_state`` waits for the recovery
     # row lock; on a loaded VM that wait exceeded the future-date tolerance
     # while reconciliation wrote a newer heartbeat, and the watchdog paused on
     # a "future-dated" heartbeat after each boot (2026-11-02, 2026-11-04 twice).
     now = _now()
-    # Decide (once per supervised boot) before this run refreshes the watchdog
-    # heartbeat, so the previous generation's heartbeat is the evidence used.
-    grace = open_restart_grace(
-        db,
-        now=now,
-        recovery_status=state.status,
-        prior_watchdog_heartbeat_at=state.last_watchdog_heartbeat_at,
-        source="stock_watchdog",
-    )
     observations = []
     if account:
         observations.append((account.last_reconciled_at, "broker reconciliation heartbeat"))
