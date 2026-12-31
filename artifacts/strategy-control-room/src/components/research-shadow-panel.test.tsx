@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ResearchShadowView, type ResearchShadow } from "./research-shadow-panel";
+import { ResearchShadowView, type ResearchShadow, type ShadowLearner } from "./research-shadow-panel";
 
 const row = (horizon: number, sessions: number, independent: number, primary = false) => ({
   horizon, sessions, independent_sessions: independent, top_pct: 0.41, all_pct: 0.12, bottom_pct: -0.2, spy_pct: 0.05,
@@ -68,4 +68,40 @@ test("an empty book says when the first record arrives", () => {
   assert.match(html, /Nothing recorded yet\. The first run is after the next session&#x27;s close\./);
   assert.match(html, /No run yet\./);
   assert.doesNotMatch(html, /Latest ranking/);
+});
+
+const waiting: ShadowLearner = {
+  enabled: true, version: "learner-v1", recipe_digest: "9f775c885f9c", fits: 0, learned_from: { completed_sessions: 18, needed: 60, not_recorded: 3 }, model: null,
+  record: { sessions: 0, judged_sessions: 504, first_session: null, missed: 0, incomplete: 0, integrity_failed: 0 },
+  evaluation: { sessions: 0, independent_sessions: 0, top_pct: null, bottom_pct: null, beat_random_share: null, comparisons: {} },
+  latest_picks: { session: null, frozen_at: null, digest: null, top: [] },
+};
+
+test("the learner says how far it is from its first fit and makes no claim", () => {
+  const html = renderToStaticMarkup(<ResearchShadowView report={{ ...report, learner: waiting }} />);
+  assert.match(html, /Collecting its first lessons: 18 of 60 finished sessions\.<\/b> It makes no picks until then\. The book missed 3 sessions since it started, which cannot be learned from\./);
+  assert.match(html, /Nothing that trades reads it/);
+  assert.doesNotMatch(html, /Compared with|Current model|Latest top tenth/);
+});
+
+test("the learner is compared with random, the formula, BUY signals and SPY, and one comparison is the test", () => {
+  const gap = (gap_pct: number | null, other_pct: number | null, role = "description only") => ({ gap_pct, other_pct, sessions: 6, role });
+  const learner: ShadowLearner = { ...waiting, fits: 7,
+    model: { through_session: "2027-05-14", sessions: 92, protected_left_out: 1240, weights: { ret_5: -0.03, ibs: 0.001, momentum_126: 0.02, volatility_20: -0.01 } },
+    record: { sessions: 34, judged_sessions: 504, first_session: "2027-04-01", missed: 1, incomplete: 2, integrity_failed: 1 },
+    evaluation: { sessions: 29, independent_sessions: 6, top_pct: 0.31, bottom_pct: -0.1, beat_random_share: 0.57, comparisons: {
+      random: { ...gap(0.12, 0.19, "the test"), test: { verdict: "collecting", effective_count: 5.6, minimum_trades: 30, low_pct: null, high_pct: null } },
+      fixed_formula: gap(0.05, 0.26), buy_signals: gap(null, null), spy: gap(-0.08, 0.39) } },
+    latest_picks: { session: "2027-05-14", frozen_at: "2027-05-14T22:21:00+00:00", digest: "0a1b2c3d4e5f", top: ["KO", "PEP"] } };
+  const html = renderToStaticMarkup(<ResearchShadowView report={{ ...report, learner }} />);
+  assert.match(html, /<b>Too few sessions to judge\.<\/b> 34 of at most 504 sessions ranked before the next open, 29 with results, worth about 6 of the 30 independent sessions/);
+  assert.match(html, /Random pick from the same stocks<small class="block font-normal">the test<\/small><\/th><td>\+0\.31%<\/td><td>\+0\.19%<\/td><td>\+0\.12%/);
+  assert.match(html, /Stocks with a strategy BUY signal<\/th><td>\+0\.31%<\/td><td>n\/a<\/td><td>n\/a/);
+  assert.match(html, /SPY<\/th><td>\+0\.31%<\/td><td>\+0\.39%<\/td><td>-0\.08%/);
+  assert.match(html, /beat 57% of random picks of the same size; luck alone gives 50%/);
+  assert.match(html, /Leans most on lower last week&#x27;s return, higher six-month momentum, lower volatility\./);
+  assert.match(html, /1,240 protected stock-days were left out/);
+  assert.match(html, /Latest top tenth \(2027-05-14, digest 0a1b2c3d4e5f\): KO, PEP/);
+  assert.match(html, /1 session was not ranked in time and will not be filled in/);
+  assert.match(html, /2 sessions are missing more than a tenth of the results and do not count\./);
 });
