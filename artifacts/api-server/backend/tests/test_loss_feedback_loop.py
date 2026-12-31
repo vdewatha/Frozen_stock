@@ -392,6 +392,17 @@ def _meta_samples(db, strategy_type, mode, outcomes, *, closed_at=None):
                      meta={"mode": mode, "decision": decision}, closed_at=closed_at)
 
 
+def _useful_labels(db, strategy_type="trend_a", *, until=NOW, days=60, edge=0.02):
+    """Settled shadow trades: each day one BUY marked take and one marked skip, the take ahead by about ``edge``."""
+    for day in range(days):
+        opened = until - timedelta(days=40 + day)
+        luck = 0.004 * ((day * 7) % 5 - 2)
+        for decision, value in (("take", edge / 2 + luck), ("skip", -edge / 2 + luck / 2)):
+            _attribution(db, strategy_type=strategy_type, net_return=value, meta={"mode": "shadow", "decision": decision},
+                         closed_at=opened + timedelta(days=3)).opened_at = opened
+    db.flush()
+
+
 def test_shadow_metrics_precision_recall_and_lift():
     samples = [{"decision": "take", "win": True}] * 6 + [{"decision": "take", "win": False}] * 2 \
         + [{"decision": "skip", "win": True}] * 2 + [{"decision": "skip", "win": False}] * 4
@@ -403,7 +414,7 @@ def test_shadow_metrics_precision_recall_and_lift():
 
 
 def test_meta_label_promotes_to_enforce_then_demotes_on_degradation(db):
-    _meta_samples(db, "trend_a", "shadow", [("take", True)] * 4 + [("take", False)] * 2 + [("skip", False)] * 4)
+    _useful_labels(db)
     with patch.object(settings, "meta_label_enforce_min_samples", 10), \
          patch.object(settings, "meta_label_demote_min_samples", 5):
         first = meta_label_modes.review_meta_label_modes(db, ["trend_a", "ibs_mean_reversion"], now=NOW)
@@ -412,7 +423,9 @@ def test_meta_label_promotes_to_enforce_then_demotes_on_degradation(db):
         assert meta_label_modes.enforced_strategy_types(db) == {"trend_a"}
         event = db.scalar(select(StockMetaLabelModeEvent))
         assert (event.from_mode, event.to_mode) == ("shadow", "enforce")
-        assert event.evidence["shadow"]["precision"] == pytest.approx(4 / 6, abs=1e-6)
+        assert event.evidence["shadow"]["precision"] == 1.0
+        assert (event.evidence["shadow"]["same_day"]["days"], event.evidence["shadow"]["same_day"]["verdict"]) == (
+            60, "adds_value")
 
         # Enforced trades after promotion lose: back to shadow with evidence.
         _meta_samples(db, "trend_a", "enforce", [("take", False)] * 4 + [("take", True)],
@@ -427,6 +440,39 @@ def test_meta_label_promotes_to_enforce_then_demotes_on_degradation(db):
     events = db.scalars(select(StockMetaLabelModeEvent).order_by(StockMetaLabelModeEvent.id)).all()
     assert [(e.from_mode, e.to_mode) for e in events] == [("shadow", "enforce"), ("enforce", "shadow")]
     assert events[1].evidence["enforced"]["precision"] == pytest.approx(0.2)
+
+
+def test_a_filter_that_only_clears_the_bar_stays_in_shadow(db):
+    """Good-looking counts are not enough: the days must agree, there must be 30, and they must be over."""
+    for case, days, edge, reason in (("few days", 25, 0.02, "separate days needed"),
+                                     ("no difference", 60, 0.0005, "beyond chance")):
+        _useful_labels(db, case, days=days, edge=edge)
+        with patch.object(settings, "meta_label_enforce_min_precision", 0.1), \
+             patch.object(settings, "meta_label_enforce_min_lift", 0.0), \
+             patch.object(settings, "meta_label_enforce_min_recall", 0.1):
+            out, = meta_label_modes.review_meta_label_modes(db, [case], now=NOW)
+        assert out["mode"] == "shadow" and reason in out["evidence"]["reason"], out
+    assert db.scalar(select(func.count(StockMetaLabelModeEvent.id))) == 0
+
+
+def test_same_day_evidence_is_one_settled_figure_a_day():
+    def sample(days_ago, decision, value, hour=15):
+        return {"decision": decision, "return": value,
+                "opened_at": (NOW - timedelta(days=days_ago)).replace(hour=hour)}
+
+    first = [sample(40, "take", 0.03), sample(40, "take", 0.01), sample(40, "skip", -0.01), sample(40, "skip", 0.0)]
+    evidence = meta_label_modes.same_day_evidence(first + [
+        sample(41, "take", 0.5), sample(42, "skip", -0.5),       # nothing to compare with that day
+        sample(41, None, -0.5),                                  # the filter had no opinion
+        sample(20, "take", 0.5), sample(20, "skip", -0.5),       # trades of that day may still be open
+    ], now=NOW)
+    assert (evidence["days"], evidence["mean_difference"], evidence["verdict"]) == (1, 0.025, "collecting")
+    # The day is New York's: 02:00 UTC belongs to the evening before.
+    late = [sample(40, "take", 0.02, hour=2), sample(41, "skip", 0.01, hour=15)]
+    assert meta_label_modes.same_day_evidence(late, now=NOW)["mean_difference"] == 0.01
+    # Many trades on a few days stay a few days.
+    crowd = [sample(40 + n % 5, kind, 0.02 if kind == "take" else -0.02) for n in range(200) for kind in ("take", "skip")]
+    assert meta_label_modes.same_day_evidence(crowd, now=NOW)["verdict"] == "collecting"
 
 
 def test_meta_label_stays_shadow_below_sample_bar(db):
@@ -547,10 +593,10 @@ def test_loss_feedback_jobs_are_scheduled_on_learning_queue():
 
 
 def test_demotion_requires_a_fresh_shadow_sample_before_re_enforcing(db):
-    _meta_samples(db, "trend_a", "shadow", [("take", True)] * 4 + [("take", False)] * 2 + [("skip", False)] * 4)
+    _useful_labels(db)
     with patch.object(settings, "meta_label_enforce_min_samples", 10), \
          patch.object(settings, "meta_label_demote_min_samples", 5):
-        meta_label_modes.review_meta_label_modes(db, ["trend_a"], now=NOW)
+        assert meta_label_modes.review_meta_label_modes(db, ["trend_a"], now=NOW)[0]["mode"] == "enforce"
         _meta_samples(db, "trend_a", "enforce", [("take", False)] * 5, closed_at=NOW + timedelta(days=2))
         for row in db.scalars(select(StockTradeAttribution).where(StockTradeAttribution.closed_at > NOW)).all():
             row.opened_at = NOW + timedelta(days=1)
@@ -562,13 +608,9 @@ def test_demotion_requires_a_fresh_shadow_sample_before_re_enforcing(db):
         assert again[0]["mode"] == "shadow"
         assert again[0]["evidence"]["shadow"]["samples"] == 0
         # A new shadow sample collected after the demotion can qualify again.
-        _meta_samples(db, "trend_a", "shadow", [("take", True)] * 6 + [("skip", False)] * 4,
-                      closed_at=demoted_at + timedelta(days=5))
-        for row in db.scalars(select(StockTradeAttribution).where(
-                StockTradeAttribution.closed_at > demoted_at + timedelta(days=4))).all():
-            row.opened_at = demoted_at + timedelta(days=4)
-        db.flush()
-        final = meta_label_modes.review_meta_label_modes(db, ["trend_a"], now=demoted_at + timedelta(days=6))
+        later = demoted_at + timedelta(days=101)
+        _useful_labels(db, until=later)
+        final = meta_label_modes.review_meta_label_modes(db, ["trend_a"], now=later)
     assert final[0]["mode"] == "enforce"
 
 

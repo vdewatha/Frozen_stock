@@ -10,7 +10,11 @@ effective (net when known) return is above zero.
   recall = wins marked ``take`` / all wins,
   lift = precision - base win rate.
   A strategy is promoted to ENFORCE once the shadow sample, precision,
-  recall and lift all clear the configured bar.
+  recall and lift all clear the configured bar, *and* the BUYs marked
+  ``take`` earned more than those marked ``skip`` on the same days, beyond
+  chance (``same_day_evidence``).  The bar alone is read again after every
+  trade, so labels handed out at random clear it sooner or later: 13-39% of
+  the time within 120 trades.
 * In ENFORCE only ``take`` BUYs trade.  Their win rate (enforced precision)
   is monitored; below the demotion bar over the minimum sample the strategy
   falls back to SHADOW.
@@ -21,8 +25,11 @@ global ``paper_meta_label_mode`` still wins: ``off`` disables the filter and
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from statistics import fmean
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,9 +37,16 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.loss_feedback import StockMetaLabelMode, StockMetaLabelModeEvent
 from app.services.audit import write_audit_log
+from app.services.decision_evidence import sequential_verdict
 
 UTC = timezone.utc
+ET = ZoneInfo("America/New_York")
 MODES = ("shadow", "enforce")
+# The longest hold.  A day counts once every trade opened on it must have
+# closed: stops are reached sooner than targets, so a day read earlier shows
+# its losers first.  Days this close together share some of their holding time.
+HOLD_SESSIONS = 20
+SETTLED_AFTER = timedelta(days=32)
 
 
 def _utc(value: datetime) -> datetime:
@@ -65,6 +79,27 @@ def enforced_metrics(samples: list[dict]) -> dict:
             "precision": round(wins / len(taken), 6) if taken else None}
 
 
+def same_day_evidence(samples: list[dict], *, now: datetime) -> dict:
+    """What ``take`` BUYs earned over ``skip`` BUYs opened the same day, one figure a day.
+
+    Trades opened together share the day's market, so a day is one piece of
+    evidence however many trades it holds.  A day with only one kind compares
+    nothing.  The verdict can be read after every new day without the error
+    rate growing (``sequential_verdict``).
+    """
+    days: dict[str, dict[str, list[float]]] = defaultdict(lambda: {"take": [], "skip": []})
+    for row in samples:
+        opened = row.get("opened_at")
+        if row.get("decision") in {"take", "skip"} and opened is not None and _utc(opened) <= now - SETTLED_AFTER:
+            days[_utc(opened).astimezone(ET).date().isoformat()][row["decision"]].append(float(row["return"]))
+    differences = [fmean(day["take"]) - fmean(day["skip"]) for _date, day in sorted(days.items())
+                   if day["take"] and day["skip"]]
+    test = sequential_verdict(differences, overlap=HOLD_SESSIONS)
+    return {"days": test["count"], "effective_days": round(test["effective_count"], 1),
+            "minimum_days": test["minimum_trades"],
+            "mean_difference": round(fmean(differences), 6) if differences else None, "verdict": test["verdict"]}
+
+
 def promotion_check(metrics: dict) -> tuple[bool, str]:
     bar = {
         "min_samples": settings.meta_label_enforce_min_samples,
@@ -80,8 +115,13 @@ def promotion_check(metrics: dict) -> tuple[bool, str]:
         return False, f"shadow recall {metrics['recall']} below {bar['min_recall']}"
     if metrics["lift"] is None or metrics["lift"] < bar["min_lift"]:
         return False, f"shadow lift {metrics['lift']} below {bar['min_lift']}"
+    same_day = metrics.get("same_day") or {}
+    if same_day.get("verdict") != "adds_value":
+        return False, (f"take BUYs have not beaten same-day skip BUYs beyond chance "
+                       f"({same_day.get('effective_days', 0)} of {same_day.get('minimum_days')} separate days needed)")
     return True, (f"shadow precision {metrics['precision']} / recall {metrics['recall']} / lift {metrics['lift']} "
-                  f"over {metrics['samples']} trades cleared the enforce bar")
+                  f"over {metrics['samples']} trades cleared the enforce bar, and take BUYs beat same-day skip BUYs "
+                  f"over {same_day['days']} days")
 
 
 def demotion_check(metrics: dict) -> tuple[bool, str]:
@@ -106,7 +146,8 @@ def _samples(db: Session, strategy_type: str, mode: str, since: Optional[datetim
         if since is not None and _utc(row.opened_at) < since:
             continue
         effective = row.net_return if row.net_return is not None else row.gross_return
-        out.append({"decision": meta.get("decision"), "win": float(effective) > 0, "attribution_id": row.id})
+        out.append({"decision": meta.get("decision"), "win": float(effective) > 0, "attribution_id": row.id,
+                    "return": float(effective), "opened_at": row.opened_at})
     return out
 
 
@@ -143,7 +184,8 @@ def review_meta_label_modes(db: Session, strategy_types: list[str], *, now: Opti
                 StockMetaLabelModeEvent.strategy_type == strategy_type,
                 StockMetaLabelModeEvent.to_mode == "shadow").limit(1))
             since = _utc(row.changed_at) if returned is not None and row.changed_at else None
-            metrics = shadow_metrics(_samples(db, strategy_type, "shadow", since))
+            samples = _samples(db, strategy_type, "shadow", since)
+            metrics = shadow_metrics(samples) | {"same_day": same_day_evidence(samples, now=now)}
             ok, reason = promotion_check(metrics)
             evidence = {"shadow": metrics, "reviewed_at": now.isoformat()}
             if ok and settings.meta_label_auto_enforce_enabled:
