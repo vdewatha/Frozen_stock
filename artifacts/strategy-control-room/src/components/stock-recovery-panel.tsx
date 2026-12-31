@@ -94,6 +94,8 @@ export function recoveryKillSwitchGuidance(status: string | null | undefined, ki
       : "Recovery is armed but the global kill switch is still on. Reset it with a reason to let strategies trade.";
   } else if (killSwitchEnabled && canResume) {
     hint = "Resume paper recovery also clears the global kill switch once every gate passes.";
+  } else if (killSwitchEnabled && status === "paused") {
+    hint = "Resume is not available: the last cancel or flatten did not finish. Press Cancel and flatten again to sell the rest, or Cancel orders to keep the positions.";
   } else if (killSwitchEnabled) {
     hint = "The global kill switch is on. Finish the recovery steps above; resume clears it once every gate passes.";
   } else {
