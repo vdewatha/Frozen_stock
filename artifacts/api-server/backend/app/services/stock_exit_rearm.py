@@ -234,6 +234,18 @@ def _cancel_stuck_partial_entries(db: Session, account, gateway, now: datetime) 
     return cancelled
 
 
+def _recovery_gate(db: Session) -> tuple[bool, str | None]:
+    """Whether recovery is paused, and why that forbids a resting order right now."""
+    from app.services.stock_recovery import paused_with_stops_kept
+
+    recovery = db.get(StockPaperRecoveryState, 1, populate_existing=True)
+    if recovery is None or recovery.status in REARM_RECOVERY_STATES:
+        return False, None
+    if paused_with_stops_kept(db):
+        return True, None
+    return True, f"recovery is {recovery.status}; resting orders would fight cancel/flatten"
+
+
 def _never_reached_the_broker(db: Session, account_id: int, now: datetime) -> set[int]:
     """Orders the ledger closed as ``rejected`` because the broker never received them: nothing was refused."""
     events = db.query(StockPaperLedgerEvent).filter(
@@ -362,13 +374,9 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     gateway = gateway or active_paper_gateway()
     if not getattr(gateway, "supports_bracket_orders", True):
         return base | {"status": "skipped", "reason": "active paper broker cannot carry broker-side exits"}
-    recovery = db.get(StockPaperRecoveryState, 1)
-    from app.services.stock_recovery import paused_with_stops_kept
-
-    paused = recovery is not None and recovery.status not in REARM_RECOVERY_STATES
-    if paused and not paused_with_stops_kept(db):
-        return base | {"status": "skipped",
-                       "reason": f"recovery is {recovery.status}; resting orders would fight cancel/flatten"}
+    paused, recovery_block = _recovery_gate(db)
+    if recovery_block:
+        return base | {"status": "skipped", "reason": recovery_block}
     kill_switch, rules = _kill_switch(db)
     halted = account.status != "reconciled" or account.reconciliation_required or account.unexplained_residual
     if (halted or kill_switch) and not settings.paper_exit_rearm_while_halted:
@@ -520,6 +528,12 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                 continue
             if take_price is not None and price >= take_price:
                 take_price = None  # a take-profit below the market would sell at once
+            # Each submission ends the account lock, so an operator's Cancel
+            # orders can land in the middle of this run: nothing goes out after it.
+            recovery_block = _recovery_gate(db)[1]
+            if recovery_block:
+                lots.append(lot | {"status": "skipped", "reason": recovery_block})
+                continue
             capacity -= whole
             key = f"exit-rearm:{account.id}:{symbol}:{owner}:{whole}:{now.isoformat()}"
             client_order_id = REARM_CLIENT_PREFIX + hashlib.sha256(key.encode()).hexdigest()[:45]

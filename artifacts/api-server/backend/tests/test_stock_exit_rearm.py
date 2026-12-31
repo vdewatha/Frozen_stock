@@ -374,6 +374,30 @@ class ExitRearmTests(unittest.TestCase):
             self.assertEqual(waiting["submitted_count"], 0)
             self.assertIn("backing off", waiting["results"][0]["reason"])
 
+    def test_an_operators_cancel_in_the_middle_of_a_run_stops_the_rest_of_it(self):
+        from app.services.stock_recovery import enter_stock_recovery
+
+        with Session(self.engine) as db:
+            both = [_position("10"), _position("10", symbol="QQQ")]
+            initialize_stock_paper_account(db, FakeAlpaca(account=_account_row(), positions=both))
+            db.add(RiskRule(name="rearm", value={"max_open_positions": 10}))
+            enter_stock_recovery(db, reason="test pause", actor="stock_monitor")
+            db.commit()
+            gateway = RearmGateway(positions=both)
+            submit = gateway.submit_order
+
+            def cancel_pressed_meanwhile(payload):
+                with Session(self.engine) as other:
+                    enter_stock_recovery(other, reason="cancel", actor="user_op")
+                    other.commit()
+                return submit(payload)
+
+            gateway.submit_order = cancel_pressed_meanwhile
+            result = self.rearm(db, gateway)
+            self.assertEqual(gateway.calls, 1)
+            self.assertEqual(result["submitted_count"], 1)
+            self.assertIn("fight cancel/flatten", result["results"][1]["lots"][0]["reason"])
+
     def test_halt_policy_setting_can_block_rearm(self):
         with Session(self.engine) as db, patch.object(settings, "paper_exit_rearm_while_halted", False):
             self.legacy(db)
