@@ -19,7 +19,9 @@ from app.core.config import settings
 from app.models import RiskRule, StockPaperAccount, StockPaperRecoveryState
 from app.models.paper_short_pilot import PaperShortOrder, PaperShortPilot
 from app.services.audit import write_audit_log
+from app.services.paper_day_summary import latest_session
 from app.services.paper_short_performance import observed_short_performance, recorded_performance
+from app.services.paper_short_simulation import ShortSimulationConfig
 from app.services.exchange_sessions import session_bounds
 from app.services.intraday_data import feed_status
 from app.services.stock_paper_ledger import (
@@ -28,6 +30,7 @@ from app.services.stock_paper_ledger import (
 )
 
 UTC = timezone.utc
+SHORT_RULE = ShortSimulationConfig()  # the rule paper_short_automation trades
 TERMINAL = frozenset({"filled", "canceled", "expired", "rejected"})
 OPEN = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel",
                   "pending_replace", "accepted_for_bidding", "stopped", "suspended",
@@ -288,6 +291,30 @@ def authorize_pilot(db: Session, request: PilotAuthorization, *, actor: str, gat
     return pilot_status(db)
 
 
+def _last_decisions(db: Session, latest) -> dict | None:
+    """The newest cycle that judged the symbols, once the market is closed.
+
+    Every cycle after the close records only "market closed", so the reason
+    the day had no short was gone from the screen a minute later.
+    """
+    from app.models import AuditLog
+
+    if latest is None or (latest.payload or {}).get("decisions"):
+        return None
+    now = _utc(latest.created_at)
+    day = latest_session(now)
+    bounds = session_bounds(day) if day else None
+    if bounds is None:
+        return None
+    rows = db.query(AuditLog).filter(
+        AuditLog.event_type == "development_paper_short", AuditLog.action == "automation_cycle",
+        AuditLog.created_at >= bounds[0].astimezone(timezone.utc).replace(tzinfo=None),
+        AuditLog.created_at < bounds[1].astimezone(timezone.utc).replace(tzinfo=None),
+    ).order_by(AuditLog.id.desc()).limit(10).all()
+    payload = next((row.payload for row in rows if (row.payload or {}).get("decisions")), None)
+    return payload and {"checked_at": payload.get("checked_at"), "decisions": payload["decisions"]}
+
+
 def pilot_status(db: Session) -> dict:
     pilot = db.get(PaperShortPilot, 1)
     rows = _orders(db)
@@ -298,12 +325,14 @@ def pilot_status(db: Session) -> dict:
     return {"paper_only": True, "live_trading": False,
             "autonomous": bool(pilot and pilot.automated and settings.dev_paper_shorts_automation_enabled),
             "automation_last_cycle": latest.payload if latest else None,
+            "last_decisions": _last_decisions(db, latest),
             "performance": recorded_performance(list(reversed(observations))),
             "reconciliation": {"positions": snapshot.payload.get("positions", {}),
                 "observed_at": _utc(snapshot.created_at).isoformat()} if snapshot else None,
             "costs_verified": False, "accounting_verified": False,
             "configured_enabled": settings.dev_paper_shorts_enabled,
             "entry_policy": "regular_session",
+            "entry_rule": {"rsi2_above": SHORT_RULE.entry_rsi, "trend_sessions": SHORT_RULE.trend_window},
             "pilot": None if pilot is None else {"status": pilot.status, "symbols": pilot.symbols,
                 "automated": pilot.automated,
                 "expires_at": _utc(pilot.expires_at).isoformat(),

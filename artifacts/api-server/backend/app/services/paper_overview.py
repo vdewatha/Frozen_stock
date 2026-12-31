@@ -20,6 +20,7 @@ from app.models import (
 )
 from app.services.exchange_sessions import session_bounds
 from app.services.learning_evidence import learning_status
+from app.services.paper_day_summary import day_summary
 from app.services.paper_mandate import current_mandate, mandate_state
 from app.services.stock_paper_ledger import PROBE_SOURCE, active_paper_account
 from app.services.strategy_execution_policy import daily_bar_entry_window, exit_policy_for, sessions_held
@@ -572,6 +573,7 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
         "generated_at": now.isoformat(), "mode": "paper",
         "learning": learning_status(db, account, now),
         "decisions": _decision_evidence(db, recovery, now),
+        "day": day_summary(db, account, strategies, now),
         "session": {
             "state": "open" if session and session[0] <= now < session[1] else "closed",
             "opens_at": _iso(session[0]) if session else None,

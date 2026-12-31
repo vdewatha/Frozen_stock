@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from bisect import bisect_left
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.error import HTTPError
@@ -65,6 +66,15 @@ NO_TRADE_VERIFIABLE_FEEDS = frozenset({"iex"})
 # A bar-less minute is only accepted after an authenticated re-query made at
 # least this long after the minute closed (beyond the late-trade allowance).
 NO_TRADE_CONFIRMATION_DELAY = timedelta(minutes=2)
+# A finished session's longer quiet runs are judged only this long after the
+# close, when late prints have arrived and the provider's answer is final.
+QUIET_RUN_CONFIRMATION_DELAY = timedelta(minutes=15)
+# A symbol that, outside its long gaps, printed in at least this share of the
+# minutes does not plausibly go quiet for longer than the short-run limit: that
+# stays missing. Long gaps are left out of the share because they may be hours
+# not downloaded yet, which would make a busy symbol look like a quiet one.
+QUIET_RUN_BUSY_SHARE = 0.90
+QUIET_RUN_REASON = "quiet_while_feed_live"
 
 
 MARKET_DATA_PROVIDER = settings.active_market_data_provider.strip().lower()
@@ -738,8 +748,9 @@ def record_verified_no_trade_minutes(
     * the bar-less run is no longer than
       ``settings.intraday_no_trade_max_run_minutes``.
 
-    Session-open and session-close edges, the newest minutes of the feed and
-    any longer run remain missing.
+    While the session runs, its open and close edges, the newest minutes of the
+    feed and any longer run remain missing. Once it is over,
+    ``_confirmed_quiet_minutes`` judges those by what other symbols printed.
     """
     window = _no_trade_window(query_start, query_end, provider=provider, feed_class=feed_class)
     if window is None:
@@ -831,6 +842,7 @@ def _record_no_trade_many(
     confirmed_before = observed_at - NO_TRADE_CONFIRMATION_DELAY
     created: dict[str, list[str]] = {symbol: [] for symbol in symbols}
     pending: list[dict] = []
+    unexplained: dict[str, list[datetime]] = {symbol: [] for symbol in symbols}
     for symbol in symbols:
         bars, verified, already = all_bars[symbol], verified_bars[symbol], marked[symbol]
         cursor = start
@@ -867,7 +879,32 @@ def _record_no_trade_many(
                     }
                 )
                 created[symbol].append(cursor.isoformat())
+            else:
+                unexplained[symbol].append(cursor)
             cursor += BAR_CADENCE
+    for symbol, quiet in _confirmed_quiet_minutes(
+        db, {symbol: minutes for symbol, minutes in unexplained.items() if minutes}, window,
+        observed_at=observed_at, provider=provider, feed_class=feed_class,
+    ).items():
+        for minute, previous_bar, next_bar, run_minutes in quiet:
+            pending.append(
+                {
+                    "symbol": symbol,
+                    "timeframe": "1m",
+                    "opened_at": minute,
+                    "provider": provider,
+                    "feed_class": feed_class,
+                    "reason": QUIET_RUN_REASON,
+                    "verified_at": observed_at,
+                    "query_start": query_start,
+                    "query_end": query_end,
+                    "previous_bar_at": previous_bar,
+                    "next_bar_at": next_bar,
+                    "run_minutes": run_minutes,
+                }
+            )
+            created[symbol].append(minute.isoformat())
+        created[symbol].sort()
     if pending:
         if db.bind is not None and db.bind.dialect.name == "postgresql":
             # Concurrent collectors may verify the same minute; the first
@@ -885,6 +922,110 @@ def _record_no_trade_many(
         else:
             db.add_all(IntradayNoTradeInterval(**values) for values in pending)
     return created
+
+
+def _quiet_runs_pending(session_close: datetime, observed_at: datetime) -> bool:
+    """Whether a session's longer quiet runs are still to be judged, too soon after its close."""
+    return settings.intraday_no_trade_min_live_symbols > 0 and not _quiet_runs_judged(session_close, observed_at)
+
+
+def _quiet_runs_judged(session_close: datetime, observed_at: datetime) -> bool:
+    """Whether a session ended long enough ago for its longer quiet runs to be judged."""
+    return observed_at >= _aware_utc(session_close) + QUIET_RUN_CONFIRMATION_DELAY
+
+
+def _confirmed_quiet_minutes(
+    db: Session,
+    unexplained: dict[str, list[datetime]],
+    window: tuple[datetime, datetime, datetime, datetime],
+    *,
+    observed_at: datetime,
+    provider: str,
+    feed_class: str,
+) -> dict[str, list[tuple[datetime, datetime, datetime, int]]]:
+    """Bar-less minutes of a finished session that the rest of the feed explains.
+
+    The short-run limit tells a quiet stock from an outage by length alone, so
+    a thinly traded name stayed "incomplete" for good: on 2026-12-30, 14 of 50
+    symbols (SGOV with one run of 155 minutes) had such gaps, no query could
+    ever fill them, and in every one of those minutes at least 28 other
+    symbols had printed. Here the evidence is the feed itself. The caller has
+    just asked the provider again; a minute counts as quiet only when
+
+    * the session ended ``QUIET_RUN_CONFIRMATION_DELAY`` ago or more;
+    * at least ``intraday_no_trade_min_live_symbols`` other symbols have a
+      verified bar in that same minute; and
+    * the run is within the short-run limit, or the symbol is a thinly traded
+      one: outside its long gaps it printed in under ``QUIET_RUN_BUSY_SHARE``
+      of the minutes (a busy stock that goes silent still looks like lost data).
+
+    Returns ``{symbol: [(minute, bar before, bar after, run length)]}``. At a
+    session edge there is no bar on one side, and the open or the close stands
+    in for it. Two reads for all symbols together, none while a session runs.
+    """
+    session_open, session_close, start, end = window
+    needed = settings.intraday_no_trade_min_live_symbols
+    if not unexplained or needed <= 0 or not _quiet_runs_judged(session_close, observed_at):
+        return {}
+    live = {
+        _aware_utc(opened_at): count
+        for opened_at, count in (
+            db.query(IntradayBar.opened_at, func.count(func.distinct(IntradayBar.symbol)))
+            .filter(
+                IntradayBar.timeframe == "1m",
+                IntradayBar.provider == provider,
+                IntradayBar.feed_class == feed_class,
+                IntradayBar.last_verified_at.is_not(None),
+                IntradayBar.opened_at >= start,
+                IntradayBar.opened_at < end,
+            )
+            .group_by(IntradayBar.opened_at)
+            .all()
+        )
+    }
+    candidates = {
+        symbol: kept for symbol, minutes in unexplained.items()
+        if (kept := [minute for minute in minutes if live.get(minute, 0) >= needed])
+    }
+    if not candidates:
+        return {}
+    printed: dict[str, set[datetime]] = {symbol: set() for symbol in candidates}
+    for symbol, opened_at in (
+        db.query(IntradayBar.symbol, IntradayBar.opened_at)
+        .filter(
+            IntradayBar.symbol.in_(list(candidates)),
+            IntradayBar.timeframe == "1m",
+            IntradayBar.provider == provider,
+            IntradayBar.feed_class == feed_class,
+            IntradayBar.last_verified_at.is_not(None),
+            IntradayBar.opened_at >= session_open,
+            IntradayBar.opened_at < session_close,
+        )
+        .all()
+    ):
+        printed[symbol].add(_aware_utc(opened_at))
+    max_run = settings.intraday_no_trade_max_run_minutes
+    out: dict[str, list[tuple[datetime, datetime, datetime, int]]] = {}
+    for symbol, minutes in candidates.items():
+        bars = sorted(printed[symbol])
+        if not bars:
+            continue  # nothing says this symbol was served at all that session
+        edges = [session_open - BAR_CADENCE, *bars, session_close]
+        gaps = [int((later - earlier) / BAR_CADENCE) - 1 for earlier, later in zip(edges, edges[1:])]
+        outside_long_gaps = len(bars) + sum(gap for gap in gaps if gap <= max_run)
+        busy = len(bars) / outside_long_gaps >= QUIET_RUN_BUSY_SHARE
+        for minute in minutes:
+            position = bisect_left(bars, minute)
+            before = bars[position - 1] if position else None
+            after = bars[position] if position < len(bars) else None
+            run_start = before + BAR_CADENCE if before is not None else session_open
+            run_end = after if after is not None else session_close
+            run_minutes = int((run_end - run_start) / BAR_CADENCE)
+            if busy and run_minutes > max_run:
+                continue
+            out.setdefault(symbol, []).append(
+                (minute, before or session_open, after or session_close, run_minutes))
+    return out
 
 
 def _bounded_missing_window(
@@ -1462,8 +1603,11 @@ def ingest_intraday(
                         provider=configured_provider,
                         feed_class="iex" if configured_provider == "alpaca_iex" else "sip",
                     )
+                    # An unfilled slice is not given up on before its longer
+                    # quiet runs could be judged (``_confirmed_quiet_minutes``).
                     if (futile is not None and window_index > 0 and not new_bars and not newly_verified
-                            and _session_is_over(window_end, observed_at)):
+                            and _session_is_over(window_end, observed_at)
+                            and not _quiet_runs_pending(session_bounds(window_start.astimezone(NY).date())[1], observed_at)):
                         futile[(symbol, window_start, window_end)] = next_regular_session_open(observed_at)
                 index.add(datetime.fromisoformat(minute) for minute in newly_verified)
                 verified_no_trade.extend(newly_verified)

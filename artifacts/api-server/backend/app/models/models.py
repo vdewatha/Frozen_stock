@@ -99,7 +99,10 @@ class IntradayNoTradeInterval(Base):
     verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     query_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     query_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    # Real bars that bracket the no-trade run and prove the feed was live.
+    # Real bars that bracket the no-trade run and prove the feed was live. For
+    # reason "quiet_while_feed_live" (longer runs and session edges, judged
+    # after the close) other symbols' bars are the proof, and the session open
+    # or close stands in where this symbol has no bar on that side.
     previous_bar_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     next_bar_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     run_minutes: Mapped[int] = mapped_column(Integer, nullable=False)

@@ -53,6 +53,8 @@ class IntradayNoTradeTests(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.db = sessionmaker(bind=self.engine)()
         self.stack = ExitStack()
+        # Answered repair slices are remembered for the whole process.
+        intraday_data._FUTILE_REPAIR_WINDOWS.clear()
         self.use_provider("alpaca_iex", "iex")
         self.stack.enter_context(patch.object(
             settings, "paper_alpaca_api_key", type(settings.paper_alpaca_api_key)("key")))
@@ -285,6 +287,98 @@ class IntradayNoTradeTests(unittest.TestCase):
             observed_at=observed, provider="alpaca_iex", feed_class="iex",
         )
         self.assertEqual(created, [])
+
+    # ---- longer quiet runs, judged after the close by what other symbols printed
+
+    AFTER_CLOSE = datetime(2026, 9, 11, 21, 0, tzinfo=UTC)
+
+    def seed_peers(self, count=12, skip=frozenset()):
+        self.db.query(IntradayBar).filter(IntradayBar.symbol.like("PEER%")).delete(synchronize_session=False)
+        self.db.add_all(
+            IntradayBar(
+                symbol=f"PEER{n}", timeframe="1m", opened_at=minute, open=100, high=101, low=99, close=100, volume=1,
+                provider="alpaca_iex", feed_class="iex", exchange_timestamp=minute,
+                ingested_at=self.AFTER_CLOSE, last_verified_at=self.AFTER_CLOSE,
+            )
+            for n in range(count)
+            for minute in (FRIDAY_OPEN + MINUTE * i for i in range(SESSION_MINUTES)) if minute not in skip
+        )
+        self.db.commit()
+
+    def thin(self, *runs):
+        """Bar-less minutes of a stock that prints every other minute, plus ``runs`` of (start index, length)."""
+        quiet = {FRIDAY_OPEN + MINUTE * i for i in range(1, SESSION_MINUTES - 1, 2)}
+        for start, length in runs:
+            quiet |= {FRIDAY_OPEN + MINUTE * i for i in range(start, start + length)}
+        return quiet
+
+    def converge(self, fetch, observed, cycles=6):
+        result = None
+        for cycle in range(cycles):
+            result = self.ingest(fetch, observed + timedelta(minutes=8 * cycle), skip_answered_repairs=True)["results"][0]
+        return result
+
+    def test_long_quiet_run_and_open_edge_resolve_after_the_close(self):
+        self.seed_thursday()
+        self.seed_peers()
+        quiet = self.thin((0, 2), (62, 155), (383, 7))
+        # The session's own polls stored its bars; the long runs stayed open.
+        self.assertTrue(self.converge(iex_fetch(quiet), datetime(2026, 9, 11, 19, 58, tzinfo=UTC), cycles=1)["missing_intervals"])
+        result = self.converge(iex_fetch(quiet), self.AFTER_CLOSE)
+        self.assertEqual(result["missing_intervals"], [])
+        self.assertEqual(self.markers(), sorted(quiet))
+        status = intraday_data.feed_status(self.db, "SPY", now=self.AFTER_CLOSE + timedelta(minutes=41))
+        self.assertEqual(status["missing_intervals"], [])
+        self.assertEqual(status["status"], "market_closed")
+        rows = {intraday_data._aware_utc(row.opened_at): row for row in self.db.query(IntradayNoTradeInterval).all()}
+        opening = rows[FRIDAY_OPEN]
+        self.assertEqual(opening.reason, intraday_data.QUIET_RUN_REASON)
+        self.assertEqual(intraday_data._aware_utc(opening.previous_bar_at), FRIDAY_OPEN)
+        self.assertEqual(intraday_data._aware_utc(rows[FRIDAY_OPEN + 100 * MINUTE].next_bar_at),
+                         FRIDAY_OPEN + 218 * MINUTE)
+        # The minutes stay without a bar: nothing was made up.
+        self.assertEqual(self.db.query(IntradayBar).filter(
+            IntradayBar.symbol == "SPY", IntradayBar.opened_at.in_(quiet)).count(), 0)
+
+    def test_long_quiet_run_stays_missing_while_the_session_runs(self):
+        self.seed_thursday()
+        self.seed_peers()
+        observed = datetime(2026, 9, 11, 19, 0, 30, tzinfo=UTC)
+        result = self.converge(iex_fetch(self.thin((62, 20))), observed, cycles=1)
+        self.assertIn((FRIDAY_OPEN + 70 * MINUTE).isoformat(), result["missing_intervals"])
+
+    def test_minutes_the_whole_feed_missed_stay_missing(self):
+        self.seed_thursday()
+        outage = {FRIDAY_OPEN + MINUTE * i for i in range(100, 120)}
+        self.seed_peers(skip=outage)
+        result = self.converge(iex_fetch(self.thin((100, 20))), self.AFTER_CLOSE)
+        self.assertEqual(result["missing_intervals"], [minute.isoformat() for minute in sorted(outage)])
+
+    def test_too_few_live_symbols_or_a_zero_setting_prove_nothing(self):
+        self.seed_thursday()
+        self.seed_peers(count=9)
+        fetch = iex_fetch(self.thin((62, 20)))
+        self.assertTrue(self.converge(fetch, self.AFTER_CLOSE)["missing_intervals"])
+        self.seed_peers(count=12)
+        with patch.object(settings, "intraday_no_trade_min_live_symbols", 0):
+            self.assertTrue(self.converge(fetch, self.AFTER_CLOSE)["missing_intervals"])
+
+    def test_a_busy_stock_that_goes_silent_still_looks_like_lost_data(self):
+        self.seed_thursday()
+        self.seed_peers()
+        lost = {FRIDAY_OPEN + MINUTE * i for i in range(100, 120)}
+        opening = {FRIDAY_OPEN, FRIDAY_OPEN + MINUTE}
+        result = self.converge(iex_fetch(lost | opening), self.AFTER_CLOSE)
+        self.assertEqual(result["missing_intervals"], [minute.isoformat() for minute in sorted(lost)])
+        self.assertEqual(self.markers(), sorted(opening))
+
+    def test_a_gap_answered_just_after_the_close_is_asked_again_once_it_can_be_judged(self):
+        self.seed_thursday()
+        self.seed_peers()
+        quiet = self.thin((62, 20))
+        early = datetime(2026, 9, 11, 20, 5, tzinfo=UTC)
+        self.assertTrue(self.converge(iex_fetch(quiet), early, cycles=1)["missing_intervals"])
+        self.assertEqual(self.converge(iex_fetch(quiet), self.AFTER_CLOSE)["missing_intervals"], [])
 
 
 if __name__ == "__main__":
