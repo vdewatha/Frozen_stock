@@ -142,6 +142,29 @@ def stale_signal_bar(signal_bar: str | None, now: datetime) -> str | None:
     return f"the newest daily bar is {bar.isoformat()}, not the previous session {expected.isoformat()}"
 
 
+HOLE_LOOKBACK_SESSIONS = 10
+
+
+def missing_signal_bars(prices: Any) -> str | None:
+    """Which of the last sessions has no daily bar, or None.
+
+    A rule that counts days in a row reads a lost up day as part of a losing
+    streak.  Only the newest bar was checked before.  Dates that cannot be
+    read are not refused.
+    """
+    try:
+        days = set(pd.to_datetime(prices["date"], utc=True).dt.date)
+        day, first = max(days), min(days)
+    except Exception:
+        return None
+    missing = []
+    for _ in range(HOLE_LOOKBACK_SESSIONS):
+        day = previous_session(day)
+        if day > first and day not in days:
+            missing.append(day.isoformat())
+    return f"no daily bar for {', '.join(sorted(missing))}" if missing else None
+
+
 def gate_daily_bar_entry(generated: Any, now: datetime, prices: Any = None) -> Any:
     """Apply the daily-bar entry window to a strategy's signal.
 
@@ -169,9 +192,16 @@ def gate_daily_bar_entry(generated: Any, now: datetime, prices: Any = None) -> A
     stale = stale_signal_bar(timing["signal_bar"], now)
     if stale is not None:
         timing["stale_signal_bar"] = stale
+    hole = missing_signal_bars(prices)
+    if hole is not None:
+        timing["missing_daily_bars"] = hole
     if getattr(generated, "action", None) == "BUY" and in_window and stale is not None:
         timing["withheld_action"] = "BUY"
         reason = f"BUY withheld: {stale} (the rule fills at the open after its signal bar). {getattr(generated, 'reason', '')}"
+        return neutral_signal(reason.strip(), {**features, "entry_timing": timing})
+    if getattr(generated, "action", None) == "BUY" and in_window and hole is not None:
+        timing["withheld_action"] = "BUY"
+        reason = f"BUY withheld: {hole} (the rule counts days). {getattr(generated, 'reason', '')}"
         return neutral_signal(reason.strip(), {**features, "entry_timing": timing})
     if getattr(generated, "action", None) == "BUY" and not in_window:
         timing["withheld_action"] = "BUY"

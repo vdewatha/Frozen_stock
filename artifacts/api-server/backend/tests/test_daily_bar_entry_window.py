@@ -221,6 +221,32 @@ def test_a_buy_on_an_older_bar_is_withheld_with_the_reason():
     assert "newest daily bar is 2026-10-26" in gated.reason
 
 
+@pytest.mark.parametrize("lost,withheld", [
+    ("2026-10-22", "2026-10-22"), ("2026-10-15", "2026-10-15"), ("2026-10-08", None), (None, None)])
+def test_a_buy_is_withheld_when_a_recent_session_has_no_daily_bar(lost, withheld):
+    """A lost up day turns three down days into four; only the newest bar was checked."""
+    import pandas as pd
+
+    days = [day for day in pd.bdate_range("2026-10-01", "2026-10-28").strftime("%Y-%m-%d") if day != lost]
+    bars = pd.DataFrame({"date": pd.to_datetime(days, utc=True), "close": 100.0})
+    gated = gate_daily_bar_entry(_buy(), OPEN + timedelta(minutes=20), bars)
+    if withheld is None:
+        assert gated.action == "BUY" and "missing_daily_bars" not in gated.features["entry_timing"]
+    else:
+        assert gated.action == "HOLD" and gated.features["entry_timing"]["withheld_action"] == "BUY"
+        assert f"no daily bar for {withheld}" in gated.reason
+
+
+def test_a_holiday_is_not_a_lost_day():
+    import pandas as pd
+
+    from app.services.strategy_execution_policy import missing_signal_bars
+
+    days = [day for day in pd.bdate_range("2026-11-16", "2026-12-02").strftime("%Y-%m-%d") if day != "2026-11-26"]
+    assert missing_signal_bars(pd.DataFrame({"date": pd.to_datetime(days, utc=True)})) is None
+    assert missing_signal_bars(None) is None
+
+
 def test_the_previous_session_skips_weekends_and_an_unknown_bar_is_not_refused():
     from app.services.strategy_execution_policy import previous_session, stale_signal_bar
     from datetime import date

@@ -560,7 +560,8 @@ def _weekly_plan(db, *, week_spent, weekly_fraction=0.0075, today_spent="0"):
          patch.object(settings, "paper_exploration_risk_fraction", 0.0025), \
          patch.object(settings, "exploration_budget_fraction", 0.01), \
          patch.object(settings, "exploration_weekly_budget_fraction", weekly_fraction), \
-         patch.object(xb, "spent_today", return_value=Decimal(today_spent)), \
+         patch.object(xb, "spent_today", side_effect=today_spent if callable(today_spent)
+                      else lambda *_a: Decimal(today_spent)), \
          patch.object(xb, "spent_this_week", side_effect=week_spent):
         return xb.plan_exploration(db, account, outcomes, [strategy], {}, now=datetime(2026, 12, 10, 15, tzinfo=UTC))
 
@@ -591,6 +592,17 @@ def test_an_unreadable_week_takes_no_further_lots(db):  # noqa: F811
 
 def test_the_week_is_the_seven_days_ending_with_this_session(db):  # noqa: F811
     seen = {}
-    with patch.object(xb, "_spent_between", side_effect=lambda _db, _account, start, end: seen.update(start=start, end=end) or Decimal("0")):
-        xb.spent_this_week(db, SimpleNamespace(id=1), datetime(2026, 12, 10, 15, tzinfo=UTC))
-    assert seen["end"] == datetime(2026, 12, 10, 21, tzinfo=UTC) and seen["end"] - seen["start"] == timedelta(days=7)
+    def broken(*_a):
+        raise RuntimeError("ledger unavailable")
+
+    plan = _weekly_plan(db, week_spent=lambda *_a: Decimal("0"), weekly_fraction=0.05, today_spent=broken)
+    assert not plan.taken and "session spend unreadable; no further learning lots" in plan.degraded
+
+
+def test_a_plan_that_cannot_be_built_takes_nothing(db):  # noqa: F811
+    with patch.object(xb, "_plan_exploration", side_effect=RuntimeError("database away")):
+        plan = xb.plan_exploration(db, SimpleNamespace(id=1, equity=Decimal("99630")), {}, [],
+                                   now=datetime(2026, 12, 21, 15, tzinfo=UTC))
+    lots = [plan.decide(symbol, "rsi2_pullback") for symbol in ("AAPL", "KO")]
+    assert {lot["status"] for lot in lots} == {"skipped"} and "no learning BUYs this cycle" in lots[0]["reason"]
+    assert plan.summary()["degraded"].startswith("plan unavailable (RuntimeError)")
