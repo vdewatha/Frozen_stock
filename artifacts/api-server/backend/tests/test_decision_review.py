@@ -114,6 +114,38 @@ def test_exit_timing_reads_the_price_after_each_exit_and_the_path_while_held(db)
     assert timing["test"]["sessions"] == 2 and timing["test"]["verdict"] == "collecting"
 
 
+def test_the_counts_and_averages_beside_each_verdict(db):  # noqa: F811
+    first, second = (_day(index).date().isoformat() for index in range(2))
+    out = review.build_decision_review([], _report(
+        [_alt("NVDA", 0.01, first), _alt("XOM", 0.0, first), _alt("JPM", -0.02, second), _alt("COST", 0.03, second)],
+        [_alt("AAPL", 0.03, first), _alt("AAPL", 0.02, second)]), now=NOW)
+    selection, gate = out["selection"], out["filters"][0]
+    assert (selection["taken_mean_bps"], selection["withheld_mean_bps"]) == (250.0, 50.0)
+    assert (selection["sessions_taken_did_better"], selection["sessions_withheld_did_better"]) == (2, 0)
+    assert selection["sessions_best_withheld_beat_taken"] == 1
+    assert (gate["replays"], gate["blocked_winners"], gate["blocked_losers"], gate["mean_net_bps"]) == (4, 2, 2, 50.0)
+    assert out["replays_truncated"] == 0
+
+
+def test_a_range_is_in_the_same_units_as_its_average():
+    values = [0.01, 0.02] * 20
+    test = review._test(values)
+    assert test["mean_bps"] == 150.0 and 0 < test["low_bps"] < 150.0 < test["high_bps"] < 300.0
+    assert review._say(test, "above", "below") == "above"
+
+
+def test_a_path_exactly_one_percent_away_counts(db):  # noqa: F811
+    after = {"horizon_reached": True, "sessions": 5}
+    rows = [_trade(db, 0, -0.03, path={"mfe": 0.01, "mae": -0.05}, post=after | {"return": 0.02}),
+            _trade(db, 1, 0.03, path={"mfe": 0.05, "mae": -0.01}, post=after | {"return": 0.0}),
+            _trade(db, 2, 0.03, path={"mfe": 0.05, "mae": -0.009}, post=after | {"return": -0.01}),
+            _trade(db, 3, -0.03, path={"mfe": 0.05, "mae": None})]  # half a path is not a measured one
+    timing = review.build_decision_review(rows, None, now=NOW)["timing"]
+    assert (timing["paths_measured"], timing["losses_that_had_been_1pct_ahead"],
+            timing["wins_that_had_been_1pct_behind"]) == (3, 1, 1)
+    assert timing["by_exit_cause"][0]["price_rose_after"] == 1
+
+
 def test_view_waits_for_the_first_replay_report_then_reads_it(db):  # noqa: F811
     _trade(db, 0, -0.03)
     waiting = review.decision_review_view(db, now=_day(5))

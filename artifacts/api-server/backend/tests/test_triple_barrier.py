@@ -8,6 +8,7 @@ import pytest
 from app.services.backtester import BacktestConfig, _liquidity, execution_cost_bps
 from app.services.triple_barrier import (
     BarrierConfig,
+    CostMultipliers,
     average_uniqueness,
     barrier_widths,
     label_events,
@@ -156,3 +157,54 @@ def test_invalid_configuration_is_rejected():
         BarrierConfig(stop_loss_pct=1.5)
     with pytest.raises(ValueError):
         BarrierConfig(cost_model="magic")
+
+
+NO_COSTS = BarrierConfig(cost_model="flat", slippage_bps=0, fees_bps=0, stop_loss_pct=0.05, take_profit_pct=0.5)
+
+
+def test_a_price_exactly_at_a_level_counts_as_reaching_it():
+    for bar, barrier in (((95, 96, 95, 96), "stop_loss_gap"), ((150, 151, 149, 149), "take_profit_gap"),
+                         ((100, 101, 95, 100), "stop_loss"), ((100, 150, 99, 100), "take_profit")):
+        prices = _flat()
+        prices.loc[12, ["open", "high", "low", "close"]] = [float(value) for value in bar]
+        assert label_events(prices, [10], NO_COSTS).iloc[0].barrier == barrier
+
+
+def test_an_indicator_exit_sells_at_the_next_open_after_its_bar():
+    prices = _flat()
+    prices.loc[14, "open"] = 101.0
+    row = label_events(prices, [10], NO_COSTS, exit_signals=[idx == 13 for idx in range(len(prices))]).iloc[0]
+    assert (row.barrier, row.exit_idx, row.exit_price) == ("indicator", 14, 101.0)
+    # A signal on the decision bar itself is not an exit of the trade it opens.
+    assert label_events(prices, [10], NO_COSTS, exit_signals=[idx == 10 for idx in range(len(prices))]
+                        ).iloc[0].barrier == "vertical"
+
+
+def test_a_measured_cost_scales_each_side_in_both_cost_models():
+    for config in (BarrierConfig(cost_model="flat", slippage_bps=10), BarrierConfig(slippage_bps=10)):
+        whole = side_cost_bps(100.0, 1_000_000.0, 100.0, config)
+        assert side_cost_bps(100.0, 1_000_000.0, 100.0, config, 0.5) == pytest.approx(whole / 2)
+    # No volume figure, or nothing bought: no impact, never a crash.
+    base = 10 + 0.05 * 100
+    for adv, quantity in ((math.nan, 100.0), (0.0, 100.0), (1_000_000.0, 0.0)):
+        assert side_cost_bps(100.0, adv, quantity, BarrierConfig(slippage_bps=10)) == base
+
+
+def test_a_bar_without_a_usable_open_gives_no_trade():
+    for value in (0.0, -1.0, math.nan):
+        prices = _flat()
+        prices.loc[11, "open"] = value
+        assert label_events(prices, [10], NO_COSTS).empty
+    # Volatility-scaled exits need their full history first.
+    assert label_events(_flat(), [10], BarrierConfig(volatility_scaled=True)).empty
+
+
+def test_exit_settings_allow_exactly_what_they_say():
+    assert BarrierConfig(volatility_lookback=2) and BarrierConfig(min_barrier_pct=0.1, max_barrier_pct=0.1)
+    for bad in ({"stop_loss_pct": 0}, {"stop_loss_pct": 1}, {"min_barrier_pct": 0}, {"max_barrier_pct": 1},
+                {"volatility_scaled": True, "take_profit_sigma": 0}, {"volatility_scaled": True, "stop_loss_sigma": 0}):
+        with pytest.raises(ValueError):
+            BarrierConfig(**bad)
+    for value in (0, -1, math.nan, math.inf, "1"):
+        with pytest.raises(ValueError):
+            CostMultipliers(entry=value)

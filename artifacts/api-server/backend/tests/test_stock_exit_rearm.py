@@ -17,7 +17,7 @@ import app.models  # noqa: F401  register all tables
 from app.core.config import settings
 from app.db.base import Base
 from app.models import RiskRule, StockPaperRecoveryState, Strategy, StrategySignal
-from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperOrder
+from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperOrder, StockPaperPosition
 from app.services.stock_exit_rearm import exit_percentages, rearm_broker_exits
 from app.services.stock_paper_autotrader import _strategy_holdings
 from app.services.stock_paper_ledger import (
@@ -695,6 +695,241 @@ class ExitRearmTests(unittest.TestCase):
                 self.rearm(db, later)
                 self.assertEqual(later.cancelled_order_ids, [])
                 self.assertEqual(later.calls, 0)
+
+
+    # ------------------------------------------------ several lots, one symbol
+    def lot(self, db, name, quantity, *, stop=0.03, side="buy", status="filled", **order):
+        """A strategy's filled order: its share of the position, with its own stop distance and no broker stop."""
+        strategy = db.query(Strategy).filter_by(name=name).one_or_none() if name else None
+        if name and strategy is None:
+            strategy = Strategy(name=name, strategy_type="rsi2_pullback", current_status="paper_trading_candidate",
+                                is_active=True, parameters={"stop_loss_pct": stop})
+            db.add(strategy)
+            db.flush()
+        number = db.query(StockPaperOrder).count() + 1
+        row = StockPaperOrder(**{
+            "account_id": 1, "client_order_id": f"lot-{number}", "symbol": "SPY", "side": side, "status": status,
+            "quantity": Decimal(quantity), "source": f"source-{number}",
+            "strategy_id": strategy.id if strategy else None} | order)
+        db.add(row)
+        db.flush()
+        if status == "filled":
+            db.add(StockPaperFill(account_id=1, order_id=row.id, broker_activity_id=f"fill-{number}", symbol="SPY",
+                                  side=side, quantity=Decimal(quantity), price=Decimal("100"), fee=Decimal("0"), cost_known=True,
+                                  filled_at=self.now - timedelta(hours=1), raw_payload={}))
+        db.commit()
+        return row
+
+    def stop(self, db, quantity, strategy_id=None):
+        """A live broker stop."""
+        db.add(StockPaperOrder(
+            account_id=1, client_order_id=f"resting-{db.query(StockPaperOrder).count()}", symbol="SPY", side="sell",
+            quantity=Decimal(quantity), status="new", source="exit_rearm", strategy_id=strategy_id,
+            leg_role="stop_loss", stop_price=Decimal("97")))
+        db.commit()
+
+    def sent(self, db, quantity="10", **position):
+        """What one run sends: {strategy id: (shares, stop price)}, and the run's own report."""
+        before = {row.id for row in db.query(StockPaperOrder)}
+        gateway = RearmGateway(positions=[_position(quantity, **position)])
+        result = self.rearm(db, gateway)
+        rows = [row for row in db.query(StockPaperOrder) if row.id not in before and row.leg_role == "stop_loss"]
+        self.assertEqual(sorted(p["qty"] for p in gateway.payloads), sorted(str(int(row.quantity)) for row in rows))
+        return {row.strategy_id: (int(row.quantity), str(row.stop_price.normalize())) for row in rows}, result
+
+    def test_each_strategys_shares_get_their_own_stop(self):
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.set_rules(db, position_take_profit_pct=0)
+            first, second = self.lot(db, "first", 5), self.lot(db, "second", 3, stop=0.05)
+            self.lot(db, "sold out", 4), self.lot(db, "sold out", 4, side="sell")
+            sent, result = self.sent(db)
+            # The two shares nobody bought are the account's own, at the account's distance.
+            self.assertEqual(sent, {first.strategy_id: (5, "97"), second.strategy_id: (3, "95"), None: (2, "97")})
+            # Named strategies come first, so they are covered before the leftover when shares are short.
+            self.assertEqual([lot["strategy_id"] for lot in result["results"][0]["lots"]],
+                             [first.strategy_id, second.strategy_id, None])
+            self.assertNotIn("fractional_uncovered", result["results"][0])
+            self.assertEqual(broker_stop_coverage(db, 1, "SPY"), Decimal("10"))
+
+    def test_lots_never_add_up_to_more_than_the_position(self):
+        with Session(self.engine) as db:
+            self.legacy(db)
+            first, second = self.lot(db, "first", 10), self.lot(db, "second", 4)
+            sent, result = self.sent(db)
+            self.assertEqual(sent, {first.strategy_id: (10, "97")})
+            self.assertEqual(len(result["results"][0]["lots"]), 1)
+            self.assertNotIn(second.strategy_id, sent)
+
+    def test_shares_of_unknown_owner_are_protected_as_one_lot(self):
+        for other, expected in ((4, {None: (10, "97")}), (0, None)):
+            with self.subTest(other), Session(self.engine) as db:
+                self.reset(db)
+                self.set_rules(db, position_take_profit_pct=0)
+                first = self.lot(db, "first", 12 - other, stop=0.05)
+                if other:
+                    self.lot(db, "second", other, stop=0.05)
+                self.lot(db, None, 2, side="sell")
+                # One holder: a sale with no owner can only have been that strategy's.
+                self.assertEqual(self.sent(db)[0], expected or {first.strategy_id: (10, "95")})
+
+    def test_a_partial_stop_leaves_only_the_rest_to_cover(self):
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.set_rules(db, position_take_profit_pct=0)
+            first = self.lot(db, "first", 6, stop=0.05)
+            self.stop(db, 4, first.strategy_id)
+            self.assertEqual(self.sent(db, available="6")[0],
+                             {first.strategy_id: (2, "95"), None: (4, "97")})
+        # A stop wider than its owner's lot already covers some of the unowned shares.
+        with Session(self.engine) as db:
+            self.reset(db)
+            self.set_rules(db, position_take_profit_pct=0)
+            first = self.lot(db, "first", 6, stop=0.05)
+            self.stop(db, 8, first.strategy_id)
+            sent, result = self.sent(db, available="2")
+            self.assertEqual((sent, result["results"][0]["uncovered_quantity"]), ({None: (2, "97")}, "2"))
+        # Two separate stops for one owner add up.
+        with Session(self.engine) as db:
+            self.reset(db)
+            self.set_rules(db, position_take_profit_pct=0)
+            self.stop(db, 4)
+            self.stop(db, 3)
+            self.assertEqual(self.sent(db, available="3")[1]["results"][0]["uncovered_quantity"], "3")
+        # The broker says ten are free but four are already committed: never eight.
+        with Session(self.engine) as db:
+            self.reset(db)
+            self.set_rules(db, position_take_profit_pct=0)
+            self.stop(db, 4)
+            self.assertEqual(self.sent(db, available="10")[0], {None: (6, "97")})
+
+    def test_the_newest_filled_entry_labels_the_stop(self):
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.lot(db, "first", 6)
+            entry = self.lot(db, "first", 6)
+            self.lot(db, "first", 2, side="sell")
+            self.lot(db, "first", 5, status="canceled")  # newer, but it bought nothing
+            self.sent(db)
+            row = db.query(StockPaperOrder).filter_by(leg_role="stop_loss").one()
+            self.assertEqual((row.source, row.strategy_id), (entry.source, entry.strategy_id))
+
+    def test_a_forward_trials_shares_are_left_to_its_approval(self):
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.lot(db, "first", 10, trial_id="trial-1")
+            sent, result = self.sent(db)
+            self.assertEqual(sent, {})
+            self.assertIn("forward-trial", result["results"][0]["lots"][0]["reason"])
+
+    def test_short_of_shares_is_not_called_a_fraction(self):
+        with Session(self.engine) as db:
+            self.legacy(db, qty="1")
+            lot = self.sent(db, "1", available="0")[1]["results"][0]["lots"][0]
+            self.assertIn("no broker-available shares", lot["reason"])
+
+    # --------------------------------------------------- prices and refusals
+    def test_missing_or_zero_broker_figures_send_nothing(self):
+        for field in ("qty_available", "current_price"):
+            for value in (None, "", "0", "-1", "nan"):
+                with self.subTest((field, value)), Session(self.engine) as db:
+                    self.reset(db)
+                    gateway = RearmGateway(positions=[_position("10") | {field: value}])
+                    result = self.rearm(db, gateway)
+                    self.assertEqual((gateway.calls, result["status"]), (0, "complete"))
+                    if field == "current_price" or value not in ("0", "-1"):
+                        self.assertIn("did not report", result["results"][0]["reason"])
+
+    def test_the_brokers_entry_price_wins_and_the_ledgers_fills_in(self):
+        for broker, ledger, expected in (("90", "100", "87.3"), (None, "100", "97"), (None, "0", None), ("0", "0", None)):
+            with self.subTest((broker, ledger)), Session(self.engine) as db:
+                self.reset(db)
+                db.query(StockPaperPosition).one().average_entry_price = Decimal(ledger)
+                db.commit()
+                sent, result = self.sent(db, avg=broker)
+                self.assertEqual(sent, {None: (10, expected)} if expected else {})
+                if not expected:
+                    self.assertIn("did not report", result["results"][0]["reason"])
+
+    def test_a_price_exactly_at_the_stop_or_the_target(self):
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.assertEqual(self.sent(db, price="97")[0], {})
+        with Session(self.engine) as db:
+            self.reset(db)
+            gateway = RearmGateway(positions=[_position("10", price="103")])
+            result = self.rearm(db, gateway)
+            self.assertEqual((gateway.payloads[0]["type"], result["results"][0]["lots"][0]["take_profit_price"]),
+                             ("stop", None))
+
+    def test_the_run_and_its_record_name_the_prices_sent(self):
+        from app.models.stock_paper import StockPaperLedgerEvent
+
+        with Session(self.engine) as db:
+            self.legacy(db)
+            result = self.rearm(db, RearmGateway(positions=[_position("10")]))
+            event = db.query(StockPaperLedgerEvent).filter_by(event_type="exit_rearm", status="submitted").one()
+            for record in (event.payload, result["results"][0]["lots"][0]):
+                self.assertEqual([Decimal(record[key]) for key in ("stop_price", "take_profit_price")], [97, 103])
+            self.assertIs(result["paper_only"], True)
+
+    def test_only_a_clear_refusal_is_treated_as_one(self):
+        # Anything else may have reached the broker, so it halts until a lookup settles it.
+        for status, outcome in ((400, "rejected"), (499, "rejected"), (408, "unknown"), (500, "unknown"),
+                                (503, "unknown"), (302, "unknown")):
+            with self.subTest(status), Session(self.engine) as db:
+                self.reset(db)
+                self.rearm(db, RearmGateway(positions=[_position("10")], reject_status=status))
+                self.assertEqual(db.query(StockPaperOrder).one().status, outcome)
+                self.assertEqual(db.query(StockPaperAccount).one().status,
+                                 "halted" if outcome == "unknown" else "reconciled")
+
+    def test_a_refusal_stops_that_symbol_and_the_next_still_gets_its_stop(self):
+        with Session(self.engine) as db:
+            both = [_position("10", symbol="QQQ"), _position("10")]
+            initialize_stock_paper_account(db, FakeAlpaca(account=_account_row(), positions=both))
+            db.add(RiskRule(name="rearm", value={"max_open_positions": 10}))
+            account = db.query(StockPaperAccount).one()
+            account.status, account.reconciliation_required = "reconciled", False
+            db.commit()
+            gateway = RearmGateway(positions=both)
+            submit = gateway.submit_order
+
+            def refuse_the_first(payload):
+                if payload["symbol"] == "QQQ":
+                    raise StockPaperUnavailable("rejected", status_code=422)
+                return submit(payload)
+
+            gateway.submit_order = refuse_the_first
+            result = self.rearm(db, gateway)
+            self.assertEqual([row["lots"][0]["status"] for row in result["results"]], ["rejected", "submitted"])
+
+    # ------------------------------------------------------- what counts as halted
+    def test_any_sign_of_a_halt_counts_as_one(self):
+        for change in ({"status": "halted"}, {"reconciliation_required": True}, {"unexplained_residual": True}):
+            with self.subTest(change), Session(self.engine) as db:
+                self.reset(db)
+                account = db.query(StockPaperAccount).one()
+                for name, value in change.items():
+                    setattr(account, name, value)
+                db.commit()
+                with patch.object(settings, "paper_exit_rearm_while_halted", False):
+                    self.assertIn("halted", self.rearm(db, RearmGateway(positions=[_position("10")]))["reason"])
+                self.assertTrue(self.rearm(db, RearmGateway(positions=[_position("10")]))["account_halted"])
+
+    def test_a_sell_reservation_that_may_have_been_sent_is_not_released(self):
+        for sent in ({"submission_attempted_at": datetime(2026, 1, 2, tzinfo=timezone.utc)}, {"broker_order_id": "x"}):
+            with self.subTest(sent), Session(self.engine) as db:
+                self.reset(db)
+                db.add(StockPaperOrder(**{
+                    "account_id": 1, "client_order_id": "sp-maybe-sent", "symbol": "SPY", "side": "sell",
+                    "quantity": Decimal("10"), "status": "reserved", "source": "scheduled_paper_signal",
+                    "created_at": self.now - timedelta(minutes=30)} | sent))
+                db.commit()
+                result = self.rearm(db, RearmGateway(positions=[_position("10")]))
+                self.assertNotIn("released_reservation_ids", result["results"][0])
+                self.assertEqual(db.query(StockPaperOrder).filter_by(client_order_id="sp-maybe-sent").one().status,
+                                 "reserved")
 
 
 if __name__ == "__main__":

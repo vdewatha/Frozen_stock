@@ -103,6 +103,24 @@ def test_fractional_kelly_falls_back_to_the_volatility_target():
         assert out["reason"] and out["fallback"]["status"] == "sized", name
 
 
+def test_sizing_edges_fall_on_the_documented_side():
+    assert ps.sizing_parameters({"risk_per_trade": ps.MAX_RISK_PER_TRADE})["risk_per_trade"] == ps.MAX_RISK_PER_TRADE
+    assert ps.volatility_target(1000, 1, 0.01, 500)["status"] == "fallback_fixed_fraction"  # a 100% stop is no stop
+    # Exactly the cap is a size of its own, not a capped one.
+    exact = ps.volatility_target(1000, 0.05, 0.01, 200)
+    assert (exact["notional"], exact["status"], exact["capped"]) == (Decimal("200"), "sized", False)
+    assert "no stop distance" in ps.volatility_target(1000, None, 0.01, 500)["reason"]
+    assert "risk_per_trade" in ps.volatility_target(1000, 0.05, None, 500)["reason"]
+    assert ps.kelly_fraction(1, 2)["full_kelly"] == 1 and ps.kelly_fraction(0, 2)["kelly"] == 0
+    kelly = {"enforced": True, "cap_notional": 1000, "fallback": {"mode": "volatility_target", "notional": 50}}
+    enough = {"trades": ps.KELLY_MIN_TRADES, "payoff_ratio": 1.0}
+    assert ps.fractional_kelly(10000, 0.75, enough, **kelly)["status"] == "capped"
+    assert ps.fractional_kelly(10000, 0.7, enough | {"payoff_ratio": 0}, **kelly)["reason"].startswith("the closed trades")
+    # Kelly needs the caller to say it is enforced.
+    assert ps.size_notional(mode="fractional_kelly", equity=10000, risk_fraction=0.1, stop_distance=0.05,
+                            probability=0.7, payoff=enough)["status"].startswith("fallback_")
+
+
 def test_size_notional_dispatches_and_never_exceeds_the_fixed_fraction():
     common = dict(equity=EQUITY, risk_fraction=Decimal("0.01"), size_scale=Decimal("1"), stop_distance=0.03)
     fixed = ps.size_notional(mode="fixed_fraction", **common)
