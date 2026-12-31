@@ -140,9 +140,9 @@ def test_outcomes_are_net_of_costs_from_the_next_open_and_picks_never_change(db)
     # The newest session has no outcome yet; one frozen twenty sessions ago has all five.
     assert db.get(ResearchShadowSession, days[-1]).summary == {}
 
-    view = book.shadow_book_view(db)
+    view = book.shadow_book_view(db, now=after_close(days[-1]))
     assert view["sessions"] == {"forward": 23, "historical": 0, "forward_scored": 22, "integrity_failed": 0,
-                                "first_forward": days[0]}
+                                "first_forward": days[0], "missed": 0}
     table = {row["horizon"]: row for row in view["evaluation"]["horizons"]}
     assert table[1]["sessions"] == 22 and table[20]["sessions"] == 3
     # Holding periods that overlap are one piece of evidence: 18 five-session results are 4 separate ones.
@@ -153,6 +153,45 @@ def test_outcomes_are_net_of_costs_from_the_next_open_and_picks_never_change(db)
     assert table[5]["comparisons"]["top_vs_all"]["test"]["verdict"] == "collecting"
     assert view["coverage"]["symbols_with_bars"] == 100 and view["coverage"]["not_current_count"] == 0
     assert len(view["latest_picks"]["rows"]) == 20 and view["runs"][0]["status"] == "completed"
+
+
+def results(lost=(), *, listed=100):
+    """A ranked session whose results are all in, except the stocks in ``lost``: number 0 made 5%, the rest nothing."""
+    rows = [ResearchShadowCandidate(symbol=f"S{n:03d}", eligible=True, signals={}, buy_signals=int(n in (3, 50)),
+                                    bucket="top" if n < listed // 10 else "bottom" if n >= listed - listed // 10 else None,
+                                    outcomes={"5": None if n in lost else {"net": .05 if n == 0 else 0., "worst": -.01, "spy": .004}})
+            for n in range(listed)]
+    return book._summarise(rows)["horizons"]["5"]
+
+
+def test_one_result_out_of_ten_picks_is_not_a_scored_session():
+    five = results(range(1, 10))
+    assert (five["complete"], five["top"], five["top_worst"], five["top_count"]) == (False, None, None, 1)
+    record = ResearchShadowSession(session=START, summary={"integrity": "ok", "horizons": {"5": five}})
+    row = next(r for r in book._evaluation([record])["horizons"] if r["horizon"] == 5)
+    assert (row["sessions"], row["incomplete_sessions"], row["comparisons"]) == (0, 1, {})
+
+
+@pytest.mark.parametrize("lost, complete", [((), True), ([9], True), ([8, 9], False), (range(20, 30), True), (range(20, 31), False)])
+def test_nine_tenths_of_the_picks_and_of_the_list_must_have_a_result(lost, complete):
+    five = results(lost)
+    assert five["complete"] is complete and (five["top"] is not None) is complete
+
+
+def test_a_side_with_too_few_results_is_left_out_on_its_own():
+    five = results([98, 99, 50])  # two of the bottom ten, one of the two stocks with a signal
+    assert five["complete"] and five["top"] == .005 and five["bottom"] is None and five["signalled"] is None
+    assert five["signalled_count"] == 1
+
+
+def test_sessions_recorded_late_or_never_are_missed(db):
+    days = sessions_from(START, 12)
+    book.run_shadow_book(db, now=after_close(days[0]))
+    missed = lambda day: book.shadow_book_view(db, now=after_close(day))["sessions"]["missed"]
+    assert [missed(day) for day in days[:5]] == [0, 0, 1, 2, 3]
+    book.run_shadow_book(db, now=after_close(days[4]))  # three sessions are filled in late, one is on time
+    assert db.get(ResearchShadowSession, days[3]).phase == "historical" and missed(days[4]) == 3
+    assert book.shadow_book_view(db, now=after_close(days[0]))["sessions"]["missed"] == 0
 
 
 def test_later_runs_fetch_only_new_sessions_and_a_repeat_fetches_nothing(db):

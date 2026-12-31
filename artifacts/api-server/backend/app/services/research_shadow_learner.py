@@ -28,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Optional
 
 import numpy as np
@@ -38,8 +38,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models import (ResearchShadowCandidate, ResearchShadowFit, ResearchShadowPick, ResearchShadowSession,
                         StockHoldoutReservation)
-from app.services.exchange_sessions import is_nyse_session, session_bounds
-from app.services.research_shadow_book import NY, Guard, _mean, _next_session, _sessions, _spaced
+from app.services.exchange_sessions import session_bounds
+from app.services.research_shadow_book import Guard, _mean, _next_session, _sessions, _spaced, absent, last_settled
 
 UTC = timezone.utc
 
@@ -297,22 +297,9 @@ def _evaluation(entries: list[ResearchShadowPick]) -> dict:
             "beat_random_share": round(sum(beat) / len(beat), 3) if beat else None, "comparisons": comparisons}
 
 
-def _last_settled(now: datetime) -> date:
-    """The latest session that can no longer be ranked, because the open after it has passed."""
-    day = now.astimezone(NY).date() - timedelta(days=1)
-    while not is_nyse_session(day) or session_bounds(_next_session(day))[0] > now:
-        day -= timedelta(days=1)
-    return day
-
-
-def _absent(first: Optional[date], last: date, present: set[date]) -> int:
-    """Exchange sessions from ``first`` to ``last`` that are not there. The calendar decides, not the rows we have."""
-    return 0 if first is None else sum(1 for day in _sessions(first, last) if day not in present)
-
-
 def learner_view(db: Session, records: list[ResearchShadowSession], *, now: Optional[datetime] = None) -> dict:
     """The learner's part of ``GET /stock-paper/research-shadow``. Read-only."""
-    settled = _last_settled(now or datetime.now(UTC))
+    settled = last_settled(now or datetime.now(UTC))
     entries = db.scalars(select(ResearchShadowPick).where(ResearchShadowPick.recipe_sha256 == RECIPE_SHA256)
                          .order_by(ResearchShadowPick.session).limit(RECIPE["judged_sessions"])).all()
     model = db.scalar(select(ResearchShadowFit).where(ResearchShadowFit.recipe_sha256 == RECIPE_SHA256)
@@ -326,14 +313,14 @@ def learner_view(db: Session, records: list[ResearchShadowSession], *, now: Opti
         "enabled": settings.research_shadow_learner_enabled, "version": RECIPE["version"], "recipe": RECIPE,
         "recipe_digest": RECIPE_SHA256[:12],
         "learned_from": {"completed_sessions": len(_completed(records)), "needed": RECIPE["minimum_sessions"],
-                         "not_recorded": _absent(records[0].session if records else None, settled, {r.session for r in records})},
+                         "not_recorded": absent(records[0].session if records else None, settled, {r.session for r in records})},
         "fits": fits,
         "model": None if model is None else {
             "fitted_at": model.fitted_at, "through_session": model.through_session, "sessions": model.sessions,
             "stock_sessions": model.stock_sessions, "protected_left_out": model.protected_left_out, "weights": model.weights},
         "record": {"sessions": len(entries), "judged_sessions": RECIPE["judged_sessions"],
                    "first_session": entries[0].session if entries else None,
-                   "missed": _absent(first_fit, latest.session if full else settled, {e.session for e in entries}),
+                   "missed": absent(first_fit, latest.session if full else settled, {e.session for e in entries}),
                    "incomplete": sum(1 for e in entries if e.summary.get("complete") is False),
                    "integrity_failed": sum(1 for e in entries if e.summary.get("integrity") == "failed")},
         "evaluation": _evaluation(entries),
