@@ -12,7 +12,22 @@ type HorizonRow = {
   signalled_pct: number | null; comparisons: Record<string, Comparison>;
 };
 type Evaluation = { horizons: HorizonRow[] };
+type LearnerComparison = {
+  other_pct: number | null; gap_pct: number | null; sessions: number; role: string; test?: Comparison["test"];
+};
+export type ShadowLearner = {
+  enabled: boolean; version: string; recipe_digest: string; fits: number;
+  learned_from: { completed_sessions: number; needed: number };
+  model: { through_session: string; sessions: number; protected_left_out: number; weights: Record<string, number> } | null;
+  record: { sessions: number; judged_sessions: number; first_session: string | null; missed: number; integrity_failed: number };
+  evaluation: {
+    sessions: number; independent_sessions: number; top_pct: number | null; bottom_pct: number | null;
+    beat_random_share: number | null; comparisons: Record<string, LearnerComparison>;
+  };
+  latest_picks: { session: string | null; frozen_at: string | null; digest: string | null; top: string[] };
+};
 export type ResearchShadow = {
+  learner?: ShadowLearner;
   scope: string; enabled: boolean; rank_version: string; horizons: number[]; round_trip_cost_bps: number;
   primary: { horizon: number; comparison: string };
   universe: { symbols: number; sectors: number; eligible_latest: number | null; eligible_by_sector: Record<string, number> };
@@ -64,6 +79,56 @@ function Outcomes({ evaluation, primary }: { evaluation: Evaluation; primary?: R
     })}</tbody></table></div>;
 }
 
+const LEARNER_VERDICT: Record<string, string> = {
+  none: "No finished picks yet", collecting: "Too few sessions to judge", undecided: "No difference from a random pick shown",
+  adds_value: "Its picks did better than random", loses_value: "Its picks did worse than random",
+};
+const COMPARED: [string, string][] = [["random", "Random pick from the same stocks"], ["fixed_formula", "The book's fixed formula"],
+  ["buy_signals", "Stocks with a strategy BUY signal"], ["spy", "SPY"]];
+const INPUT: Record<string, string> = {
+  momentum_126: "six-month momentum", ret_5: "last week's return", ret_20: "last month's return", volatility_20: "volatility",
+  dollar_volume_20: "trading volume in dollars", distance_sma_200: "distance from the 200-day average",
+  ibs: "where it closed in the day's range", buy_signals: "strategy BUY signals",
+};
+
+function Learner({ learner }: { learner: ShadowLearner }) {
+  const { evaluation, model, record, learned_from: progress } = learner;
+  const test = evaluation.comparisons.random?.test;
+  const weights = model ? Object.entries(model.weights).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])) : [];
+  return <section>
+    <div className="section-heading"><h2>Weekly learner</h2>
+      <span className="section-meta">refits every five sessions · judged on later sessions only · no orders</span></div>
+    {!learner.enabled && <p role="status">The weekly learner is switched off.</p>}
+    {model
+      ? <p><b>{test && record.sessions ? LEARNER_VERDICT[test.verdict] ?? test.verdict : LEARNER_VERDICT.none}.</b>
+        {" "}{record.sessions} of at most {record.judged_sessions} sessions ranked before the next open, {evaluation.sessions} with results
+        {test ? `, worth about ${Math.round(test.effective_count)} of the ${test.minimum_trades} independent sessions a verdict needs` : ""}.</p>
+      : <p><b>Collecting its first lessons: {Math.min(progress.completed_sessions, progress.needed)} of {progress.needed} finished sessions.</b>
+        {" "}It makes no picks until then.</p>}
+    <p className="section-meta">The one test: its top tenth minus a random pick from the same stocks, held 5 sessions, on sessions that do not overlap.
+      It learns only from what this book recorded, and leaves out every stock on a date reserved for a protected holdout. Nothing that trades reads it.</p>
+    {evaluation.sessions > 0 && <>
+      <div className="short-monitor-table"><table>
+        <thead><tr><th>Compared with</th><th>Learner&apos;s picks</th><th>The other</th><th>Difference</th></tr></thead>
+        <tbody>{COMPARED.map(([key, label]) => {
+          const row = evaluation.comparisons[key];
+          return row && <tr key={key}>
+            <th scope="row">{label}{row.role === "the test" && <small className="block font-normal">the test</small>}</th>
+            <td>{pct(evaluation.top_pct)}</td><td>{pct(row.other_pct)}</td>
+            <td>{pct(row.gap_pct)}<small className="block">{row.sessions} separate sessions</small></td></tr>;
+        })}</tbody></table></div>
+      {evaluation.beat_random_share !== null && <p className="section-meta">Its picks beat {Math.round(evaluation.beat_random_share * 100)}% of random picks of the same size; luck alone gives 50%.</p>}
+    </>}
+    {model && <p className="section-meta">Current model: learned from {model.sessions} sessions up to {model.through_session} (fit {learner.fits}). Leans most on {weights.slice(0, 3)
+      .map(([name, value]) => `${value >= 0 ? "higher" : "lower"} ${INPUT[name] ?? name}`).join(", ")}.
+      {model.protected_left_out > 0 && ` ${model.protected_left_out.toLocaleString("en-US")} protected stock-days were left out.`}</p>}
+    {learner.latest_picks.top.length > 0 && <p className="section-meta">Latest top tenth ({learner.latest_picks.session}, digest {learner.latest_picks.digest}): {learner.latest_picks.top.join(", ")}.</p>}
+    {record.missed > 0 && <p className="section-meta">{record.missed} {record.missed === 1 ? "session was" : "sessions were"} not ranked in time and will not be filled in.</p>}
+    {record.integrity_failed > 0 && <p role="alert">{record.integrity_failed} {record.integrity_failed === 1 ? "session no longer matches" : "sessions no longer match"} the picks frozen before the open: excluded.</p>}
+    <p className="section-meta">Recipe {learner.version}, digest {learner.recipe_digest}, fixed before the first fit.</p>
+  </section>;
+}
+
 export function ResearchShadowView({ report }: { report: ResearchShadow }) {
   const { universe, coverage, sessions, evaluation } = report;
   const primaryRow = evaluation.horizons.find(row => row.horizon === report.primary.horizon);
@@ -92,6 +157,8 @@ export function ResearchShadowView({ report }: { report: ResearchShadow }) {
         <Outcomes evaluation={report.historical_evaluation} /></>}
       {sessions.integrity_failed > 0 && <p role="alert">{sessions.integrity_failed} {sessions.integrity_failed === 1 ? "session no longer matches" : "sessions no longer match"} the picks frozen at its close and is excluded.</p>}
     </section>
+
+    {report.learner && <Learner learner={report.learner} />}
 
     <section>
       <div className="section-heading"><h2>Daily record</h2><span className="section-meta">every stock of the list is recorded, taken or not</span></div>

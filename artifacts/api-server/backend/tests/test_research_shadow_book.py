@@ -23,7 +23,8 @@ NY = ZoneInfo("America/New_York")
 FIRST = date(2024, 5, 1)
 DAYS = [FIRST + timedelta(days=i) for i in range(720) if is_nyse_session(FIRST + timedelta(days=i))]
 START = date(2026, 1, 5)
-RESEARCH_TABLES = {"research_shadow_bars", "research_shadow_candidates", "research_shadow_sessions", "research_shadow_runs"}
+RESEARCH_TABLES = {"research_shadow_bars", "research_shadow_candidates", "research_shadow_sessions", "research_shadow_runs",
+                   "research_shadow_fits", "research_shadow_picks"}
 
 
 def after_close(day: date) -> datetime:

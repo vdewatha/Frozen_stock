@@ -785,6 +785,41 @@ class ResearchShadowRun(Base):
     detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
 
+class ResearchShadowFit(Base):
+    """One weekly refit of the shadow book's learner. Never read by trading or qualified training."""
+    __tablename__ = "research_shadow_fits"
+    __table_args__ = (UniqueConstraint("recipe_sha256", "through_session", name="uq_research_shadow_fit"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recipe_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    recipe_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    fitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    through_session: Mapped[date] = mapped_column(Date, nullable=False)
+    first_session: Mapped[date] = mapped_column(Date, nullable=False)
+    last_session: Mapped[date] = mapped_column(Date, nullable=False)
+    sessions: Mapped[int] = mapped_column(Integer, nullable=False)
+    stock_sessions: Mapped[int] = mapped_column(Integer, nullable=False)
+    protected_left_out: Mapped[int] = mapped_column(Integer, nullable=False)
+    weights: Mapped[dict] = mapped_column(JSON, nullable=False)
+    data_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class ResearchShadowPick(Base):
+    """The learner's ranking of one session, frozen before the next open, then compared once."""
+    __tablename__ = "research_shadow_picks"
+    __table_args__ = (UniqueConstraint("recipe_sha256", "session", name="uq_research_shadow_pick"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recipe_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    session: Mapped[date] = mapped_column(Date, nullable=False)
+    fit_id: Mapped[int] = mapped_column(ForeignKey("research_shadow_fits.id"), nullable=False)
+    frozen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    picks: Mapped[list] = mapped_column(JSON, nullable=False)
+    prediction_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    scored_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+
 class ResearchLabReport(Base):
     """One overnight research cycle: the morning briefing it wrote and how the cycle went."""
     __tablename__ = "research_lab_reports"

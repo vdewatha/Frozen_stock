@@ -10,11 +10,12 @@ Once a day after the close, on the research worker, this module
    stored before the next session opens;
 3. later, fills in what happened to each eligible stock bought at the next
    open and held 1, 3, 5, 10 and 20 sessions, after costs, with the worst
-   drawdown on the way and SPY over the same days.
+   drawdown on the way and SPY over the same days;
+4. hands over to its weekly learner (research_shadow_learner.py), which ranks
+   the same frozen session for observation only.
 
 It is observation only.  It reads and writes its own four tables, places no
-order, writes no signal, changes no strategy, reserves no holdout and trains
-no model.  A session counts as forward evidence only when it was frozen
+order, writes no signal, changes no strategy and reserves no holdout.  A session counts as forward evidence only when it was frozen
 before the next open; anything recorded later is kept apart as historical.
 Stocks move together and holding periods overlap, so the unit of evidence is
 the session, taken far enough apart not to overlap, and one comparison alone
@@ -61,7 +62,7 @@ MIN_DOLLAR_VOLUME = 20_000_000
 MAX_CATCH_UP = 5
 RESTATED = 0.002            # an adjusted close that moved this much means a split or dividend restated history
 SCOPE = ("Research only. Hypothetical entries at the next open on stocks the paper system does not trade; no order, "
-         "signal, strategy change, holdout or model comes from it. The list is today's, so only sessions frozen "
+         "signal, strategy change, holdout or tradable model comes from it. The list is today's, so only sessions frozen "
          "before the next open count as evidence. Stocks move together: evidence is counted in sessions, not rows.")
 
 
@@ -482,6 +483,20 @@ def _finish(db: Session, run_id: int, status: str, stage: str, detail: dict, now
     return {"status": status, "stage": stage, "session": run.session.isoformat(), **detail}
 
 
+def _learn(db: Session, session: date, now: datetime, guard: Guard) -> dict:
+    """The learner comes last and on its own: if it fails, the book's record of the day still stands."""
+    from app.services.research_shadow_learner import run_learner
+
+    try:
+        return run_learner(db, session, now, guard)
+    except Suspended:
+        raise
+    except Exception as error:
+        db.rollback()
+        logger.exception("research shadow learner failed")
+        return {"status": "failed", "reason": error.__class__.__name__}
+
+
 def run_shadow_book(db: Session, *, now: Optional[datetime] = None) -> dict:
     """One after-close pass. Safe to repeat: each stage picks up what an earlier pass left undone."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
@@ -509,6 +524,8 @@ def run_shadow_book(db: Session, *, now: Optional[datetime] = None) -> dict:
                 detail["frozen"].append(frozen)
         stage = "outcomes"
         detail["outcomes"] = score_outcomes(db, session, guard)
+        stage = "learner"
+        detail["learner"] = _learn(db, session, now, guard)
         status = "completed"
     except Suspended as pause:
         db.rollback()
@@ -567,6 +584,8 @@ def _evaluation(records: list[ResearchShadowSession]) -> dict:
 
 def shadow_book_view(db: Session) -> dict:
     """``GET /stock-paper/research-shadow``: read-only; a few hundred small rows."""
+    from app.services.research_shadow_learner import learner_view
+
     symbols = universe()
     records = db.scalars(select(ResearchShadowSession).order_by(ResearchShadowSession.session.desc()).limit(520)).all()
     records.reverse()
@@ -610,6 +629,7 @@ def shadow_book_view(db: Session) -> dict:
         "evaluation": _evaluation(forward),
         "historical_evaluation": _evaluation(historical) if historical else None,
         "latest_picks": {"session": latest.session if latest else None, "rows": picks},
+        "learner": learner_view(db, records),
         "runs": [{"session": run.session, "started_at": run.started_at, "status": run.status, "stage": run.stage,
                   "reason": run.detail.get("reason"), "bars_added": (run.detail.get("bars") or {}).get("bars_added"),
                   "requests": (run.detail.get("bars") or {}).get("requests"),

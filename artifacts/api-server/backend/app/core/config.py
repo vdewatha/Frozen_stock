@@ -178,9 +178,11 @@ class Settings(BaseSettings):
     delayed_sip_research_enabled: bool = False
     # After-close research shadow book (research_shadow_book.py): a wider list
     # of stocks observed once a day on the research worker.  It places no
-    # order, feeds no strategy and trains no model.  ``extra_symbols`` grows
-    # the list beyond the built-in 100 once the measured cost allows it.
+    # order and feeds no strategy.  ``extra_symbols`` grows the list beyond
+    # the built-in 100 once the measured cost allows it.  Its weekly learner
+    # (research_shadow_learner.py) ranks the same list for observation only.
     research_shadow_enabled: bool = True
+    research_shadow_learner_enabled: bool = True
     research_shadow_universe_size: int = Field(default=100, ge=10, le=500)
     research_shadow_extra_symbols: list[str] = []
     research_shadow_batch_symbols: int = Field(default=25, ge=5, le=50)
