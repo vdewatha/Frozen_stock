@@ -404,6 +404,55 @@ class ExitRearmTests(unittest.TestCase):
             self.assertEqual({row.status for row in db.query(StockPaperOrder)}, {"pending_cancel"})
             self.assertIn("fight cancel/flatten", result["results"][1]["lots"][0]["reason"])
 
+    def test_a_cancel_that_already_has_the_new_stop_is_left_to_finish_it(self):
+        from app.services.stock_exit_rearm import _withdraw_if_cancelled
+        from app.services.stock_recovery import cancel_open_stock_orders
+
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.rearm(db, RearmGateway(positions=[_position("10")]))
+            root = db.query(StockPaperOrder).filter_by(leg_role="take_profit").one()
+            account_id, root_id, requests = root.account_id, root.id, []
+            db.commit()
+
+            def cancel_once(broker_id):
+                if broker_id in requests:
+                    raise StockPaperError("already cancelled")
+                requests.append(broker_id)
+
+            repair, operator = (RearmGateway(positions=[_position("10")], account=_account_row()) for _ in range(2))
+            repair.cancel_order = cancel_once
+
+            def repair_checks_first(broker_id):
+                with Session(self.engine) as other:
+                    self.assertTrue(_withdraw_if_cancelled(other, repair, account_id, root_id))
+                cancel_once(broker_id)
+
+            operator.cancel_order = repair_checks_first
+            result = cancel_open_stock_orders(db, actor="user_op", gateway=operator)
+            self.assertEqual((result["failures"], requests), ([], [ROOT]))
+            self.assertNotEqual(result["status"], "failed")
+
+    def test_a_stop_the_broker_will_not_take_back_is_recorded(self):
+        from app.models.stock_paper import StockPaperLedgerEvent
+
+        with Session(self.engine) as db:
+            self.legacy(db)
+            gateway = RearmGateway(positions=[_position("10")])
+            gateway.cancel_error = StockPaperUnavailable("no answer")
+            submit = gateway.submit_order
+
+            def cancel_pressed_meanwhile(payload):
+                with Session(self.engine) as other:
+                    self.pause(other, "user_op")
+                return submit(payload)
+
+            gateway.submit_order = cancel_pressed_meanwhile
+            self.assertEqual(self.rearm(db, gateway)["submitted_count"], 1)
+            event = db.query(StockPaperLedgerEvent).filter_by(event_type="exit_rearm", status="withdrawal_failed").one()
+            self.assertEqual(event.payload["symbol"], "SPY")
+            self.assertEqual(db.query(StockPaperOrder).filter_by(broker_order_id=ROOT).one().status, "new")
+
     def test_halt_policy_setting_can_block_rearm(self):
         with Session(self.engine) as db, patch.object(settings, "paper_exit_rearm_while_halted", False):
             self.legacy(db)

@@ -362,11 +362,20 @@ def _withdraw_if_cancelled(db: Session, gateway, account_id: int, order_id: int)
     if reason is None:
         return False
     account, order = _account_then_order(db, account_id, order_id)
+    if order.status in {"pending_cancel", "canceled", "cancelled"}:
+        db.rollback()  # the operator's cancel found it after all; a second request would make theirs look refused
+        return True
     try:
         gateway.cancel_order(order.broker_order_id)
-    except Exception as exc:  # the operator's own cancel may have got there first; reconciliation shows the truth
+    except Exception as exc:
         db.rollback()
         logger.warning("exit re-arm order %s could not be withdrawn: %s", order_id, exc)
+        account, order = _account_then_order(db, account_id, order_id)
+        _event(db, account, "exit_rearm", "withdrawal_failed",
+               "Orders were cancelled while this protective exit was sent, and it could not be taken back: "
+               "it may still rest at the broker",
+               {"order_id": order_id, "client_order_id": order.client_order_id, "symbol": order.symbol})
+        db.commit()
         return False
     for row in db.query(StockPaperOrder).filter(
         (StockPaperOrder.id == order_id) | (StockPaperOrder.parent_order_id == order_id)
