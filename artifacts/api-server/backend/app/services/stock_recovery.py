@@ -10,8 +10,10 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.db.session import is_deadlock
 from app.models import (
     Asset,
     AuditLog,
@@ -177,8 +179,6 @@ def _account_after_state(db: Session, *, wait: bool = True) -> StockPaperAccount
     """
     if wait:
         return active_paper_account(db, for_update=True)
-    from sqlalchemy.exc import DBAPIError
-
     from app.services.stock_paper_ledger import active_paper_broker_name
 
     query = db.query(StockPaperAccount).filter_by(broker=active_paper_broker_name(), archived_at=None)
@@ -382,6 +382,29 @@ def enter_stock_recovery(
     write_audit_log(db, event_type="stock_recovery", action="pause", status="complete", message=reason, entity_type="stock_paper", payload={"flatten_policy": flatten_policy, "cooldown_until": state.cooldown_until.isoformat()})
     _recovery_entry_alert(db, actor=actor, reason=reason)
     return state
+
+
+OPERATOR_PAUSE_ATTEMPTS = 3
+
+
+def enter_operator_pause(db: Session, **pause) -> StockPaperRecoveryState:
+    """:func:`enter_stock_recovery` for a button, tried again if PostgreSQL kills it to break a deadlock.
+
+    A pause holds the recovery row while it waits for the account, and a
+    reconciliation that holds the account asks for that row for up to half a
+    second.  PostgreSQL may end either one, and an operator's stop must not be
+    the one that is lost.  Call it as the first step of the transaction: the
+    failed attempt is rolled back whole.
+    """
+    for attempt in range(1, OPERATOR_PAUSE_ATTEMPTS + 1):
+        try:
+            return enter_stock_recovery(db, **pause)
+        except DBAPIError as exc:
+            if not is_deadlock(exc) or attempt == OPERATOR_PAUSE_ATTEMPTS:
+                raise
+            db.rollback()
+            logger.warning("operator pause was a deadlock victim; trying again (attempt %s)", attempt)
+    raise AssertionError("unreachable")
 
 
 def _recovery_entry_alert(db: Session, *, actor: str, reason: str) -> None:
@@ -1273,7 +1296,7 @@ def _cancel_open_stock_orders(
     stops the others: by then the protective stops are already cancelled.
     """
     flatten = flatten_policy == "positions"
-    state = enter_stock_recovery(
+    state = enter_operator_pause(
         db,
         reason=f"Recovery cancellation requested by {actor}",
         actor=actor,

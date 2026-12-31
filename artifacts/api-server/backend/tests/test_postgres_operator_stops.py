@@ -12,11 +12,12 @@ import time
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models import RiskRule, StockPaperRecoveryEvent, StockPaperRecoveryState
 from app.models.stock_paper import StockPaperAccount, StockPaperOrder
-from app.services import auto_revalidation, risk_settings, safety_controls, stock_recovery
+from app.services import auto_revalidation, risk_actions, risk_settings, safety_controls, stock_recovery
 from app.services.stock_paper_ledger import (
     StockPaperError,
     halt_stock_paper_account,
@@ -114,6 +115,45 @@ def test_waiting_for_the_account_holds_no_order_row(reserved_sell, call):  # noq
         else:
             assert result_or_fail(waiting, "Order dispatch") == "cancelled"
     assert broker.calls == 0
+
+
+@pytest.mark.parametrize("button", ["cancel", "halt"])
+def test_a_button_that_postgres_kills_to_break_a_deadlock_is_tried_again(reserved_sell, button):  # noqa: F811
+    """A reconciliation holds the account and asks for the recovery row, which the button holds."""
+    database, _, _ = reserved_sell
+    engine, pids = database.engine, {}
+
+    def press():
+        with Session(engine) as db:
+            db.info["stock_paper_actor"] = "user_op"
+            pids["button"] = backend_pid(db)
+            if button == "halt":
+                return halt_stock_paper_account(db, "Operator stop")["status"]
+            return stock_recovery.cancel_open_stock_orders(
+                db, actor="user_op", gateway=FakeAlpaca(positions=[POSITION]))["status"]
+
+    with ThreadPoolExecutor(max_workers=1) as pool, Session(engine) as db:
+        stock_recovery._state(db)
+        db.commit()
+        db.execute(text("SET LOCAL deadlock_timeout = '30s'"))  # so that the button is the one PostgreSQL ends
+        db.query(StockPaperAccount).with_for_update().one()
+        pressed = pool.submit(press)
+        wait_until_blocked(database.owner, _pid(pids, "button"), backend_pid(db))
+        stock_recovery._state(db)  # closes the cycle, and returns once the button's transaction is gone
+        db.commit()
+        assert result_or_fail(pressed, "The button") == ("halted" if button == "halt" else "revalidation_required")
+    with Session(engine) as db:
+        assert db.query(StockPaperRecoveryEvent).filter_by(action="pause", actor="user_op").count() == 1
+    assert _switch(engine) is True
+
+
+def test_the_drawdown_check_keeps_no_lock_that_a_pause_needs(ledger):  # noqa: F811
+    """Its job then waits for the recovery row, which a pause holds while it waits for the audit lock."""
+    engine = ledger.engine
+    _paused_and_clear(engine)
+    with Session(engine) as job, Session(engine) as button:
+        assert risk_actions.reset_drawdown_kill_switch_after_window(job)["status"] == "needs_operator"
+        assert button.scalar(text("SELECT pg_try_advisory_xact_lock(781928344203)")) is True
 
 
 # --- 6. a press is never written back to "off" ---

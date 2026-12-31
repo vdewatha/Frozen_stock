@@ -6,6 +6,7 @@ from collections.abc import Generator, Mapping
 
 from sqlalchemy import Select, create_engine, event, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -158,3 +159,11 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+def is_deadlock(exc: BaseException) -> bool:
+    """PostgreSQL ended this transaction to break a deadlock.  All of it was rolled back, so it can run again."""
+    orig = getattr(exc, "orig", None)
+    return isinstance(exc, DBAPIError) and (
+        getattr(orig, "sqlstate", None) == "40P01" or type(orig).__name__ == "DeadlockDetected"
+    )

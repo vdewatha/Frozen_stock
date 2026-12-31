@@ -25,6 +25,15 @@ def _latest_risk_action_audit(db: Session) -> Optional[AuditLog]:
     )
 
 
+def _latest_switch_change(db: Session) -> Optional[AuditLog]:
+    return (
+        db.query(AuditLog)
+        .filter(AuditLog.event_type == "safety_control", AuditLog.action == "set_kill_switch")
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+
+
 def _set_kill_switch_without_commit(db: Session, enabled: bool, reason: str, payload: dict) -> dict:
     rule = lock_active_risk_rule(db) or get_active_risk_rule(db)
     old_value = DEFAULT_RISK_RULES | (rule.value or {})
@@ -218,17 +227,7 @@ def reset_drawdown_kill_switch_after_window(db: Session, *, now: Optional[dateti
     rule = get_active_risk_rule(db)
     if not bool((rule.value or {}).get("kill_switch_enabled")):
         return {"status": "not_engaged"}
-    # From here the decision and the write are one step: an operator's press
-    # waits, and one already made is seen as the newest switch row below.
-    rule = lock_active_risk_rule(db)
-    if rule is None or not bool((rule.value or {}).get("kill_switch_enabled")):
-        return {"status": "not_engaged"}
-    latest_switch = (
-        db.query(AuditLog)
-        .filter(AuditLog.event_type == "safety_control", AuditLog.action == "set_kill_switch")
-        .order_by(AuditLog.id.desc())
-        .first()
-    )
+    latest_switch = _latest_switch_change(db)
     payload = (latest_switch.payload or {}) if latest_switch else {}
     if (
         latest_switch is None
@@ -246,6 +245,16 @@ def reset_drawdown_kill_switch_after_window(db: Session, *, now: Optional[dateti
     recovery = db.get(StockPaperRecoveryState, 1)
     if recovery is not None and recovery.status not in {"armed", "resumable"}:
         return {"status": "waiting", "reason": f"Stock paper recovery is {recovery.status}"}
+    # Now that it will write: take the lock and look again, so a press or a
+    # pause made meanwhile stands.  Not earlier, because the job goes on to wait
+    # for the recovery row, which a pause holds while it waits for this lock.
+    lock_active_risk_rule(db)
+    recovery = db.query(StockPaperRecoveryState).filter_by(id=1).populate_existing().one_or_none()
+    if _latest_switch_change(db).id != latest_switch.id or (
+        recovery is not None and recovery.status not in {"armed", "resumable"}
+    ):
+        db.commit()
+        return {"status": "waiting", "reason": "The kill switch or the recovery state changed during this check"}
     reason = "Drawdown kill switch reset automatically after the daily window reset with a clear risk evaluation."
     _set_kill_switch_without_commit(db, False, reason, {
         "source": RISK_RESET_SOURCE, "enabled_audit_id": latest_switch.id, "evaluation_audit_id": evaluation.id,

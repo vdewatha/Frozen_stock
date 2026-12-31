@@ -3161,14 +3161,14 @@ def halt_stock_paper_account(db: Session, reason: str) -> dict:
     lifted with it, and any broker fault replaced its reason.  The pause is
     entered first: its lock order is the recovery row, then the account.
     """
-    from app.services.stock_recovery import enter_stock_recovery
+    from app.services.stock_recovery import enter_operator_pause
 
     reason = reason.strip()
     if not reason:
         raise StockPaperError("A non-empty halt reason is required")
     if active_paper_account(db) is None:
         raise StockPaperError("Stock paper account is not initialized")
-    enter_stock_recovery(db, reason=reason, actor=str(db.info.get("stock_paper_actor", "operator")),
+    enter_operator_pause(db, reason=reason, actor=str(db.info.get("stock_paper_actor", "operator")),
                          context={"stops_kept": True})  # missing stop-losses are still put back (stock_exit_rearm)
     _event(db, active_paper_account(db, for_update=True), "manual_halt", "halted", reason)
     db.commit()

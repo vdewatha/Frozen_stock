@@ -17,7 +17,7 @@ from sqlalchemy.exc import DBAPIError, InterfaceError, InternalError, Operationa
 from sqlalchemy.types import JSON
 
 from app.core.config import settings
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, is_deadlock
 from app.services.economic_data import import_economic_indicators
 from app.services.decision_journal import refresh_decision_journal_outcomes, update_strategy_memory_from_journal
 from app.services.deployment_monitor import run_deployment_monitor
@@ -258,20 +258,13 @@ DEADLOCK_RETRY_JOBS = frozenset({
 DEADLOCK_RETRIES = 2
 
 
-def _is_deadlock(exc: BaseException) -> bool:
-    orig = getattr(exc, "orig", None)
-    return isinstance(exc, DBAPIError) and (
-        getattr(orig, "sqlstate", None) == "40P01" or type(orig).__name__ == "DeadlockDetected"
-    )
-
-
 def _work_with_deadlock_retry(job_name: str, work: Callable, db) -> dict:
     attempt = 0
     while True:
         try:
             return work(db)
         except DBAPIError as exc:
-            if job_name not in DEADLOCK_RETRY_JOBS or not _is_deadlock(exc) or attempt >= DEADLOCK_RETRIES:
+            if job_name not in DEADLOCK_RETRY_JOBS or not is_deadlock(exc) or attempt >= DEADLOCK_RETRIES:
                 raise
             attempt += 1
             db.rollback()
