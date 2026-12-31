@@ -45,6 +45,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 import hashlib
+import logging
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -59,6 +60,7 @@ from app.services.stock_paper_ledger import (
     ORDER_NEVER_ARRIVED,
     StockPaperError,
     StockPaperUnavailable,
+    _account_then_order,
     _committed_sell_quantity,
     _event,
     _exit_group_exposure,
@@ -74,6 +76,7 @@ from app.services.stock_paper_ledger import (
 )
 from app.services.strategy_execution_policy import exit_leg_percentages, exit_policy_for
 
+logger = logging.getLogger(__name__)
 UTC = timezone.utc
 WHOLE_SHARE = Decimal("1")
 # Mirrors the autotrader defaults (``position_stop_loss_pct`` /
@@ -303,7 +306,7 @@ def _payload(order: StockPaperOrder) -> dict:
 
 
 def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
-    """Exactly-once POST. Returns submitted / rejected / unknown."""
+    """Exactly-once POST. Returns submitted / withdrawn / rejected / unknown."""
     order_id, account_id = order.id, account.id
     order.status, order.submission_attempted_at = "submitting", datetime.now(UTC)
     db.commit()
@@ -326,7 +329,7 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
     except Exception:
         db.rollback()
         return _uncertain(db, account, order_id)
-    order = db.get(StockPaperOrder, order_id)
+    account, order = _account_then_order(db, account_id, order_id)
     order.broker_order_id = broker_id
     order.status = str(raw.get("status") or "accepted")
     order.submitted_at = datetime.now(UTC)
@@ -337,7 +340,7 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
             legs = _record_exit_legs(db, order, raw.get("legs"))
         except StockPaperError:
             legs = []  # reconciliation adopts the child by client-id lookup
-    _event(db, db.get(type(account), account_id), "exit_rearm", "submitted",
+    _event(db, account, "exit_rearm", "submitted",
            "Broker-side protective exit re-armed",
            {"order_id": order_id, "client_order_id": order.client_order_id, "broker_order_id": broker_id,
             "symbol": order.symbol, "quantity": str(order.quantity), "order_class": order.order_class,
@@ -346,7 +349,33 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
             "strategy_id": order.strategy_id,
             "exit_leg_broker_order_ids": [leg.broker_order_id for leg in legs]})
     db.commit()
-    return "submitted"
+    return "withdrawn" if _withdraw_if_cancelled(db, gateway, account_id, order_id) else "submitted"
+
+
+def _withdraw_if_cancelled(db: Session, gateway, account_id: int, order_id: int) -> bool:
+    """Take the exit back if an operator's Cancel orders landed while it was being sent.
+
+    The cancel could not include it: the order had no broker id yet. A cancel
+    that lands after this check finds the id and handles the order itself.
+    """
+    reason = _recovery_gate(db)[1]
+    if reason is None:
+        return False
+    account, order = _account_then_order(db, account_id, order_id)
+    try:
+        gateway.cancel_order(order.broker_order_id)
+    except Exception as exc:  # the operator's own cancel may have got there first; reconciliation shows the truth
+        db.rollback()
+        logger.warning("exit re-arm order %s could not be withdrawn: %s", order_id, exc)
+        return False
+    for row in db.query(StockPaperOrder).filter(
+        (StockPaperOrder.id == order_id) | (StockPaperOrder.parent_order_id == order_id)
+    ).all():
+        row.status = "pending_cancel"
+    _event(db, account, "exit_rearm", "withdrawn", "Protective exit withdrawn: orders were cancelled while it was sent",
+           {"order_id": order_id, "client_order_id": order.client_order_id, "symbol": order.symbol, "reason": reason})
+    db.commit()
+    return True
 
 
 def _uncertain(db: Session, account, order_id: int) -> str:

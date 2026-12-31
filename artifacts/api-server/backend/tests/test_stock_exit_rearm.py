@@ -393,9 +393,15 @@ class ExitRearmTests(unittest.TestCase):
                 return submit(payload)
 
             gateway.submit_order = cancel_pressed_meanwhile
+            cancelled = []
+            gateway.cancel_order = cancelled.append
             result = self.rearm(db, gateway)
             self.assertEqual(gateway.calls, 1)
-            self.assertEqual(result["submitted_count"], 1)
+            # The one on its way when Cancel was pressed is taken back, with its stop leg.
+            self.assertEqual(result["submitted_count"], 0)
+            self.assertEqual(result["results"][0]["lots"][0]["status"], "withdrawn")
+            self.assertEqual(cancelled, [ROOT])
+            self.assertEqual({row.status for row in db.query(StockPaperOrder)}, {"pending_cancel"})
             self.assertIn("fight cancel/flatten", result["results"][1]["lots"][0]["reason"])
 
     def test_halt_policy_setting_can_block_rearm(self):
