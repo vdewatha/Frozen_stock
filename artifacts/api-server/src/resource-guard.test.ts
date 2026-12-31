@@ -12,9 +12,17 @@ import {
   parsePressure,
   parseRss,
   readSample,
+  counterChanges,
+  formatSpike,
   kernelBreakdown,
+  memoryTable,
   outsideConsumers,
   recordHourlyPeak,
+  tableChanges,
+  trackSpike,
+  unaccountedBytes,
+  type Spike,
+  type SpikeTracker,
   tighter,
   treeBytes,
   victimOf,
@@ -292,4 +300,108 @@ test("a peak says whether programs, files, the kernel or nobody held the memory"
     memoryPressure: { some10: 0, full10: 0 }, cpuPressure: { some10: 0, full10: 0 }, load1: 0, children: [], kernel: ["programs:5120MiB"],
   };
   assert.deepEqual(recordHourlyPeak([], sample)[0].kernel, ["programs:5120MiB"]);
+});
+
+// The shape seen on 2026-12-30: programs unchanged, free memory gone, nothing else risen.
+const kernelText = (freeMiB: number, cachedMiB = 300) => [
+  "MemTotal:        8128512 kB",
+  `MemFree:         ${freeMiB * 1024} kB`,
+  `MemAvailable:    ${(freeMiB + cachedMiB) * 1024} kB`,
+  "Buffers:               0 kB",
+  `Cached:          ${cachedMiB * 1024} kB`,
+  "AnonPages:       2440192 kB",
+  "Shmem:              4096 kB",
+  "SUnreclaim:        56320 kB",
+  "PageTables:        17408 kB",
+  "HugePages_Total:       0",
+  "Hugepagesize:       2048 kB",
+].join("\n") + "\n";
+
+const spikeSample = (at: string, meminfo: string): Sample => {
+  const [total, available] = [memoryTable(meminfo).get("MemTotal")!, memoryTable(meminfo).get("MemAvailable")!];
+  return {
+    at, memory: { totalBytes: total, availableBytes: available, usedBytes: total - available, source: "meminfo", swapTotalBytes: 0, swapFreeBytes: 0 },
+    memoryPressure: { some10: 0, full10: 0 }, cpuPressure: { some10: 0, full10: 0 }, load1: 0, children: [],
+  };
+};
+
+test("the memory table reads every size line and says which fields moved", () => {
+  const table = memoryTable(kernelText(4800));
+  assert.equal(table.get("MemFree"), 4800 * MiB);
+  assert.equal(table.get("Hugepagesize"), 2 * MiB);
+  assert.equal(table.has("HugePages_Total"), false);   // a count, not a size
+  assert.deepEqual(tableChanges(memoryTable(kernelText(4800)), memoryTable(kernelText(900))), ["MemFree:-3900MiB", "MemAvailable:-3900MiB"]);
+  // Free memory that went to the file cache is a different story, and reads as one.
+  assert.deepEqual(tableChanges(memoryTable(kernelText(4800, 300)), memoryTable(kernelText(2800, 2300))), ["MemFree:-2000MiB", "Cached:+2000MiB"]);
+  assert.deepEqual(tableChanges(memoryTable(kernelText(4800)), memoryTable(kernelText(4790))), []);   // under 64 MiB
+  assert.equal(unaccountedBytes(kernelText(900)), (7938 - 1200 - 2383 - 4 - 55 - 17) * MiB);
+  assert.equal(unaccountedBytes("MemTotal: 8128512 kB\nMemAvailable: 1048576 kB\nAnonPages: 1048576 kB\n"), null);
+});
+
+test("only the counters that moved are listed, and none without a sample to set them against", () => {
+  const before = "nr_free_pages 1200000\nballoon_inflate 10\nballoon_deflate 10\nnr_isolated_anon 0\ncompact_stall 4\n";
+  const during = "nr_free_pages 200000\nballoon_inflate 1000010\nballoon_deflate 10\nnr_isolated_anon 0\ncompact_stall 4\n";
+  assert.deepEqual(counterChanges(before, during), ["balloon_inflate:+1000000"]);
+  assert.deepEqual(counterChanges(null, during), []);
+  assert.deepEqual(counterChanges(before, null), []);
+});
+
+test("a spike is one record from its first sample to the calm one after it", () => {
+  const tracker: SpikeTracker = { calm: null, open: null };
+  const floor = 1024 * MiB;
+  let spikes: Spike[] = [];
+  const step = (at: string, freeMiB: number, vmstat: string | null = null) => {
+    const meminfo = kernelText(freeMiB);
+    const result = trackSpike(tracker, spikes, spikeSample(at, meminfo), { meminfo, vmstat }, floor);
+    spikes = result.spikes;
+    return result;
+  };
+  assert.deepEqual(step("2026-12-30T23:27:10.000Z", 4800, "balloon_inflate 10\n"), { spikes: [] });   // calm
+  const first = step("2026-12-30T23:27:15.000Z", 2000, "balloon_inflate 500010\n");
+  assert.equal(first.started?.started_at, "2026-12-30T23:27:15.000Z");
+  assert.equal(first.started?.calm_at, "2026-12-30T23:27:10.000Z");
+  assert.equal(spikes.length, 1);
+  // A worse sample replaces the figures; a milder one only counts.
+  assert.equal(step("2026-12-30T23:27:20.000Z", 900, "balloon_inflate 1000010\n").started, undefined);
+  step("2026-12-30T23:27:25.000Z", 1500, "balloon_inflate 1000010\n");
+  assert.equal(spikes.length, 1);
+  assert.equal(spikes[0].at, "2026-12-30T23:27:20.000Z");
+  assert.equal(spikes[0].samples, 3);
+  assert.equal(spikes[0].unaccounted, "4279MiB");
+  assert.deepEqual(spikes[0].changed, ["MemFree:-3900MiB", "MemAvailable:-3900MiB"]);
+  assert.deepEqual(spikes[0].counters, ["balloon_inflate:+1000000"]);
+  assert.ok(spikes[0].table.includes("AnonPages:2383MiB"));
+  assert.equal(spikes[0].table.some((row) => /^(Buffers|Shmem|Hugepagesize):/.test(row)), false);   // small fields are left out
+  assert.equal(spikes[0].ended_at, null);
+  const last = step("2026-12-30T23:27:30.000Z", 4800, "balloon_inflate 1000010\n");
+  assert.equal(last.ended?.seconds, 15);
+  assert.equal(spikes[0].ended_at, "2026-12-30T23:27:30.000Z");
+  assert.equal(tracker.open, null);
+  assert.equal(
+    formatSpike(spikes[0]),
+    "[resources] spike ended after 15s (3 samples): unaccounted=4279MiB used=6738MiB avail=1200MiB psi_mem_full10=0 "
+      + "changed=MemFree:-3900MiB,MemAvailable:-3900MiB counters=balloon_inflate:+1000000");
+  // The next spike is a new record; a calm sample in between changes nothing.
+  assert.deepEqual(step("2026-12-30T23:40:00.000Z", 4800), { spikes });
+  step("2026-12-30T23:40:05.000Z", 900);
+  assert.equal(spikes.length, 2);
+  assert.match(formatSpike(spikes[1]), /^\[resources\] spike started: unaccounted=4279MiB .* counters=-$/);
+});
+
+test("spike records are capped, and a sample the kernel split cannot be read from is skipped", () => {
+  const tracker: SpikeTracker = { calm: null, open: null };
+  let spikes: Spike[] = [];
+  for (let index = 0; index < 30; index += 1) {
+    for (const free of [900, 4800]) {
+      const meminfo = kernelText(free);
+      const at = new Date(Date.UTC(2026, 11, 30, 0, index, free === 900 ? 0 : 5)).toISOString();
+      spikes = trackSpike(tracker, spikes, spikeSample(at, meminfo), { meminfo, vmstat: null }, 1024 * MiB).spikes;
+    }
+  }
+  assert.equal(spikes.length, 24);
+  assert.equal(spikes.at(-1)?.started_at, "2026-12-30T00:29:00.000Z");
+  assert.equal(spikes.every((spike) => spike.seconds === 5), true);
+  const sample = spikeSample("2026-12-30T01:00:00.000Z", kernelText(900));
+  assert.deepEqual(trackSpike(tracker, spikes, sample, { meminfo: null, vmstat: null }, 1024 * MiB), { spikes });
+  assert.deepEqual(trackSpike(tracker, spikes, { ...sample, memory: null }, { meminfo: kernelText(900), vmstat: null }, 1024 * MiB), { spikes });
 });
