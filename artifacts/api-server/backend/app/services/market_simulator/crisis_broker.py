@@ -1,0 +1,217 @@
+"""The simulated broker with the behaviour that matters in a crisis.
+
+Added to ``SimBroker``: unreachable for a while; an order whose reply is lost;
+fills that reach the activity feed late; cash settled to the cent per order;
+event-stream labels merged in by the app's own code; protective orders sent on
+their own (OCO and stop), which the app uses to put back missing stops.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from decimal import ROUND_HALF_EVEN, ROUND_UP, Decimal
+
+from app.services.stock_paper_ledger import AlpacaPaperClient, StockPaperUnavailable
+
+from .broker import OPEN, ZERO, SimBroker, SimOrder
+
+UNREACHABLE = "Alpaca paper broker is unavailable or returned invalid data"  # the live client's own text
+CENT = Decimal("0.01")
+# Taken before a replay blocks the class: the merge itself needs no network.
+_merge_history = AlpacaPaperClient._activity_history
+
+
+@dataclass(frozen=True)
+class BrokerFaults:
+    outage: tuple[datetime, datetime] | None = None
+    lost_replies: tuple[datetime, datetime] | None = None
+    activity_delay: timedelta = timedelta(0)
+    stream_down: tuple[tuple[datetime, datetime], ...] = ()
+    # The largest part of an entry or app-side sell that trades at once. Stops fill whole.
+    largest_part: Decimal | None = None
+
+
+def _inside(window, moment: datetime) -> bool:
+    return window is not None and window[0] <= moment < window[1]
+
+
+class CrisisBroker(SimBroker):
+    def __init__(self, *args, faults: BrokerFaults = BrokerFaults(), on_submit=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.faults, self.on_submit = faults, on_submit
+        self.filled_at: dict[str, datetime] = {}
+        self.lost: list[dict] = []
+        self.unanswered = 0
+        self.stream_failures = 0
+        self.seen_labels: set[str] = set()
+
+    # ------------------------------------------------------------- reads
+
+    @property
+    def unreachable(self) -> bool:
+        return _inside(self.faults.outage, self.clock.now)
+
+    def _answer(self) -> None:
+        if self.unreachable:
+            self.unanswered += 1
+            raise StockPaperUnavailable(UNREACHABLE)
+
+    def _settled_cash(self) -> Decimal:
+        """Alpaca settles each order to the cent; the fills keep every decimal."""
+        gross: dict[str, Decimal] = {}
+        for row in self.activity:
+            sign = -1 if row["side"] == "buy" else 1
+            gross[row["order_id"]] = gross.get(row["order_id"], ZERO) + sign * Decimal(row["qty"]) * Decimal(row["price"])
+        return self.cash + sum((value.quantize(CENT, rounding=ROUND_HALF_EVEN) - value for value in gross.values()), ZERO)
+
+    def account(self) -> dict:
+        self._answer()
+        return super().account() | {"cash": str(self._settled_cash())}
+
+    def committed(self, symbol: str) -> Decimal:
+        groups: dict[str, Decimal] = {}
+        for row in self.order_book.values():
+            if row.side == "sell" and row.symbol == symbol and row.status in OPEN:
+                key = row.parent or row.id
+                groups[key] = max(groups.get(key, ZERO), row.remaining)
+        return sum(groups.values(), ZERO)
+
+    def positions(self) -> list[dict]:
+        self._answer()
+        return [row | {"qty_available": str(Decimal(row["qty"]) - self.committed(row["symbol"]))}
+                for row in super().positions()]
+
+    def _raw(self, order: SimOrder, nested: bool = True) -> dict:
+        row = super()._raw(order, nested)
+        if order.id in self.filled_at:
+            row["filled_at"] = self.filled_at[order.id].isoformat()
+        return row
+
+    def orders(self, after=None) -> list[dict]:
+        self._answer()
+        return super().orders(after)
+
+    def order_by_client_id(self, client_order_id: str) -> dict | None:
+        self._answer()
+        return super().order_by_client_id(client_order_id)
+
+    def _posted(self) -> list[dict]:
+        return [row for row in self.activity
+                if datetime.fromisoformat(row["transaction_time"]) + self.faults.activity_delay <= self.clock.now]
+
+    def unposted(self) -> int:
+        return len(self.activity) - len(self._posted())
+
+    # The three names the live ``_activity_history`` calls on its client.
+    _sse_activity_to_legacy = staticmethod(AlpacaPaperClient._sse_activity_to_legacy)
+
+    def _activity_pages(self, _params) -> list[dict]:
+        # Alpaca reports no commission on paper fills.
+        return [{key: value for key, value in row.items() if key != "commission"} for row in self._posted()]
+
+    def _activity_sse(self) -> list[dict]:
+        if any(_inside(window, self.clock.now) for window in self.faults.stream_down):
+            self.stream_failures += 1
+            raise StockPaperUnavailable("Alpaca paper activity stream is unavailable or invalid")
+        rows = []
+        for row in self._posted():
+            sign = -1 if row["side"] == "buy" else 1
+            rows.append({"ref_id": row["id"].split("::")[-1], "event_id": f"event-{row['id']}", "activity_type": "TRD",
+                         "at": row["transaction_time"], "executed_at": row["transaction_time"], "qty": row["qty"],
+                         "price": row["price"], "net_amount": str(sign * Decimal(row["qty"]) * Decimal(row["price"])),
+                         "details": {"symbol": row["symbol"], "side": row["side"], "order_id": row["order_id"]}})
+            self.seen_labels.add(row["id"])
+        return rows
+
+    def fills(self, after=None) -> list[dict]:
+        self._answer()
+        return _merge_history(self)
+
+    # ------------------------------------------------------------ writes
+
+    def submit_order(self, payload: dict) -> dict:
+        self._answer()
+        if self.on_submit is not None:
+            self.on_submit(payload)
+        lost = None
+        if _inside(self.faults.lost_replies, self.clock.now):
+            draw = self._draw("lost", payload["client_order_id"])
+            lost = "accepted" if draw < 1 / 3 else "never arrived" if draw < 2 / 3 else None
+        if lost == "never arrived":
+            self._lose(payload, lost)
+        raw = self._accept(payload)
+        if lost:
+            self._lose(payload, lost)
+        return raw
+
+    def _lose(self, payload: dict, how: str):
+        self.lost.append({"at": self.clock.now.isoformat(), "symbol": payload["symbol"], "side": payload["side"],
+                          "what": how})
+        raise StockPaperUnavailable(UNREACHABLE)
+
+    def _accept(self, payload: dict) -> dict:
+        stop = (payload.get("stop_loss") or {}).get("stop_price") or payload.get("stop_price")
+        if payload["side"] == "sell" and stop and Decimal(stop) >= self._mark(payload["symbol"]):
+            self._reject(payload, "stop price is not below the market", 422)
+        if payload.get("order_class") == "oco":
+            # One order for the target, one for the stop, both working, one share count.
+            plain = {key: value for key, value in payload.items() if key != "take_profit"}
+            root = self.order_book[super().submit_order(plain | {"limit_price": payload["take_profit"]["limit_price"]})["id"]]
+            for leg in root.legs:
+                self.order_book[leg].status = "new"
+            return self._raw(root)
+        raw = super().submit_order(payload)
+        if payload["type"] == "stop":
+            order = self.order_book[raw["id"]]
+            order.stop_price, order.attempted = payload["stop_price"], True  # it waits for its price
+            return self._raw(order)
+        return raw
+
+    def cancel_order(self, broker_order_id: str) -> None:
+        self._answer()
+        order = self.order_book.get(broker_order_id)
+        if order is None or order.status not in OPEN | {"held"}:
+            return
+        family = self.order_book[order.parent] if order.parent else order
+        if family.order_class == "oco" and family.side == "sell":
+            self._end(family, "canceled")
+        elif not order.parent and order.filled:
+            self._end(order, "canceled")  # Alpaca drops the held exits with the rest of the entry
+        else:
+            super().cancel_order(broker_order_id)
+
+    def _end(self, root: SimOrder, status: str) -> None:
+        for row in (root, *(self.order_book[leg] for leg in root.legs)):
+            if row.status in OPEN | {"held"}:
+                row.status = status
+
+    def _fill(self, order: SimOrder, qty: Decimal, price: Decimal, at: datetime) -> None:
+        if self.faults.largest_part and not order.parent and order.order_class != "oco" and order.type != "stop":
+            if order.qty == order.qty.to_integral_value():
+                qty = min(qty, max(Decimal(1), (order.qty * self.faults.largest_part).to_integral_value(ROUND_UP)))
+        super()._fill(order, qty, price, at)
+        self.filled_at[order.id] = at
+        family = self.order_book[order.parent] if order.parent else order
+        if order.status == "filled" and family.order_class == "oco" and family.side == "sell":
+            self._end(family, "canceled")
+
+    def drop_stops(self) -> int:
+        """The broker ends every resting protective order, as it may around a corporate action."""
+        dropped = 0
+        for row in list(self.order_book.values()):
+            if row.side == "sell" and row.type == "stop" and row.status in OPEN:
+                self._end(self.order_book[row.parent] if row.parent else row, "canceled")
+                dropped += 1
+        return dropped
+
+    # ---------------------------------------------------------- questions
+
+    def protected(self, symbol: str) -> Decimal:
+        """Shares with a resting stop, or already being sold by an order that is not a stop's twin."""
+        shares = ZERO
+        for row in self.order_book.values():
+            if row.symbol != symbol or row.side != "sell" or row.status not in OPEN:
+                continue
+            if row.type == "stop" or (row.order_class == "simple" and not row.parent):
+                shares += row.remaining
+        return shares

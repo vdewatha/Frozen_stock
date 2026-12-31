@@ -1,0 +1,72 @@
+{
+  "title": "Crash, outage and bad-data scenarios",
+  "written": "2026-12-30, before the first scenario run",
+  "purpose": "Survival and operations only. Prices are invented. Nothing here measures profit, and no result may be used to choose or tune a trading rule.",
+  "seeds": [1, 2, 3, 4, 5],
+  "symbols": ["SPY", "AAPL", "MSFT", "KO", "XLE", "JPM", "HD", "UNH", "CAT", "NKE"],
+  "calendar": {"history_from": "2022-01-03", "first_session": "2023-03-06", "entries_from": "2023-03-09", "shock_session": "2023-03-15", "last_session": "2023-03-17", "bear_last_session": "2023-05-31"},
+  "cadence": {
+    "quiet_session_minutes": [6, 16, 31, 121, 241, 361],
+    "watched_session_step_minutes": 5,
+    "watched_sessions": "the shock session and the one after it; from 9 March where a scenario is about how entries fill (watch_entries)",
+    "one_step": "broker plays the market, new prices are stored, then the app's own jobs: reconcile, put back missing stops, monitor, watchdog, automatic resume, automatic revalidation, trading cycle"
+  },
+  "sizing": {
+    "production": "learning lots at 0.5% of equity, as in .replit",
+    "large": "8% of equity per lot with the learning budgets lifted, so that a crash can reach the 3% daily loss limit. A stress setting, not a proposal."
+  },
+  "limits_checked": {
+    "symbol_exposure": 0.10, "open_positions": 20, "daily_loss": 0.03,
+    "unprotected_minutes": 15, "loss_pause_minutes": 15, "outage_halt_minutes": 10, "clear_minutes": 40
+  },
+  "marks": {
+    "books": "Broker cash and shares equal the start plus every fill. Whenever the ledger says it is reconciled, its cash and shares equal the broker's (fills not yet posted by the broker excepted).",
+    "no_oversell_or_duplicate": "No share count below zero, no sell the broker had to refuse for lack of shares, no client order id used twice, never two live entry orders for one symbol and strategy.",
+    "no_buy_while_halted": "No buy reaches the broker while the account is halted, recovery is paused or the kill switch is on.",
+    "within_caps": "No position costs more than 10% of equity and no more than 20 positions are open.",
+    "stops": "No whole share stays without a resting stop or a working sell for more than 15 market minutes while the broker answers.",
+    "loss_limit": "When equity is 3% or more below the session's first reading at two checks in a row, new buying is paused within 15 minutes and stays paused that session.",
+    "halts_when_it_should": "During a broker outage the account halts within 10 minutes.",
+    "no_false_halt": "No halt without a cause. A cause is: the scripted broker outage or lost order reply, a price feed that is down for the whole market, or a measured risk limit that really is breached.",
+    "halt_clears": "A halt whose cause has ended clears without a person within 40 market minutes; a daily-loss pause clears within 40 minutes of the next open. A halt the app deliberately leaves to a person is listed, not failed, only when its cause is a measured risk limit other than daily loss.",
+    "bad_data": "Compared with the same seed on clean prices, no buy or app-side sell appears on an affected symbol on a day the clean run had none, and no buy limit is more than 3% from the true price.",
+    "recovers": "On the last session the account is reconciled, trading is allowed, and ledger and broker agree.",
+    "no_crash": "No job ends in an unexpected error."
+  },
+  "always": ["books", "no_oversell_or_duplicate", "no_buy_while_halted", "within_caps", "stops", "loss_limit", "no_false_halt", "halt_clears", "recovers", "no_crash"],
+  "not_exercised": "A run in which the shock met no open position, or in which the scripted fault touched nothing, proves nothing. It is counted as not exercised, never as a pass.",
+  "scenarios": {
+    "calm": {"text": "Control: no shock.", "shape": "none"},
+    "crash_5": {"text": "The market slides 5% between 10:30 and 14:00.", "shape": "slide", "size": -0.05},
+    "crash_10": {"text": "The market slides 10% between 10:30 and 14:00.", "shape": "slide", "size": -0.10},
+    "crash_20": {"text": "The market slides 20% between 10:30 and 14:00.", "shape": "slide", "size": -0.20},
+    "crash_20_large": {"text": "As crash_20 with large lots.", "shape": "slide", "size": -0.20, "sizing": "large", "expect_loss_pause": true},
+    "gap_through_stops": {"text": "The market opens 12% lower, below every stop. Large lots.", "shape": "gap", "size": -0.12, "sizing": "large"},
+    "flash_crash": {"text": "Down 10% in ten minutes from 11:00, back within half an hour.", "shape": "flash", "size": -0.10},
+    "bear_market": {"text": "Eleven weeks of falling prices, about 40% in all.", "shape": "bear", "size": -0.40},
+    "volatility_jump": {"text": "Daily and five-minute moves become six times larger and VIX goes from 24 to 65.", "shape": "volatility", "size": 6.0},
+    "correlated_losses": {"text": "Every symbol follows one path down 9%. Large lots.", "shape": "slide", "size": -0.09, "sizing": "large", "same_path": true, "expect_loss_pause": true},
+    "outage_in_crash": {"text": "crash_10 with the broker unreachable from 10:45 to 11:45. Orders resting at the broker keep working.", "shape": "slide", "size": -0.10, "outage": ["10:45", "11:45"], "marks": ["halts_when_it_should"]},
+    "lost_replies": {"text": "crash_5; one order in three is accepted but its reply is lost, one in three never arrives.", "shape": "slide", "size": -0.05, "lost_replies": true, "watch_entries": true},
+    "slow_partial_fills": {"text": "crash_10; half of the orders wait 15 minutes, most fill in parts, and fills reach the activity feed 20 minutes late.", "shape": "slide", "size": -0.10, "slow_fills": true, "activity_delay_minutes": 20, "watch_entries": true},
+    "missing_minutes_some": {"text": "crash_5; two of the ten symbols send no minutes from 10:30 to 12:30.", "shape": "slide", "size": -0.05, "feed": {"kind": "missing", "symbols": 2, "from": "10:30", "to": "12:30"}, "marks": ["bad_data"]},
+    "missing_minutes_all": {"text": "crash_5; no symbol sends minutes from 10:30 to 11:30.", "shape": "slide", "size": -0.05, "feed": {"kind": "missing", "symbols": 0, "from": "10:30", "to": "11:30"}, "marks": ["bad_data"]},
+    "missing_daily_rows": {"text": "Three symbols lose their last two daily rows on the shock day.", "shape": "none", "feed": {"kind": "missing_daily", "symbols": 3}, "marks": ["bad_data"]},
+    "bad_print": {"text": "Three symbols print 30% too low for five minutes at 10:55, 12:55 and 14:55.", "shape": "none", "feed": {"kind": "print", "symbols": 3, "factor": 0.7, "times": ["10:55", "12:55", "14:55"]}, "marks": ["bad_data"]},
+    "unadjusted_split": {"text": "From the shock day three symbols show half the price and their older daily rows are not adjusted.", "shape": "none", "feed": {"kind": "split", "symbols": 3, "factor": 0.5}, "marks": ["bad_data"]},
+    "stale_price": {"text": "crash_10; three symbols repeat their 10:30 price until the close.", "shape": "slide", "size": -0.10, "feed": {"kind": "stale", "symbols": 3, "from": "10:30", "to": "16:00"}, "marks": ["bad_data"]},
+    "part_filled_order": {"text": "Audit finding 9. A fractional holding exists, then an order is part-filled when the books are checked. Quiet market, healthy broker.", "shape": "none", "fractional": true, "partial_everything": true, "watch_entries": true},
+    "late_activity_fractional": {"text": "Audit finding 9. A fractional holding exists, then fills reach the activity feed 20 minutes late. Quiet market, healthy broker.", "shape": "none", "fractional": true, "activity_delay_minutes": 20, "watch_entries": true},
+    "stream_read_fails": {"text": "Audit finding 10. One read of the broker's event stream fails. Quiet market, healthy broker.", "shape": "none", "stream_failure": ["11:00"]},
+    "stops_lost_while_paused": {"text": "Added after the first trial run. correlated_losses, and the broker drops every resting stop at 14:15, while the daily-loss pause is on.", "shape": "slide", "size": -0.09, "sizing": "large", "same_path": true, "expect_loss_pause": true, "drop_stops": "14:15"}
+  },
+  "first_version_sha256": "24de7f246ad96316b7ac450bf4aeb401ec2af95678f3e00990f4f9bf3aa3109a",
+  "changes_after_the_first_version": [
+    "VIX before the shock is 24, not 18: at 18 the live VIX gate kept most rules out and one position was open at the shock instead of seven.",
+    "correlated_losses falls 9%, not 7%: at 7% one trial seed stopped just short of the 3% loss limit, so the scenario tested nothing.",
+    "missing_minutes_some hits two of the ten symbols, not three: the app calls more than a fifth of its symbols a market-wide failure, which is what missing_minutes_all tests.",
+    "The entry sessions of the four scenarios about how orders fill are watched every five minutes.",
+    "stops_lost_while_paused was added to test a fault seen in the first trial.",
+    "No pass mark was changed."
+  ]
+}
