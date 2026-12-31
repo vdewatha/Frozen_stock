@@ -88,9 +88,12 @@ def test_intraday_fill_takes_the_minute_bar_containing_it():
 
 
 def test_open_entry_definition():
-    filled = OPEN + timedelta(minutes=12)
-    assert fh.is_open_entry(side="buy", filled_at=filled)
-    assert not fh.is_open_entry(side="buy", filled_at=OPEN + timedelta(minutes=95))
+    filled = OPEN + timedelta(seconds=59)
+    assert fh.is_open_entry(side="buy", filled_at=filled) and fh.is_open_entry(side="buy", filled_at=OPEN)
+    # The bot buys from 9:45: that is not the open, and the market has moved since.
+    assert not fh.is_open_entry(side="buy", filled_at=OPEN + timedelta(minutes=1))
+    assert not fh.is_open_entry(side="buy", filled_at=OPEN + timedelta(minutes=16))
+    assert not fh.is_open_entry(side="buy", filled_at=OPEN - timedelta(seconds=1))
     assert not fh.is_open_entry(side="sell", filled_at=filled)
     stop_leg = SimpleNamespace(leg_role="stop_loss", order_type="stop", time_in_force="gtc")
     assert not fh.is_open_entry(side="buy", filled_at=filled, order=stop_leg)
@@ -343,7 +346,8 @@ def test_sip_references_are_recorded_once_and_respect_the_delay(db):  # noqa: F8
     assert len(client.calls) == 1 and client.calls[0][3] == "sip" and client.calls[0][0] == ("AAPL", "MSFT")
     refs = fh.sip_references(db)
     entry = refs[fills[0].id]
-    assert entry["kind"] == "official_open" and entry["price"] == 100.0 and entry["sip_bps"] == pytest.approx(40.0)
+    assert entry["kind"] == "minute_vwap" and entry["price"] == pytest.approx(100.29)
+    assert entry["sip_bps"] == pytest.approx(10.9682, abs=1e-3) and entry["open_bps"] == pytest.approx(40.0)
     assert entry["minute_bar"]["vwap"] == pytest.approx(100.29)
     assert entry["time_in_force"] == "gtc" and entry["paper_fill"] and not entry["auction"]
     exit_ = refs[fills[2].id]
@@ -351,7 +355,29 @@ def test_sip_references_are_recorded_once_and_respect_the_delay(db):  # noqa: F8
     assert refs[fills[1].id]["excluded"] == "paper_auction"
     assert fh.record_sip_references(db, now=NOW, client=client)["recorded"] == 0 and len(client.calls) == 1
     by_order = fh.order_sip_references(refs, [orders["entry"].id, orders["exit"].id, None])
-    assert by_order[orders["entry"].id]["price"] == 100.0 and by_order[orders["exit"].id]["fills"] == 1
+    assert by_order[orders["entry"].id]["price"] == pytest.approx(100.29) and by_order[orders["exit"].id]["fills"] == 1
+
+
+def test_references_stored_under_the_thirty_minute_rule_are_read_under_the_new_one(db):  # noqa: F811
+    _account_, _orders, fills, client = _seed_reference_fills(db)
+    fh.record_sip_references(db, now=NOW, client=client)
+    row = db.query(AuditLog).filter_by(action=fh.SIP_REFERENCE_ACTION).one()
+    today = fh.sip_references(db)
+    stored = json.loads(json.dumps(row.payload))
+    entry = stored["references"][str(fills[0].id)]
+    entry.update(at_open=True, kind="official_open", price=100.0, sip_bps=40.0)      # as the old rule wrote it
+    row.payload = stored
+    db.flush()
+    assert fh.sip_references(db) == today
+    entry["minute_bar"], entry["minute_bps"] = None, None                            # no print in its own minute
+    row.payload = json.loads(json.dumps(stored))
+    db.flush()
+    blank = fh.sip_references(db)[fills[0].id]
+    assert (blank["kind"], blank["price"], blank["sip_bps"], blank["status"]) == (None, None, None, "no_sip_bar")
+    # A true opening-minute entry and an opening-auction order keep the official open.
+    for change in ({"filled_at": (OPEN + timedelta(seconds=30)).isoformat()}, {"time_in_force": "opg"}):
+        kept = {**entry, **change}
+        assert fh._current_choice(kept) == kept
 
 
 def test_calibration_prices_entries_against_sip_and_excludes_paper_auctions(db):  # noqa: F811
@@ -363,9 +389,9 @@ def test_calibration_prices_entries_against_sip_and_excludes_paper_auctions(db):
     report = pcc.build_calibration(db, now=NOW, loader=lambda symbol: frame)
     rows = {row["fill_id"]: row for row in report["fills"]["rows"]}
     entry, opg, exit_, stop = (rows[fill.id] for fill in fills)
-    assert entry["reference_feed"] == "sip" and entry["slippage_bps"] == pytest.approx(40.0)
+    assert entry["reference_feed"] == "sip" and entry["slippage_bps"] == pytest.approx(10.9682, abs=1e-3)
     assert entry["decision_slippage_bps"] == pytest.approx(9.9701, abs=1e-3)       # vs the IEX limit 100.30
-    assert entry["sip_reference_kind"] == "official_open" and entry["usable"]
+    assert entry["sip_reference_kind"] == "minute_vwap" and entry["usable"]
     assert opg["excluded"] == "paper_auction" and opg["time_in_force"] == "opg" and not opg["usable"]
     assert exit_["reference_feed"] == "sip"
     assert stop["reference_feed"] == "level" and stop["slippage_bps"] == pytest.approx(10.101, abs=1e-3)
@@ -375,7 +401,7 @@ def test_calibration_prices_entries_against_sip_and_excludes_paper_auctions(db):
     assert overall["excluded_paper_auction"] == 1 and overall["priced"] == 3
     feed = report["feed"]
     assert feed["excluded_by_time_in_force"] == {"opg": 1} and feed["both_benchmarks"] == 3
-    assert feed["by_order_kind"]["limit"]["difference_bps_mean"] == pytest.approx(30.03, abs=0.01)
+    assert feed["by_order_kind"]["limit"]["difference_bps_mean"] == pytest.approx(0.998, abs=0.01)
     assert {row["time_in_force"] for row in report["tables"]["by_time_in_force"]} == {"gtc", "opg", "day"}
     # Execution cost: each entry / app-side fill against the SIP minute it filled in, never the open or a level.
     assert entry["execution_bps"] == pytest.approx((100.40 - 100.29) / 100.29 * 1e4, abs=1e-3)   # not the +40 vs open

@@ -35,7 +35,7 @@ const overview: PaperOverview = {
     sessions_held: 7, horizon_sessions: 20, exit_intent: "Horizon exit", stop_price: "113.68",
   }],
   strategies: [{
-    id: 8, name: "Channel Breakout", status: "active", open_positions: 1, position_limit: null,
+    id: 8, name: "Channel Breakout", status: "paper_trading_active", open_positions: 1, position_limit: null,
     last_signal: { action: "BUY", symbol: "NVDA", at: "2026-10-30T13:42:00Z", withheld: true, reason: "Entry window closed" },
   }],
   research_count: 1,
@@ -69,6 +69,9 @@ test("paper overview renders API holdings and nullable schedule and limit values
   assert.match(html, /\$124\.86/);
   assert.match(html, /7 \/ 20 sessions/);
   assert.match(html, /Unknown max/);
+  // The per-strategy cap is enforced for approved strategies only, so no other row quotes one.
+  const trial = render({ ...overview, strategies: [{ ...overview.strategies[0], status: "paper_trading_candidate", position_limit: 5 }] });
+  assert.match(trial, /1 attributed<\/small>/);
   assert.doesNotMatch(html, /Next eval|NEXT EVALUATION/);
   assert.match(html, /BUY withheld · entry window/);
   assert.match(html, /OPEN P\/L<\/small><strong class="ov-unverified">\+\$206\.08<\/strong><em>Broker marks · before fees/);

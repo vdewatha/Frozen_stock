@@ -37,7 +37,7 @@ gap and turns it into a calibration the replays can use.
 decision price of an entry is the latest IEX minute close, a 3% sample of the
 tape, while the replay fills at the consolidated open.  When a fill has a
 delayed-SIP reference (``fill_sip_reference`` audit rows: the official SIP
-open for an entry at the open, the SIP minute bar containing the fill
+open for an entry in the opening minute, the SIP minute bar containing the fill
 otherwise), entries, market orders and order-less fills are scored against it
 instead (``reference_feed = "sip"``); protective stops and take-profit legs
 keep their level, which is what the replay prices them against.  The IEX /
@@ -223,11 +223,7 @@ def observe_fill(fill: StockPaperFill, order: Optional[StockPaperOrder], frame: 
     modelled = model_cost(frame, session, quantity, config)
     realised_total = round(slippage + (fee_bps or 0.0), 4) if slippage is not None else None
     # Execution cost: the fill against the delayed-SIP minute bar it landed in
-    # (VWAP, else its open), for entries and app-side orders only.  The open
-    # benchmark above prices what the replay assumes; it also carries up to 30
-    # minutes of market drift, and on 2026-11-05 a cluster of entries filled
-    # into one morning's drop scored -120 to -170 bps against the open, which
-    # is market move, not cost.  Protective stops and take-profits are scored
+    # (VWAP, else its open), for entries and app-side orders only.  Protective stops and take-profits are scored
     # against their trigger level, which is gap risk, not trading cost, so they
     # get no execution cost.
     minute = (sip or {}).get("minute_bar") or {}
@@ -522,8 +518,8 @@ def build_calibration(db: Session, *, now: Optional[datetime] = None, sessions: 
                    "bucket the multiplier is mean realised / mean modelled slippage, shrunk toward 1.0 with "
                    f"{SHRINK_FILLS} pseudo-fills, fitted only with at least {min_fills} fills and capped to "
                    f"[{MULTIPLIER_BOUNDS[0]}, {MULTIPLIER_BOUNDS[1]}]. Entries, market orders and order-less fills "
-                   "with a delayed-SIP reference are scored against it (the official SIP open for an entry at the "
-                   "open, the SIP minute bar containing the fill otherwise) instead of the IEX decision price; "
+                   "with a delayed-SIP reference are scored against it (the official SIP open for an entry in the "
+                   "opening minute, the SIP minute bar containing the fill otherwise) instead of the IEX decision price; "
                    "paper opg/cls fills are excluded because Alpaca paper does not run the auctions."),
         "paper_only": True, "mutates_strategy_state": False,
     }
