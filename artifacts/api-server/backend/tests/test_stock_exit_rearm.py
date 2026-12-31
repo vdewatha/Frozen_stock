@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -17,8 +18,15 @@ from sqlalchemy.orm import Session
 import app.models  # noqa: F401  register all tables
 from app.core.config import settings
 from app.db.base import Base
-from app.models import RiskRule, StockPaperRecoveryState, Strategy, StrategySignal
-from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperOrder, StockPaperPosition
+from app.models import IntradayBar, MarketPrice, RiskRule, StockPaperRecoveryState, Strategy, StrategySignal
+from app.models.stock_paper import (
+    StockPaperAccount,
+    StockPaperFill,
+    StockPaperLedgerEvent,
+    StockPaperOrder,
+    StockPaperPosition,
+)
+from app.services.intraday_data import MARKET_DATA_PROVIDER
 from app.services.stock_exit_rearm import exit_percentages, rearm_broker_exits
 from app.services.stock_paper_autotrader import _strategy_holdings
 from app.services.stock_paper_ledger import (
@@ -327,10 +335,27 @@ class ExitRearmTests(unittest.TestCase):
                 # Trading itself stays paused.
                 self.assertEqual(db.get(StockPaperRecoveryState, 1).status, "cooldown")
 
-    def below_stop(self, db, *, price="96", opened=True, **position):
+    def minute_price(self, db, price, *, age=4, **changed):
+        """The app's own newest minute bar, ``age`` minutes old at ``self.now``."""
+        opened = self.now - timedelta(minutes=age)
+        db.query(IntradayBar).delete()
+        db.add(IntradayBar(**{"symbol": "SPY", "timeframe": "1m", "opened_at": opened, "open": Decimal("100"),
+                              "high": Decimal("100"), "low": Decimal("1"), "close": Decimal(price), "volume": 1,
+                              "provider": MARKET_DATA_PROVIDER, "feed_class": "iex", "exchange_timestamp": opened} | changed))
+        db.commit()
+
+    def below_stop(self, db, *, price="96", opened=True, minute="same", later=0, **position):
+        """One run ``later`` minutes from now. ``minute`` is the app's own price; None leaves the stored bars alone."""
+        if minute is not None:
+            self.minute_price(db, price if minute == "same" else minute)
+        now = self.now + timedelta(minutes=later)
+        db.query(StockPaperAccount).one().source_timestamp = now
+        db.commit()
         gateway = RearmGateway(positions=[_position("10", price=price, **position)])
-        with patch("app.services.stock_exit_rearm._session_open", return_value=opened):
-            return self.rearm(db, gateway), gateway.payloads
+        hours = timedelta(hours=1)
+        session = (self.now - hours, now + hours) if opened else (now + hours, now + 2 * hours)
+        with patch("app.services.stock_exit_rearm.session_bounds", return_value=session):
+            return self.rearm(db, gateway, now=now), gateway.payloads
 
     def test_shares_already_below_a_missing_stop_are_sold_during_a_pause(self):
         def halt(db):
@@ -383,6 +408,90 @@ class ExitRearmTests(unittest.TestCase):
             self.pause(db, "user_op")
             result, payloads = self.below_stop(db)
             self.assertEqual((payloads, "recovery is" in result["reason"]), ([], True))
+
+    def doubt(self, db, **options):
+        """Run once, expect no sale and no other order, and return the stated reason."""
+        result, payloads = self.below_stop(db, **options)
+        self.assertEqual((payloads, result["submitted_count"]), ([], 0), result)
+        lot = result["results"][0]["lots"][0]
+        self.assertTrue(lot["unconfirmed"])
+        return lot["reason"]
+
+    def test_one_wrong_broker_price_never_sells(self):
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.pause(db, "stock_monitor")
+            for later in (0, 5, 10):  # wrong for ten minutes, while the app's own prices are right
+                self.minute_price(db, "100", age=4 - later)
+                self.assertIn("newest minute price 100 is not", self.doubt(db, minute=None, later=later))
+            self.assertEqual(db.query(StockPaperOrder).count(), 0)
+            event = db.query(StockPaperLedgerEvent).filter_by(status="below_stop_unconfirmed").first()
+            self.assertEqual((event.event_type, event.payload["symbol"], event.payload["price"], event.payload["minute_price"]),
+                             ("exit_rearm", "SPY", "96", "100.000000"))
+            # The price is right again: the missing stop is put back instead.
+            _result, (payload,) = self.below_stop(db, price="100", later=15)
+            self.assertEqual(payload["order_class"], "oco")
+
+    def test_without_a_minute_price_a_second_broker_reading_is_needed(self):
+        for later, sold in ((2, False), (3, True), (5, True), (20, True), (21, False)):
+            with self.subTest(later=later), Session(self.engine) as db:
+                self.reset(db)
+                self.pause(db, "stock_monitor")
+                self.assertIn("a second reading is needed", self.doubt(db, minute=None))
+                self.assertIn("a second reading is needed", self.doubt(db, minute=None))  # the same moment is not a second one
+                if sold:
+                    _result, (payload,) = self.below_stop(db, minute=None, later=later)
+                    self.assertEqual((payload["type"], payload["qty"]), ("market", "10"))
+                else:
+                    self.doubt(db, minute=None, later=later)
+        with self.subTest("another symbol's reading does not count"), Session(self.engine) as db:
+            self.reset(db)
+            self.pause(db, "stock_monitor")
+            self.doubt(db, minute=None)
+            event = db.query(StockPaperLedgerEvent).filter_by(status="below_stop_unconfirmed").one()
+            event.payload = event.payload | {"symbol": "QQQ"}
+            db.commit()
+            self.doubt(db, minute=None, later=5)
+
+    def test_only_a_usable_minute_price_confirms(self):
+        for name, price, options in (
+            ("too old", "96", {"age": 11}), ("from before the open", "96", {"age": 9}), ("zero", "0", {}),
+            ("from the future", "96", {"age": -2}), ("another provider", "96", {"provider": "other"}),
+            ("another symbol", "96", {"symbol": "QQQ"}), ("another timeframe", "96", {"timeframe": "5m"}),
+        ):
+            with self.subTest(name), Session(self.engine) as db:
+                self.reset(db)
+                self.pause(db, "stock_monitor")
+                self.minute_price(db, price, **options)
+                opening = (self.now - timedelta(minutes=8 if name == "from before the open" else 60),
+                           self.now + timedelta(hours=1))
+                gateway = RearmGateway(positions=[_position("10", price="96")])
+                with patch("app.services.stock_exit_rearm.session_bounds", return_value=opening):
+                    result = self.rearm(db, gateway)
+                self.assertEqual(gateway.payloads, [])
+                self.assertIn("no recent minute price", result["results"][0]["lots"][0]["reason"])
+
+    def test_a_fall_the_size_of_a_split_is_left_to_a_person(self):
+        """Both prices are right after a split; the broker's share count and entry price are what is out of date."""
+        today = self.now.astimezone(ZoneInfo("America/New_York")).date()
+        for name, price, close, days_ago, sells in (
+            ("2:1", "50", None, 1, False), ("3:2 of the entry price", "66.67", None, 1, False),
+            ("2:1 after a rise", "75", "150", 1, False), ("the largest fall believed", "70", "100", 1, True),
+            ("an old close says nothing", "75", "150", 8, True), ("today's row says nothing", "75", "150", 0, True),
+        ):
+            with self.subTest(name), Session(self.engine) as db:
+                self.reset(db)
+                self.pause(db, "stock_monitor")
+                if close:
+                    db.add(MarketPrice(symbol="SPY", price_date=today - timedelta(days=days_ago), close=Decimal(close),
+                                       source="yfinance"))
+                    db.commit()
+                if sells:
+                    self.assertEqual(self.below_stop(db, price=price)[1][0]["type"], "market")
+                    continue
+                for later in (0, 5):
+                    self.minute_price(db, price, age=4 - later)
+                    self.assertIn("stock split", self.doubt(db, price=price, minute=None, later=later))
 
     def test_the_direct_sale_uses_regular_hours(self):
         from app.services.stock_exit_rearm import _session_open

@@ -182,6 +182,7 @@ def short_rules(monkeypatch):
     rules = copy.deepcopy(RULES)
     rules["calendar"]["last_session"] = rules["calendar"]["shock_session"]
     monkeypatch.setattr(crisis, "load_rules", lambda: rules)
+    return rules
 
 
 def test_an_outage_in_a_crash_halts_and_clears(short_rules):
@@ -194,3 +195,11 @@ def test_an_outage_in_a_crash_halts_and_clears(short_rules):
 def test_a_bot_that_never_resumes_fails(short_rules):
     result = crisis.run_scenario("outage_in_crash", 1, BREAKS["resume-off"])
     assert {mark for mark, verdict in result["marks"].items() if verdict == "fail"} == {"halt_clears", "recovers"}
+
+
+def test_a_wrong_price_for_a_holding_sells_nothing(short_rules):
+    name = "wrong_price_after_an_outage"
+    market = make_market(RULES["scenarios"][name], 1, short_rules)
+    run = crisis._one(short_rules, name, 1, market, ("AAPL", "JPM", "MSFT"))
+    assert run.notes.counts["below_a_missing_stop"] > 0 and run.notes.counts["stops_put_back"] > 0
+    assert run.notes.counts["bare_shares_sold"] == 0
