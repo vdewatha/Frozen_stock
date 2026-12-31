@@ -27,7 +27,8 @@ DEFAULT_SESSION_EVIDENCE_LIMIT = 20
 MAX_SESSION_EVIDENCE_LIMIT = 100
 
 
-def _gate(status: str, value: Any = None, required: Any = None, reason: str | None = None) -> dict:
+def _gate(status: str, value: Any = None, required: Any = None, reason: str | None = None,
+          evidence: dict | None = None) -> dict:
     result = {"status": status}
     if value is not None:
         result["value"] = value
@@ -35,6 +36,8 @@ def _gate(status: str, value: Any = None, required: Any = None, reason: str | No
         result["required"] = required
     if reason:
         result["reason"] = reason
+    if evidence is not None:
+        result["evidence"] = evidence
     return result
 
 
@@ -176,7 +179,9 @@ def _risk_gate(db: Session, trial: StockPaperTrial, account: StockPaperAccount |
         value = sum((fill.quantity * fill.price for fill in fills), Decimal("0"))
         if quantity <= 0:
             return _gate("unknown", reason="entry quantity is not positive")
-        observed.append(value / quantity * lot.stop_fraction / trial.baseline_equity)
+        # The whole entry, as the trial sizes it: what a stop-out would cost.
+        # Dividing by the quantity first gave the risk of one share.
+        observed.append(value * lot.stop_fraction / trial.baseline_equity)
     maximum = max(observed)
     required = Decimal(str(trial.policy["max_risk_per_trade"]))
     return _gate("pass" if maximum <= required else "fail", value=str(maximum), required=str(required),
@@ -383,7 +388,8 @@ def evaluate_promotion_readiness(db: Session, trial_id: str) -> dict:
     required_closed = Decimal(str(trial.policy["minimum_closed_trades"]))
     complete = bool(sessions is not None and sessions >= required_sessions)
     session_evidence = metric.payload.get("session_evidence") if metric else None
-    aggregates = session_evidence.get("aggregates", {}) if isinstance(session_evidence, dict) else {}
+    aggregates = session_evidence.get("aggregates") if isinstance(session_evidence, dict) else None
+    aggregates = aggregates if isinstance(aggregates, dict) else {}
     historical_health_unknown = aggregates.get("unknown_historical_feed_health")
     frozen_evidence = _frozen_session_evidence_gate(trial, metric, session_evidence)
     frozen_window_complete = frozen_evidence["status"] == "pass"
