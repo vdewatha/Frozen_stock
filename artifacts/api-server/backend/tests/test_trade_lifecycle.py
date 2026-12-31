@@ -247,3 +247,23 @@ def test_the_paper_accounts_own_trades_are_followed_not_only_trial_lots(db):
     assert rows["KO"]["status"] == "open" and rows["KO"]["exit_reason"] is None
     assert view["by_strategy"][0]["name"] == "Dip buyer" and view["by_exit"][0]["name"] == "stop"
     assert not db.new and not db.dirty
+
+
+def test_an_open_position_counts_the_shares_already_sold_at_what_they_fetched(db):
+    """Six of ten shares sold at 120, the last close back at 100: a gain of $120, not nothing."""
+    add_bars(db, "AAPL", {ENTRY + 5: (118, 121, 117, 120)})
+    add_bars(db, "SPY", {})
+    add_trial(db, "trial-a", "Dip buyer")
+    lot = add_position(db, 1, "AAPL")
+    sell = StockPaperOrder(account_id=1, client_order_id="part", symbol="AAPL", side="sell", quantity=Decimal("6"),
+                           status="filled", source="test", trial_lot_id=lot.id)
+    db.add(sell)
+    db.flush()
+    db.add(StockPaperFill(account_id=1, order_id=sell.id, broker_activity_id="part", symbol="AAPL", side="sell",
+                          quantity=Decimal("6"), price=Decimal("120"), cost_known=True, filled_at=at(DAYS[ENTRY + 5], 19),
+                          raw_payload={}))
+    db.commit()
+    view = life.build(db)
+    row = view["positions"][0]
+    assert row["status"] == "open" and row["path"]["dollars"] == 120.0 and row["path"]["result"] == 0.12
+    assert view["open"]["dollars"] == 120.0

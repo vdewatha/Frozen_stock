@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 import app.models  # noqa: F401
 from app.db.base import Base
-from app.models import MarketPrice, StockPaperAccount, StockPaperBrokerActivity, StockPaperEquitySnapshot
+from app.models import MarketPrice, StockPaperAccount, StockPaperBrokerActivity, StockPaperEquitySnapshot, StockPaperPosition
 from app.services.headline_return import headline_return
 
 UTC = timezone.utc
@@ -140,3 +140,38 @@ def test_a_dividend_the_broker_did_pay_is_not_counted_twice(db):
     out = headline_return(db, row, now=NOW)
     assert "unpaid_distributions" not in out
     assert out["versus_benchmark"]["profit"] == "-6817.90"
+
+
+def _holds_voo(db, row, price, observed_at, reconciled_at=NOW):
+    row.last_reconciled_at = reconciled_at
+    db.add(StockPaperPosition(account_id=row.id, symbol="VOO", quantity=Decimal("50"), current_price=Decimal(price),
+                              observed_at=observed_at, raw_payload={}))
+    db.commit()
+
+
+def test_during_a_session_the_index_is_priced_at_the_same_moment_as_the_account(db):
+    # The account's equity already has today's rise in it; the last daily close is Friday's.
+    row = account(db, equity="101000")
+    close(db, date(2026, 9, 11), "500", "495")
+    close(db, date(2026, 12, 4), "520", "520")
+    _holds_voo(db, row, "530.40", NOW)      # 2% above Friday's close, read with the account
+    out = headline_return(db, row, now=NOW)
+    bench = out["benchmark"]
+    # 520/495 with dividends to Friday, then 530.40/520 since
+    assert bench["profit"] == str((Decimal(100000) * (Decimal("530.40") / Decimal("495") - 1)).quantize(Decimal("0.01")))
+    assert bench["to_date"] == "2026-12-04" and bench["priced_at"] == NOW.isoformat()
+    assert "broker's price" in bench["basis"]
+    assert Decimal(out["versus_benchmark"]["profit"]) == Decimal(out["profit"]) - Decimal(bench["profit"])
+
+
+@pytest.mark.parametrize("price,observed_at,reconciled_at", [
+    ("530.40", datetime(2026, 12, 7, 15, 0, tzinfo=UTC), NOW),                                          # not the account's reading
+    ("530.40", datetime(2026, 12, 4, 19, 0, tzinfo=UTC), datetime(2026, 12, 4, 19, 0, tzinfo=UTC)),    # older than the close
+], ids=["another reading", "before the close"])
+def test_a_broker_price_from_another_moment_leaves_the_index_at_its_close(db, price, observed_at, reconciled_at):
+    row = account(db, equity="101000")
+    close(db, date(2026, 9, 11), "500", "500")
+    close(db, date(2026, 12, 4), "520", "520")
+    _holds_voo(db, row, price, observed_at, reconciled_at)
+    bench = headline_return(db, row, now=NOW)["benchmark"]
+    assert bench["profit"] == "4000.00" and bench["priced_at"] is None and "broker's price" not in bench["basis"]

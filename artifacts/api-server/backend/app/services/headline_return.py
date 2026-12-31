@@ -13,6 +13,10 @@ comparison between two observations, not a time-weighted return:
   charged is already in it.  Paper fills can still be kinder than real ones.
 * The index side uses adjusted daily closes (dividends included) when both
   ends have them, and says so when it falls back to plain closes.
+* The account's equity is priced to the minute and the last daily close can be
+  a day (after a weekend, a Friday) behind it.  When the account holds the
+  index fund, the broker's price for it from the same reading carries the
+  index side to the same moment; otherwise it stops at the close it names.
 
 * Alpaca's paper account does not pay most dividends.  A fund that pays one
   (SGOV pays monthly) drops in price by the payment and the cash never
@@ -25,7 +29,7 @@ Read-only.  A handful of small queries; nothing here loads a whole table.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -34,7 +38,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import AuditLog, MarketPrice, StockPaperBrokerActivity, StockPaperEquitySnapshot
+from app.models import AuditLog, MarketPrice, StockPaperBrokerActivity, StockPaperEquitySnapshot, StockPaperPosition
+from app.services.exchange_sessions import session_bounds
 from app.services.market_data import covering_source
 
 UTC = timezone.utc
@@ -44,6 +49,8 @@ CENT = Decimal("0.01")
 FUNDING_TYPES = ("CSD", "CSW")
 UNCLASSIFIED_CASH_TYPES = ("JNLC",)
 MIN_DAYS = 1
+# The broker's price for the fund and the account's equity must come from one reading.
+SAME_READING = timedelta(minutes=5)
 
 
 def _utc(value: datetime) -> datetime:
@@ -71,6 +78,20 @@ def _close(db: Session, symbol: str, day: date, source: Optional[str], *, first_
     else:
         query = query.where(MarketPrice.price_date <= day).order_by(MarketPrice.price_date.desc(), MarketPrice.id.desc())
     return db.execute(query.limit(1)).first()
+
+
+def _broker_price(db: Session, account, symbol: str, close_day: date) -> Optional[tuple[datetime, Decimal]]:
+    """The broker's price for ``symbol`` read with the account's equity, when it is newer than ``close_day``'s close."""
+    row = db.execute(select(StockPaperPosition.observed_at, StockPaperPosition.current_price).where(
+        StockPaperPosition.account_id == account.id, StockPaperPosition.symbol == symbol,
+        StockPaperPosition.quantity > 0, StockPaperPosition.current_price > 0)).first()
+    bounds = session_bounds(close_day)
+    if row is None or bounds is None or account.last_reconciled_at is None:
+        return None
+    observed = _utc(row[0])
+    if abs(observed - _utc(account.last_reconciled_at)) > SAME_READING or observed <= _utc(bounds[1]):
+        return None
+    return observed, Decimal(row[1])
 
 
 def _external_cash(db: Session, account_id: int, after: date) -> tuple[Decimal, Optional[str]]:
@@ -171,8 +192,8 @@ def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> 
         "basis": ("Broker-reported paper equity now against the first recorded equity, less money paid in or out. "
                   "Broker charges are included; paper fills can be kinder than real ones."),
     }
-    # The opening snapshot is taken during a session, so the index starts from
-    # the close before it; with no earlier bar, from the first one after.
+    # The index starts from the start day's own close, or the last one before it;
+    # with neither, from the first one after.
     # Both ends come from one provider: two can be adjusted for different dividends.
     source = covering_source(db, symbol, start_day, today)
     opening = _close(db, symbol, start_day, source) or _close(db, symbol, start_day, source, first_on_or_after=True)
@@ -182,6 +203,10 @@ def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> 
         return result
     adjusted = bool(opening[2] and closing[2] and opening[2] > 0)
     begin, end = (Decimal(opening[2]), Decimal(closing[2])) if adjusted else (Decimal(opening[1]), Decimal(closing[1]))
+    # From the last close to now by the broker's own price, so that both sides end at the same moment.
+    live = _broker_price(db, account, symbol, closing[0])
+    if live is not None:
+        end *= live[1] / Decimal(closing[1])
     index_return = end / begin - 1
     index_profit = start_equity * index_return
     # Like for like: when the index side counts its dividends, the account
@@ -197,10 +222,12 @@ def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> 
         }
     result["benchmark"] = {
         "status": "ok", "from_date": opening[0].isoformat(), "to_date": closing[0].isoformat(),
+        "priced_at": live[0].isoformat() if live else None,
         "return_pct": _pct(index_return), "profit": _money(index_profit),
         "includes_dividends": adjusted,
         "basis": (f"The starting equity held in {symbol} from the {opening[0].isoformat()} close to the "
-                  f"{closing[0].isoformat()} close, " + ("dividends included." if adjusted else "price only (no dividends).")),
+                  f"{closing[0].isoformat()} close"
+                  + (", then to the broker's price at the time of the account's equity, " if live else ", ") + ("dividends included." if adjusted else "price only (no dividends).")),
     }
     result["versus_benchmark"] = {
         "profit": _money(compared - index_profit),
