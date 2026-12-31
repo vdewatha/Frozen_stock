@@ -546,3 +546,26 @@ def test_standing_policy_off_by_default(setup, monkeypatch):
     db, broker = setup
     monkeypatch.setattr(pilot.settings, "dev_paper_shorts_automation_enabled", True)
     assert auto.ensure_standing_policy(db, broker, OPEN) is None
+
+
+def test_the_last_readings_stay_after_the_close(automated, monkeypatch):
+    from app.models import AuditLog
+
+    db, broker = automated
+    monkeypatch.setattr(auto, "daily_signal", lambda *a, **kw: signal(enter=False))
+    held = cycle(db, broker)
+    assert held["action"] == "hold", held
+    row = db.query(AuditLog).filter_by(action="automation_cycle").order_by(AuditLog.id.desc()).first()
+    row.created_at = OPEN.replace(tzinfo=None)
+    db.commit()
+    # While the newest cycle has readings of its own, nothing is repeated.
+    assert pilot.pilot_status(db)["last_decisions"] is None
+    evening = OPEN + timedelta(hours=9)
+    assert cycle(db, broker, evening)["action"] == "market_closed"
+    row = db.query(AuditLog).filter_by(action="automation_cycle").order_by(AuditLog.id.desc()).first()
+    row.created_at = evening.replace(tzinfo=None)
+    db.commit()
+    status = pilot.pilot_status(db)
+    assert status["automation_last_cycle"]["action"] == "market_closed"
+    assert status["last_decisions"]["decisions"] == held["decisions"]
+    assert status["entry_rule"] == {"rsi2_above": 90.0, "trend_sessions": 200}

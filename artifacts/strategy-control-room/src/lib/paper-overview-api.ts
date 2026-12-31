@@ -115,6 +115,20 @@ export type DecisionEvidence = {
   };
 };
 
+export type OverviewDay = {
+  session: string;
+  is_today: boolean;
+  orders: { buy: number; sell: number; not_filled: number };
+  trades: { symbol: string; side: "buy" | "sell"; quantity: string; price: string; strategy: string | null; exit: string | null; at: string }[];
+  buys: {
+    sent: string[];
+    already_held: string[];
+    research_only: number;
+    skipped: number;
+    skipped_by_reason: { code: string; label: string; symbols: string[] }[];
+  };
+};
+
 export type PaperOverview = {
   generated_at: string;
   mode: "paper";
@@ -138,6 +152,7 @@ export type PaperOverview = {
     changed_at: string | null;
     buys: { symbol: string; strategy: string | null; status: string; reason: string | null }[];
   };
+  day?: OverviewDay | null;
   bounds: { starts_at: string | null; ends_at: string | null; max_positions: number | null; max_gross: string | null; per_symbol: string | null };
   account: { status: string; last_reconciled_at: string | null; stale: boolean; equity: string | null; cash: string | null; exposure: string | null; exposure_pct: number | null; pnl_verified: boolean; broker_unrealized_pl?: string | null };
   headline?: OverviewHeadline;

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
-import { AttributionEvidenceBlock, DecisionLines, EvidenceLines, PaperOverviewPanel } from "./paper-overview-panel";
+import { AttributionEvidenceBlock, DayPanel, DecisionLines, EvidenceLines, PaperOverviewPanel } from "./paper-overview-panel";
 import type { AttributionEvidence, PaperOverview } from "@/lib/paper-overview-api";
 
 const ownedEvidence: AttributionEvidence = {
@@ -295,4 +295,37 @@ test("the evidence across models gives a verdict, its sample, and where results 
   const none = renderToStaticMarkup(<EvidenceLines evidence={{ status: "unavailable", scope: "", reason: "No trained model has stored predictions yet" }} />);
   assert.match(none, /Evidence across models unavailable · No trained model has stored predictions yet/);
   assert.equal(renderToStaticMarkup(<EvidenceLines evidence={null} />), "");
+});
+
+const day: NonNullable<PaperOverview["day"]> = {
+  session: "2026-12-30", is_today: true, orders: { buy: 3, sell: 1, not_filled: 0 },
+  trades: [
+    { symbol: "KO", side: "buy", quantity: "5", price: "94.6600", strategy: "Model Predictive Long", exit: null, at: "2026-12-30T14:45:40Z" },
+    { symbol: "GOOGL", side: "sell", quantity: "1", price: "281.0600", strategy: "Model Predictive Long", exit: "stop_loss", at: "2026-12-30T15:46:00Z" },
+  ],
+  buys: {
+    sent: ["ABBV", "KO", "MRK"], already_held: ["ADBE", "MSFT"], research_only: 9, skipped: 3,
+    skipped_by_reason: [
+      { code: "exploration_date_cap", label: "daily limit on new positions reached", symbols: ["AAPL", "AMD"] },
+      { code: "earnings_blackout", label: "earnings due while it would be held", symbols: ["JPM"] },
+    ],
+  },
+};
+
+test("the day panel adds up the session's orders, trades and missed BUYs", () => {
+  const text = render({ ...overview, day }).replace(/<[^>]+>/g, "");
+  assert.match(text, /3 buy and 1 sell orders · 2 filled · 3 BUY signals not taken/);
+  assert.match(text, /Bought 5 KO at \$94\.66 · Model Predictive Long · 09:45/);
+  assert.match(text, /Sold 1 GOOGL at \$281\.06 · Model Predictive Long · stop · 10:46/);
+  assert.match(text, /2 · daily limit on new positions reached · AAPL, AMD/);
+  assert.match(text, /Not counted as missed: 2 already held \(ADBE, MSFT\) · 9 from research-only strategies/);
+});
+
+test("before the open the day panel names the earlier session, and a quiet one reads plainly", () => {
+  const quiet = renderToStaticMarkup(<Router ssrPath="/"><DayPanel day={{ ...day, is_today: false, orders: { buy: 0, sell: 0, not_filled: 0 }, trades: [],
+    buys: { sent: [], already_held: [], research_only: 0, skipped: 0, skipped_by_reason: [] } }} /></Router>);
+  assert.match(quiet, /Last session, Dec 30, 2026/);
+  assert.match(quiet, /No orders · 0 filled · 0 BUY signals not taken/);
+  assert.doesNotMatch(quiet, /Not counted as missed/);
+  assert.equal(renderToStaticMarkup(<DayPanel day={null} />), "");
 });

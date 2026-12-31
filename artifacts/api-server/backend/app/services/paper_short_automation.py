@@ -75,6 +75,7 @@ def daily_signal(db, symbol, now):
         raise pilot.StockPaperError("Short strategy indicators are unavailable")
     return {"enter": bool(close.iloc[-1] < sma and rsi > CONFIG.entry_rsi),
             "cover": bool(rsi <= CONFIG.exit_rsi), "rsi2": rsi, "sma200": sma,
+            "close": float(close.iloc[-1]),
             "daily_session": dates.iloc[-1].date().isoformat(),
             "dataset_sha256": sha256(data.to_json(orient="split").encode()).hexdigest()}
 

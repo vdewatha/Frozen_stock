@@ -7,7 +7,7 @@ import {
   ChevronRight, CircleHelp, Clock3, FlaskConical, RefreshCw, ShieldCheck, Wallet,
 } from "lucide-react";
 import { getErrorMessage } from "@/lib/api";
-import { getPaperOverview, type AttributionIssueCode, type OverviewPosition, type OverviewStrategy, type DecisionDiagnostic, type DecisionEvidence, type DecisionSummary, type PaperOverview } from "@/lib/paper-overview-api";
+import { getPaperOverview, type AttributionIssueCode, type OverviewDay, type OverviewPosition, type OverviewStrategy, type DecisionDiagnostic, type DecisionEvidence, type DecisionSummary, type PaperOverview } from "@/lib/paper-overview-api";
 
 const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const moneyFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -435,6 +435,40 @@ function LearningPanel({ learning }: { learning: PaperOverview["learning"] }) {
   </section>;
 }
 
+function names(symbols: string[]): string {
+  return [...new Set(symbols)].join(", ");
+}
+
+export function DayPanel({ day }: { day?: OverviewDay | null }) {
+  if (!day) return null;
+  const { orders, trades, buys } = day;
+  const when = day.is_today ? "Today" : `Last session, ${dateOnly(`${day.session}T12:00:00Z`)}`;
+  const placed = orders.buy + orders.sell;
+  return <section className="ov-headline" aria-label="The day so far">
+    <div className="ov-section-head compact"><h2>{when}</h2><Link href="/portfolio/ledger" className="text-link">Orders and fills</Link></div>
+    <div className="px-4 py-3 text-sm">
+      <p>{placed === 0 ? "No orders" : `${orders.buy} buy and ${orders.sell} sell order${placed === 1 ? "" : "s"}`}{orders.not_filled ? ` (${orders.not_filled} cancelled or refused)` : ""} · {trades.length} filled · {buys.skipped} BUY signal{buys.skipped === 1 ? "" : "s"} not taken</p>
+      {trades.length > 0 && <ul className="mt-2 divide-y divide-slate-100" aria-label="Trades of the session">
+        {trades.map((trade, index) => <li className="py-2 break-words" key={`${trade.symbol}-${trade.at}-${index}`}>
+          <strong>{trade.side === "buy" ? "Bought" : "Sold"} {quantity(trade.quantity)} {trade.symbol}</strong> at {money(trade.price)} · {trade.strategy || "Unattributed"}{trade.exit === "stop_loss" ? " · stop" : trade.exit === "take_profit" ? " · target" : ""} · {timeOnly(trade.at)}
+        </li>)}
+      </ul>}
+      {buys.skipped_by_reason.length > 0 && <>
+        <p className="mt-3 text-slate-600">BUY signals not taken, by the reason that decided it</p>
+        <ul className="mt-1 divide-y divide-slate-100" aria-label="BUY signals not taken">
+          {buys.skipped_by_reason.map(row => <li className="py-2 break-words" key={row.code}><strong>{row.symbols.length}</strong> · {row.label} · {names(row.symbols)}</li>)}
+        </ul>
+      </>}
+      {(buys.already_held.length > 0 || buys.research_only > 0) && <p className="mt-2 text-slate-600">
+        Not counted as missed: {[
+          buys.already_held.length ? `${buys.already_held.length} already held (${names(buys.already_held)})` : "",
+          buys.research_only ? `${buys.research_only} from research-only strategies` : "",
+        ].filter(Boolean).join(" · ")}
+      </p>}
+    </div>
+  </section>;
+}
+
 function DecisionPanel({ overview }: { overview: PaperOverview }) {
   const evidence = overview.decisions;
   if (!evidence) return null;
@@ -481,6 +515,7 @@ export function PaperOverviewPanel() {
     <div className="ov-heading"><div><div className="eyebrow">FROZEN STOCK / PAPER BOOK</div><h1>Overview</h1><p>Holdings, ownership and today’s operating state in one view.</p></div><div className="ov-heading-actions"><span className="ov-authority">READ ONLY</span><button className="icon-button refresh-button" aria-label="Refresh overview" title="Refresh overview" disabled={isFetching} onClick={() => void refetch()}><RefreshCw size={18} className={isFetching ? "animate-spin" : ""} /></button></div></div>
     {error && <div className="ov-refresh-warning" role="status">The latest refresh failed. Showing the last successfully loaded snapshot. <button type="button" onClick={() => void refetch()}>Retry</button></div>}
     <StatusStrip overview={data} />
+    <DayPanel day={data.day} />
     <DecisionPanel overview={data} />
     <HeadlinePanel overview={data} />
     <LearningPanel learning={data.learning} />

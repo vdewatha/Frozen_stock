@@ -28,7 +28,9 @@ MINUTE = timedelta(minutes=1)
 THURSDAY_OPEN = datetime(2026, 9, 10, 13, 30, tzinfo=UTC)
 FRIDAY_OPEN = datetime(2026, 9, 11, 13, 30, tzinfo=UTC)
 FRIDAY_CLOSE = datetime(2026, 9, 11, 20, 0, tzinfo=UTC)
-AFTER_CLOSE = datetime(2026, 9, 11, 20, 10, 30, tzinfo=UTC)
+# From fifteen minutes after the close a gap's answer is final (``_quiet_runs_judged``).
+AFTER_CLOSE = datetime(2026, 9, 11, 20, 16, 30, tzinfo=UTC)
+JUST_CLOSED = datetime(2026, 9, 11, 20, 3, 30, tzinfo=UTC)
 MONDAY_BEFORE_OPEN = datetime(2026, 9, 14, 13, 0, 30, tzinfo=UTC)
 MONDAY_IN_SESSION = datetime(2026, 9, 14, 15, 0, 30, tzinfo=UTC)
 # Two forty-minute runs on Friday with no print on the feed: too long to mark as no-trade.
@@ -93,6 +95,17 @@ def _runs(engine, asked, start, count, **kwargs):
             result = intraday_data.ingest_intraday(db, SYMBOLS, now=start + step * MINUTE, **kwargs)
         per_run.append(asked[before:])
     return per_run, result
+
+
+def test_just_after_the_close_a_gap_is_kept_open_until_it_can_be_judged(feed, monkeypatch):
+    engine, asked = feed
+    per_run, _ = _runs(engine, asked, JUST_CLOSED, 11, skip_answered_repairs=True)
+    assert all(per_run), "every run before 20:15 still asks for a gap"
+    # With the check for long quiet runs off there is nothing to wait for.
+    intraday_data._FUTILE_REPAIR_WINDOWS.clear()
+    monkeypatch.setattr(settings, "intraday_no_trade_min_live_symbols", 0)
+    per_run, _ = _runs(engine, asked, JUST_CLOSED, 11, skip_answered_repairs=True)
+    assert not any(per_run[-5:]), per_run
 
 
 def test_an_answered_slice_is_not_asked_for_again_while_the_market_is_closed(feed):

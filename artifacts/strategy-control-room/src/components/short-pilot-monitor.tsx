@@ -5,6 +5,9 @@ import { Link } from "wouter";
 import { API_BASE_URL, authenticatedFetch, getErrorMessage, readJson } from "@/lib/api";
 import { ShortProfitChart, type ShortPerformance } from "@/components/short-profit-chart";
 
+type ShortDecision = { symbol: string; action: string; reason?: string; execution_feed?: string;
+  evidence?: { rsi2: number; sma200: number; close?: number; enter: boolean; cover: boolean; daily_session: string } };
+
 export type ShortPilotStatus = {
   autonomous: boolean;
   performance?: ShortPerformance;
@@ -13,8 +16,10 @@ export type ShortPilotStatus = {
   pilot: { status: string; symbols: string[]; max_order_notional: string; max_gross_notional: string; expires_at: string } | null;
   reconciliation?: { positions: Record<string, string>; observed_at: string } | null;
   automation_last_cycle: { checked_at: string; status: string; action: string; reason?: string; error_type?: string; refresh_failure?: string | null;
-    decisions?: { symbol: string; action: string; reason?: string; execution_feed?: string;
-      evidence?: { rsi2: number; sma200: number; enter: boolean; cover: boolean; daily_session: string } }[] } | null;
+    decisions?: ShortDecision[] } | null;
+  // The last in-session readings, sent once the market is closed.
+  last_decisions?: { checked_at: string; decisions: ShortDecision[] } | null;
+  entry_rule?: { rsi2_above: number; trend_sessions: number };
   orders: { client_order_id: string; symbol: string; intent: string; status: string; quantity: string; filled_quantity: string; unresolved: boolean; created_at?: string }[];
 };
 
@@ -48,6 +53,14 @@ export function shortWorkerState(data: ShortPilotStatus, now = Date.now()) {
   return data.automation_last_cycle?.status === "blocked" ? "Cycle blocked" : "Running";
 }
 
+/** Why no short was opened, in one sentence; null when a symbol qualified or nothing was read. */
+export function whyNoShort(decisions: ShortDecision[], rule?: ShortPilotStatus["entry_rule"]): string | null {
+  const read = decisions.filter(row => row.evidence);
+  if (!rule || !read.length || read.length !== decisions.length || read.some(row => row.evidence?.enter || row.action !== "hold_flat")) return null;
+  const top = read.reduce((best, row) => row.evidence!.rsi2 > best.evidence!.rsi2 ? row : best);
+  return `No stock met the entry rule: RSI(2) above ${rule.rsi2_above} and a close below its ${rule.trend_sessions}-day average. The highest RSI(2) was ${top.symbol} at ${top.evidence!.rsi2.toFixed(1)}.`;
+}
+
 export function ShortPilotNotice() {
   const query = useShortPilot();
   const now = useMonitorClock();
@@ -57,6 +70,9 @@ export function ShortPilotNotice() {
 
 export function ShortPilotSnapshot({ data, now = Date.now() }: { data: ShortPilotStatus; now?: number }) {
   const cycle = data.automation_last_cycle;
+  const kept = cycle?.decisions?.length ? null : data.last_decisions;
+  const decisions = kept?.decisions ?? cycle?.decisions ?? [];
+  const why = whyNoShort(decisions, data.entry_rule);
   const positions = Object.entries(data.reconciliation?.positions ?? {}).filter(([, quantity]) => Number(quantity) !== 0);
   return <div className="short-monitor">
     <section>
@@ -74,10 +90,11 @@ export function ShortPilotSnapshot({ data, now = Date.now() }: { data: ShortPilo
     </section>
     <ShortProfitChart performance={data.performance} now={now} />
     <section>
-      <div className="section-heading"><h2>Strategy decisions</h2><span className="section-meta">RSI(2) short bounce · 200-session trend</span></div>
+      <div className="section-heading"><h2>Strategy decisions</h2><span className="section-meta">RSI(2) short bounce · 200-session trend{kept ? ` · last check before the close, ${time(kept.checked_at)}` : ""}</span></div>
+      {why && <p className="section-meta">{why}</p>}
       <div className="short-monitor-table"><table><thead><tr><th>Symbol</th><th>Daily session</th><th>RSI(2)</th><th>200-day SMA</th><th>Execution feed</th><th>Decision</th></tr></thead>
-        <tbody>{cycle?.decisions?.map((decision, index) => <tr key={`${decision.symbol}-${index}`}><th scope="row">{decision.symbol}</th><td>{decision.evidence?.daily_session ?? "Not available"}</td><td>{decision.evidence?.rsi2?.toFixed(2) ?? "Not available"}</td><td>{decision.evidence?.sma200?.toFixed(2) ?? "Not available"}</td><td>{label(decision.execution_feed)}</td><td>{label(decision.action)}{decision.reason && <small>{decision.reason}</small>}</td></tr>)}</tbody></table></div>
-      {!cycle?.decisions?.length && <p className="section-meta">No symbol decisions recorded in the latest cycle.</p>}
+        <tbody>{decisions.map((decision, index) => <tr key={`${decision.symbol}-${index}`}><th scope="row">{decision.symbol}</th><td>{decision.evidence?.daily_session ?? "Not available"}</td><td>{decision.evidence?.rsi2?.toFixed(2) ?? "Not available"}</td><td>{decision.evidence?.sma200?.toFixed(2) ?? "Not available"}</td><td>{label(decision.execution_feed)}</td><td>{label(decision.action)}{decision.reason && <small>{decision.reason}</small>}</td></tr>)}</tbody></table></div>
+      {!decisions.length && <p className="section-meta">No symbol decisions recorded in the latest cycle.</p>}
     </section>
     <section>
       <div className="section-heading"><h2>Broker-observed short positions</h2><span className="section-meta">{positions.length} open</span></div>

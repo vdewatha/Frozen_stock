@@ -144,6 +144,11 @@ class Settings(BaseSettings):
     # partial-venue feed (Alpaca IEX) may resolve as provider-verified no-trade
     # minutes. Longer runs stay missing and keep readiness fail-closed. 0 disables.
     intraday_no_trade_max_run_minutes: int = Field(default=5, ge=0, le=10)
+    # After the close, a longer bar-less run (or one at the open or close) is
+    # resolved the same way when a fresh query still returns no bar and at least
+    # this many other symbols printed real bars in every one of those minutes, so
+    # the feed was up. 0 disables, and only the short bracketed runs above count.
+    intraday_no_trade_min_live_symbols: int = Field(default=10, ge=0, le=500)
     # Provider publication lag tolerated by feed_status, on top of the 60-second
     # late-trade allowance. Alpaca IEX publishes a 1-minute bar ~1-2 minutes
     # after the minute closes, so with no extra lag readiness flipped between
