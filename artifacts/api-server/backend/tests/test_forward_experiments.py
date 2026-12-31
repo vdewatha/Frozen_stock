@@ -875,7 +875,7 @@ def test_a_closure_survives_a_reseed_a_resume_a_lost_marker_and_a_new_session(db
 
     from app.models import RiskRule
     from app.services import seed
-    from app.services.safety_controls import resume_candidate_strategies
+    from app.services.safety_controls import pause_all_strategies, resume_candidate_strategies
 
     rows = _registered_rows(db)
     c2 = rows["rule_1cd460d679"]
@@ -893,8 +893,9 @@ def test_a_closure_survives_a_reseed_a_resume_a_lost_marker_and_a_new_session(db
     assert seed.register_forward_experiments_once(db)["closure_markers"] == []
     # A pause followed by the control room's resume puts the row back in the cycle; the closure still refuses entries.
     db.add(RiskRule(name="defaults", value={}))
-    c2.current_status = "paused"
     db.flush()
+    pause_all_strategies(db, actor="operator:test")
+    assert c2.current_status == "paused"
     resume_candidate_strategies(db, actor="operator:test")
     assert c2.current_status == "paper_trading_candidate" and fx.entry_block_for(db, c2.id) == blocked
     # An overlay that replaces the row's parameters wholesale loses the marker, not the closure.

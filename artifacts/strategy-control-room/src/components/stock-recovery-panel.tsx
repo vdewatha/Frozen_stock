@@ -102,17 +102,30 @@ export function recoveryKillSwitchGuidance(status: string | null | undefined, ki
   return { canResume, offerReset, hint };
 }
 
-/** What Cancel and flatten sold and did not sell. Stays until the next recovery action. */
+/** Shown beside the buttons, before the click: neither label says that the stop-losses go too. */
+export function CancelOrdersWarning() {
+  return (
+    <p className="w-full rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="cancel-orders-warning">
+      <strong>Both cancel buttons remove every stop-loss.</strong> Cancel orders keeps your positions with no stop-loss, and none is
+      put back until paper trading resumes. To stop buying and keep the stop-losses, use Kill Switch instead.
+    </p>
+  );
+}
+
+/** What a cancel left behind: unsold positions, or positions with no stop-loss. Stays until the next recovery action. */
 export function FlattenResult({ result }: { result: StockRecoveryActionResult | null }) {
   if (!result?.summary) return null;
-  const clean = result.status === "revalidation_required" && !(result.positions ?? []).some((row) => row.outcome !== "sold" && row.outcome !== "already_closed");
+  const flatten = result.positions !== undefined;
+  const clean = result.status === "revalidation_required" && (flatten
+    ? !(result.positions ?? []).some((row) => row.outcome !== "sold" && row.outcome !== "already_closed")
+    : result.positions_without_stop?.length === 0);
   return (
     <div
       className={`border-t px-4 py-3 text-xs ${clean ? "border-emerald-200 bg-emerald-50 text-emerald-950" : "border-red-200 bg-red-50 text-red-950"}`}
       data-testid="recovery-flatten-result"
       role="status"
     >
-      <strong>Cancel and flatten:</strong> {result.summary}
+      <strong>{flatten ? "Cancel and flatten:" : "Cancel orders:"}</strong> {result.summary}
     </div>
   );
 }
@@ -268,6 +281,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
             <p className="mt-1">The residual was resolved from broker-complete evidence. Cooldown, fresh monitoring, reconciliation, and in-flight-order gates still control resume.</p>
           </div>
         ) : null}
+        <CancelOrdersWarning />
         <button
           className="focus-ring inline-flex h-9 items-center gap-2 rounded-md bg-coral px-3 text-sm font-semibold text-white disabled:opacity-60"
           disabled={busy}

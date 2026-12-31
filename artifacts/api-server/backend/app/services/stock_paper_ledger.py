@@ -2627,6 +2627,10 @@ def _account_then_order(db: Session, account_id: int, order_id: int) -> tuple[St
     return account, order
 
 
+def _order_account_id(db: Session, order_id: int) -> int:
+    return db.execute(select(StockPaperOrder.account_id).where(StockPaperOrder.id == order_id)).scalar_one()
+
+
 def reconcile_stock_paper_account(db: Session, gateway: AlpacaPaperGateway | None = None) -> dict:
     """Reconcile the broker account and preserve the automatic-recovery contract.
 
@@ -3150,14 +3154,22 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
 
 
 def halt_stock_paper_account(db: Session, reason: str) -> dict:
-    account = active_paper_account(db, for_update=True)
-    if account is None:
-        raise StockPaperError("Stock paper account is not initialized")
+    """The operator's Halt: a recovery pause that stays until an operator resumes it.
+
+    It used to mark the account row only.  Reconciliation owns that status and
+    clears halts it can explain, so a Halt pressed during a system pause was
+    lifted with it, and any broker fault replaced its reason.  The pause is
+    entered first: its lock order is the recovery row, then the account.
+    """
+    from app.services.stock_recovery import enter_stock_recovery
+
     reason = reason.strip()
     if not reason:
         raise StockPaperError("A non-empty halt reason is required")
-    _halt(account, reason)
-    _event(db, account, "manual_halt", "halted", reason)
+    if active_paper_account(db) is None:
+        raise StockPaperError("Stock paper account is not initialized")
+    enter_stock_recovery(db, reason=reason, actor=str(db.info.get("stock_paper_actor", "operator")))
+    _event(db, active_paper_account(db, for_update=True), "manual_halt", "halted", reason)
     db.commit()
     return stock_paper_status(db)
 
@@ -4011,12 +4023,12 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
 
 def release_unsubmitted_reservation(db: Session, order_id: int, reason: str) -> StockPaperOrder:
     """Cancel a local reservation that never reached the broker."""
-    order = db.query(StockPaperOrder).filter_by(id=order_id).with_for_update().one()
+    account, order = _account_then_order(db, _order_account_id(db, order_id), order_id)
     if order.status != "reserved" or order.submission_attempted_at is not None or order.broker_order_id:
         raise StockPaperError("Only an unsubmitted local reservation can be released")
     order.status = "cancelled"
     order.reserved_cash = Decimal("0")
-    _event(db, db.get(StockPaperAccount, order.account_id), "order_reservation", "released", reason,
+    _event(db, account, "order_reservation", "released", reason,
            {"client_order_id": order.client_order_id})
     db.commit()
     return order
@@ -4047,10 +4059,13 @@ def reserve_position_reduction(db: Session, symbol: str, reduce_pct: Decimal, id
 
 def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGateway | None = None) -> StockPaperOrder:
     """Exactly-once submission: exceptions become unknown + halt; never retry POST."""
-    order = db.query(StockPaperOrder).filter_by(id=order_id).with_for_update().one()
+    # The account first, as the emergency buttons lock them.  The other order
+    # deadlocked with a Cancel, and PostgreSQL could drop the button's work.
+    # Both are read after the wait, so an order cancelled or an account halted
+    # meanwhile is seen here and not sent.
+    account, order = _account_then_order(db, _order_account_id(db, order_id), order_id)
     if order.status != "reserved":
         return order
-    account = db.query(StockPaperAccount).filter_by(id=order.account_id).with_for_update().one()
     recovery_flatten = order.source == "recovery_flatten" and order.side == "sell"
     # A recovery flatten sells position after position with the stops already
     # cancelled, so one sell without an answer must not keep the rest. The
@@ -4063,7 +4078,7 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
         or account.unexplained_residual
     ):
         raise StockPaperError("Reserved order cannot dispatch until stock paper account is reconciled")
-    rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
+    rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).populate_existing().first()
     if not _sell_exits_exposure(order.side, order.source) and bool(
             (rule.value if rule else {}).get("kill_switch_enabled", False)):
         raise StockPaperError("Reserved order blocked by kill switch")
@@ -4097,7 +4112,8 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
         StockPaperOrder.id != order.id,
         StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
     ).all()
-    position = db.query(StockPaperPosition).filter_by(account_id=account.id, symbol=order.symbol).one_or_none()
+    position = db.query(StockPaperPosition).filter_by(
+        account_id=account.id, symbol=order.symbol).populate_existing().one_or_none()
     if order.side == "sell":
         # Live broker exit legs count (once per OCO group): an app-side sell
         # cannot be submitted while a leg could still sell the same shares.

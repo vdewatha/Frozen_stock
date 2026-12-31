@@ -10,7 +10,7 @@ from app.services.audit import write_audit_log
 from app.services.notifications import create_notification
 from app.services.portfolio_risk import portfolio_risk_snapshot
 from app.services.risk import DEFAULT_RISK_RULES
-from app.services.risk_settings import get_active_risk_rule
+from app.services.risk_settings import get_active_risk_rule, lock_active_risk_rule
 
 
 KILL_SWITCH_BREACH_LABELS = {"Drawdown", "Open positions"}
@@ -26,8 +26,12 @@ def _latest_risk_action_audit(db: Session) -> Optional[AuditLog]:
 
 
 def _set_kill_switch_without_commit(db: Session, enabled: bool, reason: str, payload: dict) -> dict:
-    rule = get_active_risk_rule(db)
+    rule = lock_active_risk_rule(db) or get_active_risk_rule(db)
     old_value = DEFAULT_RISK_RULES | (rule.value or {})
+    if enabled and old_value["kill_switch_enabled"]:
+        # Someone turned it on since the caller looked.  A row from here would
+        # be the newest one, and the drawdown reset would undo that press.
+        return {"id": rule.id, "name": rule.name, "value": rule.value, "is_active": rule.is_active}
     new_value = old_value | {"kill_switch_enabled": enabled, "paper_only": True}
     rule.value = new_value
     write_audit_log(
@@ -213,6 +217,11 @@ def reset_drawdown_kill_switch_after_window(db: Session, *, now: Optional[dateti
     now = now or datetime.now(timezone.utc)
     rule = get_active_risk_rule(db)
     if not bool((rule.value or {}).get("kill_switch_enabled")):
+        return {"status": "not_engaged"}
+    # From here the decision and the write are one step: an operator's press
+    # waits, and one already made is seen as the newest switch row below.
+    rule = lock_active_risk_rule(db)
+    if rule is None or not bool((rule.value or {}).get("kill_switch_enabled")):
         return {"status": "not_engaged"}
     latest_switch = (
         db.query(AuditLog)

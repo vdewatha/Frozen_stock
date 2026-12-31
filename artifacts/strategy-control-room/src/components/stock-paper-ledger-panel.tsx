@@ -648,7 +648,7 @@ export function StockPaperLedgerPanel() {
                 <CirclePause size={17} className="mt-0.5 shrink-0 text-coral" />
                 <div>
                   <div className="text-sm font-semibold text-coral">Halt new exposure</div>
-                  <div className="text-xs text-red-800">Use for an operator safety stop. Resume requires admin approval after successful reconciliation.</div>
+                  <div className="text-xs text-red-800">Turns the kill switch on and pauses paper trading until an admin presses Resume paper recovery (Risk &amp; Safety, Recovery). Automatic resume does not lift it. Stop-losses already at the broker stay.</div>
                 </div>
               </div>
               <FormField

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { StockAutoResumeStatus, StockRecoveryActionResult } from "@/lib/api";
-import { AutoResumeSection, FlattenResult } from "./stock-recovery-panel";
+import { AutoResumeSection, CancelOrdersWarning, FlattenResult } from "./stock-recovery-panel";
 
 function result(status: string, outcome: string, summary?: string): StockRecoveryActionResult {
   return {
@@ -31,7 +31,23 @@ test("an accepted but unfilled sell is not shown as success", () => {
   assert.match(html, /bg-red-50/);
 });
 
-test("a complete flatten is green, and a plain cancel shows nothing", () => {
+test("the cancel buttons say beforehand that the stop-losses go too", () => {
+  const html = renderToStaticMarkup(<CancelOrdersWarning />);
+  assert.match(html, /remove every stop-loss/);
+  assert.match(html, /use Kill Switch instead/);
+});
+
+test("a plain cancel names the positions it left without a stop-loss, as a warning", () => {
+  const cancelled = (extra: Partial<StockRecoveryActionResult>): StockRecoveryActionResult => ({
+    status: "revalidation_required", cancelled_order_ids: [1], failures: [], flattened_order_ids: [], ...extra });
+  const bare = renderToStaticMarkup(<FlattenResult result={cancelled({ summary: "NO stop-loss now: SPY 2.", positions_without_stop: ["SPY"] })} />);
+  assert.match(bare, /<strong>Cancel orders:<\/strong> NO stop-loss now: SPY 2\./);
+  assert.match(bare, /bg-red-50/);
+  assert.match(renderToStaticMarkup(<FlattenResult result={cancelled({ summary: "could not be listed" })} />), /bg-red-50/);
+  assert.match(renderToStaticMarkup(<FlattenResult result={cancelled({ summary: "No position is held.", positions_without_stop: [] })} />), /bg-emerald-50/);
+});
+
+test("a complete flatten is green, and a result without a summary shows nothing", () => {
   assert.match(renderToStaticMarkup(<FlattenResult result={result("revalidation_required", "sold", "Sold: SPY 2.")} />), /bg-emerald-50/);
   assert.match(renderToStaticMarkup(<FlattenResult result={result("revalidation_required", "already_closed", "No longer held: SPY 2.")} />), /bg-emerald-50/);
   assert.equal(renderToStaticMarkup(<FlattenResult result={{ ...result("failed", "sold"), summary: undefined }} />), "");

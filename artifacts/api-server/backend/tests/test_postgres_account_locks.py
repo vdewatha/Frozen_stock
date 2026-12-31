@@ -415,7 +415,7 @@ def test_dispatch_waits_for_reconciliation_then_submits_once(reserved_sell):
         try:
             assert gateway.holding.wait(WAIT_SECONDS), "Reconciliation never reached the broker sync"
             dispatch = pool.submit(_dispatch, engine, order_id, broker, pids)
-            # Dispatch holds its order row and queues for the account row.
+            # Dispatch queues for the account row and holds nothing meanwhile.
             wait_until_blocked(ledger.owner, _pid(pids, "dispatch"), _pid(pids, "reconcile"))
             assert broker.calls == 0, "An order was POSTed while reconciliation held the account"
         finally:

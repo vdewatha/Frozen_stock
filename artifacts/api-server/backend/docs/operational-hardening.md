@@ -16,7 +16,11 @@ operator review and must not be treated as healthy.
 
 ## Incident procedure
 
-1. Stop new paper entries with the paper kill switch.
+1. Stop new paper entries with the paper kill switch. It keeps the stop-losses
+   at the broker. Kill Switch, Halt account and Cancel orders each stay in
+   force until an operator lifts them; no automatic resume does, whatever
+   system pause comes before or after. Cancel orders also cancels every
+   stop-loss, and none is put back until paper trading resumes.
 2. Do not retry uncertain broker submissions.
 3. Preserve the deployment/configuration digest and audit-chain report.
 4. Reconcile Alpaca account, positions, fills, and in-flight orders.
@@ -35,6 +39,9 @@ operator review and must not be treated as healthy.
    resets) resume automatically once cooldown, reconciliation, accounting,
    in-flight-order and monitoring gates are clear; see
    `autonomous-paper-soak.md`. Every other halt still needs this step.
+   Resume paper recovery also turns the kill switch off, whoever turned it on.
+   Resume beside Pause Strategies is separate: it puts back the strategies
+   that Pause stopped, each at the status it had, and starts no other.
 9. If the incident calls the standing paper mandate into question, revoke it
    (`POST /api/stock/learning-cycles/paper-mandate/{id}/revoke`). Pending
    minted approvals are withdrawn and scheduled handoffs defer again.
