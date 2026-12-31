@@ -169,6 +169,11 @@ celery_app.conf.task_queues = (
 )
 celery_app.conf.task_default_queue = "default"
 celery_app.conf.worker_prefetch_multiplier = 1
+# A message a worker holds longer than this is handed out a second time.  At
+# Redis's default of one hour, a job waiting behind a long one, or sent at boot
+# to start most of an hour later, could run twice.  It is also how long a
+# message of a killed worker waits, so hours and not a day.
+celery_app.conf.broker_transport_options = {"visibility_timeout": 4 * 60 * 60}
 celery_app.conf.task_routes = {
     "app.tasks.jobs.delayed_sip_collection_job": {"queue": RESEARCH_MARKET_DATA_QUEUE},
     "app.tasks.jobs.iex_research_collection_job": {"queue": RESEARCH_MARKET_DATA_QUEUE},
