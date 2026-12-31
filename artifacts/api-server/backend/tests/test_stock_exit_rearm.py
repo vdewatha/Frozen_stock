@@ -2,6 +2,7 @@
 
 Every test uses fake Alpaca gateways; nothing reaches a broker.
 """
+import contextlib
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -91,8 +92,8 @@ class RearmGateway(FakeAlpaca):
                              take=payload["take_profit"]["limit_price"],
                              stop=payload["stop_loss"]["stop_price"])
         return {"id": f"stop-{self.calls}", "client_order_id": payload["client_order_id"], "symbol": "SPY",
-                "side": "sell", "qty": payload["qty"], "type": "stop", "stop_price": payload["stop_price"],
-                "time_in_force": "gtc", "status": "new", "order_class": "simple"}
+                "side": "sell", "qty": payload["qty"], "type": payload["type"], "stop_price": payload.get("stop_price"),
+                "time_in_force": payload["time_in_force"], "status": "new", "order_class": "simple"}
 
 
 class ExitRearmTests(unittest.TestCase):
@@ -325,6 +326,72 @@ class ExitRearmTests(unittest.TestCase):
                 self.assertEqual(gateway.payloads[0]["side"], "sell")
                 # Trading itself stays paused.
                 self.assertEqual(db.get(StockPaperRecoveryState, 1).status, "cooldown")
+
+    def below_stop(self, db, *, price="96", opened=True, **position):
+        gateway = RearmGateway(positions=[_position("10", price=price, **position)])
+        with patch("app.services.stock_exit_rearm._session_open", return_value=opened):
+            return self.rearm(db, gateway), gateway.payloads
+
+    def test_shares_already_below_a_missing_stop_are_sold_during_a_pause(self):
+        def halt(db):
+            db.query(StockPaperAccount).one().status = "halted"
+            db.commit()
+
+        for name, pause in (("monitor", lambda db: self.pause(db, "stock_monitor")),
+                            ("operator halt", lambda db: self.pause(db, "user_op", context={"stops_kept": True})),
+                            ("account halt", halt)):
+            for price in ("97.00", "80"):                       # at the stop, and far below it
+                with self.subTest(name, price=price), Session(self.engine) as db:
+                    self.reset(db)
+                    pause(db)
+                    result, payloads = self.below_stop(db, price=price)
+                    self.assertEqual(result["submitted_count"], 1, result)
+                    payload, = payloads
+                    self.assertEqual({key: payload[key] for key in ("side", "type", "time_in_force", "qty")},
+                                     {"side": "sell", "type": "market", "time_in_force": "day", "qty": "10"})
+                    self.assertFalse({"stop_price", "limit_price", "order_class"} & set(payload))
+                    order = db.query(StockPaperOrder).one()
+                    self.assertEqual((order.order_type, order.leg_role, order.stop_price, order.limit_price),
+                                     ("market", "stop_loss", Decimal("97.00"), None))
+                    # The working sale covers the shares: nothing sends a second one.
+                    again, payloads = self.below_stop(db, price=price, available="0")
+                    self.assertEqual((again["results"][0]["status"], payloads), ("covered", []))
+
+    def test_nothing_is_sold_directly_unless_the_apps_own_stop_is_off(self):
+        """Trading on, a kill switch alone, a closed market, the setting off, or a price above the stop: no market sale."""
+        paused = lambda db: self.pause(db, "stock_monitor")  # noqa: E731
+        for name, prepare, options, changed, expected in (
+            ("trading on", lambda db: None, {}, {}, "protective stop exits it"),
+            ("kill switch only", lambda db: self.set_rules(db, kill_switch_enabled=True), {}, {}, "protective stop exits it"),
+            ("market closed", paused, {"opened": False}, {}, "once trading resumes"),
+            ("setting off", paused, {}, {"paper_sell_below_stop_while_paused": False}, "once trading resumes"),
+        ):
+            with self.subTest(name), Session(self.engine) as db:
+                self.reset(db)
+                prepare(db)
+                with patch.multiple(settings, **changed) if changed else contextlib.nullcontext():
+                    result, payloads = self.below_stop(db, **options)
+                self.assertEqual(payloads, [], result)
+                self.assertIn(expected, result["results"][0]["lots"][0]["reason"])
+        with self.subTest("above the stop"), Session(self.engine) as db:
+            self.reset(db)
+            paused(db)
+            _result, (payload,) = self.below_stop(db, price="97.01")
+            self.assertEqual((payload["type"], payload["order_class"]), ("limit", "oco"))
+        with self.subTest("a pause that cancels orders"), Session(self.engine) as db:
+            self.reset(db)
+            self.pause(db, "user_op")
+            result, payloads = self.below_stop(db)
+            self.assertEqual((payloads, "recovery is" in result["reason"]), ([], True))
+
+    def test_the_direct_sale_uses_regular_hours(self):
+        from app.services.stock_exit_rearm import _session_open
+
+        at = lambda day, hour, minute: datetime(2026, 11, day, hour, minute, tzinfo=timezone.utc)  # noqa: E731
+        self.assertTrue(_session_open(at(5, 14, 30)) and _session_open(at(5, 20, 59)))
+        self.assertFalse(_session_open(at(5, 14, 29)) or _session_open(at(5, 21, 0)))
+        self.assertFalse(_session_open(at(7, 16, 0)) or _session_open(at(26, 16, 0)))       # Saturday, Thanksgiving
+        self.assertFalse(_session_open(at(27, 18, 30)))                                      # after the 13:00 ET close
 
     def test_a_pause_that_cancels_or_sells_keeps_stops_off(self):
         for before, after in ((None, None), ("stock_monitor", None), (None, "stock_monitor")):
