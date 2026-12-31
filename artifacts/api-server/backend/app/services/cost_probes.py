@@ -56,6 +56,10 @@ START_WINDOW = (time(10, 30), time(14, 0))
 SELL_BY = time(15, 30)
 FREE_SLOTS = 2
 LOOKBACK_DAYS = 14
+# Tries one probe side gets. A tick runs every five minutes, so a refusal that
+# lasts a whole session still leaves tries for the next one.
+MAX_ATTEMPTS = 100
+ENDED_WITHOUT_A_FILL = frozenset({"cancelled", "canceled", "expired", "rejected"})
 # The last tick and the last tick that wanted to probe but could not, kept in
 # Redis so the yardstick shows why no probe ran (on 2026-11-09 every tick was
 # refused by launch admission and nothing recorded why).
@@ -87,6 +91,38 @@ def probe_client_order_id(key: str) -> str:
     from app.services.stock_paper_ledger import PROBE_CLIENT_PREFIX
 
     return PROBE_CLIENT_PREFIX + hashlib.sha256(key.encode()).hexdigest()[:45]
+
+
+def _retry_key(base: str, attempt: int) -> str:
+    return base if attempt <= 0 else f"{base}:retry{attempt}"
+
+
+def _attempts(db: Session, base_key: str) -> list:
+    """Every order made for this probe side, oldest first.
+
+    Each try has its own key: a used one was refused for good as soon as the
+    price moved ("Idempotency key was already used for a different order").
+    """
+    from app.models.stock_paper import StockPaperOrder
+
+    ids = [probe_client_order_id(_retry_key(base_key, n)) for n in range(MAX_ATTEMPTS)]
+    return db.query(StockPaperOrder).filter(StockPaperOrder.client_order_id.in_(ids)).order_by(StockPaperOrder.id).all()
+
+
+def _unsent(order) -> bool:
+    return (order is not None and str(order.status) == "reserved" and not order.broker_order_id
+            and getattr(order, "submission_attempted_at", None) is None)
+
+
+def _release(db: Session, order_id: int, reason: str) -> None:
+    """Give back an order the broker never saw; the ledger refuses any other."""
+    from app.services.stock_paper_ledger import release_unsubmitted_reservation
+
+    try:
+        release_unsubmitted_reservation(db, order_id, reason[:500])
+    except Exception as exc:  # the next tick tries again
+        db.rollback()
+        logger.warning("cost probe order %s not released: %s", order_id, exc.__class__.__name__)
 
 
 def _utc(value: datetime) -> datetime:
@@ -144,9 +180,9 @@ def probes(db: Session, *, since: Optional[datetime] = None) -> list[dict]:
         if since is not None and started and datetime.fromisoformat(started) < since:
             continue
         buy = db.get(StockPaperOrder, payload.get("buy_order_id")) if payload.get("buy_order_id") else None
-        sell = db.query(StockPaperOrder).filter_by(
-            client_order_id=probe_client_order_id(payload["sell_key"])).one_or_none()
-        out.append({**payload, "buy": buy, "sell": sell, "recorded": payload.get("buy_key") in recorded,
+        sells = _attempts(db, payload["sell_key"])
+        out.append({**payload, "buy": buy, "sell": sells[-1] if sells else None, "sell_attempts": len(sells),
+                    "recorded": payload.get("buy_key") in recorded,
                     "closed_elsewhere": payload.get("buy_key") in closed})
     return out
 
@@ -265,14 +301,25 @@ def _eligible(db: Session, account, symbol: str) -> tuple[bool, str, Optional[De
 
 def _sell_awaits_dispatch(probe: Mapping) -> bool:
     """The probe's sell was reserved but never reached the broker (it waits for exit legs to cancel)."""
+    return _unsent(probe.get("sell"))
+
+
+def _sell_ended_unfilled(db: Session, probe: Mapping) -> bool:
+    """The probe's last sell ended without selling anything, so the share still has to be sold."""
     sell = probe.get("sell")
-    return sell is not None and str(sell.status) == "reserved" and not sell.broker_order_id
+    return (sell is not None and str(sell.status) in ENDED_WITHOUT_A_FILL
+            and _fills(db, sell.id)["quantity"] <= 0)
 
 
 def _close_probe(db: Session, account, probe: dict, now: datetime) -> Optional[dict]:
     from app.services.stock_paper_ledger import (PROBE_SOURCE, StockPaperError, cancel_broker_exit_orders,
                                                  dispatch_reserved_order, live_exit_orders,
                                                  release_unsubmitted_reservation, reserve_stock_paper_order)
+
+    last = probe["sell"]
+    wait = timedelta(minutes=int(settings.paper_exit_reject_retry_minutes))
+    if last is not None and str(last.status) == "rejected" and now - _utc(last.updated_at or last.created_at) < wait:
+        return {"symbol": probe["symbol"], "status": "blocked", "reason": "the broker just rejected this sell; waiting to retry"}
 
     buy_fill = _fills(db, probe["buy"].id if probe["buy"] else None)
     if buy_fill["quantity"] <= 0:
@@ -300,11 +347,19 @@ def _close_probe(db: Session, account, probe: dict, now: datetime) -> Optional[d
     # probe's share, those legs are replaced the way the trading cycle replaces
     # them for an app-side exit.  A larger position belongs partly to a
     # strategy, whose protective legs are never touched here.
+    attempt = int(probe.get("sell_attempts") or 0)
+    if attempt >= MAX_ATTEMPTS:
+        return {"symbol": symbol, "status": "blocked", "reason": f"the probe's sell was tried {attempt} times without filling"}
+    if _unsent(probe["sell"]):
+        # Sold at the price of this tick, not of the tick that first tried.
+        _release(db, probe["sell"].id, "The probe's sell was reserved and never sent; a fresh one replaces it")
     exit_orders = live_exit_orders(db, account.id, symbol) if held == buy_fill["quantity"] else []
     extra = {"replacing_exit_order_ids": {row.id for row in exit_orders}} if exit_orders else {}
+    order = None
     try:
         order = reserve_stock_paper_order(db, symbol=symbol, side="sell", quantity=buy_fill["quantity"],
-                                          reference_price=price, idempotency_key=probe["sell_key"],
+                                          reference_price=price,
+                                          idempotency_key=_retry_key(probe["sell_key"], attempt),
                                           source=PROBE_SOURCE, **extra)
         if exit_orders:
             cancel = cancel_broker_exit_orders(db, exit_orders)
@@ -323,6 +378,9 @@ def _close_probe(db: Session, account, probe: dict, now: datetime) -> Optional[d
                         "cancelled_exit_order_ids": cancel["cancelled_order_ids"]}
         submitted = dispatch_reserved_order(db, order.id)
     except StockPaperError as exc:
+        if order is not None:
+            db.rollback()
+            _release(db, order.id, f"Refused before it reached the broker: {exc}")
         return {"symbol": symbol, "status": "blocked", "reason": str(exc)}
     _audit(db, ACTION_SELL, {"buy_key": probe["buy_key"], "buy_order_id": probe["buy_order_id"],
                              "sell_order_id": submitted.id, "symbol": symbol, "reference_price": str(price)},
@@ -383,13 +441,22 @@ def _open_probe(db: Session, account, now: datetime, history: list[dict]) -> dic
             skipped.append({"symbol": symbol, "reason": why})
             continue
         session = local.date().isoformat()
-        buy_key, sell_key = probe_key(session, symbol, "buy"), probe_key(session, symbol, "sell")
+        sell_key = probe_key(session, symbol, "sell")
+        tries = len(_attempts(db, probe_key(session, symbol, "buy")))
+        if tries >= MAX_ATTEMPTS:
+            skipped.append({"symbol": symbol, "reason": f"the buy was tried {tries} times today"})
+            continue
+        buy_key = _retry_key(probe_key(session, symbol, "buy"), tries)
+        order = None
         try:
             order = reserve_stock_paper_order(db, symbol=symbol, side="buy",
                                               quantity=Decimal(int(settings.cost_probe_quantity)),
                                               reference_price=price, idempotency_key=buy_key, source=PROBE_SOURCE)
             submitted = dispatch_reserved_order(db, order.id)
         except StockPaperError as exc:
+            if order is not None:
+                db.rollback()
+                _release(db, order.id, f"Refused before it reached the broker: {exc}")
             return {"status": "blocked", "symbol": symbol, "reason": str(exc), "skipped": skipped}
         _audit(db, ACTION_BUY, {"buy_key": buy_key, "sell_key": sell_key, "buy_order_id": submitted.id,
                                 "symbol": symbol, "session": session, "started_at": now.isoformat(),
@@ -398,6 +465,21 @@ def _open_probe(db: Session, account, now: datetime, history: list[dict]) -> dic
         db.commit()
         return {"status": "buy_submitted", "symbol": symbol, "order_status": submitted.status, "skipped": skipped}
     return {"status": "skipped", "reason": "no eligible probe symbol", "skipped": skipped}
+
+
+def _release_abandoned_buys(db: Session, account, now: datetime) -> None:
+    """Release probe buys a crash left between reserving and sending; no probe record knows them."""
+    from app.models.stock_paper import StockPaperOrder
+    from app.services.stock_paper_ledger import PROBE_SOURCE
+    from app.services.stock_recovery import ORPHAN_RESERVATION_AGE
+
+    rows = db.query(StockPaperOrder).filter(
+        StockPaperOrder.account_id == account.id, StockPaperOrder.source == PROBE_SOURCE,
+        StockPaperOrder.side == "buy", StockPaperOrder.status == "reserved",
+        StockPaperOrder.submission_attempted_at.is_(None), StockPaperOrder.broker_order_id.is_(None),
+        StockPaperOrder.created_at <= now - ORPHAN_RESERVATION_AGE).order_by(StockPaperOrder.id).all()
+    for order_id in [row.id for row in rows]:
+        _release(db, order_id, "Cost probe buy was reserved and never sent to the broker")
 
 
 def run_probe_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
@@ -417,9 +499,10 @@ def run_probe_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
     account = active_paper_account(db)
     if account is None or account.status != "reconciled":
         return base | {"status": "skipped", "reason": "paper account is not reconciled"}
+    _release_abandoned_buys(db, account, now)
     history = probes(db, since=now - timedelta(days=LOOKBACK_DAYS))
     recorded = [r for r in (_record(db, p) for p in history if not p["recorded"] and not p["closed_elsewhere"]) if r]
-    open_probes = [p for p in history if (p["sell"] is None or _sell_awaits_dispatch(p)) and not p["closed_elsewhere"]
+    open_probes = [p for p in history if (p["sell"] is None or _sell_awaits_dispatch(p) or _sell_ended_unfilled(db, p)) and not p["closed_elsewhere"]
                    and p["buy"] is not None and p["buy"].status not in {"cancelled", "rejected", "expired"}]
     if open_probes:
         result = _close_probe(db, account, open_probes[0], now) or {"status": "waiting_for_buy_fill",

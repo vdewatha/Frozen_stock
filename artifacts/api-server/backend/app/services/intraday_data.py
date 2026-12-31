@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, insert as sa_insert, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -1656,7 +1657,12 @@ def ingest_intraday(
             results.append(result)
             pending_latest.append((symbol, result))
         except Exception as exc:
+            # A database error leaves the transaction unusable on PostgreSQL:
+            # without this, every later symbol failed as well and the run
+            # blamed the data provider. Finished symbols are already committed.
+            db.rollback()
             failure_class, reason = _provider_failure(exc)
+            print(f"intraday import: {symbol} failed ({failure_class}, {exc.__class__.__name__})", flush=True)
             results.append(
                 {
                     "symbol": symbol,
@@ -1699,6 +1705,8 @@ def ingest_intraday(
 
 def _provider_failure(exc: Exception) -> tuple[str, str]:
     """Classify provider failures without returning provider or credential details."""
+    if isinstance(exc, SQLAlchemyError):
+        return "database", "The app's own database could not store or read this symbol's bars"
     provider = settings.active_market_data_provider.strip().lower()
     provider_label = {
         "tradier": "Tradier production",
@@ -2085,6 +2093,7 @@ def preflight_intraday(
                     }.get(result["status"], "availability"),
                 )
         except Exception as exc:
+            db.rollback()
             failure_class, reason = _provider_failure(exc)
             result = {
                 "symbol": symbol,

@@ -558,9 +558,16 @@ def _buy_key(db: Session, account_id: int, symbol: str, base: str, strategy_ids:
     ended = [row for row in rows if row.status not in ENTRY_IN_FLIGHT_STATUSES]
     if len(rows) > len(ended):
         return sell_retry_key(base, len(ended))
-    if len(ended) >= settings.paper_max_entries_per_symbol_per_day:
+    # A BUY refused before the broker heard of it is not an entry: it advances
+    # the key, but only the app's own retry limit counts it.
+    sent = [row for row in ended if not _never_sent(row)]
+    if len(ended) - len(sent) >= SELL_RETRY_LIMIT:
         raise EntryRetryBlocked(
-            f"{len(ended)} entries in {symbol} already ended this session for this strategy "
+            f"{len(ended) - len(sent)} BUYs in {symbol} were refused before they reached the broker this session "
+            f"(limit {SELL_RETRY_LIMIT})")
+    if len(sent) >= settings.paper_max_entries_per_symbol_per_day:
+        raise EntryRetryBlocked(
+            f"{len(sent)} entries in {symbol} already ended this session for this strategy "
             f"(limit {settings.paper_max_entries_per_symbol_per_day})")
     wait = timedelta(minutes=settings.paper_entry_reject_retry_minutes)
     rejected = [_aware(row.updated_at or row.created_at) for row in ended if row.status == "rejected"]
@@ -569,6 +576,45 @@ def _buy_key(db: Session, account_id: int, symbol: str, base: str, strategy_ids:
             f"the broker rejected the last entry in {symbol} at "
             f"{max(rejected).astimezone(ET):%H:%M} ET; retry after {settings.paper_entry_reject_retry_minutes} minutes")
     return sell_retry_key(base, len(ended))
+
+
+def _never_sent(row) -> bool:
+    return row.status in CANCELLED_ORDER_STATUSES and row.submission_attempted_at is None and not row.broker_order_id
+
+
+def _release_unsent_buy(db: Session, order_id: int | None, reason: str) -> bool:
+    """Give back the cash and slot of a BUY the broker never saw; the ledger refuses any other order.
+
+    Left reserved, it held its cash and one position slot, and that
+    strategy's later BUYs of the symbol were refused as already pending,
+    until a recovery or an operator resume released it.
+    """
+    if order_id is None:
+        return False
+    try:
+        release_unsubmitted_reservation(db, order_id, reason[:500])
+        return True
+    except Exception as exc:  # the next cycle's sweep tries again
+        db.rollback()
+        logger.warning("unsent BUY %s not released: %s", order_id, exc.__class__.__name__)
+        return False
+
+
+def release_abandoned_buys(db: Session, account, now: datetime) -> list[int]:
+    """Release the cycle's own BUYs that a crash left between reserving and sending.
+
+    An unsent exit sell is not touched here: a later cycle sends it.
+    """
+    from app.services.stock_recovery import ORPHAN_RESERVATION_AGE
+
+    rows = db.query(StockPaperOrder).filter(
+        StockPaperOrder.account_id == account.id, StockPaperOrder.side == "buy",
+        StockPaperOrder.source.in_({SCHEDULED_SOURCE, EXPLORATION_SOURCE}),
+        StockPaperOrder.status == "reserved", StockPaperOrder.submission_attempted_at.is_(None),
+        StockPaperOrder.broker_order_id.is_(None), StockPaperOrder.created_at <= now - ORPHAN_RESERVATION_AGE,
+    ).order_by(StockPaperOrder.id).all()
+    return [order_id for order_id in [row.id for row in rows]
+            if _release_unsent_buy(db, order_id, "BUY was reserved and never sent to the broker")]
 
 
 def _aware(value: datetime) -> datetime:
@@ -1250,6 +1296,14 @@ def _run_signal_cycle(db: Session) -> dict:
     if stale_exits:
         base["stale_exit_cancellations"] = stale_exits
     try:
+        abandoned = release_abandoned_buys(db, account, now)
+    except Exception as exc:  # housekeeping must never stop the cycle
+        db.rollback()
+        logger.warning("unsent BUY sweep unavailable: %s", exc)
+        abandoned = []
+    if abandoned:
+        base["released_unsent_buys"] = abandoned
+    try:
         reject_alert = alert_repeated_order_rejects(db, account, now)
     except Exception as exc:  # alerting must never stop the cycle
         db.rollback()
@@ -1584,6 +1638,7 @@ def _run_signal_cycle(db: Session) -> dict:
             continue
         ordered = sorted(actionable, key=lambda item: item[1]["signal_action"] != "SELL")
         for strategy, signal, result in ordered:
+            unsent_buy_id = None
             try:
                 action = signal["signal_action"]
                 reference_price = Decimal(signal["reference_price"])
@@ -1809,6 +1864,8 @@ def _run_signal_cycle(db: Session) -> dict:
                         )
                 finally:
                     order_ms["reserve"] += (time.perf_counter() - reserve_started) * 1000
+                if side == "buy":
+                    unsent_buy_id = order.id
                 if side == "sell" and exit_orders:
                     cancel = cancel_broker_exit_orders(db, exit_orders)
                     result["cancelled_exit_order_ids"] = cancel["cancelled_order_ids"]
@@ -1852,9 +1909,13 @@ def _run_signal_cycle(db: Session) -> dict:
                         protections.record_entry(symbol)
             except StockPaperError as exc:
                 result.update({"status": "blocked", "reason": str(exc)})
+                if unsent_buy_id is not None:
+                    db.rollback()
+                    _release_unsent_buy(db, unsent_buy_id, f"Refused before it reached the broker: {exc}")
             except Exception as exc:  # one symbol/strategy must not stop the fan-out
                 db.rollback()
                 result.update({"status": "failed", "reason": f"{exc.__class__.__name__}: {exc}"})
+                _release_unsent_buy(db, unsent_buy_id, f"Failed before it reached the broker: {exc.__class__.__name__}")
             results.append(result)
 
     submitted = sum(item.get("status") == "submitted" for item in results)
