@@ -1344,7 +1344,7 @@ def alert_repeated_order_rejects(db: Session, account: StockPaperAccount, now: d
     Counts orders the broker reported as ``rejected`` (reconciled status) in
     the last 24 hours.  At ``settings.paper_order_reject_alert_count`` or more
     (0 disables) an open warning notification is created unless one from the
-    same source is already open.  Severity is ``warning`` on purpose: critical
+    same source is already open; below it, that one is closed.  Severity is ``warning`` on purpose: critical
     notifications gate readiness, and an alert must never block an exit.
     """
     from app.models import Notification
@@ -1359,12 +1359,18 @@ def alert_repeated_order_rejects(db: Session, account: StockPaperAccount, now: d
     ).all()
     rejected = [row for row in rows if row.status == "rejected"
                 and _utc(getattr(row, "updated_at", None) or getattr(row, "created_at", None) or now) >= since]
-    if len(rejected) < threshold:
-        return None
     source = "stock_paper_order_rejects"
     already_open = db.query(Notification).filter(
-        Notification.source == source, Notification.status == "open",
+        Notification.source == source, Notification.status != "resolved",
     ).first()
+    if len(rejected) < threshold:
+        if already_open is not None:
+            # The 24 hours it speaks of are over. Left open it was the last
+            # reject warning ever raised.
+            stamp = datetime.utcnow()
+            already_open.status, already_open.resolved_at, already_open.updated_at = "resolved", stamp, stamp
+            db.commit()
+        return None
     out = {"rejected_orders_24h": len(rejected), "threshold": threshold,
            "order_ids": sorted(row.id for row in rejected), "alerted": already_open is None}
     if already_open is None:
