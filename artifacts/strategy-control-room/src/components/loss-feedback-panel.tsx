@@ -131,7 +131,7 @@ export function LossFeedbackPanel() {
             <td className="py-1.5 text-right">{pct(row.evidence.shadow?.recall, 1)}</td>
           </tr>)}</tbody>
         </table> : <p className="text-sm text-slate-500">No mode review has run yet.</p>}
-        {meta ? <p className="mt-2 text-xs text-slate-500">Enforce after {meta.bar.min_samples} samples with precision ≥ {pct(meta.bar.min_precision, 0)} and recall ≥ {pct(meta.bar.min_recall, 0)}.</p> : null}
+        {meta ? <p className="mt-2 text-xs text-slate-500">Enforce after {meta.bar.min_samples} samples with precision ≥ {pct(meta.bar.min_precision, 0)} and recall ≥ {pct(meta.bar.min_recall, 0)}, and once the BUYs it would take beat the ones it would skip on the same day, over at least 30 separate days.</p> : null}
       </div>
       <div className="overflow-x-auto">
         <h3 className="mb-2 text-sm font-semibold">Sizing weights {allocation?.current ? `for ${allocation.current.session_date}` : ""} {allocation?.enabled ? "" : "(disabled)"}</h3>
