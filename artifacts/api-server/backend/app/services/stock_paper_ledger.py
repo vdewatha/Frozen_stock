@@ -57,6 +57,8 @@ RECONCILIATION_OVERLAP = timedelta(minutes=10)
 # explicit "no such order" for an entry that never got a broker id is final.
 UNSUBMITTED_ORDER_GRACE = timedelta(minutes=5)
 ORDER_NEVER_ARRIVED = "order_resolution"  # ledger event: closed as "rejected", but the broker never received it
+# The broker could not be read. The next reconciliation that matches in full clears it.
+PROVIDER_UNAVAILABLE_REASON = "Alpaca paper broker is unavailable or returned invalid data"
 # Halts that only mean "an order outcome was uncertain"; a reconciliation that
 # accounts for every order clears them.
 UNCERTAIN_ORDER_HALT_REASONS = frozenset({
@@ -139,6 +141,12 @@ class StockPaperUnavailable(StockPaperError):
         self.status_code = status_code
         # The broker's error is about the client order id itself.
         self.names_client_order_id = names_client_order_id
+
+
+def _broker_busy(exc: Exception) -> bool:
+    """The broker answered "too many requests" or a server error, not a refusal such as 401 or 403."""
+    status = getattr(exc, "status_code", None)
+    return isinstance(exc, StockPaperUnavailable) and status is not None and (status == 429 or status >= 500)
 
 
 # Session-scoped reuse of launch-admission gates within one signal cycle.
@@ -240,7 +248,7 @@ class AlpacaPaperClient:
         except StockPaperUnavailable:
             raise
         except (httpx.HTTPError, ValueError) as exc:
-            raise StockPaperUnavailable("Alpaca paper broker is unavailable or returned invalid data") from exc
+            raise StockPaperUnavailable(PROVIDER_UNAVAILABLE_REASON) from exc
 
     def _request(self, method: str, path: str, *, params: dict | None = None, payload: dict | None = None) -> Any:
         return self._request_response(method, path, params=params, payload=payload)[0]
@@ -3125,7 +3133,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             transient_provider_halt = (
                 account.status == "halted"
                 and (
-                    account.halt_reason == "Alpaca paper broker is unavailable or returned invalid data"
+                    account.halt_reason == PROVIDER_UNAVAILABLE_REASON
                     # Every order is accounted for in this snapshot, so an
                     # uncertain-order halt has been answered.
                     or account.halt_reason in UNCERTAIN_ORDER_HALT_REASONS
@@ -3199,10 +3207,14 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
         account = active_paper_account(db, for_update=True)
         if account is None:
             raise StockPaperError("Stock paper account is not initialized")
-        _halt(account, str(exc))
-        changed = isinstance(exc, BrokerEvidenceChanged)
-        _event(db, account, "reconcile", "unavailable", str(exc),
-               {"broker_activity_id": exc.activity_id} if changed else None)
+        reason, changed = str(exc), isinstance(exc, BrokerEvidenceChanged)
+        payload = {"broker_activity_id": exc.activity_id} if changed else None
+        if account.broker == LEGACY_BROKER and _broker_busy(exc):
+            # Busy or down says no more about the account than a timeout does,
+            # so it is the same halt and the same clean reconciliation ends it.
+            reason, payload = PROVIDER_UNAVAILABLE_REASON, {"http_status": exc.status_code, "error": str(exc)}
+        _halt(account, reason)
+        _event(db, account, "reconcile", "unavailable", reason, payload)
         db.commit()
         if changed:
             try:
