@@ -115,3 +115,28 @@ def test_only_measured_risk_rejects_a_model_for_good(db, cycle, trial, status, d
     assert row.gates["challenger_comparison"]["status"] == ("unknown" if decision == "blocked" else "fail")
     assert db.query(StockPaperBindingState).count() == (1 if decision == "blocked" else 0)
     assert db.query(StockModelLifecycleState).one().lifecycle_state == ("paper_canary" if decision == "blocked" else "demoted")
+
+
+def test_the_cycle_follows_its_trial_to_the_promotion_check(db, cycle):  # noqa: F811
+    row = db.get(StockLearningCycle, cycle)
+    trial = db.get(StockPaperTrial, row.trial_id)
+    for status, expected in (("running", ("forward_trial", "running_forward_trial")), ("paused", ("preflight", "awaiting_preflight")),
+                             ("completed", ("promotion", "awaiting_forward_evidence"))):
+        trial.status = status
+        assert cycles.sync_cycle_from_trial(db, trial.id, report_id=7) is row
+        db.commit()
+        assert (row.stage, row.status) == expected and row.evidence["forward_report"]["report_id"] == 7
+    assert cycles.sync_cycle_from_trial(db, "another-trial") is None
+
+
+def test_a_person_can_promote_and_demote_only_after_a_review(db, cycle):  # noqa: F811
+    act = lambda action: cycles.cycle_action(db, cycle, action=action, actor="t", reason="checked")  # noqa: E731
+    with pytest.raises(cycles.StockTrainingError, match="must pass operator review"):
+        act("promote")
+    db.get(StockLearningCycle, cycle).status = "operator_review"
+    for action, state, status in (("promote", "champion", "complete"), ("demote", "demoted", "demoted")):
+        for _ in range(2):  # pressing the button twice changes nothing more
+            row = act(action)
+            db.commit()
+            assert db.query(StockModelLifecycleState).one().lifecycle_state == state and row.status == status
+    assert db.query(StockPaperBindingState).count() == 0 and row.active_binding_id is None
