@@ -45,7 +45,9 @@ const categoryFilters = [
 export function NotificationCenter() {
   const [statusFilter, setStatusFilter] = useState("open");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  // null until this filter has answered: an unanswered filter is not an empty one.
+  const [loaded, setNotifications] = useState<NotificationItem[] | null>(null);
+  const notifications = useMemo(() => loaded ?? [], [loaded]);
   const [status, setStatus] = useState("Loading notifications");
   const [isBusy, setIsBusy] = useState(true);
   const [delivery, setDelivery] = useState<AlertDeliveryStatus | null>(null);
@@ -62,6 +64,12 @@ export function NotificationCenter() {
       return memo;
     }, {});
   }, [notifications]);
+
+  function awaitFilter() {
+    setIsBusy(true);
+    setNotifications(null);
+    setStatus("Loading notifications");
+  }
 
   async function refresh(nextStatus = statusFilter, nextCategory = categoryFilter) {
     setIsBusy(true);
@@ -116,7 +124,7 @@ export function NotificationCenter() {
             <button
               className={statusFilter === value ? "focus-ring h-10 rounded-md bg-mint px-3 text-sm font-semibold text-white" : "focus-ring h-10 rounded-md border border-line px-3 text-sm font-medium"}
               key={value || "all"}
-              onClick={() => { if (value !== statusFilter) setIsBusy(true); setStatusFilter(value); }}
+              onClick={() => { if (value !== statusFilter) awaitFilter(); setStatusFilter(value); }}
               type="button"
             >
               {value || "All"}
@@ -126,7 +134,7 @@ export function NotificationCenter() {
             aria-label="Notification category"
             className="focus-ring h-10 rounded-md border border-line bg-white px-3 text-sm font-medium"
             disabled={isBusy}
-            onChange={(event) => { setIsBusy(true); setCategoryFilter(event.target.value); }}
+            onChange={(event) => { awaitFilter(); setCategoryFilter(event.target.value); }}
             value={categoryFilter}
           >
             {categoryFilters.map((value) => (
@@ -148,9 +156,9 @@ export function NotificationCenter() {
               Severity Mix
             </div>
             <div className="mt-2 grid gap-1 text-slate-600">
-              <span>Critical {counts.critical ?? 0}</span>
-              <span>Warning {counts.warning ?? 0}</span>
-              <span>Info {counts.info ?? 0}</span>
+              <span>Critical {loaded ? counts.critical ?? 0 : "unknown"}</span>
+              <span>Warning {loaded ? counts.warning ?? 0 : "unknown"}</span>
+              <span>Info {loaded ? counts.info ?? 0 : "unknown"}</span>
             </div>
           </div>
         </div>
@@ -195,7 +203,7 @@ export function NotificationCenter() {
               </div>
             </div>
           )) : (
-            <div className="p-4 text-sm text-slate-600">No notifications match this filter.</div>
+            <div className="p-4 text-sm text-slate-600">{loaded ? "No notifications match this filter." : isBusy ? "Loading notifications" : "Notifications not loaded; there may be open alerts."}</div>
           )}
         </div>
       </div>

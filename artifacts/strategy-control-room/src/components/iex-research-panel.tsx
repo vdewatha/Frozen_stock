@@ -56,9 +56,9 @@ export function IexResearchPanel() {
     </div>
     <div className="my-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
       <span>Collector: {status.data ? status.data.enabled ? status.data.poll_fresh ? "Polling" : "No recent poll" : "Disabled" : "Loading"}</span>
-      <span>Last result: {status.data?.last_collection?.status ?? "None"}</span>
-      <span>{selected?.total_bars ?? 0} stored bars</span>
-      <span>Latest bar: {selected?.latest_bar ? new Date(selected.latest_bar).toLocaleString() : "None"}</span>
+      <span>Last result: {status.data ? status.data.last_collection?.status ?? "None" : "Unknown"}</span>
+      <span>{status.data ? selected?.total_bars ?? 0 : "Unknown"} stored bars</span>
+      <span>Latest bar: {selected?.latest_bar ? new Date(selected.latest_bar).toLocaleString() : status.data ? "None" : "Unknown"}</span>
     </div>
     {status.error || collect.error ? <p role="alert" className="text-sm text-red-700">{(status.error ?? collect.error)?.message}</p> : null}
     {status.data?.last_collection?.failure_class ? <p role="alert" className="text-sm text-red-700">Collection unavailable: {status.data.last_collection.failure_class}</p> : null}
@@ -67,7 +67,7 @@ export function IexResearchPanel() {
       <h3 className="font-semibold">{symbol} Forward Learning</h3>
       <p className="text-amber-800">Research only. Prediction accuracy is not trading profit.</p>
       <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">
-        <span>Scored: {learning?.scored ?? 0}</span><span>Pending: {learning?.pending ?? 0}</span><span>Expired: {learning?.expired ?? 0}</span>
+        <span>Scored: {learning?.scored ?? "unknown"}</span><span>Pending: {learning?.pending ?? "unknown"}</span><span>Expired: {learning?.expired ?? "unknown"}</span>
         <span>Brier (last {learning?.metric_window ?? 0}): {learning?.brier?.toFixed(4) ?? "Awaiting outcomes"}</span>
         <span>Historical baseline: {learning?.baseline_brier?.toFixed(4) ?? "Awaiting outcomes"}</span>
         <span>50/50 baseline: {learning?.neutral_brier?.toFixed(4) ?? "Awaiting outcomes"}</span>
@@ -86,7 +86,7 @@ export function IexResearchPanel() {
           <Tooltip labelFormatter={time => new Date(String(time)).toLocaleString()} />
           <Line dataKey="close" stroke="#0f8b6f" dot={false} isAnimationActive={false} />
         </LineChart>
-      </ResponsiveContainer> : <p className="pt-16 text-center text-sm text-slate-500">No IEX observations available</p>}
+      </ResponsiveContainer> : <p className="pt-16 text-center text-sm text-slate-500">{status.data ? "No IEX observations available" : "IEX observations not loaded"}</p>}
     </div>
   </section>;
 }

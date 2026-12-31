@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { BrainCircuit, RefreshCw } from "lucide-react";
 
 import { MemoryReplayGroup, MemoryReplayResponse, getMemoryReplay } from "@/lib/api";
+import { asOf, statusLine } from "@/lib/snapshot-state";
 
 const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2 });
 
@@ -55,7 +56,7 @@ export function MemoryReplayPanel() {
     try {
       const data = await getMemoryReplay(60, 3);
       setReplay(data);
-      setStatus(`Updated ${new Date(data.generated_at).toLocaleTimeString()}`);
+      setStatus(`Updated ${asOf(data.generated_at)}`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Replay evaluator failed");
     } finally {
@@ -68,7 +69,7 @@ export function MemoryReplayPanel() {
     getMemoryReplay(60, 3).then((data) => {
       if (!active) return;
       setReplay(data);
-      setStatus(`Updated ${new Date(data.generated_at).toLocaleTimeString()}`);
+      setStatus(`Updated ${asOf(data.generated_at)}`);
     }).catch(error => { if (active) setStatus(error instanceof Error ? error.message : "Replay evaluator failed"); })
       .finally(() => { if (active) setIsBusy(false); });
     return () => { active = false; };
@@ -82,7 +83,7 @@ export function MemoryReplayPanel() {
             <BrainCircuit size={19} className="text-mint" />
             <h2 className="text-base font-semibold">Memory Replay Evaluator</h2>
           </div>
-          <div className="mt-1 text-sm text-slate-500">{status}</div>
+          <div className="mt-1 text-sm text-slate-500">{statusLine(status, replay?.generated_at)}</div>
         </div>
         <button className="focus-ring inline-flex h-10 items-center gap-2 rounded-md border border-line px-3 text-sm font-medium" disabled={isBusy} onClick={refresh} type="button">
           <RefreshCw size={16} />
@@ -95,9 +96,9 @@ export function MemoryReplayPanel() {
           <div className="rounded-md border border-line bg-panel p-3">
             <div className="font-semibold">Replay Coverage</div>
             <div className="mt-2 grid gap-1 text-slate-600">
-              <span>Rows {replay?.evaluated_rows ?? 0}</span>
-              <span>Complete {replay?.complete_rows ?? 0}</span>
-              <span>Pending {replay?.pending_rows ?? 0}</span>
+              <span>Rows {replay?.evaluated_rows ?? "unknown"}</span>
+              <span>Complete {replay?.complete_rows ?? "unknown"}</span>
+              <span>Pending {replay?.pending_rows ?? "unknown"}</span>
               <span>Top {replay?.top_k ?? 3} per event</span>
             </div>
           </div>
@@ -111,9 +112,9 @@ export function MemoryReplayPanel() {
             </div>
           </div>
           <div className={`rounded-md border p-3 text-sm ${replay?.replay_gate.allows_memory_increase ? "border-emerald-200 bg-emerald-50 text-mint" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
-            <div className="font-semibold">Replay Gate {replay?.replay_gate.status ?? "loading"}</div>
+            <div className="font-semibold">Replay Gate {replay?.replay_gate.status ?? "unknown"}</div>
             <div className="mt-2 grid gap-1 text-xs">
-              <span>{replay?.replay_gate.complete_samples ?? 0} / {replay?.replay_gate.min_complete_samples ?? 0} complete samples</span>
+              <span>{replay ? `${replay.replay_gate.complete_samples} / ${replay.replay_gate.min_complete_samples}` : "Unknown"} complete samples</span>
               <span>Avg delta {metric(replay?.replay_gate.avg_return_delta ?? null)}</span>
               <span>Hit delta {metric(replay?.replay_gate.hit_rate_delta ?? null)}</span>
               {replay?.replay_gate.blockers.slice(0, 2).map((blocker) => <span key={blocker}>{blocker}</span>)}
@@ -122,10 +123,10 @@ export function MemoryReplayPanel() {
           <div className="rounded-md border border-line bg-panel p-3">
             <div className="font-semibold">Gate Alerts</div>
             <div className="mt-2 grid gap-1 text-xs text-slate-600">
-              <span>Open gates {replay?.approval_alerts.open_gates.length ?? 0}</span>
-              <span>New alerts {replay?.approval_alerts.created ?? 0}</span>
-              <span>Refreshed {replay?.approval_alerts.updated ?? 0}</span>
-              <span>Resolved {replay?.approval_alerts.resolved ?? 0}</span>
+              <span>Open gates {replay?.approval_alerts.open_gates.length ?? "unknown"}</span>
+              <span>New alerts {replay?.approval_alerts.created ?? "unknown"}</span>
+              <span>Refreshed {replay?.approval_alerts.updated ?? "unknown"}</span>
+              <span>Resolved {replay?.approval_alerts.resolved ?? "unknown"}</span>
               {replay?.approval_alerts.open_gates.slice(0, 3).map((gate) => (
                 <span className="font-medium text-mint" key={`${gate.scope}-${gate.scope_key}`}>
                   {gate.scope_label}

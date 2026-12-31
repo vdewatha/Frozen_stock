@@ -1124,6 +1124,8 @@ export function ForwardPaperEvaluationPanel() {
       <div className="divide-y divide-line">
         {loading && trials.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading trials...</div>
+        ) : trials.length === 0 && error ? (
+          <div className="p-8 text-center text-sm text-slate-600">Trials not loaded; whether one is active is unknown.</div>
         ) : trials.length === 0 ? (
           <div className="p-8 text-center">
             <CircleOff className="mx-auto mb-2 text-slate-400" size={24} />

@@ -74,15 +74,15 @@ export function LivePilotPanel() {
       <div className="grid gap-3 p-4 text-sm md:grid-cols-2">
         <div className="rounded-md border border-line p-3">
           <div className="font-semibold">Exposure boundary</div>
-          <div className="mt-1 text-slate-600">Symbols: {pilot?.symbols.join(", ") || "none"}</div>
-          <div className="text-slate-600">Budget: {usd(pilot?.max_notional)} · Order cap: {usd(pilot?.max_order_notional)}</div>
+          <div className="mt-1 text-slate-600">Symbols: {pilot ? pilot.symbols.join(", ") || "none" : "unknown"}</div>
+          <div className="text-slate-600">Budget: {pilot ? usd(pilot.max_notional) : "unknown"} · Order cap: {pilot ? usd(pilot.max_order_notional) : "unknown"}</div>
           <div className="text-slate-600">Regular sessions · limit/day only</div>
           <div className="text-slate-600">Window: {time(pilot?.starts_at)} → {time(pilot?.expires_at)}</div>
         </div>
         <div className="rounded-md border border-line p-3">
           <div className="font-semibold">Separation of duties</div>
-          <div className="mt-1 text-slate-600">Primary: {pilot?.primary_approval_actor ?? "not approved"}</div>
-          <div className="text-slate-600">Secondary: {pilot?.secondary_approval_actor ?? "not approved"}</div>
+          <div className="mt-1 text-slate-600">Primary: {pilot ? pilot.primary_approval_actor ?? "not approved" : "unknown"}</div>
+          <div className="text-slate-600">Secondary: {pilot ? pilot.secondary_approval_actor ?? "not approved" : "unknown"}</div>
           <div className="text-slate-600">Rollback target: {pilot?.rollback_target ?? "paper"}</div>
           <div className="text-slate-600">Live orders remain blocked until approved-live.</div>
         </div>

@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert } from "l
 import { getStockMonitoring, runStockMonitoring, type StockMonitoringSnapshot } from "@/lib/api";
 import { RoleGate } from "@/components/access-control";
 import { pollWhileVisible } from "@/lib/poll-while-visible";
+import { asOf, statusLine } from "@/lib/snapshot-state";
 import { ModelPerformanceEvidence } from "@/components/model-performance-evidence";
 
 function statusClasses(status: string): string {
@@ -28,7 +29,7 @@ export function StockMonitoringPanel() {
       setSnapshot(data);
       // No snapshot yet: the API returns generated_at null plus a message;
       // new Date(null) printed the epoch ("Updated 7:00:00 PM").
-      setStatus(data.generated_at ? `Updated ${new Date(data.generated_at).toLocaleTimeString()}` : data.message ?? "No monitoring snapshot recorded yet");
+      setStatus(data.generated_at ? `Updated ${asOf(data.generated_at)}` : data.message ?? "No monitoring snapshot recorded yet");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Monitoring unavailable");
     } finally {
@@ -52,7 +53,7 @@ export function StockMonitoringPanel() {
             <ShieldAlert size={19} className={statusClasses(snapshot?.status ?? "unknown").split(" ").at(-1)} />
             <h2 className="text-base font-semibold">Continuous Stock Monitoring</h2>
           </div>
-          <div className="mt-1 text-sm text-slate-500">{status}</div>
+          <div className="mt-1 text-sm text-slate-500">{statusLine(status, snapshot?.generated_at)}</div>
         </div>
         <div className="flex gap-2">
           <RoleGate requires="operator">
@@ -68,8 +69,10 @@ export function StockMonitoringPanel() {
       <div className="grid gap-4 p-4 xl:grid-cols-[220px_1fr]">
         <div className={`rounded-md border p-3 text-sm ${statusClasses(snapshot?.status ?? "unknown")}`}>
           <div className="font-semibold">Overall {snapshot?.status ?? "unknown"}</div>
+          {snapshot ? <>
           <div className="mt-2">{checks.filter((check) => check.status === "clear").length} clear · {checks.filter((check) => check.status === "warning").length} warnings · {checks.filter((check) => check.status === "breach").length} breaches</div>
           <div className="mt-2 font-semibold">{persistent.length ? `${persistent.length} persistent breach${persistent.length === 1 ? "" : "s"}` : "No persistent breaches"}</div>
+          </> : <div className="mt-2">Checks not loaded</div>}
         </div>
         <div className="grid gap-2 md:grid-cols-2">
           {checks.map((check) => (

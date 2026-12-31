@@ -126,7 +126,9 @@ function toneFor(log: AuditLog): string {
 
 export function AuditHistoryPanel() {
   const [selected, setSelected] = useState(views[0]);
-  const [logs, setLogs] = useState<AuditLog[]>([]);
+  // null until this view has answered: an unanswered view is not an empty one.
+  const [loaded, setLogs] = useState<AuditLog[] | null>(null);
+  const logs = useMemo(() => loaded ?? [], [loaded]);
   const [status, setStatus] = useState("Loading audit history");
   const [isBusy, setIsBusy] = useState(true);
 
@@ -176,7 +178,7 @@ export function AuditHistoryPanel() {
             <button
               className={view.label === selected.label ? "focus-ring h-10 rounded-md bg-mint px-3 text-sm font-semibold text-white" : "focus-ring h-10 rounded-md border border-line px-3 text-sm font-medium text-ink"}
               key={view.label}
-              onClick={() => { if (view !== selected) setIsBusy(true); setSelected(view); }}
+              onClick={() => { if (view !== selected) { setIsBusy(true); setLogs(null); setStatus("Loading audit history"); } setSelected(view); }}
               type="button"
             >
               {view.label}
@@ -201,10 +203,10 @@ export function AuditHistoryPanel() {
           <div className="rounded-md border border-line p-3">
             <div className="font-semibold">Loaded Mix</div>
             <div className="mt-2 grid gap-1 text-slate-600">
-              <span>Risk {counts.risk_rule ?? 0}</span>
-              <span>Readiness {counts.readiness_gate ?? 0}</span>
-              <span>Safety {counts.safety_control ?? 0}</span>
-              <span>Lifecycle {counts.strategy_governance ?? 0}</span>
+              <span>Risk {loaded ? counts.risk_rule ?? 0 : "unknown"}</span>
+              <span>Readiness {loaded ? counts.readiness_gate ?? 0 : "unknown"}</span>
+              <span>Safety {loaded ? counts.safety_control ?? 0 : "unknown"}</span>
+              <span>Lifecycle {loaded ? counts.strategy_governance ?? 0 : "unknown"}</span>
             </div>
           </div>
         </div>
@@ -230,7 +232,7 @@ export function AuditHistoryPanel() {
               </div>
             );
           }) : (
-            <div className="p-4 text-sm text-slate-600">No audit events match this filter.</div>
+            <div className="p-4 text-sm text-slate-600">{loaded ? "No audit events match this filter." : isBusy ? "Loading audit history" : "Audit events not loaded."}</div>
           )}
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RefreshCw, TrendingDown } from "lucide-react";
 
 import {
@@ -9,6 +9,7 @@ import {
   type LossFeedbackState,
   type TradeAttributionProjection,
 } from "@/lib/api";
+import { asOf, latestOnly, statusLine } from "@/lib/snapshot-state";
 
 const WINDOWS = [7, 30, 90] as const;
 
@@ -53,17 +54,23 @@ export function LossFeedbackPanel() {
   const [status, setStatus] = useState("Loading loss feedback");
   const [busy, setBusy] = useState(true);
 
+  const nextRequest = useRef(latestOnly()).current;
+
   async function refresh(window = days) {
+    const isLatest = nextRequest();
+    // Trades from another window must not stay on screen under this one's name.
+    setAttribution(shown => shown && shown.window_days !== window ? null : shown);
     setBusy(true);
     try {
       const [rows, loop] = await Promise.all([getTradeAttributions(window), getLossFeedbackState()]);
+      if (!isLatest()) return;
       setAttribution(rows);
       setState(loop);
-      setStatus(`Updated ${new Date(rows.as_of).toLocaleTimeString()}`);
+      setStatus(`Updated ${asOf(rows.as_of)}`);
     } catch (error) {
-      setStatus(getErrorMessage(error, "Loss feedback unavailable"));
+      if (isLatest()) setStatus(getErrorMessage(error, "Loss feedback unavailable"));
     } finally {
-      setBusy(false);
+      if (isLatest()) setBusy(false);
     }
   }
 
@@ -78,7 +85,7 @@ export function LossFeedbackPanel() {
     <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-end md:justify-between">
       <div>
         <div className="flex items-center gap-2"><TrendingDown size={19} className="text-coral" /><h2 className="text-base font-semibold">Learning from losses</h2></div>
-        <p className="mt-1 text-sm text-slate-500">{status}. Paper only; changes reach paper trading only through a governed learning cycle.</p>
+        <p className="mt-1 text-sm text-slate-500">{statusLine(status, attribution?.as_of)}. Paper only; changes reach paper trading only through a governed learning cycle.</p>
       </div>
       <div className="flex items-center gap-2">
         <div role="group" aria-label="Window" className="inline-flex rounded-md border border-line">
@@ -163,7 +170,7 @@ export function LossFeedbackPanel() {
           <td className="py-1.5 pr-3">{row.holding?.sessions ?? "?"}{row.holding?.rule_sessions ? ` of ${row.holding.rule_sessions}` : ""} sessions</td>
           <td className={`py-1.5 text-right font-medium ${tone(row.net_return)}`}>{row.costs_known ? pct(row.net_return) : "cost unknown"}</td>
         </tr>)}</tbody>
-      </table> : <p className="text-sm text-slate-500">No losing trades have been attributed in this window.</p>}
+      </table> : <p className="text-sm text-slate-500">{attribution ? "No losing trades have been attributed in this window." : busy ? "Loading." : "Not loaded; whether any trade lost is unknown."}</p>}
     </div>
   </section>;
 }
