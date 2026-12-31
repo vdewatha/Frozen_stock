@@ -19,12 +19,15 @@ type RiskField = {
   hint?: string;
 };
 
+// The paper ledger reads these three only for strategies in "paper_trading_active".
+const APPROVED_ONLY = "Applies only to approved strategies. Trial strategies, which place today's trades, ignore it.";
+
 export const fields: RiskField[] = [
   { key: "min_confidence", label: "Minimum confidence", step: "0.01", min: 0, max: 1 },
   { key: "max_daily_drawdown", label: "Max daily drawdown", step: "0.005", min: 0, max: 1 },
-  { key: "max_strategy_drawdown", label: "Max strategy drawdown", step: "0.005", min: 0, max: 1 },
+  { key: "max_strategy_drawdown", label: "Max strategy drawdown", step: "0.005", min: 0, max: 1, hint: APPROVED_ONLY },
   { key: "max_open_positions", label: "Max open positions", step: "1", min: 1, max: 100, integer: true },
-  { key: "max_open_positions_per_strategy", label: "Max per strategy", step: "1", min: 1, max: 100, integer: true },
+  { key: "max_open_positions_per_strategy", label: "Max per strategy", step: "1", min: 1, max: 100, integer: true, hint: APPROVED_ONLY },
   { key: "max_symbol_exposure", label: "Max symbol exposure", step: "0.01", min: 0, max: 1 },
   { key: "max_risk_per_trade", label: "Max risk per trade", step: "0.001", min: 0, max: 1 },
   {
@@ -43,7 +46,7 @@ export const fields: RiskField[] = [
     max: 0.5,
     hint: "Fraction above the entry price for the broker take-profit leg. 0 means a stop-only exit."
   },
-  { key: "stop_after_consecutive_losses", label: "Loss pause count", step: "1", min: 1, max: 100, integer: true },
+  { key: "stop_after_consecutive_losses", label: "Loss pause count", step: "1", min: 1, max: 100, integer: true, hint: APPROVED_ONLY },
   { key: "candidate_review_score_threshold", label: "Review score gate", step: "0.01", min: 0, max: 2 },
   { key: "activation_score_threshold", label: "Activation score gate", step: "0.01", min: 0, max: 2 },
   { key: "journal_feedback_review_threshold_cap", label: "Memory review cap", step: "0.005", min: 0, max: 0.25 },

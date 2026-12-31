@@ -10,14 +10,19 @@ measures and removes the disagreement, paper only:
    15-minute SIP delay has passed) every paper fill gets a consolidated
    reference price from delayed SIP minute bars of its session:
 
-   * an entry at the open (a BUY entry filled in the first 30 minutes, the
-     bucket the replay's next-open entry is calibrated on, or any ``opg``
-     order) is referenced to the **official SIP open**: the open of the
-     session's first regular-session SIP bar;
+   * an entry at the open (a BUY entry filled in the opening minute, or any
+     ``opg`` order) is referenced to the **official SIP open**: the open of
+     the session's first regular-session SIP bar;
    * any other fill is referenced to the **SIP minute bar containing it**:
      its VWAP, or its open when the bar carries no VWAP.
 
-   Both prices are always stored, so either view can be recomputed.  The
+   An entry filled later is not scored against the open.  The bot waits
+   until 9:45, and 15 minutes of market movement is not a trading cost: it
+   made 20 buys look 2.7 bps cheaper than the tape when all fills were about
+   1 bp dearer.
+
+   Both prices are always stored, so either view can be recomputed, and
+   ``sip_references`` re-reads rows stored under the older 30-minute rule.  The
    references are ``fill_sip_reference`` audit rows (no migration);
    ``trade_attribution`` adds them to ``slippage.sip_reference`` /
    ``slippage.sip_bps`` and ``paper_cost_calibration`` prices entries and
@@ -67,7 +72,7 @@ DIVERGENCE_ACTION = "feed_divergence"
 VERSION = 1
 
 AUCTION_TIFS = frozenset({"opg", "cls"})
-OPEN_ENTRY_MINUTES = 30          # same edge as the calibration's opening bucket
+OPEN_ENTRY_MINUTES = 1           # only the opening minute trades at the open
 REFERENCE_LOOKBACK_SESSIONS = 10
 EXIT_LEG_ROLES = frozenset({"stop_loss", "take_profit"})
 STOP_ORDER_TYPES = frozenset({"stop", "stop_limit", "trailing_stop"})
@@ -153,7 +158,7 @@ def fill_tags(fill: Optional[StockPaperFill], order: Optional[StockPaperOrder], 
 
 def is_open_entry(*, side: str, filled_at: datetime, order: Optional[StockPaperOrder] = None,
                   tif: Optional[str] = None) -> bool:
-    """A BUY entry the replay prices at the open: an ``opg`` order, or an entry filled in the first 30 minutes."""
+    """A BUY entry that really traded at the open: an ``opg`` order, or one filled in the opening minute."""
     if str(side).lower() != "buy":
         return False
     if order is not None and (getattr(order, "leg_role", None) in EXIT_LEG_ROLES
@@ -244,13 +249,26 @@ def _reference_rows(db: Session, *, since: Optional[datetime] = None) -> list[Au
     return query.order_by(AuditLog.id).all()
 
 
+def _current_choice(value: Any) -> Any:
+    """A stored reference under today's rule: a later entry scored against the open takes its own minute."""
+    if not isinstance(value, Mapping) or value.get("kind") != "official_open" or not value.get("filled_at"):
+        return value
+    if is_open_entry(side="buy", filled_at=datetime.fromisoformat(value["filled_at"]),
+                     tif=value.get("time_in_force") or ""):
+        return value
+    minute = value.get("minute_bar") or {}
+    kind = "minute_vwap" if minute.get("vwap") else "minute_open" if minute.get("open") else None
+    return {**value, "at_open": False, "kind": kind, "price": minute.get("vwap") or minute.get("open"),
+            "sip_bps": value.get("minute_bps"), "status": "referenced" if kind else "no_sip_bar"}
+
+
 def sip_references(db: Session, *, since: Optional[datetime] = None) -> dict[int, dict]:
     """Every stored fill reference keyed by fill id (a later row wins)."""
     out: dict[int, dict] = {}
     for row in _reference_rows(db, since=since):
         for key, value in ((row.payload or {}).get("references") or {}).items():
             try:
-                out[int(key)] = value
+                out[int(key)] = _current_choice(value)
             except (TypeError, ValueError):
                 continue
     return out

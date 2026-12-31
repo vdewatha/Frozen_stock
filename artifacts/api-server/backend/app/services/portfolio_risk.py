@@ -1,3 +1,13 @@
+"""Exposure and alerts of the retired simulator's book (``PaperTrade``), not of the paper account.
+
+The API routes that served this are closed.  Readiness and the learning cycle
+still read its alerts, which stay empty while that table holds no open trade:
+they do not check the broker account.  Pointing this at the account would be a
+new limit, not a correction: "Open positions" is a breach at the cap, so a full
+book (20 of 20) would block every resume and new cycle.  The account's own
+limits are applied per order by ``stock_paper_ledger`` and by the monitor.
+``paper_overview`` shows the real positions.
+"""
 from __future__ import annotations
 
 from datetime import datetime

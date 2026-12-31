@@ -591,7 +591,8 @@ def readiness_snapshot(db: Session) -> dict:
             "Risk state",
             "blocked" if risk_rule is None or kill_switch_enabled or breach_alerts else "ready",
             "Risk state permits paper signals." if risk_rule is not None and not kill_switch_enabled and not breach_alerts else "Risk state blocks new paper signals.",
-            {"risk_rule_present": risk_rule is not None, "kill_switch_enabled": kill_switch_enabled, "breach_alerts": breach_alerts, "paper_only": bool(rule_value.get("paper_only", True))},
+            {"risk_rule_present": risk_rule is not None, "kill_switch_enabled": kill_switch_enabled, "breach_alerts": breach_alerts,
+             "breach_alerts_cover": "retired simulator trades, not the paper account", "paper_only": bool(rule_value.get("paper_only", True))},
         )
     )
 
