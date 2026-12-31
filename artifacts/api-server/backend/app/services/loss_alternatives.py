@@ -15,7 +15,8 @@ apart:
 
 * ``best``: the single best alternative of the day.  Shown for the record and
   marked hindsight; never used for a verdict.
-* ``mean_net_bps``: the average of every scored alternative of the day, which
+* ``mean_net_bps``: the average of every replayed alternative of the day, open
+  ones at their latest price, which
   is what choosing among them with no foresight would have earned.
 
 The lesson comes from the pattern across many losses, not from one day:
@@ -39,17 +40,18 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.services.gate_cost import COSTLY, latest_gate_costs, summarise
+from app.services.gate_cost import COSTLY, latest_gate_costs, summarise, trade_value
 
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
-VERSION = "loss-alternatives-v1"
+VERSION = "loss-alternatives-v2"
 MAX_LOSSES = 200
 ALTERNATIVE_KEYS = ("symbol", "strategy", "gate", "reason", "status", "entry_date", "exit_date", "barrier",
                     "net_return", "win")
 METHOD = ("Each losing trade is matched to the BUY signals the app saw and withheld on the session the losing "
           "trade was opened, leaving out the losing trade's own symbol. Each withheld BUY is replayed from the "
-          "open of that session under its strategy's tested exits, with costs (the gate-cost report). The best "
+          "open of that session under its strategy's tested exits, with costs (the gate-cost report); one still "
+          "open counts at the latest price. The best "
           "alternative of a day is hindsight; the average of all of them is the honest comparison.")
 
 
@@ -75,9 +77,9 @@ def alternatives_for(row, by_session: Mapping[str, list[dict]]) -> dict:
     symbol = str(row.symbol).upper()
     candidates = [trade for trade in by_session.get(session, []) if trade.get("symbol") != symbol]
     scored = [trade for trade in candidates if trade.get("status") == "scored"]
-    returns = [float(trade["net_return"]) for trade in scored]
-    winners = sorted((trade for trade in scored if float(trade["net_return"]) > 0),
-                     key=lambda trade: -float(trade["net_return"]))
+    valued = [{**trade, "net_return": value} for trade in candidates if (value := trade_value(trade)) is not None]
+    returns = [trade["net_return"] for trade in valued]
+    winners = sorted((trade for trade in valued if trade["net_return"] > 0), key=lambda trade: -trade["net_return"])
     mean = sum(returns) / len(returns) if returns else None
     loss = _loss_return(row)
     return {
@@ -85,7 +87,7 @@ def alternatives_for(row, by_session: Mapping[str, list[dict]]) -> dict:
         "closed_at": _utc(row.closed_at).isoformat(), "exit_cause": row.exit_cause,
         "loss_net_bps": _bps(loss), "costs_known": bool(row.costs_known),
         "cause": ((row.detail or {}).get("diagnosis") or {}).get("cause"),
-        "alternatives": len(candidates), "scored": len(scored),
+        "alternatives": len(candidates), "scored": len(scored), "valued": len(valued),
         "open": sum(trade.get("status") == "open" for trade in candidates),
         "profitable": len(winners),
         "mean_net_bps": _bps(mean),
@@ -98,16 +100,16 @@ def alternatives_for(row, by_session: Mapping[str, list[dict]]) -> dict:
 
 
 def _verdict(losses: list[dict], pooled: Mapping, min_scored: int) -> str:
-    judged = [loss for loss in losses if loss["scored"]]
+    judged = [loss for loss in losses if loss["valued"]]
     if not losses:
         return "No losing trades in the window."
     if not judged:
-        return ("No withheld BUY from a losing trade's entry session has finished its replay yet, "
+        return ("No withheld BUY from a losing trade's entry session has a replay yet, "
                 "so there is nothing to compare.")
     with_winner = sum(1 for loss in judged if loss["profitable"])
-    text = (f"{len(judged)} of {len(losses)} losing trades had other BUY signals that session with a finished "
+    text = (f"{len(judged)} of {len(losses)} losing trades had other BUY signals that session with a "
             f"replay; on {with_winner} of those days at least one would have made money (hindsight). "
-            f"Taken together the {pooled['scored']} alternatives averaged {pooled['mean_net_bps'] / 100:+.2f}% after costs")
+            f"Taken together the {pooled['valued']} alternatives averaged {pooled['mean_net_bps'] / 100:+.2f}% after costs")
     if pooled["scored"] < min_scored:
         return text + f": too few to judge ({min_scored} needed)."
     if pooled["mean_net_bps"] > 0:
@@ -149,10 +151,10 @@ def build_loss_alternatives(rows: Iterable, gate_report: Optional[Mapping], *, n
         groups[str(trade.get("gate"))].append(trade)
     by_gate = sorted(({"gate": gate} | summarise(trades, min_scored=min_scored) for gate, trades in groups.items()),
                      key=lambda item: (-(item["scored"]), item["gate"]))
-    lessons = [{"gate": item["gate"], "scored": item["scored"], "mean_net_bps": item["mean_net_bps"],
+    lessons = [{"gate": item["gate"], "scored": item["scored"], "valued": item["valued"], "mean_net_bps": item["mean_net_bps"],
                 "win_rate": item["win_rate"],
                 "lesson": (f"On days a trade was opened that lost, the BUYs withheld for '{item['gate']}' averaged "
-                           f"{item['mean_net_bps'] / 100:+.2f}% after costs over {item['scored']} replays: test this gate."),
+                           f"{item['mean_net_bps'] / 100:+.2f}% after costs over {item['valued']} replays: test this gate."),
                 "auto_apply": False}
                for item in by_gate if item["verdict"] == COSTLY]
     loss_returns = [loss["loss_net_bps"] for loss in losses]
@@ -161,7 +163,7 @@ def build_loss_alternatives(rows: Iterable, gate_report: Optional[Mapping], *, n
         "alternatives_truncated": int(gate_report.get("trades_truncated") or 0),
         "totals": {
             "losses": len(losses), "losses_with_alternatives": sum(1 for loss in losses if loss["alternatives"]),
-            "losses_with_scored_alternatives": sum(1 for loss in losses if loss["scored"]),
+            "losses_with_scored_alternatives": sum(1 for loss in losses if loss["valued"]),
             "losses_with_a_profitable_alternative": sum(1 for loss in losses if loss["profitable"]),
             "losses_where_average_alternative_was_profitable": sum(
                 1 for loss in losses if loss["average_alternative_profitable"]),

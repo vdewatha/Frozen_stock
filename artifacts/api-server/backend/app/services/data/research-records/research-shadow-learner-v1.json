@@ -1,0 +1,100 @@
+{
+ "id": "research-shadow-learner-v1",
+ "recorded_on": "2026-12-30",
+ "origin": "session",
+ "supersedes": null,
+ "counts_toward_closure": false,
+ "family": "cross_sectional_ranker",
+ "title": "Shadow book weekly learner: a ridge ranking refitted every five sessions, judged on later sessions only",
+ "hypothesis": "Among the 100 shadow-book stocks, the top tenth of a ridge ranking refitted every five sessions on the book's own finished sessions beats a random pick from the same stocks over the next 5 sessions after costs.",
+ "data": "the 100 stocks of the research shadow book, daily bars, 2026-12-28 to end not recorded",
+ "status": "collecting",
+ "result": "No result yet: the first fit needs 60 finished sessions, so about the start of April 2027 at the earliest.",
+ "why": "not recorded",
+ "decided_on": null,
+ "next_decision": "The forward record decides: the sequential verdict on sessions that do not overlap, over at most 504 ranked sessions.",
+ "strategy_types": [],
+ "revisit_if": "not recorded",
+ "new_evidence": "Price-and-volume rankers failed on past prices and stay closed there. This one is never tested on history: it learns from and is judged on sessions recorded from 2026-12-28 on, which no earlier study could have used. It also reads the strategies' own BUY signals, which the closed rankers did not.",
+ "sources": {
+  "reports": [],
+  "notes": null,
+  "pr": 196
+ },
+ "research": {
+  "kind": "hypothesis_test",
+  "tried_because": {
+   "text": "The user asked for continuous weekly learning without waiting for the next qualified training run in 2028.",
+   "source": "docs/learning-architecture-design-20261226.md",
+   "quote": "The recipe can then be refitted every week."
+  },
+  "signal": {
+   "tags": [
+    "cross_sectional",
+    "momentum",
+    "mean_reversion",
+    "volatility",
+    "machine_learning"
+   ],
+   "text": "Ridge regression on eight within-session percentile ranks: six-month momentum, one-week and one-month return, volatility, dollar volume, distance from the 200-day average, close within the day's range, and the number of strategy BUY signals."
+  },
+  "parameters": {
+   "recipe_version": "learner-v1",
+   "horizon_sessions": 5,
+   "comparison": "top tenth minus all eligible, which is the average random pick",
+   "minimum_sessions": 60,
+   "window_sessions": 504,
+   "refit_every_sessions": 5,
+   "shrinkage_sessions": 60,
+   "judged_sessions": 504,
+   "minimum_results_share": 0.9,
+   "round_trip_cost_bps": 25
+  },
+  "searches": [
+   {
+    "id": "research-shadow-learner-v1-primary",
+    "configurations": 1,
+    "unit": "one frozen recipe and one comparison",
+    "basis": "stated",
+    "derivation": null,
+    "reuses": [],
+    "overlap_note": "The comparisons with the fixed formula, BUY signals and SPY are labelled description only.",
+    "source": "artifacts/api-server/backend/app/services/research_shadow_learner.py",
+    "quote": "One comparison\nis the test"
+   }
+  ],
+  "data_used": [
+   {
+    "asset": "us_equity",
+    "universe": "research_shadow_100",
+    "symbols": null,
+    "symbol_count": 100,
+    "start": "2026-12-28",
+    "end": null,
+    "kind": "daily_bars",
+    "role": "out-of-sample",
+    "source": "artifacts/api-server/backend/app/services/research_shadow_learner.py",
+    "quote": "using only sessions the book\n   itself recorded"
+   }
+  ],
+  "disposition": {
+   "state": "forward_test",
+   "text": "Observation only; it places no order and qualifies no model.",
+   "source": "artifacts/api-server/backend/app/services/research_shadow_learner.py",
+   "quote": "Observation only."
+  },
+  "uncertain": [
+   {
+    "text": "The fixed formula and the learner are two tests on the same stocks and days, each with its own 5% chance of a false pass.",
+    "source": "artifacts/api-server/backend/app/services/research_shadow_learner.py",
+    "quote": "One comparison\nis the test"
+   }
+  ],
+  "evidence": {
+   "result": {
+    "source": "artifacts/api-server/backend/app/services/research_shadow_learner.py",
+    "quote": "completed sessions before the first fit"
+   }
+  }
+ }
+}

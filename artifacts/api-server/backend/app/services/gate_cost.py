@@ -24,12 +24,19 @@ stopped trades up.
    strategies, 10% stop / 10 sessions / indicator exit for RSI(2), IBS and
    the discovered rules, each with its own exit condition)
    over the stored daily bars, with ``triple_barrier.label_events`` costs on
-   both sides.  A trade still inside its horizon is ``open``, not scored.
+   both sides.  A trade still inside its horizon is ``open`` and valued at the
+   latest close as if sold there, with the same costs (``marked_return``).
+   Leaving open trades out would lean the average down: a 3% stop is reached
+   sooner than a 6% target, so the losers finish first.
 3. **Verdict per gate and per strategy.**  Blocked, scored and open counts,
    mean net return, win rate, the net profit the gate forfeited (the blocked
-   winners) against the losses it avoided (the blocked losers).  With at least
-   ``MIN_SCORED`` scored trades, a positive mean marks the gate ``costly`` and
+   winners) against the losses it avoided (the blocked losers), over finished
+   and open trades together.  With at least ``MIN_SCORED`` finished trades, a
+   positive mean marks the gate ``costly`` and
    a negative one ``earning its keep``; fewer trades is ``too early``.
+
+The BUYs that were sent are replayed the same way (``taken``), so a reader can
+set taken against withheld on one entry, one exit plan and one cost.
 
 The result is a ``gate_cost`` audit row (no migration), read by
 ``GET /stock-paper/gate-costs`` and the learning scoreboard.  A gate flagged
@@ -41,6 +48,7 @@ here places, blocks or exits an order.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
@@ -151,6 +159,15 @@ def _outcome_rows(db: Session, start: datetime, end: datetime) -> list[AuditLog]
     ).order_by(AuditLog.id).all()
 
 
+def _observed(row: AuditLog) -> datetime:
+    """When the cycle saw these outcomes; the row's own time when it did not say."""
+    observed = (row.payload or {}).get("observed_at")
+    try:
+        return datetime.fromisoformat(str(observed)) if observed else _utc(row.created_at)
+    except ValueError:
+        return _utc(row.created_at)
+
+
 def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
     """One blocked BUY per ``(symbol, strategy, session, gate)`` from the outcome rows, oldest first.
 
@@ -163,11 +180,7 @@ def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
     out = []
     for row in rows:
         payload = row.payload or {}
-        observed = payload.get("observed_at")
-        try:
-            stamp = datetime.fromisoformat(str(observed)) if observed else _utc(row.created_at)
-        except ValueError:
-            stamp = _utc(row.created_at)
+        stamp = _observed(row)
         session = _session_date(stamp)
         for outcome in payload.get("outcomes") or []:
             if outcome.get("status") == "submitted":
@@ -183,6 +196,20 @@ def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
                         "reason": outcome.get("reason"), "mode": outcome.get("mode"),
                         "observed_at": _utc(stamp).isoformat()})
     return [trade for trade in out if (trade["symbol"], trade["strategy"], trade["session"]) not in bought]
+
+
+def taken_trades(rows: Iterable[AuditLog]) -> list[dict]:
+    """One sent BUY per ``(symbol, strategy, session)`` from the same outcome rows, oldest first."""
+    out: dict[tuple, dict] = {}
+    for row in rows:
+        payload = row.payload or {}
+        for outcome in payload.get("outcomes") or []:
+            if outcome.get("status") != "submitted" or not outcome.get("symbol") or not outcome.get("strategy"):
+                continue
+            session = _session_date(_observed(row)).isoformat()
+            key = (str(outcome["symbol"]).upper(), str(outcome["strategy"]), session)
+            out.setdefault(key, {"symbol": key[0], "strategy": key[1], "session": session, "mode": outcome.get("mode")})
+    return list(out.values())
 
 
 # ------------------------------------------------------------------ scoring
@@ -275,6 +302,24 @@ def _decision_index(trade: Mapping, dates: np.ndarray) -> tuple[Optional[int], O
     return t, None
 
 
+def _marked(replay: pd.DataFrame, t: int, config: BarrierConfig) -> dict:
+    """What an unfinished trade is worth: sold at the latest close, through the same cost code as a finished one."""
+    last = replay.iloc[-1]
+    now = {"date": str(last["date"]), **{name: float(last["close"]) for name in ("open", "high", "low", "close")},
+           "volume": np.nan}
+    labels = label_events(pd.concat([replay, pd.DataFrame([now])], ignore_index=True), [t],
+                          replace(config, max_holding_days=len(replay) - (t + 1)))
+    if labels.empty or not math.isfinite(float(labels.iloc[0]["net_return"])):
+        return {}
+    return {"marked_return": round(float(labels.iloc[0]["net_return"]), 6), "marked_date": now["date"]}
+
+
+def trade_value(trade: Mapping) -> Optional[float]:
+    """A replay's net return: at its exit when finished, at the latest close while open, ``None`` when neither is known."""
+    value = {"scored": trade.get("net_return"), "open": trade.get("marked_return")}.get(str(trade.get("status")))
+    return None if value is None else float(value)
+
+
 def score_trade(trade: Mapping, frame: Optional[pd.DataFrame], policy: Any, *,
                 exit_signals: Optional[np.ndarray] = None, entry_open: Optional[float] = None) -> dict:
     """Replay one blocked BUY from the open after its decision bar, under the strategy's exit plan.
@@ -285,7 +330,8 @@ def score_trade(trade: Mapping, frame: Optional[pd.DataFrame], policy: Any, *,
     the entry is the next bar's open (``_decision_index``).
     ``entry_open`` replaces the stored daily open when an intraday opening
     print is known.  Returns the trade with ``status`` ``scored`` /
-    ``open`` / ``unscorable`` and, when scored, the path and net return.
+    ``open`` / ``unscorable``; a scored trade carries its path and net return,
+    an open one its value at the latest close (``marked_return``).
     """
     out = dict(trade)
     if policy is None:
@@ -317,7 +363,7 @@ def score_trade(trade: Mapping, frame: Optional[pd.DataFrame], policy: Any, *,
     labels = label_events(replay, [t], config, exit_signals=signals)
     if labels.empty:
         return out | {"status": "open", "sessions_elapsed": int(len(frame) - 1 - (t + 1)),
-                      "entry_date": str(dates[t + 1]), "entry_price": float(replay.loc[t + 1, "open"])}
+                      "entry_date": str(dates[t + 1]), "entry_price": float(replay.loc[t + 1, "open"]), **_marked(replay, t, config)}
     row = labels.iloc[0]
     return out | {
         "status": "scored", "decision_date": str(row["decision_date"]), "entry_date": str(row["entry_date"]),
@@ -414,10 +460,15 @@ def verdict(scored: int, mean_return: Optional[float], *, min_scored: int = MIN_
 
 
 def summarise(trades: Iterable[dict], *, min_scored: int = MIN_SCORED, notional: float = BarrierConfig().position_notional) -> dict:
-    """Counts, mean net return, win rate and forfeited-vs-avoided totals for one group of trades."""
+    """Counts, mean net return, win rate and forfeited-vs-avoided totals for one group of trades.
+
+    Every figure covers finished trades and open ones at their latest value.
+    ``finished_mean_net_bps`` is the finished trades alone, which leans low.
+    """
     trades = list(trades)
     scored = [trade for trade in trades if trade.get("status") == "scored"]
-    returns = [float(trade["net_return"]) for trade in scored]
+    returns = [value for trade in trades if (value := trade_value(trade)) is not None]
+    finished = [float(trade["net_return"]) for trade in scored]
     wins = [value for value in returns if value > 0]
     losses = [value for value in returns if value <= 0]
     mean = sum(returns) / len(returns) if returns else None
@@ -425,19 +476,20 @@ def summarise(trades: Iterable[dict], *, min_scored: int = MIN_SCORED, notional:
     avoided = -sum(losses)
     label = verdict(len(scored), mean, min_scored=min_scored)
     return {
-        "blocked": len(trades), "scored": len(scored),
+        "blocked": len(trades), "scored": len(scored), "valued": len(returns),
         "open": sum(trade.get("status") == "open" for trade in trades),
         "unscorable": sum(trade.get("status") == "unscorable" for trade in trades),
         "mean_net_bps": _bps(mean) if mean is not None else None,
-        "win_rate": round(len(wins) / len(scored), 4) if scored else None,
+        "finished_mean_net_bps": _bps(sum(finished) / len(finished)) if finished else None,
+        "win_rate": round(len(wins) / len(returns), 4) if returns else None,
         "forfeited_profit_bps": _bps(forfeited), "avoided_losses_bps": _bps(avoided),
         "net_bps": _bps(forfeited - avoided),
         # The same totals in dollars at the cost model's nominal order size.
         "forfeited_profit": round(forfeited * notional, 2), "avoided_losses": round(avoided * notional, 2),
         "net_profit_forfeited": round((forfeited - avoided) * notional, 2),
         "verdict": label,
-        "evidence": ("enough scored trades to judge" if len(scored) >= min_scored
-                     else f"{min_scored - len(scored)} more scored trades before judging"),
+        "evidence": ("enough finished trades to judge" if len(scored) >= min_scored
+                     else f"{min_scored - len(scored)} more finished trades before judging"),
     }
 
 
@@ -467,10 +519,20 @@ def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: O
     as_of = last_completed_session(now)
     first = sessions_back(as_of, max(sessions - 1, 0))
     start = datetime.combine(first, datetime.min.time(), ET)
-    withheld = blocked_trades(_outcome_rows(db, start, now))
+    outcome_rows = _outcome_rows(db, start, now)
+    withheld = blocked_trades(outcome_rows)
     outages = Counter(trade["gate"] for trade in withheld if trade["gate"] in OUTAGE_GATES)
     blocked = [trade for trade in withheld if trade["gate"] not in OUTAGE_GATES]
-    scored = score_trades(db, blocked, loader=loader, policies=policies, opens=opens)
+    frames: dict[str, Optional[pd.DataFrame]] = {}
+    load = loader or (lambda symbol: daily_frame(db, symbol))
+
+    def once(symbol: str) -> Optional[pd.DataFrame]:  # blocked and taken share most symbols
+        if symbol not in frames:
+            frames[symbol] = load(symbol)
+        return frames[symbol]
+
+    scored = score_trades(db, blocked, loader=once, policies=policies, opens=opens)
+    taken = score_trades(db, taken_trades(outcome_rows), loader=once, policies=policies, opens=opens)
     # A signal two gates stopped is one trade in the totals, and one in each gate.
     signals = {(trade["symbol"], trade["strategy"], trade["session"]): trade for trade in scored}
     totals = aggregate(scored, min_scored=min_scored)
@@ -483,9 +545,10 @@ def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: O
         "outages": {"withheld": sum(outages.values()), "by_reason": dict(outages.most_common())},
         **totals,
         "trades": stored, "trades_truncated": len(scored) - len(stored),
+        "taken": taken[-MAX_STORED_TRADES:],
         "method": ("Each withheld BUY is replayed from the open of the session it was withheld in, under the "
                    "strategy's own tested exits, over stored daily bars, with volatility-scaled costs on both sides (triple_barrier). "
-                   "Trades still inside their horizon are open, not scored."),
+                   "Trades still inside their horizon count at the latest close, as if sold there."),
         "paper_only": True, "mutates_strategy_state": False,
     }
 
@@ -539,7 +602,7 @@ def scoreboard_gate_costs(db: Session) -> dict:
                 "detail": "No gate-cost report yet; the first runs after the next session's close.",
                 "gates": [], "by_strategy": [], "costly": []}
     totals = latest.get("totals") or {}
-    keys = ("gate", "strategy_type", "blocked", "scored", "open", "mean_net_bps", "win_rate",
+    keys = ("gate", "strategy_type", "blocked", "scored", "open", "valued", "mean_net_bps", "finished_mean_net_bps", "win_rate",
             "forfeited_profit_bps", "avoided_losses_bps", "net_bps", "verdict", "evidence")
     pairs = [{key: item.get(key) for key in keys} for item in latest.get("by_strategy") or []]
     gates = [{key: item.get(key) for key in keys if key != "strategy_type"} for item in latest.get("gates") or []]
@@ -548,7 +611,7 @@ def scoreboard_gate_costs(db: Session) -> dict:
         "as_of": latest.get("as_of"), "window": latest.get("window"), "min_scored": latest.get("min_scored"),
         "status": "ok",
         "detail": (f"{totals.get('blocked', 0)} blocked BUYs in the window, {totals.get('scored', 0)} scored, "
-                   f"{totals.get('open', 0)} still open; {len(costly)} gate/strategy pairs are costly."),
+                   f"{totals.get('open', 0)} still open at their latest value; {len(costly)} gate/strategy pairs are costly."),
         "totals": totals, "gates": gates, "by_strategy": pairs, "costly": costly,
     }
 
@@ -572,7 +635,7 @@ def costly_gate_lessons(db: Session, *, report: Optional[Mapping] = None) -> lis
             "strategy_type": item["strategy_type"], "cause": ENGINE_GATES[gate], "family": "gate_cost",
             "count": int(item.get("scored") or 0), "blocked": int(item.get("blocked") or 0),
             "mean_net_bps": mean, "net_bps": item.get("net_bps"), "gate": gate,
-            "lesson": LESSON_TEXT.format(gate=gate, scored=item.get("scored"), mean_bps=mean),
+            "lesson": LESSON_TEXT.format(gate=gate, scored=item.get("valued", item.get("scored")), mean_bps=mean),
             "proposal": PROPOSAL_TEXT, "contributing": {}, "source": "gate_cost",
             "as_of": report.get("as_of"), "auto_apply": False, "requires_fresh_holdout_and_forward_trial": True,
         })
