@@ -189,6 +189,39 @@ class RecoveryFlattenTests(unittest.TestCase):
         return self.db.query(StockPaperOrder).filter_by(symbol=symbol, source="recovery_flatten").order_by(
             StockPaperOrder.id).all()
 
+    # --- Cancel orders alone: which positions it left without a stop -------
+    def cancel(self, broker):
+        return cancel_open_stock_orders(self.db, actor="operator-test", gateway=broker)
+
+    def test_cancel_orders_names_the_positions_it_left_without_a_stop(self):
+        broker = self.account({"SPY": ("2", "100"), "QQQ": ("3", "100")})
+        stop = self.protect(broker, "SPY", "2")
+        result = self.cancel(broker)
+        self.assertEqual((broker.cancelled, broker.payloads), ([stop], []))  # what it does is unchanged
+        self.assertEqual(result["status"], "revalidation_required")
+        self.assertEqual(result["positions_without_stop"], ["QQQ", "SPY"])
+        self.assertTrue(result["summary"].startswith("NO stop-loss now: QQQ 3, SPY 2. Cancel orders cancels stop-losses too"))
+
+    def test_a_cancel_the_broker_refused_or_has_not_finished_is_not_reported_as_done(self):
+        for fault in ("refused", "slow"):
+            with self.subTest(fault):
+                self.tearDown()
+                self.setUp()
+                broker = self.account({"SPY": ("2", "100")})
+                stop = self.protect(broker, "SPY", "2")
+                broker.cancel_is_slow, broker.cancel_refused = fault == "slow", {stop} if fault == "refused" else set()
+                result = self.cancel(broker)
+                self.assertEqual(result["positions_without_stop"], ["SPY"])
+                self.assertNotIn("NO stop-loss now", result["summary"])
+                self.assertIn("has not confirmed cancelling the stop-loss, so do not rely on it: SPY 2.", result["summary"])
+
+    def test_slow_book_holdings_are_left_out_because_they_never_carry_a_stop(self):
+        broker = self.account({"VOO": ("2", "100")})
+        with patch("app.services.target_weight_book.book_symbols", return_value=frozenset({"VOO"})):
+            result = self.cancel(broker)
+        self.assertEqual(result["positions_without_stop"], [])
+        self.assertNotIn("NO stop-loss", result["summary"])
+
     # --- the crash --------------------------------------------------------
     def test_position_is_sold_while_the_account_is_halted_and_the_kill_switch_is_on(self):
         broker = self.account({"SPY": ("2", "100")})

@@ -3168,7 +3168,8 @@ def halt_stock_paper_account(db: Session, reason: str) -> dict:
         raise StockPaperError("A non-empty halt reason is required")
     if active_paper_account(db) is None:
         raise StockPaperError("Stock paper account is not initialized")
-    enter_stock_recovery(db, reason=reason, actor=str(db.info.get("stock_paper_actor", "operator")))
+    enter_stock_recovery(db, reason=reason, actor=str(db.info.get("stock_paper_actor", "operator")),
+                         context={"stops_kept": True})  # missing stop-losses are still put back (stock_exit_rearm)
     _event(db, active_paper_account(db, for_update=True), "manual_halt", "halted", reason)
     db.commit()
     return stock_paper_status(db)

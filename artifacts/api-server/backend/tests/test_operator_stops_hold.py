@@ -7,7 +7,6 @@ Pause Strategies put shelved strategies into trading.
 """
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
@@ -18,8 +17,8 @@ import app.models  # noqa: F401  register tables
 from app.core.config import settings
 from app.db.base import Base
 from app.models import AuditLog, RiskRule, StockPaperRecoveryEvent, StockPaperRecoveryState, Strategy
-from app.models.stock_paper import StockPaperAccount, StockPaperOrder, StockPaperPosition
-from app.services import auto_revalidation, risk_actions, seed
+from app.models.stock_paper import StockPaperAccount
+from app.services import auto_revalidation, risk_actions, seed, stock_exit_rearm
 from app.services import stock_recovery as recovery
 from app.services.audit import write_audit_log
 from app.services.safety_controls import (
@@ -154,6 +153,16 @@ def test_halt_account_pressed_during_a_system_pause_outlives_it(db):
     assert not _automatic_resumes(db)
 
 
+def test_halt_account_still_lets_missing_stop_losses_be_put_back(db):
+    def refused():
+        return "recovery is" in stock_exit_rearm.rearm_broker_exits(db, FakeAlpaca()).get("reason", "")
+
+    halt_stock_paper_account(db, "Something looks wrong")
+    assert not refused()
+    recovery.cancel_open_stock_orders(db, actor="user_op", gateway=FakeAlpaca())
+    assert refused()  # Cancel orders wants no resting order, a Halt before it or not
+
+
 # ---------------------------------------------------------------- 2. Kill Switch
 
 def test_a_kill_switch_pressed_before_a_system_pause_outlives_it(db):
@@ -244,6 +253,16 @@ def test_the_automatic_drawdown_switch_is_not_taken_for_an_operators(db):
     assert _automatic_resumes(db)  # as before this change
 
 
+def test_the_automatic_drawdown_switch_turned_on_during_a_pause_is_not_either(db):
+    """Its own reset waits for recovery, so if recovery waited for it too neither would ever move."""
+    _system_pause(db)
+    disable_kill_switch(db, actor="user_admin")
+    risk_actions._set_kill_switch_without_commit(db, True, "Automated kill switch", {
+        "source": "portfolio_risk_actions", "persistent_labels": ["Drawdown"]})
+    db.commit()
+    assert _automatic_resumes(db)
+
+
 def test_the_drawdown_action_never_signs_an_operators_press(db):
     """Its reset clears the switch when the newest row is its own, so it writes none over a press."""
     enable_kill_switch(db, actor="user_op")
@@ -256,35 +275,11 @@ def test_the_drawdown_action_never_signs_an_operators_press(db):
 
 
 # ---------------------------------------------------------------- 3 and 4. Cancel orders
-
-def _held_position_with_stop(db):
-    account = db.query(StockPaperAccount).one()
-    db.add(StockPaperPosition(account_id=account.id, symbol="SPY", quantity=Decimal("2"),
-                              observed_at=datetime.now(timezone.utc), raw_payload={}))
-    db.add(StockPaperOrder(account_id=account.id, client_order_id="stop-1", broker_order_id="broker-stop-1", symbol="SPY",
-                           side="sell", quantity=Decimal("2"), order_type="stop", time_in_force="gtc", leg_role="stop_loss",
-                           limit_price=Decimal("90"), stop_price=Decimal("90"), reserved_cash=Decimal("0"),
-                           status="accepted", source="scheduled_paper"))
-    db.commit()
-
-
-class HoldingBroker(FakeAlpaca):
-    def __init__(self):
-        super().__init__(positions=[{"symbol": "SPY", "qty": "2", "market_value": "200"}])
-
-
-def test_cancel_orders_names_the_positions_it_left_without_a_stop(db):
-    _held_position_with_stop(db)
-    broker = HoldingBroker()
-    result = recovery.cancel_open_stock_orders(db, actor="user_op", gateway=broker)
-    assert broker.cancelled_order_ids == ["broker-stop-1"]  # what it does is unchanged
-    assert result["positions_without_stop"] == ["SPY"]
-    assert result["summary"].startswith("NO stop-loss now: SPY 2. Cancel orders cancels stop-losses too")
-
+# What it reports with positions held is in test_stock_recovery_flatten.py, beside its stateful broker.
 
 def test_cancel_orders_with_nothing_held_warns_of_nothing(db):
     result = recovery.cancel_open_stock_orders(db, actor="user_op", gateway=FakeAlpaca())
-    assert result["positions_without_stop"] == [] and "No position is held" in result["summary"]
+    assert result["positions_without_stop"] == [] and "No position that carries a stop-loss" in result["summary"]
 
 
 @pytest.mark.parametrize("actor, evidence", [("stock_watchdog", STALE), ("stock_monitor", BREACH)])
@@ -352,6 +347,20 @@ def test_resume_undoes_the_automatic_strategy_pause_too(db, strategies):
     assert _statuses(db) != strategies
     resume_candidate_strategies(db, actor="user_admin")
     assert _statuses(db) == strategies
+
+
+@pytest.mark.parametrize("event_type, action, kept_paused", [
+    ("strategy_reactivation", "reject", True), ("strategy_governance", "pause", True),
+    ("strategy_governance", "hold", False),  # a review that decided nothing
+])
+def test_a_decision_to_pause_one_strategy_during_the_pause_stands(db, strategies, event_type, action, kept_paused):
+    pause_all_strategies(db, actor="user_op")
+    active = next(key for key, status in strategies.items() if status == "paper_trading_active")
+    write_audit_log(db, event_type=event_type, entity_type="strategy", entity_id=active, action=action,
+                    status="complete", message="decided meanwhile", payload={"old_status": "paused", "new_status": "paused"})
+    db.commit()
+    resume_candidate_strategies(db, actor="user_admin")
+    assert _statuses(db) == strategies | ({active: "paused"} if kept_paused else {})
 
 
 def test_a_strategy_changed_during_the_pause_keeps_the_change(db, strategies):

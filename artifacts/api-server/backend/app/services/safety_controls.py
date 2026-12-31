@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.models import AuditLog, RiskRule, Strategy
@@ -97,19 +98,33 @@ def pause_all_strategies(db: Session, reason: str = "Manual pause from control r
     }
 
 
+# Decisions that pause one strategy for its own reason.
+OWN_PAUSE_EVENTS = ("strategy_governance", "strategy_reactivation", "strategy_edge_decay")
+
+
 def _statuses_before_pause(db: Session) -> dict[int, str]:
     """What each strategy was when "Pause Strategies" stopped it, from the audit rows since the last Resume.
 
     Only the rows a Pause changed itself count: a second Pause finds them
-    already paused, and the automatic pause leaves the slow book's sleeves alone.
+    already paused, and the automatic pause leaves the slow book's sleeves
+    alone.  A strategy that governance paused or a review rejected since then
+    was already paused, so only its own audit row says that it must stay so.
     """
     last_resume = db.query(AuditLog.id).filter(
         AuditLog.event_type == "safety_control", AuditLog.action == "resume_candidate_strategies",
     ).order_by(AuditLog.id.desc()).limit(1).scalar() or 0
     before: dict[int, str] = {}
-    for (payload,) in db.query(AuditLog.payload).filter(
-        AuditLog.event_type == "safety_control", AuditLog.action == "pause_all_strategies", AuditLog.id > last_resume,
+    for event_type, strategy_id, payload in db.query(AuditLog.event_type, AuditLog.entity_id, AuditLog.payload).filter(
+        AuditLog.id > last_resume,
+        or_(
+            and_(AuditLog.event_type == "safety_control", AuditLog.action == "pause_all_strategies"),
+            and_(AuditLog.event_type.in_(OWN_PAUSE_EVENTS), AuditLog.action.in_(("pause", "reject")),
+                 AuditLog.entity_type == "strategy"),
+        ),
     ).order_by(AuditLog.id).all():
+        if event_type != "safety_control":
+            before.pop(strategy_id, None)
+            continue
         statuses = (payload or {}).get("old_statuses") or {}
         for strategy_id in (payload or {}).get("affected_strategy_ids") or []:
             status = statuses.get(str(strategy_id))  # JSON object keys come back as text

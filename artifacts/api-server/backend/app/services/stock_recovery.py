@@ -275,11 +275,10 @@ def operator_hold(db: Session) -> str | None:
     room does.  Looking only at the newest pause let a system pause hide the
     operator's, and the automatic resume then lifted both.  So every pause
     since recovery was last tradable counts, and the switch belongs to an
-    operator when:
+    operator (unless the automatic drawdown action made the last change) when:
 
     * it was changed after the first of those pauses and the last change is "on"; or
-    * it was already on when the first of them began (the automatic drawdown
-      switch excepted, which no operator pressed).
+    * it was already on when the first of them began.
 
     "The last change is on" alone is not enough: an operator's Resume, before
     it wrote its own row, left such a row behind for good.
@@ -295,6 +294,8 @@ def operator_hold(db: Session) -> str | None:
     payload = first.payload or {}
     recorded = payload.get("switch_before_pause")
     latest = _latest_switch_change(db)
+    if latest is not None and latest.status == "enabled" and (latest.payload or {}).get("source") == "portfolio_risk_actions":
+        return None  # the automatic action writes only when the switch was off, so no operator's press is under it
     if latest is not None:
         # Recorded under the lock both sides take, so ids order them exactly.
         # A pause written before that record existed only has the two clocks.
@@ -307,9 +308,13 @@ def operator_hold(db: Session) -> str | None:
             return OPERATOR_KILL_SWITCH_WAIT if latest.status == "enabled" else None
     if not (recorded["enabled"] if recorded else payload.get("prior_kill_switch")):
         return None
-    if latest is not None and latest.status == "enabled" and (latest.payload or {}).get("source") == "portfolio_risk_actions":
-        return None
     return OPERATOR_KILL_SWITCH_BEFORE_PAUSE
+
+
+def halted_with_stops_kept(db: Session) -> bool:
+    """Every pause in force is an operator's Halt, which stops new exposure and leaves the stop-losses working."""
+    pauses = _pauses_in_force(db)
+    return bool(pauses) and all((pause.payload or {}).get("stops_kept") for pause in pauses)
 
 
 def _chain_pause_context(db: Session, state: StockPaperRecoveryState, context: dict | None) -> dict | None:
@@ -1200,20 +1205,31 @@ def _flatten_positions(db: Session, account_id: int, gateway: AlpacaPaperGateway
 
 def _left_without_stop(db: Session, account_id: int) -> dict:
     """After "Cancel orders": the positions it left with no stop-loss, which nothing else says."""
+    from app.services.target_weight_book import book_symbols
+
     held = db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0,
     ).order_by(StockPaperPosition.symbol).all()
-    # A stop whose cancel was only requested is not protection to rely on.
-    protected = {row.symbol for row in _open_orders(db, account_id)
-                 if row.status != "pending_cancel" and (row.leg_role == "stop_loss" or row.order_type in {"stop", "stop_limit"})}
-    bare = [row for row in held if row.symbol not in protected]
+    slow_book = book_symbols(db)  # rebalanced to a weight; never carries a stop-loss, before or after
+    bare = [row for row in held if row.symbol not in slow_book]
+    # Every stop was asked to cancel, so one that still shows as open is not
+    # protection to rely on, whatever status the broker gave it a moment ago.
+    unconfirmed = {row.symbol for row in _open_orders(db, account_id)
+                   if row.leg_role == "stop_loss" or row.order_type in {"stop", "stop_limit"}}
+
+    def names(rows) -> str:
+        return ", ".join(f"{row.symbol} {_number(row.quantity)}" for row in rows)
+
+    gone = [row for row in bare if row.symbol not in unconfirmed]
+    waiting = [row for row in bare if row.symbol in unconfirmed]
+    parts = []
+    if gone:
+        parts.append(f"NO stop-loss now: {names(gone)}.")
+    if waiting:
+        parts.append(f"The broker has not confirmed cancelling the stop-loss, so do not rely on it: {names(waiting)}.")
     if bare:
-        summary = (f"NO stop-loss now: {', '.join(f'{row.symbol} {_number(row.quantity)}' for row in bare)}. "
-                   "Cancel orders cancels stop-losses too, and none is put back until paper trading resumes.")
-    elif held:
-        summary = "Every position held still has a stop-loss."
-    else:
-        summary = "No position is held, so none was left without a stop-loss."
+        parts.append("Cancel orders cancels stop-losses too, and none is put back until paper trading resumes.")
+    summary = " ".join(parts) or "No position that carries a stop-loss was left without one."
     return {"summary": summary, "positions_without_stop": [row.symbol for row in bare]}
 
 

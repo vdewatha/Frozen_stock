@@ -17,7 +17,8 @@ operator review and must not be treated as healthy.
 ## Incident procedure
 
 1. Stop new paper entries with the paper kill switch. It keeps the stop-losses
-   at the broker. Kill Switch, Halt account and Cancel orders each stay in
+   at the broker. Halt account keeps them
+   too. Kill Switch, Halt account and Cancel orders each stay in
    force until an operator lifts them; no automatic resume does, whatever
    system pause comes before or after. Cancel orders also cancels every
    stop-loss, and none is put back until paper trading resumes.
