@@ -44,7 +44,7 @@ from app.services import sector_ranking
 from app.services import stock_paper_ledger as ledger
 from app.services.forward_gate_readings import FEATURE_KEY as GATE_READINGS_KEY, GateReadingContext
 from app.services.strategy_execution_policy import (
-    daily_bar_execution, gate_daily_bar_entry, needs_every_minute, symbol_scope_for,
+    daily_bar_execution, gate_daily_bar_entry, needs_every_minute, refuse_unbelievable_prices, symbol_scope_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -254,7 +254,9 @@ def generate_cycle_signals(
     Strategies with ``daily_bar_execution`` pass through
     ``gate_daily_bar_entry`` at ``now`` (default: the current time): a BUY
     outside the early-session entry window is persisted as a HOLD, and every
-    such signal records ``features["entry_timing"]``.
+    such signal records ``features["entry_timing"]``.  A BUY whose daily closes
+    do not fit each other or the live price is persisted as a HOLD too
+    (``refuse_unbelievable_prices``).
     """
     started = time.perf_counter()
     evaluated_at = now or datetime.now(UTC)
@@ -353,6 +355,7 @@ def generate_cycle_signals(
                     # Entry timing must match the backtester's next-open fill;
                     # ``generated`` is a private copy, so the cache is unchanged.
                     generated = gate_daily_bar_entry(generated, evaluated_at, prices)
+                generated = refuse_unbelievable_prices(generated, prices, observation.get("close"))
                 if parameter_overrides and type(row).__name__ == "GovernedStrategyView":
                     import copy
 

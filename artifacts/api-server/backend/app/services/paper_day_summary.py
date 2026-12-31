@@ -59,6 +59,7 @@ LABELS = {
     "time_of_day": "only wanted near the open or the close",
     "entry_window": "outside the entry window",
     "stale_signal_bar": "price data too old",
+    "price_check": "prices that do not fit each other",
     "no_reference_price": "no trusted price",
     "account_not_reconciled": "account not reconciled",
     "kill_switch": "kill switch on",

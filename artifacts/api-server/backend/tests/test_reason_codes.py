@@ -12,6 +12,7 @@ from app.services.reason_codes import OTHER, reason_code, stamp
     ("Regime gate range: trend_up market (ADX 31.2) blocks entry", "regime_gate"),
     ("BUY withheld: signal bar 2026-12-01 is not the previous session (the rule fills at the open after its signal bar).",
      "stale_signal_bar"),
+    ("BUY withheld: price check failed, a daily close of 100.00 does not fit the live price, 50.00.", "price_check"),
     ("BUY withheld: outside the daily-bar entry window 09:35-15:45 ET (backtest fills at the next open).", "entry_window"),
     ("earnings on 2026-11-12 fall within the 10-session hold window", "earnings_blackout"),
     ("Fed decision at 14:00 ET today; no new BUYs until 15:00 ET", "announcement_blackout"),
