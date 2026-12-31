@@ -61,6 +61,30 @@ def test_only_aged_unfilled_autonomous_entries_are_cancelled(sqlite_db):
         5: "accepted", 6: "accepted", 7: "accepted"}
 
 
+def test_an_unfilled_bracket_entry_does_not_stay_live_overnight(sqlite_db):
+    """A buy sent after about 15:30 was too young to be swept before the close and could fill at the next open."""
+    db = sqlite_db
+    account = _seed_account(db)
+    _order(db, account, 1, minutes_ago=11, order_class="bracket")
+    _order(db, account, 2, minutes_ago=11, order_class="oto")
+    _order(db, account, 3, minutes_ago=11)                                            # DAY order: ends by itself
+    _order(db, account, 4, minutes_ago=11, order_class="bracket", status="partially_filled")
+    _order(db, account, 5, minutes_ago=11, order_class="oco", side="sell")            # an exit
+    _order(db, account, 6, minutes_ago=11, order_class="bracket", source="broker_import")
+    db.commit()
+    gateway = _Gateway()
+
+    def sweep(minutes_to_close, limit=30):
+        with patch("app.services.stock_paper_ledger.session_bounds",
+                   return_value=(BOUNDS[0], NOW + timedelta(minutes=minutes_to_close))), \
+             patch.object(settings, "paper_stale_entry_cancel_minutes", limit):
+            return cancel_stale_exit_entries(db, account, NOW, gateway)
+
+    assert sweep(6) == []
+    assert sweep(5) == [1, 2] and gateway.cancelled == ["b1", "b2"]
+    assert sweep(1, limit=0) == []  # already asked for
+
+
 def test_cancel_failure_is_left_for_reconciliation_and_zero_disables(sqlite_db):
     db = sqlite_db
     account = _seed_account(db)

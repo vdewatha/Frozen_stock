@@ -1286,6 +1286,9 @@ def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetim
 # Entry orders with no fill yet; partially filled entries are left alone (the
 # filled shares need their legs / the protective stop, not a cancel race).
 UNFILLED_ENTRY_STATUSES = frozenset({"new", "accepted", "pending_new"})
+# A GTC entry still unfilled this close to the bell would rest overnight and
+# could fill at the next open, before the first cycle's prior-session sweep.
+CLOSING_ENTRY_SWEEP = timedelta(minutes=5)
 
 
 def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datetime,
@@ -1300,12 +1303,15 @@ def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datet
     The per-session idempotency key prevents a same-session re-entry.  A
     cancel the broker refuses is logged and left for reconciliation.
     ``settings.paper_stale_entry_cancel_minutes`` = 0 disables this.
+    In the last ``CLOSING_ENTRY_SWEEP`` before the close every such GTC entry
+    is cancelled whatever its age, so none is live overnight.
     """
     minutes = settings.paper_stale_entry_cancel_minutes if max_open_minutes is None else max_open_minutes
-    if not minutes:
-        return []
     bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
     if bounds is None:
+        return []
+    closing = now >= bounds[1] - CLOSING_ENTRY_SWEEP
+    if not minutes and not closing:
         return []
     cutoff = now - timedelta(minutes=minutes)
     rows = db.query(StockPaperOrder).filter(
@@ -1317,7 +1323,9 @@ def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datet
         row for row in rows
         if row.side == "buy" and row.status in UNFILLED_ENTRY_STATUSES and row.broker_order_id
         and row.source in AUTONOMOUS_ORDER_SOURCES and row.parent_order_id is None
-        and row.submitted_at is not None and bounds[0] <= _utc(row.submitted_at) <= cutoff
+        and row.submitted_at is not None and bounds[0] <= _utc(row.submitted_at)
+        and ((minutes and _utc(row.submitted_at) <= cutoff)
+             or (closing and row.order_class in ENTRY_EXIT_ORDER_CLASSES))
     ]
     if not aged:
         return []
@@ -1333,7 +1341,8 @@ def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datet
         cancelled.append(row.id)
     if cancelled:
         _event(db, account, "stale_open_entry_cancel", "requested",
-               f"Unfilled entry still open after {minutes} minutes was cancelled", {"order_ids": cancelled})
+               "Unfilled entry was cancelled before the close, so it cannot fill at the next open" if closing
+               else f"Unfilled entry still open after {minutes} minutes was cancelled", {"order_ids": cancelled})
         db.commit()
     return cancelled
 
