@@ -23,7 +23,7 @@ stop normally wait for the app-side stop. That one does not run while the
 account is halted or recovery is paused, and the shares then had no protection
 at all until the resume. In that case only, in the regular session, their
 uncovered whole shares are sold at the market (``paper_sell_below_stop_while_paused``).
-The broker's price alone never triggers it (``_unconfirmed_breach``): a second,
+The broker's price alone never triggers it (``unconfirmed_breach``): a second,
 independent reading must also be at or below the stop.
 
 Safety contract:
@@ -132,26 +132,31 @@ def _session_open(now: datetime) -> bool:
     return bounds is not None and _utc(bounds[0]) <= now < _utc(bounds[1])
 
 
-def _unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, average: Decimal, stop: Decimal,
-                        now: datetime) -> str | None:
+def unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, stop: Decimal, now: datetime,
+                       *, average: Decimal | None = None) -> str | None:
     """Why ``price`` alone does not prove that the stop was passed; ``None`` when a second reading agrees.
 
     ``price`` is one number in one broker reply. A single wrong print there would
     sell a healthy holding, and nothing can undo that. The second reading is the
     app's own newest minute bar or, when the last ten minutes have none, the
     broker's price from an earlier run. Each reading that is not enough yet is
-    recorded, so the next run (five minutes later) can count it.
+    recorded, so the next run (five minutes later) can count it. The app's
+    ordinary stop asks the same question when the broker's price is all it has.
+    With ``average``, a fall the size of a stock split is never confirmed.
     """
     today = now.astimezone(ET).date()
-    close = db.query(MarketPrice.close).filter(
+    split, usual = False, average
+    close = None if average is None else db.query(MarketPrice.close).filter(
         MarketPrice.symbol == symbol, MarketPrice.price_date < today,
         MarketPrice.price_date >= today - timedelta(days=7), MarketPrice.close > 0,
     ).order_by(MarketPrice.price_date.desc(), MarketPrice.id.desc()).first()
-    usual = max(average, close[0] if close else average)
-    split = price < usual * (1 - LARGEST_CREDIBLE_FALL)
+    if average is not None:
+        usual = max(average, close[0] if close else average)
+        split = price < usual * (1 - LARGEST_CREDIBLE_FALL)
+    session = session_bounds(today)
     bar = db.query(IntradayBar.close).filter(
         IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m", IntradayBar.provider == MARKET_DATA_PROVIDER,
-        IntradayBar.opened_at >= max(now - CONFIRMING_BAR_MAX_AGE, _utc(session_bounds(today)[0])),
+        IntradayBar.opened_at >= max(now - CONFIRMING_BAR_MAX_AGE, _utc(session[0]) if session else now),
         IntradayBar.opened_at <= now, IntradayBar.close > 0,
     ).order_by(IntradayBar.opened_at.desc()).first()
     if not split and bar is not None and bar[0] <= stop:
@@ -173,10 +178,15 @@ def _unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, avera
               if bar is not None else
               f"the broker's price {_fmt(price)} is below the stop and no recent minute price confirms it; "
               "a second reading is needed")
+    record_unconfirmed(db, account, symbol, price, stop, bar[0] if bar is not None else None, now, reason)
+    return reason
+
+
+def record_unconfirmed(db: Session, account, symbol: str, price: Decimal, stop: Decimal, other: Decimal | None,
+                       now: datetime, reason: str) -> None:
     _event(db, account, "exit_rearm", BREACH_UNCONFIRMED, f"{symbol} was not sold: {reason}",
            {"symbol": symbol, "price": str(price), "stop_price": str(stop), "read_at": now.isoformat(),
-            "minute_price": str(bar[0]) if bar is not None else None})
-    return reason
+            "other_price": str(other) if other is not None else None})
 
 
 def is_rearm_order(order: StockPaperOrder) -> bool:
@@ -640,7 +650,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                     "price is already at or beyond the stop; the app-side protective stop exits it"
                     + (" once trading resumes" if halted or paused else ""))})
                 continue
-            doubt = _unconfirmed_breach(db, account, symbol, price, average, stop_price, now) if breached else None
+            doubt = unconfirmed_breach(db, account, symbol, price, stop_price, now, average=average) if breached else None
             if doubt:
                 lots.append(lot | {"status": "skipped", "stop_price": str(stop_price), "unconfirmed": True,
                                    "reason": doubt})

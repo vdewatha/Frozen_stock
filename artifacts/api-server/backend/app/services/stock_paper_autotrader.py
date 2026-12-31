@@ -665,8 +665,35 @@ def _sell_key(db: Session, account_id: int, symbol: str, base: str, now: datetim
     return sell_retry_key(base, attempt)
 
 
+def _stop_price_doubt(db: Session, account, position, price: Decimal, stop: Decimal, now: datetime,
+                      broker_price_only: bool) -> str | None:
+    """Why ``price`` alone does not show that the stop was passed; ``None`` when nothing speaks against it.
+
+    One wrong number, from the feed or in the broker's reply, would sell a
+    healthy holding. A minute price waits only while a fresh broker price says
+    otherwise. The broker's price with no minute price behind it needs a second
+    reading (``unconfirmed_breach``). Both are settled by the next cycle.
+    """
+    from app.services.stock_exit_rearm import CONFIRMING_BAR_MAX_AGE, record_unconfirmed, unconfirmed_breach
+
+    if broker_price_only:
+        reason = unconfirmed_breach(db, account, position.symbol, price, stop, now)
+    else:
+        mark, observed = getattr(position, "current_price", None), getattr(position, "observed_at", None)
+        if mark is None or mark <= stop or observed is None:
+            return None
+        if not timedelta(0) <= now - _aware(observed) <= CONFIRMING_BAR_MAX_AGE:
+            return None
+        reason = f"the minute price {price} is below the stop but the broker's own price {mark} is not"
+        record_unconfirmed(db, account, position.symbol, price, stop, mark, now, reason)
+    if reason:
+        db.commit()
+    return reason
+
+
 def _protective_stop(db: Session, account, symbol: str, price: Decimal | None,
-                     rules: dict, session_key: str, type_by_id: dict | None = None) -> dict | None:
+                     rules: dict, session_key: str, type_by_id: dict | None = None, *,
+                     broker_price_only: bool = False) -> dict | None:
     """Exit a long whose loss from average entry breaches the stop budget.
 
     The governed stock path previously had no price-based exit at all: a
@@ -701,6 +728,9 @@ def _protective_stop(db: Session, account, symbol: str, price: Decimal | None,
                          "broker_stop_quantity": str(covered)}
     if covered > 0:
         result["broker_stop_quantity"] = str(covered)
+    doubt = _stop_price_doubt(db, account, position, price, entry * (1 - stop_pct), datetime.now(UTC), broker_price_only)
+    if doubt:
+        return result | {"status": "deferred", "reason": f"{doubt}; the next cycle decides"}
     try:
         owner_id = _sell_owner_id(db, account.id, symbol, type_by_id, quantity) if type_by_id else None
         order = reserve_stock_paper_order(
@@ -1565,7 +1595,8 @@ def _run_signal_cycle(db: Session) -> dict:
                 db.rollback()
                 result.update({"status": "failed", "reason": f"{exc.__class__.__name__}: {exc}"})
             results.append(result)
-        if observed_price is None:
+        broker_price_only = observed_price is None
+        if broker_price_only:
             # No strategy produced a trusted price (a feed gap, an out-of-scope
             # or delisted name).  Entries need that data; a held lot's stop and
             # time stop must not wait for it.
@@ -1576,7 +1607,8 @@ def _run_signal_cycle(db: Session) -> dict:
                                 "reason": "no trusted signal price this cycle; exits use the broker's position mark"})
             elif unpriced is not None:
                 results.append({"symbol": symbol, "strategy": "exit_price", "status": "blocked", "reason": unpriced})
-        stop_result = _protective_stop(db, account, symbol, observed_price, rules, session_key, type_by_id)
+        stop_result = _protective_stop(db, account, symbol, observed_price, rules, session_key, type_by_id,
+                                       broker_price_only=broker_price_only)
         if stop_result is not None:
             results.append(stop_result)
         try:
@@ -1630,6 +1662,8 @@ def _run_signal_cycle(db: Session) -> dict:
         pending = _pending_orders(db, account.id, symbol)
         # Broker exit legs are resting protection, not an in-flight exit.
         exiting = any(row.side == "sell" and not _is_exit_leg(row) for row in pending)
+        if stop_result is not None and stop_result.get("status") == "deferred":
+            exiting = True  # the stop may be passed: add nothing, but other exits still go out
         if stop_result is not None and stop_result.get("status") == "submitted":
             exiting = True
             for _strategy, _signal, result in actionable:

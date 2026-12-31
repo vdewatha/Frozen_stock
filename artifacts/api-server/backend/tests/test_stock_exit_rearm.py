@@ -426,7 +426,7 @@ class ExitRearmTests(unittest.TestCase):
                 self.assertIn("newest minute price 100 is not", self.doubt(db, minute=None, later=later))
             self.assertEqual(db.query(StockPaperOrder).count(), 0)
             event = db.query(StockPaperLedgerEvent).filter_by(status="below_stop_unconfirmed").first()
-            self.assertEqual((event.event_type, event.payload["symbol"], event.payload["price"], event.payload["minute_price"]),
+            self.assertEqual((event.event_type, event.payload["symbol"], event.payload["price"], event.payload["other_price"]),
                              ("exit_rearm", "SPY", "96", "100.000000"))
             # The price is right again: the missing stop is put back instead.
             _result, (payload,) = self.below_stop(db, price="100", later=15)

@@ -25,7 +25,9 @@ import app.models  # noqa: F401  register every table
 from app.core.config import settings
 from app.db.base import Base
 from app.models import Asset, IntradayBar, MarketPrice, Notification, RiskRule, Strategy
-from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperOrder, StockPaperPosition
+from app.models.stock_paper import (
+    StockPaperAccount, StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition,
+)
 from app.services import exploration_budget, forward_experiments, gate_cost, gate_replay, intraday_data
 from app.services import model_tracking, stock_paper_autotrader, stock_paper_ledger, trusted_data
 from app.services.exchange_sessions import is_nyse_session
@@ -230,6 +232,46 @@ def test_an_unrelated_critical_alert_does_not_hold_back_an_exit(db, monkeypatch)
         result = stock_paper_autotrader._protective_stop(db, db.query(StockPaperAccount).one(), "PEP", Decimal("88"),
                                                          {"position_stop_loss_pct": "0.10"}, "2026-12-21")
     assert sent, f"{result['status']}: {result['reason']}"
+
+def test_the_ordinary_stop_does_not_sell_on_one_price_that_another_contradicts(db):
+    """No broker stop, paid 100, stop at 90. ``bar`` and ``mark`` are the app's minute price and the broker's price."""
+    account, _strategy, now = _held_position(db)
+    position, bar = db.query(StockPaperPosition).one(), db.query(IntradayBar).one()
+
+    def stop(price, *, mark="88", mark_age=1, minute=None, lone=False):
+        db.query(StockPaperLedgerEvent).filter_by(status="below_stop_unconfirmed").delete()
+        position.current_price, position.observed_at = Decimal(mark), now - timedelta(minutes=mark_age)
+        bar.close, bar.opened_at = Decimal(minute or "100"), now - timedelta(minutes=4 if minute else 13)
+        db.commit()
+        return cycle_result(price, lone)
+
+    def cycle_result(price, lone):
+        with patch.object(stock_paper_autotrader, "reserve_stock_paper_order", return_value=SimpleNamespace(id=9)) as sent, \
+             patch.object(stock_paper_autotrader, "dispatch_reserved_order",
+                          return_value=SimpleNamespace(id=9, status="accepted")), \
+             patch("app.services.stock_exit_rearm.session_bounds",
+                   return_value=(now - timedelta(hours=1), now + timedelta(hours=1))):
+            result = stock_paper_autotrader._protective_stop(
+                db, account, "PEP", Decimal(price), {"position_stop_loss_pct": "0.10"}, "2026-12-21", broker_price_only=lone)
+        assert (result["status"] == "submitted") == sent.called
+        return result["status"]
+
+    # Priced from a minute bar.
+    assert stop("88") == "submitted"
+    assert stop("88", mark="100") == "deferred"                 # one wrong minute
+    assert stop("88", mark="90") == "submitted"                 # the broker agrees, exactly at the stop
+    assert stop("88", mark="100", mark_age=11) == "submitted"   # an old broker price says nothing
+    # Priced from the broker alone.
+    assert stop("88", minute="100", lone=True) == "deferred"
+    assert stop("88", minute="89", lone=True) == "submitted"
+    assert stop("88", lone=True) == "deferred"
+    assert cycle_result("88", True) == "deferred"               # the same moment is not a second reading
+    event = db.query(StockPaperLedgerEvent).filter_by(status="below_stop_unconfirmed").order_by(StockPaperLedgerEvent.id).first()
+    event.payload = event.payload | {"read_at": (now - timedelta(minutes=5)).isoformat()}
+    db.commit()
+    assert cycle_result("88", True) == "submitted"
+    # A holding far below its stop is still sold when both prices say so, whatever the size of the fall.
+    assert stop("40", mark="40") == "submitted"
 
 # ------------------------------------------------- what a sell may and may not skip
 
