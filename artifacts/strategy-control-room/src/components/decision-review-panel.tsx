@@ -60,12 +60,12 @@ export function DecisionReviewView({ report }: { report: DecisionReview }) {
 
     {selection && <section>
       <div className="section-heading"><h2>Did we buy the right stock?</h2>
-        <span className="section-meta">trades taken against the average of the buy signals passed over the same day</span></div>
+        <span className="section-meta">trades taken against the average of the buy signals passed over the same day, both replayed the same way</span></div>
       <p><b>{sentence(selection.answer)}.</b> {selection.sessions_compared > 0
         ? `Taken minus passed over: ${pct(selection.test.mean_bps)} a session over ${evidence(selection.test)}.`
-        : "No session yet has both a closed trade and a finished replay of a passed-over signal."}</p>
+        : "No session yet has a replay of both a trade taken and a signal passed over."}</p>
       <dl className="short-monitor-metrics">
-        <div><dt>Trades taken</dt><dd>{pct(selection.taken_mean_bps)}<small>average on compared sessions</small></dd></div>
+        <div><dt>Trades taken</dt><dd>{pct(selection.taken_mean_bps)}<small>average of their replays</small></dd></div>
         <div><dt>Trades passed over</dt><dd>{pct(selection.withheld_mean_bps)}<small>average of their replays</small></dd></div>
         <div><dt>Sessions the taken trades did better</dt><dd>{selection.sessions_taken_did_better}<small>of {selection.sessions_compared} compared</small></dd></div>
         <div><dt>Sessions the passed-over did better</dt><dd>{selection.sessions_withheld_did_better}<small>on average, the fair comparison</small></dd></div>
@@ -106,7 +106,7 @@ export function DecisionReviewView({ report }: { report: DecisionReview }) {
           <td>{item.blocked_winners} / {item.blocked_losers}</td>
           <td>{sentence(item.answer)}<small className="block">{evidence(item.test)}</small></td>
         </tr>)}</tbody></table></div>
-        : <p className="section-meta">No held-back buy signal has a finished replay yet.</p>}
+        : <p className="section-meta">No held-back buy signal has a replay yet.</p>}
       {(report.replays_truncated ?? 0) > 0 && <p className="section-meta">{report.replays_truncated} older replays are not stored and are left out.</p>}
     </section>}
 

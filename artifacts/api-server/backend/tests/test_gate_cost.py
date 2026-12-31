@@ -56,6 +56,74 @@ def test_blocked_trade_is_scored_from_its_own_sessions_open_under_the_tested_exi
     assert timed["barrier"] == "vertical" and timed["holding_sessions"] == 20 and timed["net_return"] < 0
 
 
+def test_an_open_trade_is_worth_what_selling_at_the_latest_close_would_bring():
+    from app.services.triple_barrier import BarrierConfig
+
+    frame = _frame(100 + np.arange(12) * 0.2)
+    trade = gc.score_trade(_trade(frame["date"][6]), frame, BRACKET)
+    assert trade["status"] == "open" and "net_return" not in trade
+    gross = frame["close"].iloc[-1] / frame["open"].iloc[6] - 1
+    assert trade["marked_date"] == frame["date"].iloc[-1] and gc.trade_value(trade) == trade["marked_return"]
+    assert gross - 0.004 < trade["marked_return"] < gross - 2 * BarrierConfig().slippage_bps / 10_000  # costs on both sides
+    # The same number a finished trade gets when it is sold at that price: one more bar opening there, horizon reached.
+    longer = pd.concat([frame, frame.iloc[[-1]].assign(date="2026-12-31", open=frame["close"].iloc[-1])], ignore_index=True)
+    held = ExitPolicy(stop_loss_pct=0.03, take_profit_pct=0.06, max_holding_sessions=6)
+    sold = gc.score_trade(_trade(frame["date"][6]), longer, held)
+    assert sold["barrier"] == "vertical" and trade["marked_return"] == pytest.approx(sold["net_return"], abs=1e-6)
+    # Entered today: its first session is all there is, and it still has a value. Not entered yet: it has none.
+    today = gc.score_trade(_trade(frame["date"].iloc[-1]), frame, BRACKET)
+    assert today["status"] == "open" and today["marked_return"] < 0
+    ahead = gc.score_trade(_trade("2026-08-19"), frame, BRACKET)
+    assert ahead["status"] == "open" and gc.trade_value(ahead) is None
+    assert gc.trade_value({"status": "unscorable"}) is None and gc.trade_value({"status": "open"}) is None  # an older report
+
+
+def test_unfinished_winners_no_longer_disappear_from_the_average():
+    """Prices with no drift: a 3% stop is reached before a 6% target, so the finished trades alone look like losers."""
+    rng = np.random.default_rng(11)
+    trades = []
+    for _ in range(1500):
+        steps = np.concatenate([[0.0], rng.normal(0, 0.012, 12)])
+        frame = _frame(100 * np.exp(np.cumsum(steps)))
+        trades.append(gc.score_trade(_trade(frame["date"][2]), frame, BRACKET))
+    summary = gc.summarise(trades)
+    assert summary["open"] > 300 and summary["valued"] == 1500 == summary["scored"] + summary["open"]
+    cost = 15
+    assert summary["finished_mean_net_bps"] < -60          # what the report used to show
+    assert abs(summary["mean_net_bps"] + cost) < 25        # nothing but costs, which is the truth here
+
+
+def test_a_verdict_counts_open_trades_but_waits_for_thirty_finished_ones():
+    finished = [{"status": "scored", "net_return": -0.03} for _ in range(30)]
+    still_open = [{"status": "open", "marked_return": 0.04} for _ in range(30)]
+    both = gc.summarise([*finished, *still_open], min_scored=30)
+    assert both["mean_net_bps"] == 50.0 and both["finished_mean_net_bps"] == -300.0 and both["verdict"] == gc.COSTLY
+    assert (both["scored"], both["open"], both["valued"], both["win_rate"]) == (30, 30, 60, 0.5)
+    assert gc.summarise([*finished[:29], *still_open], min_scored=30)["verdict"] == gc.TOO_EARLY
+
+
+def test_sent_buys_are_replayed_like_the_blocked_ones(db):  # noqa: F811
+    frame = _frame(100 + np.arange(70) * 0.5, start="2026-08-03")
+    at = datetime.fromisoformat(f"{frame['date'][40]}T15:00:00+00:00")
+    row = {"strategy": "channel_breakout", "mode": "explore"}
+    _strategy(db, "channel_breakout")
+    for minutes in (0, 5):  # the same picture recorded twice is one trade
+        _outcome_row(db, at + timedelta(minutes=minutes), [
+            {**row, "symbol": "aapl", "status": "submitted"}, {**row, "symbol": "NVDA", "status": "failed"},
+            {**row, "symbol": "MSFT", "status": "blocked", "reason": "entry protection market_gate: SPY is below"}])
+    loads = []
+
+    def loader(symbol):
+        loads.append(symbol)
+        return frame
+
+    report = gc.build_gate_costs(db, now=NOW, loader=loader, policies={"channel_breakout": BRACKET}, opens=lambda *_: None)
+    assert [(t["symbol"], t["session"]) for t in report["taken"]] == [("AAPL", frame["date"][40])]
+    assert [t["symbol"] for t in report["trades"]] == ["MSFT"]
+    assert report["taken"][0]["net_return"] == report["trades"][0]["net_return"]  # same prices, same replay
+    assert sorted(loads) == ["AAPL", "MSFT"]
+
+
 def test_reversion_strategies_use_their_own_exit_plan_and_indicator_exit():
     from app.services import meta_label_primary as primary
 
@@ -178,7 +246,7 @@ def test_costly_and_earning_its_keep_need_thirty_scored_trades():
     assert gc.summarise(winners)["verdict"] == gc.COSTLY
     assert gc.summarise(losers)["verdict"] == gc.EARNING
     early = gc.summarise(winners[:29])
-    assert early["verdict"] == gc.TOO_EARLY and early["evidence"] == "1 more scored trades before judging"
+    assert early["verdict"] == gc.TOO_EARLY and early["evidence"] == "1 more finished trades before judging"
     assert gc.summarise(winners[:29] + [{**winners[0], "status": "open"}] * 5)["verdict"] == gc.TOO_EARLY
     assert gc.summarise(winners[:10], min_scored=10)["verdict"] == gc.COSTLY
     summary = gc.summarise(winners)
@@ -248,7 +316,7 @@ def test_report_is_recorded_once_per_session_and_feeds_the_views(db, monkeypatch
     assert view["latest"]["as_of"] == "2026-11-06" and view["min_scored"] == 5 and view["paper_only"]
     board = gc.scoreboard_gate_costs(db)
     assert board["status"] == "ok" and board["costly"][0]["gate"] == "market_gate"
-    assert "9 scored, 3 still open; 1 gate/strategy pairs are costly" in board["detail"]
+    assert "9 scored, 3 still open at their latest value; 1 gate/strategy pairs are costly" in board["detail"]
     assert "trades" not in board
 
     from app.services.learning_scoreboard import build_learning_scoreboard

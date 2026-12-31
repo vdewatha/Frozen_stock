@@ -53,6 +53,17 @@ def test_a_loss_is_matched_to_the_buys_withheld_on_its_entry_session(db):  # noq
     assert out["paper_only"] and out["mutates_strategy_state"] is False
 
 
+def test_an_unfinished_alternative_counts_at_its_latest_price(db):  # noqa: F811
+    row = _loss(db)
+    ahead = _alt("COST", None, status="open") | {"marked_return": 0.04, "entry_date": "2026-11-02"}
+    out = la.build_loss_alternatives([row], _report([_alt("MSFT", -0.03), ahead]), now=NOW, min_scored=1)
+    loss = out["losses"][0]
+    assert (loss["scored"], loss["open"], loss["valued"], loss["profitable"]) == (1, 1, 2, 1)
+    assert loss["mean_net_bps"] == 50.0 and loss["best"]["symbol"] == "COST"
+    assert loss["best"]["net_return"] == 0.04 and loss["best"]["status"] == "open"
+    assert out["totals"]["alternatives"]["mean_net_bps"] == 50.0 and "2 alternatives averaged +0.50%" in out["verdict"]
+
+
 def test_one_winner_among_losers_is_reported_as_hindsight_not_as_a_lesson(db):  # noqa: F811
     row = _loss(db)
     report = _report([_alt("MSFT", 0.06)] + [_alt(f"S{i}", -0.03) for i in range(35)])
