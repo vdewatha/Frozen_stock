@@ -76,12 +76,73 @@ def _database_check(db: Session) -> dict:
     locked = db.scalar(text("SELECT pg_try_advisory_lock(781928344204)"))
     if locked:
         db.execute(text("SELECT pg_advisory_unlock(781928344204)"))
+    # Columns without a time zone take the session's: anywhere but UTC their
+    # times are read hours off, and every signal then counts as stale.
+    zone = db.scalar(text("SELECT current_setting('TimeZone')"))
+    in_utc = str(zone).upper().removeprefix("ETC/") in {"UTC", "GMT", "UCT", "ZULU", "UNIVERSAL"}
     return _check(
         "postgresql",
-        "clear" if locked and isolation in {"read committed", "repeatable read", "serializable"} else "breach",
-        "PostgreSQL locking probe completed.",
+        "clear" if locked and in_utc and isolation in {"read committed", "repeatable read", "serializable"} else "breach",
+        "PostgreSQL locking probe completed." if in_utc
+        else f"The database runs on {zone} time; it must be UTC, or stored times are read hours off and no order is sent.",
         transaction_isolation=isolation,
+        time_zone=zone,
         advisory_lock_probe=bool(locked),
+    )
+
+
+# Tables whose rows the database itself refuses to change or delete (trigger
+# "<table>_immutable" on PostgreSQL). The migrations create the triggers.
+IMMUTABLE_TABLES = (
+    "agent_research_reports", "audit_logs", "live_mandate_events", "live_mandates", "live_safety_events",
+    "stock_allocation_weights", "stock_dataset_snapshots", "stock_holdout_consumptions",
+    "stock_holdout_reservations", "stock_learning_cycle_events", "stock_meta_label_mode_events",
+    "stock_model_registry", "stock_paper_graduation_packages", "stock_paper_mandate_approvals",
+    "stock_paper_mandate_revocations", "stock_paper_mandates", "stock_paper_model_bindings",
+    "stock_paper_promotion_readiness_reports", "stock_paper_run_approvals", "stock_parameter_sets",
+    "stock_trade_attributions",
+)
+
+
+def _database_structure_check(db: Session) -> dict:
+    """Every table, column and write-protection trigger the app expects is in the database.
+
+    Replit's publish step changes the production tables to match the
+    development database, before the migrations run, and has dropped tables
+    that way. The revision marker then still says "up to date", so no migration
+    puts back what was lost, and a table made again comes back without its
+    trigger. Two catalog queries: the hosted database is slow per query.
+    """
+    from app.db.base import Base
+
+    if db.get_bind().dialect.name != "postgresql":
+        return _check("database_structure", "unknown", "The deployment database is not PostgreSQL.")
+    columns: dict[str, set[str]] = {}
+    for table, column in db.execute(text(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()"
+    )):
+        columns.setdefault(table, set()).add(column)
+    triggers = set(db.scalars(text(
+        "SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = current_schema() AND NOT t.tgisinternal AND t.tgenabled <> 'D'"
+    )))
+    missing_tables = sorted(name for name in Base.metadata.tables if name not in columns)
+    missing_columns = sorted(
+        f"{name}.{column}" for name, table in Base.metadata.tables.items() if name in columns
+        for column in set(table.columns.keys()) - columns[name]
+    )
+    missing_triggers = sorted(
+        f"{name}_immutable" for name in IMMUTABLE_TABLES
+        if name in columns and f"{name}_immutable" not in triggers
+    )
+    missing = missing_tables + missing_columns + missing_triggers
+    return _check(
+        "database_structure",
+        "breach" if missing else "clear",
+        ("The database is missing: " + ", ".join(missing[:10]) + (f" and {len(missing) - 10} more" if len(missing) > 10 else "") + ".")
+        if missing else "Every expected table, column and write-protection trigger is present.",
+        missing_tables=missing_tables, missing_columns=missing_columns, missing_triggers=missing_triggers,
     )
 
 
@@ -447,6 +508,7 @@ def run_operational_hardening(
         )
     checks = [
         _database_check(db),
+        _database_structure_check(db),
         _scheduler_check(),
         _worker_lease_check(db),
         audit_check,

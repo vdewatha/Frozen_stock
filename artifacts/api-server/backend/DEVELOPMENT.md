@@ -33,6 +33,9 @@ What the marker covers:
 - `tests/test_postgres_worker_races.py`: two workers claiming one learning
   dispatch, concurrent `write_audit_log` writers and the hash chain, concurrent
   intraday bar and no-trade upserts, and the `_run_job` advisory lock.
+- `tests/test_postgres_migrations.py`: the migrated database equals the models,
+  and the operations report names a table, column or write-protection trigger
+  the database lost, or a server that does not run on UTC.
 - The older dialect-gated tests: probe reservations, learning-cycle approval
   and handoff races, the job advisory connection, and three migrations.
 
