@@ -423,8 +423,12 @@ def daily_market_data_import() -> dict:
             learning_refresh = strategy_learning_batch_job.apply_async(
                 queue="learning", expires=60 * 60
             ).id
+        # Every provider down: the run must not count as done, nor close the
+        # alert of an earlier failure.
+        nothing_arrived = bool(assets) and not trusted_imported
         return {
-            "status": "complete",
+            "status": "failed" if nothing_arrived else "complete",
+            **({"reason": "no price provider returned any history"} if nothing_arrived else {}),
             "job": "daily_market_data_import",
             "created_assets": created_assets,
             "results": results,
