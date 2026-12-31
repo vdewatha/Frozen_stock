@@ -23,9 +23,10 @@ Safety contract:
   the ledger position less every live exit group and in-flight sell, and by
   the broker's ``qty_available``, read from a fresh positions call. So it can
   never double-sell or open a short.
-* Recovery cancel/flatten (any recovery state other than armed/resumable)
-  blocks it, because recovery wants no resting orders. The one exception is an
-  operator's Halt account with no other pause on top. Any uncertain
+* A recovery pause that cancels orders or sells positions blocks it, because
+  that pause wants no resting orders. It does run during an operator's Halt and
+  during the app's own pauses (monitor, watchdog, automatic recovery): they stop
+  new exposure only, and the app-side stop does not run meanwhile. Any uncertain
   submission, external (broker_import) order, pending cancel, open entry or
   in-flight app-side sell on a symbol also blocks that symbol.
 * While halted or with the kill switch on it still runs by default
@@ -34,7 +35,8 @@ Safety contract:
   kill switch block re-arm too.
 * Submission follows the exactly-once contract of ``dispatch_reserved_order``.
   The row is committed as ``submitting`` before the POST. A broker 4xx is a
-  definite rejection: the row becomes ``rejected`` and the symbol backs off. Any
+  definite rejection: the row becomes ``rejected`` and the symbol backs off. An
+  order that never reached the broker is not one, so it does not back off. Any
   other failure marks the row ``unknown`` and halts the account for
   reconciliation, which recovers the order by client-id lookup.
 """
@@ -43,19 +45,22 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 import hashlib
+import logging
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import RiskRule, StockPaperRecoveryState, Strategy
-from app.models.stock_paper import StockPaperFill, StockPaperOrder, StockPaperPosition
+from app.models.stock_paper import StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition
 from app.services.stock_paper_ledger import (
     ENTRY_EXIT_ORDER_CLASSES,
     MAX_BROKER_SNAPSHOT_AGE,
     NONTERMINAL_ORDER_STATUSES,
+    ORDER_NEVER_ARRIVED,
     StockPaperError,
     StockPaperUnavailable,
+    _account_then_order,
     _committed_sell_quantity,
     _event,
     _exit_group_exposure,
@@ -71,6 +76,7 @@ from app.services.stock_paper_ledger import (
 )
 from app.services.strategy_execution_policy import exit_leg_percentages, exit_policy_for
 
+logger = logging.getLogger(__name__)
 UTC = timezone.utc
 WHOLE_SHARE = Decimal("1")
 # Mirrors the autotrader defaults (``position_stop_loss_pct`` /
@@ -231,6 +237,28 @@ def _cancel_stuck_partial_entries(db: Session, account, gateway, now: datetime) 
     return cancelled
 
 
+def _recovery_gate(db: Session) -> tuple[bool, str | None]:
+    """Whether recovery is paused, and why that forbids a resting order right now."""
+    from app.services.stock_recovery import paused_with_stops_kept
+
+    recovery = db.get(StockPaperRecoveryState, 1, populate_existing=True)
+    if recovery is None or recovery.status in REARM_RECOVERY_STATES:
+        return False, None
+    if paused_with_stops_kept(db):
+        return True, None
+    return True, f"recovery is {recovery.status}; resting orders would fight cancel/flatten"
+
+
+def _never_reached_the_broker(db: Session, account_id: int, now: datetime) -> set[int]:
+    """Orders the ledger closed as ``rejected`` because the broker never received them: nothing was refused."""
+    events = db.query(StockPaperLedgerEvent).filter(
+        StockPaperLedgerEvent.account_id == account_id,
+        StockPaperLedgerEvent.event_type == ORDER_NEVER_ARRIVED,
+        StockPaperLedgerEvent.created_at >= now - REJECTION_BACKOFF,
+    ).all()
+    return {event.payload["order_id"] for event in events if (event.payload or {}).get("order_id")}
+
+
 def _symbol_block(db: Session, account_id: int, symbol: str, now: datetime, *, trading_enabled: bool) -> str | None:
     rows = db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account_id,
@@ -257,7 +285,8 @@ def _symbol_block(db: Session, account_id: int, symbol: str, now: datetime, *, t
         StockPaperOrder.status == "rejected",
         StockPaperOrder.client_order_id.like(f"{REARM_CLIENT_PREFIX}%"),
     ).all()
-    if any(row.created_at and now - _utc(row.created_at) < REJECTION_BACKOFF for row in recent):
+    recent = [row for row in recent if row.created_at and now - _utc(row.created_at) < REJECTION_BACKOFF]
+    if recent and {row.id for row in recent} - _never_reached_the_broker(db, account_id, now):
         return "the broker rejected a re-arm for this symbol recently; backing off"
     return None
 
@@ -277,7 +306,7 @@ def _payload(order: StockPaperOrder) -> dict:
 
 
 def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
-    """Exactly-once POST. Returns submitted / rejected / unknown."""
+    """Exactly-once POST. Returns submitted / withdrawn / rejected / unknown."""
     order_id, account_id = order.id, account.id
     order.status, order.submission_attempted_at = "submitting", datetime.now(UTC)
     db.commit()
@@ -300,7 +329,7 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
     except Exception:
         db.rollback()
         return _uncertain(db, account, order_id)
-    order = db.get(StockPaperOrder, order_id)
+    account, order = _account_then_order(db, account_id, order_id)
     order.broker_order_id = broker_id
     order.status = str(raw.get("status") or "accepted")
     order.submitted_at = datetime.now(UTC)
@@ -311,7 +340,7 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
             legs = _record_exit_legs(db, order, raw.get("legs"))
         except StockPaperError:
             legs = []  # reconciliation adopts the child by client-id lookup
-    _event(db, db.get(type(account), account_id), "exit_rearm", "submitted",
+    _event(db, account, "exit_rearm", "submitted",
            "Broker-side protective exit re-armed",
            {"order_id": order_id, "client_order_id": order.client_order_id, "broker_order_id": broker_id,
             "symbol": order.symbol, "quantity": str(order.quantity), "order_class": order.order_class,
@@ -320,7 +349,42 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
             "strategy_id": order.strategy_id,
             "exit_leg_broker_order_ids": [leg.broker_order_id for leg in legs]})
     db.commit()
-    return "submitted"
+    return "withdrawn" if _withdraw_if_cancelled(db, gateway, account_id, order_id) else "submitted"
+
+
+def _withdraw_if_cancelled(db: Session, gateway, account_id: int, order_id: int) -> bool:
+    """Take the exit back if an operator's Cancel orders landed while it was being sent.
+
+    The cancel could not include it: the order had no broker id yet. A cancel
+    that lands after this check finds the id and handles the order itself.
+    """
+    reason = _recovery_gate(db)[1]
+    if reason is None:
+        return False
+    account, order = _account_then_order(db, account_id, order_id)
+    if order.status in {"pending_cancel", "canceled", "cancelled"}:
+        db.rollback()  # the operator's cancel found it after all; a second request would make theirs look refused
+        return True
+    try:
+        gateway.cancel_order(order.broker_order_id)
+    except Exception as exc:
+        db.rollback()
+        logger.warning("exit re-arm order %s could not be withdrawn: %s", order_id, exc)
+        account, order = _account_then_order(db, account_id, order_id)
+        _event(db, account, "exit_rearm", "withdrawal_failed",
+               "Orders were cancelled while this protective exit was sent, and it could not be taken back: "
+               "it may still rest at the broker",
+               {"order_id": order_id, "client_order_id": order.client_order_id, "symbol": order.symbol})
+        db.commit()
+        return False
+    for row in db.query(StockPaperOrder).filter(
+        (StockPaperOrder.id == order_id) | (StockPaperOrder.parent_order_id == order_id)
+    ).all():
+        row.status = "pending_cancel"
+    _event(db, account, "exit_rearm", "withdrawn", "Protective exit withdrawn: orders were cancelled while it was sent",
+           {"order_id": order_id, "client_order_id": order.client_order_id, "symbol": order.symbol, "reason": reason})
+    db.commit()
+    return True
 
 
 def _uncertain(db: Session, account, order_id: int) -> str:
@@ -348,12 +412,9 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     gateway = gateway or active_paper_gateway()
     if not getattr(gateway, "supports_bracket_orders", True):
         return base | {"status": "skipped", "reason": "active paper broker cannot carry broker-side exits"}
-    recovery = db.get(StockPaperRecoveryState, 1)
-    from app.services.stock_recovery import halted_with_stops_kept
-
-    if recovery is not None and recovery.status not in REARM_RECOVERY_STATES and not halted_with_stops_kept(db):
-        return base | {"status": "skipped",
-                       "reason": f"recovery is {recovery.status}; resting orders would fight cancel/flatten"}
+    paused, recovery_block = _recovery_gate(db)
+    if recovery_block:
+        return base | {"status": "skipped", "reason": recovery_block}
     kill_switch, rules = _kill_switch(db)
     halted = account.status != "reconciled" or account.reconciliation_required or account.unexplained_residual
     if (halted or kill_switch) and not settings.paper_exit_rearm_while_halted:
@@ -500,10 +561,17 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
             stop_price, take_price = plan["stop_price"], plan["take_profit_price"]
             if price <= stop_price:
                 lots.append(lot | {"status": "skipped", "stop_price": str(stop_price), "reason": (
-                    "price is already at or beyond the stop; the app-side protective stop exits it")})
+                    "price is already at or beyond the stop; the app-side protective stop exits it"
+                    + (" once trading resumes" if halted or paused else ""))})
                 continue
             if take_price is not None and price >= take_price:
                 take_price = None  # a take-profit below the market would sell at once
+            # Each submission ends the account lock, so an operator's Cancel
+            # orders can land in the middle of this run: nothing goes out after it.
+            recovery_block = _recovery_gate(db)[1]
+            if recovery_block:
+                lots.append(lot | {"status": "skipped", "reason": recovery_block})
+                continue
             capacity -= whole
             key = f"exit-rearm:{account.id}:{symbol}:{owner}:{whole}:{now.isoformat()}"
             client_order_id = REARM_CLIENT_PREFIX + hashlib.sha256(key.encode()).hexdigest()[:45]

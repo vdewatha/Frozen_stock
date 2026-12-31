@@ -56,6 +56,7 @@ RECONCILIATION_OVERLAP = timedelta(minutes=10)
 # Alpaca's by-client-id lookup can lag a just-sent order; after this grace an
 # explicit "no such order" for an entry that never got a broker id is final.
 UNSUBMITTED_ORDER_GRACE = timedelta(minutes=5)
+ORDER_NEVER_ARRIVED = "order_resolution"  # ledger event: closed as "rejected", but the broker never received it
 # Halts that only mean "an order outcome was uncertain"; a reconciliation that
 # accounts for every order clears them.
 UNCERTAIN_ORDER_HALT_REASONS = frozenset({
@@ -1610,6 +1611,52 @@ def _upsert_orders(db: Session, account: StockPaperAccount, rows: list[dict],
     db.flush()
 
 
+# What the activity event stream adds to a row of the REST journal.
+STREAM_LABELS = ("activity_source", "activity_event_id", "net_amount", "commission")
+STREAM_SOURCE = "alpaca_activity_sse"
+
+
+def _same_activity(first: dict, second: dict) -> bool:
+    """The same broker activity, whether or not either copy carries the stream's labels.
+
+    ``net_amount`` is only a label on a fill. On a cash activity it is the
+    amount itself, so both copies must give the same number.
+    """
+    def fields(row: dict) -> dict:
+        return {key: value for key, value in row.items() if key not in STREAM_LABELS}
+
+    if fields(first) != fields(second):
+        return False
+    if str(first.get("activity_type") or "FILL").upper() == "FILL":
+        return True
+    try:
+        return alpaca_activity_v2.amount(first.get("net_amount")) == alpaca_activity_v2.amount(second.get("net_amount"))
+    except ValueError:
+        return False
+
+
+def _with_stored_stream_labels(db: Session, rows: list[dict]) -> list[dict]:
+    """Put back the stream's labels on activities that were stored with them.
+
+    When one read of the event stream fails, the journal comes from REST alone.
+    The same activities then lacked their labels, which looked like changed
+    evidence and halted the account. A row that differs in anything else is
+    returned as the broker sent it, so it still halts.
+    """
+    bare = [row for row in rows if row.get("activity_source") != STREAM_SOURCE and row.get("id")]
+    stored = _rows_by(db, StockPaperBrokerActivity.broker_activity_id, [str(row["id"]).strip() for row in bare])
+    labels: dict[str, dict] = {}
+    for row in bare:
+        activity = stored.get(str(row["id"]).strip())
+        payload = (activity.raw_payload if activity is not None else None) or {}
+        if payload.get("activity_source") != STREAM_SOURCE or not _same_activity(payload, row):
+            continue
+        if row.get("commission") is not None and row["commission"] != payload.get("commission"):
+            continue
+        labels[row["id"]] = {key: payload[key] for key in STREAM_LABELS if key in payload}
+    return [{**row, **labels[row["id"]]} if row.get("id") in labels else row for row in rows]
+
+
 def _upsert_fills(db: Session, account: StockPaperAccount, rows: list[dict], observed: datetime) -> set[str]:
     enriched_activity_ids: set[str] = set()
     activity_ids = [str(raw.get("id") or "").strip() for raw in rows]
@@ -1651,9 +1698,8 @@ def _upsert_fills(db: Session, account: StockPaperAccount, rows: list[dict], obs
                 and previous_payload == incoming_payload
             )
             sse_enrichment = (
-                activity_type.upper() == "FILL"
-                and str(raw.get("activity_source") or "") == "alpaca_activity_sse"
-                and previous_payload == incoming_payload
+                str(raw.get("activity_source") or "") == STREAM_SOURCE
+                and _same_activity(activity.raw_payload or {}, raw)
             )
             if (activity.activity_type, activity.raw_payload) != (activity_type, raw) and not (
                 commission_enrichment or sse_enrichment
@@ -2378,6 +2424,9 @@ def _late_activity_explanation(
     positions: dict[str, Decimal],
     previously_seen_ids: set[str],
     observed: datetime,
+    *,
+    currency: str,
+    broker: str,
 ) -> dict | None:
     """The pending fills that make the frozen-baseline replay match exactly, or ``None``.
 
@@ -2385,7 +2434,8 @@ def _late_activity_explanation(
     ``filled_avg_price`` and ``filled_at`` against the FILL activities already
     posted for it. Returns ``None`` (so the caller halts as before) unless every
     pending fill is recent and the replay with them matches cash and inventory
-    to the cent and share.
+    to the cent and share. The broker's rounding of each order to the cent is
+    allowed for as in the ordinary replay (``alpaca_cash_precision.diagnose``).
     """
     if not isinstance(baseline, dict):
         return None
@@ -2401,11 +2451,13 @@ def _late_activity_explanation(
         posted[str(row["order_id"])] = (held_qty + qty, held_value + qty * price)
     pending: list[dict] = []
     for order in raw_orders:
-        if not isinstance(order, dict) or not order.get("filled_at"):
+        # Alpaca leaves ``filled_at`` empty until an order fills completely.
+        stamp = (order.get("filled_at") or order.get("updated_at")) if isinstance(order, dict) else None
+        if not stamp:
             continue
         try:
             filled_qty = Decimal(str(order.get("filled_qty") or "0"))
-            filled_at = datetime.fromisoformat(str(order["filled_at"]).replace("Z", "+00:00"))
+            filled_at = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
         except (InvalidOperation, ValueError, TypeError):
             continue
         if filled_qty <= 0 or filled_at.tzinfo is None:
@@ -2425,7 +2477,11 @@ def _late_activity_explanation(
         side, symbol = str(order.get("side") or "").lower(), str(order.get("symbol") or "").upper()
         if side not in {"buy", "sell"} or not symbol:
             return None
-        price = average if posted_qty == 0 else (average * filled_qty - posted_value) / missing
+        price = average
+        if posted_qty != 0:
+            price = ((average * filled_qty - posted_value) / missing).quantize(Decimal("1e-10"))
+            if price <= 0:
+                return None
         pending.append({
             "id": f"pending-activity:{order_id}", "activity_type": "FILL",
             "transaction_time": filled_at.astimezone(UTC).isoformat(), "symbol": symbol,
@@ -2433,15 +2489,20 @@ def _late_activity_explanation(
         })
     if not pending or len(pending) > LATE_ACTIVITY_MAX_ORDERS:
         return None
+    rows = list(raw_fills) + pending
     try:
         report = alpaca_activity_v2.reconcile_baseline(
-            baseline, list(raw_fills) + pending, cash, positions, previously_seen_ids=previously_seen_ids,
+            baseline, rows, cash, positions, previously_seen_ids=previously_seen_ids,
         )
-        exact = Decimal(str(report.get("cash_residual"))) == 0
     except (ValueError, InvalidOperation, TypeError):
         return None
-    if report.get("status") != "matched" or not exact:
-        return None
+    if report.get("status") != "matched":
+        from app.services.alpaca_cash_precision import diagnose
+
+        if not settings.alpaca_paper_cent_rounding_explained or diagnose(
+            baseline, rows, raw_orders, cash, positions, currency=currency, broker=broker, allow_unfinished=True,
+        )["status"] != "consistent":
+            return None
     return {
         "pending_fills": [
             {key: row[key] for key in ("order_id", "symbol", "side", "qty", "price", "transaction_time")}
@@ -2676,6 +2737,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
         )
         if upgraded:
             raw_account, raw_positions, raw_orders, raw_fills, observed = snapshot
+        raw_fills = _with_stored_stream_labels(db, raw_fills)
         # Full history catches old order transitions. A client-owned
         # nonterminal order the history cannot fully answer for is looked up by
         # its immutable client id: the fail-closed evidence path. Looking up
@@ -2722,7 +2784,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     # if it ever appears, the client-id import adopts it.
                     order.status, order.uncertain_submission = "rejected", False
                     order.reserved_cash = Decimal("0")
-                    _event(db, account, "order_resolution", "rejected",
+                    _event(db, account, ORDER_NEVER_ARRIVED, "rejected",
                            "Uncertain submission never reached the broker",
                            {"client_order_id": order.client_order_id, "order_id": order.id})
                     continue
@@ -2783,7 +2845,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 report["cash_precision_diagnostic"] = diagnose(
                     account.activity_baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
-                    currency=account.currency, broker=account.broker,
+                    currency=account.currency, broker=account.broker, allow_unfinished=True,
                 )
                 from app.services.paper_cash_policy import reconcile_with_policy
                 report = reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
@@ -2820,7 +2882,10 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     )
                 except (InvalidOperation, ValueError, TypeError):
                     exact_cash = False
-                rounding_explained = report.get("cash_rounding_explained") is True
+                # A remainder that only an unfinished order's rounding explains
+                # keeps trading going but never clears an existing halt.
+                guessed = Decimal(str(report["cash_precision_diagnostic"].get("unfinished_rounding") or "0"))
+                rounding_explained = report.get("cash_rounding_explained") is True and guessed == 0
                 v2_replay_matched = bool(
                     report.get("status") == "matched"
                     and report.get("cash_equation_matches") is True
@@ -2835,7 +2900,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 late_activity = _late_activity_explanation(
                     account.activity_baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
-                    prior_activity_ids, observed,
+                    prior_activity_ids, observed, currency=account.currency, broker=account.broker,
                 )
                 if late_activity is not None:
                     report["late_activity"] = late_activity

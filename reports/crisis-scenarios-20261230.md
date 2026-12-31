@@ -52,7 +52,7 @@ out the slow book, whose index funds would fall with the market.
 
 ## Faults in the app, most important first
 
-None was fixed here. For faults 1, 2 and 5, removing the suspected cause removed the failure (one seed each).
+None was fixed in this test; see [After the fixes](#after-the-fixes-31-december-2026). For faults 1, 2 and 5, removing the suspected cause removed the failure (one seed each).
 
 ### 1. A part-filled or late-reported order halts the account (audit finding 9, confirmed)
 
@@ -114,6 +114,24 @@ None was fixed here. For faults 1, 2 and 5, removing the suspected cause removed
 - **Likelihood:** very low today. It needs more than 25% of the account in these positions, and today's are 0.5% each.
 - **Suggested fix:** none needed now. If position sizes grow, leave stop sales out of the count. Waiting may even be
   what you want.
+
+## After the fixes, 31 December 2026
+
+Faults 1 to 4 were then fixed. The tables above show the bot before that. The scenarios and pass marks did not change.
+
+| Run | Before | After |
+|---|---|---|
+| All 115 runs | 89 passed | **110 passed** |
+| Part-filled order, late fills, failed stream read, dropped stops (20 runs) | 0 | 20 |
+| Order replies lost (5 runs) | 4 | 5 |
+| Falls 20%, large positions (5 runs) | 0 | 0: fault 5, left alone on purpose |
+
+The 115 runs used commit `6d57531`. Two protections for "Cancel orders" came later. The code with them (`cd8dc05`) ran every
+scenario once: 22 of 23 passed, again all but fault 5, and all 14 deliberate breaks were caught. No scenario presses
+"Cancel orders", so unit tests cover those protections.
+
+**Still open:** during a pause, a position whose stop is missing and whose price is already below the stop level is not
+sold until trading resumes.
 
 ## Changes after the first version
 

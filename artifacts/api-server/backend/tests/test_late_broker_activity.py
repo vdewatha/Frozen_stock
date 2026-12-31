@@ -106,3 +106,110 @@ def test_review_flag_untouched_when_no_exact_replay(ledger):
     reconcile_stock_paper_account(db, broker)
     assert db.get(StockPaperRecoveryState, 1).accounting_review_required
     assert db.query(StockPaperAccount).one().unexplained_residual
+
+
+# --- a fractional share is held: the broker's cent rounding is part of every gap (crisis fault 1) ---
+
+def fractional(db, broker):
+    """0.013 SPY bought at 764.908: 9.943804 replayed, 9.94 settled."""
+    initialize(db, broker)
+    broker.rows.append(fill_event(id="slow", order_id="slow", qty="0.013", price="764.908",
+                                  transaction_time=datetime.now(UTC).isoformat()))
+    broker.cash = "990.06"
+    set_position(broker, "0.013")
+    broker.order_rows = [filled_order(1, id="slow", client_order_id="ext-slow", qty="0.013", filled_qty="0.013",
+                                      filled_avg_price="764.908")]
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+
+
+def position_rows(broker, spy, qqq):
+    set_position(broker, spy)
+    broker.position_rows.append({**broker.position_rows[0], "symbol": "QQQ", "qty": qqq, "market_value": "0"})
+
+
+def test_a_late_fill_beside_a_fractional_share_is_held_not_halted(ledger):
+    db, broker = ledger
+    fractional(db, broker)
+    broker.cash = "790.06"
+    set_position(broker, "2.013")
+    broker.order_rows.append(filled_order(10))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert report(db)["late_activity"]["pending_fills"][0]["order_id"] == "order"
+    broker.rows.append(fill_event(transaction_time=datetime.now(UTC).isoformat()))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert "late_activity" not in report(db)
+
+
+def test_a_cent_too_much_beside_a_fractional_share_still_halts(ledger):
+    db, broker = ledger
+    fractional(db, broker)
+    broker.cash = "790.05"
+    set_position(broker, "2.013")
+    broker.order_rows.append(filled_order(10))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "halted"
+    assert events(db, "activity_pending") == 0
+
+
+def test_a_late_fill_is_not_explained_with_rounding_turned_off(ledger, monkeypatch):
+    from app.core.config import settings
+
+    db, broker = ledger
+    fractional(db, broker)
+    monkeypatch.setattr(settings, "alpaca_paper_cent_rounding_explained", False)
+    broker.cash = "790.06"
+    set_position(broker, "2.013")
+    broker.order_rows.append(filled_order(10))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "halted"
+
+
+def part_filled(qty="3", filled="1", average="100", minutes_ago=5, **changes):
+    """Alpaca dates only a finished fill, so ``filled_at`` is empty."""
+    updated = (datetime.now(UTC) - timedelta(minutes=minutes_ago)).isoformat()
+    return filled_order(minutes_ago, symbol="QQQ", qty=qty, filled_qty=filled, filled_avg_price=average,
+                        filled_at=None, updated_at=updated, status="partially_filled", **changes)
+
+
+def own_order(db, broker):
+    """The app's own QQQ order, so that the open part is not somebody else's."""
+    from decimal import Decimal
+
+    from app.models.stock_paper import StockPaperOrder
+
+    db.add(StockPaperOrder(account_id=db.query(StockPaperAccount).one().id, client_order_id="ext-order", symbol="QQQ",
+                           side="buy", quantity=Decimal("3"), order_type="market", time_in_force="day",
+                           status="accepted", broker_order_id="order", reserved_cash=Decimal("0"),
+                           source="scheduled_paper_signal"))
+    db.commit()
+
+
+def test_a_part_filled_order_beside_a_fractional_share_does_not_halt(ledger):
+    db, broker = ledger
+    fractional(db, broker)
+    own_order(db, broker)
+    broker.cash = "890.06"
+    position_rows(broker, "0.013", "1")
+    broker.order_rows.append(part_filled())
+    # First the part is at the broker only, then its activity is posted.
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert report(db)["late_activity"]["pending_fills"][0]["qty"] == "1"
+    broker.rows.append(fill_event(symbol="QQQ", qty="1", transaction_time=datetime.now(UTC).isoformat()))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert report(db)["cash_rounding_explained"] is True and "late_activity" not in report(db)
+    # A third part of a three-way average: the unposted part's price is a quotient.
+    broker.order_rows[-1] = part_filled(filled="3", average="100.0033333333")
+    broker.cash = "690.05"
+    position_rows(broker, "0.013", "3")
+    broker.order_rows[-1]["status"] = "filled"
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    broker.cash = "690.04"
+    assert reconcile_stock_paper_account(db, broker)["status"] == "halted"
+
+
+def test_an_old_part_fill_that_was_never_posted_still_halts(ledger):
+    db, broker = ledger
+    fractional(db, broker)
+    own_order(db, broker)
+    broker.cash = "890.06"
+    position_rows(broker, "0.013", "1")
+    broker.order_rows.append(part_filled(minutes_ago=120))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "halted"
