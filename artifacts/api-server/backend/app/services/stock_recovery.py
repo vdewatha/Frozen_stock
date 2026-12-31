@@ -1787,7 +1787,7 @@ def _automatic_recovery_notification(db: Session, *, reason: str, payload: dict 
     existing = db.query(Notification).filter(
         Notification.category == "stock_recovery",
         Notification.source == AUTOMATIC_RECOVERY_ACTOR,
-        Notification.status == "open",
+        Notification.status != "resolved",
         Notification.entity_type == "stock_paper",
     ).first()
     if existing:

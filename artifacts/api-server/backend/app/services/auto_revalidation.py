@@ -32,8 +32,9 @@ from app.core.config import settings
 from app.models import Notification, StockPaperRecoveryEvent
 from app.services.audit import write_audit_log
 from app.services.notifications import create_notification
-from app.services.stock_paper_ledger import StockPaperError
+from app.services.stock_paper_ledger import StockPaperError, active_paper_account
 from app.services.stock_recovery import (
+    AUTOMATIC_RECOVERY_ACTOR,
     _fresh_monitoring_is_clear,
     _state,
     _utc,
@@ -104,6 +105,52 @@ def close_cleared_pause_notices(db: Session, state, now: datetime) -> list[int]:
     return sorted(closed)
 
 
+def close_answered_accounting_notices(db: Session, state, now: datetime) -> list[int]:
+    """Resolve "Automatic paper-account recovery is blocked" once the account it speaks of is in order.
+
+    It is raised for a cash difference nobody could explain, and nothing
+    closed it: after the broker's cash matched again every paper BUY stayed
+    refused until someone resolved the alert by hand. In order means recovery
+    is tradable, no accounting review is asked for, and a reconciliation newer
+    than the alert found the account reconciled with no unexplained residual.
+    """
+    account = active_paper_account(db)
+    if (
+        state.status not in TRADABLE_STATUSES
+        or state.accounting_review_required
+        or account is None
+        or account.status != "reconciled"
+        or account.reconciliation_required
+        or account.unexplained_residual
+        or account.last_reconciled_at is None
+    ):
+        return []
+    reconciled_at = _utc(account.last_reconciled_at).replace(tzinfo=None)
+    stamp = now.replace(tzinfo=None)
+    closed = []
+    for notification in db.query(Notification).filter(
+        Notification.category == "stock_recovery",
+        Notification.source == AUTOMATIC_RECOVERY_ACTOR,
+        Notification.status != "resolved",
+        Notification.created_at < reconciled_at,
+    ).all():
+        notification.status = "resolved"
+        notification.acknowledged_at = notification.acknowledged_at or stamp
+        notification.resolved_at = stamp
+        notification.updated_at = stamp
+        closed.append(notification.id)
+    if closed:
+        write_audit_log(
+            db, event_type="stock_recovery", action="close_answered_accounting_notices", status="complete",
+            message=f"Closed {len(closed)} accounting alerts: the account has reconciled with no unexplained residual",
+            entity_type="stock_paper",
+            payload={"notification_ids": sorted(closed), "reconciled_at": _utc(account.last_reconciled_at).isoformat(),
+                     "actor": AUTO_REVALIDATION_ACTOR},
+        )
+        db.commit()
+    return sorted(closed)
+
+
 def _budget_notice(db: Session, count: int) -> None:
     open_notice = db.query(Notification).filter(
         Notification.category == BUDGET_CATEGORY, Notification.status != "resolved",
@@ -129,7 +176,7 @@ def run_auto_revalidation(db: Session, *, now: datetime | None = None) -> dict:
         return {"status": "disabled"}
     state = _state(db, for_update=False)
     if state.status not in WAITING_STATUSES:
-        closed = close_cleared_pause_notices(db, state, now)
+        closed = close_cleared_pause_notices(db, state, now) + close_answered_accounting_notices(db, state, now)
         return {"status": "not_paused", "recovery_status": state.status,
                 **({"closed_notification_ids": closed} if closed else {})}
     if state.cooldown_until and _utc(state.cooldown_until) > now:

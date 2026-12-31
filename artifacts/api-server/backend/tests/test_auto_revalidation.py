@@ -1,18 +1,33 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
-
 import app.models  # noqa: F401  register tables
+import pytest
 from app.core.config import settings
 from app.db.base import Base
-from app.models import Notification, RiskRule, StockPaperRecoveryEvent, StockPaperRecoveryState
+from app.models import (
+    Notification,
+    RiskRule,
+    StockPaperRecoveryEvent,
+    StockPaperRecoveryState,
+)
+from app.models.stock_paper import StockPaperAccount
 from app.services import auto_revalidation as auto
 from app.services.audit import write_audit_log
-from app.services.stock_paper_ledger import initialize_stock_paper_account, reconcile_stock_paper_account
-from app.services.stock_recovery import enter_stock_recovery
+from app.services.notifications import (
+    acknowledge_notification,
+    trading_blocking_critical_filter,
+)
+from app.services.stock_paper_ledger import (
+    initialize_stock_paper_account,
+    reconcile_stock_paper_account,
+)
+from app.services.stock_recovery import (
+    acknowledge_stock_paper_accounting_review,
+    enter_stock_recovery,
+)
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 from tests.test_stock_paper_ledger import FakeAlpaca
 
 NOW = datetime.now(timezone.utc)
@@ -123,6 +138,7 @@ def test_real_gates_re_arm_and_clear_the_kill_switch(db):
 
 def _order(db, **fields):
     from decimal import Decimal
+
     from app.models.stock_paper import StockPaperAccount, StockPaperOrder
 
     account = db.query(StockPaperAccount).one()
@@ -202,3 +218,55 @@ def test_a_pause_after_the_last_resume_keeps_its_alert(db):
     state.status = "resumable"  # e.g. a status flip without a clearing event
     db.commit()
     assert auto.close_cleared_pause_notices(db, state, NOW) == []
+
+
+OFF_BY_A_DOLLAR = FakeAlpaca().account() | {"cash": "999.00000000", "equity": "999.00000000"}
+
+
+def _blocking_buys(db):
+    db.expire_all()
+    return db.query(Notification).filter(trading_blocking_critical_filter()).all()
+
+
+def _mismatch(session):
+    """Broker cash one dollar off, and an operator who presses "accounting review"."""
+    reconcile_stock_paper_account(session, FakeAlpaca(account=OFF_BY_A_DOLLAR))
+    assert session.get(StockPaperRecoveryState, 1).accounting_review_required
+    acknowledge_stock_paper_accounting_review(session, actor="operator-1", reason="looked at it",
+                                              confirm_residual_review=True)
+    session.query(Notification).filter_by(source="stock_recovery_automation").update(
+        {"created_at": datetime.utcnow() - timedelta(minutes=30)})
+    session.commit()
+
+
+def test_the_accounting_alert_closes_once_the_account_reconciles(db):
+    _mismatch(db)
+    assert [row.title for row in _blocking_buys(db)] == ["Automatic paper-account recovery is blocked"]
+    reconcile_stock_paper_account(db, FakeAlpaca())  # the broker's cash matches again
+    account, state = db.query(StockPaperAccount).one(), db.get(StockPaperRecoveryState, 1)
+    assert account.status == "reconciled" and not account.unexplained_residual
+    assert not state.accounting_review_required and state.status == "armed"
+    _run(db)
+    assert _blocking_buys(db) == []  # nothing is wrong any more, so buys must not stay refused
+
+
+def test_the_accounting_alert_stays_while_the_mismatch_does(db):
+    _mismatch(db)
+    _run(db)
+    [left] = _blocking_buys(db)
+    # Acknowledging it neither closes it nor makes the next check raise a second one.
+    acknowledge_notification(db, left.id)
+    reconcile_stock_paper_account(db, FakeAlpaca(account=OFF_BY_A_DOLLAR))
+    acknowledge_stock_paper_accounting_review(db, actor="operator-1", reason="again", confirm_residual_review=True)
+    _run(db)
+    assert [row.id for row in _blocking_buys(db)] == [left.id]
+
+
+def test_the_accounting_alert_stays_when_it_is_newer_than_the_last_reconciliation(db):
+    _mismatch(db)
+    reconcile_stock_paper_account(db, FakeAlpaca())
+    db.query(Notification).filter_by(source="stock_recovery_automation").update(
+        {"created_at": datetime.utcnow() + timedelta(minutes=1)})
+    db.commit()
+    _run(db)
+    assert len(_blocking_buys(db)) == 1
