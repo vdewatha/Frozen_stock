@@ -13,6 +13,7 @@ import hashlib
 import json
 from typing import Any, Iterable
 
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
@@ -1342,8 +1343,9 @@ def _model_comparison_gate(
     )
     readiness_risk = ((readiness_report or {}).get("gates") or {}).get("risk_per_trade")
     risk_gate = _gate(
-        "pass" if readiness_risk and readiness_risk.get("status") == "pass" else
-        "unknown" if readiness_report is None else "fail",
+        # Only a measured breach fails: a failed comparison rejects the model for
+        # good, and a trial's risk is unknown until its first entry.
+        readiness_risk["status"] if readiness_risk and readiness_risk.get("status") in {"pass", "fail"} else "unknown",
         reason=None if readiness_risk and readiness_risk.get("status") == "pass"
         else "forward risk evidence is not explicitly passing",
         evidence=readiness_risk or {},
@@ -2130,7 +2132,8 @@ def review_learning_cycle(
     )
     forward: dict
     if cycle.trial_id:
-        forward = evaluate_promotion_readiness(db, cycle.trial_id)
+        # Kept in JSON columns below, which cannot hold the report's datetimes.
+        forward = jsonable_encoder(evaluate_promotion_readiness(db, cycle.trial_id))
         forward_status = forward.get("decision", "unknown")
     else:
         forward = {"decision": "unknown", "reason": "No completed forward paper trial is linked to this cycle"}
@@ -2403,6 +2406,7 @@ def automate_paper_promotion(
     validation = _automatic_validation_gate(db, cycle)
     monitor, monitor_snapshot_id = _automatic_monitor_gate(db, trial)
     account = active_paper_account(db)
+    broker = stock_paper_broker_status(db)
     recovery = db.get(StockPaperRecoveryState, 1)
     target_model = db.get(StockModelRegistry, cycle.model_run_id) if cycle.model_run_id else None
     target_state = _current_lifecycle(db, target_model, for_update=False) if target_model else None
