@@ -10,7 +10,7 @@ from app.services.audit import write_audit_log
 from app.services.notifications import create_notification
 from app.services.portfolio_risk import portfolio_risk_snapshot
 from app.services.risk import DEFAULT_RISK_RULES
-from app.services.risk_settings import get_active_risk_rule
+from app.services.risk_settings import get_active_risk_rule, lock_active_risk_rule
 
 
 KILL_SWITCH_BREACH_LABELS = {"Drawdown", "Open positions"}
@@ -25,9 +25,22 @@ def _latest_risk_action_audit(db: Session) -> Optional[AuditLog]:
     )
 
 
+def _latest_switch_change(db: Session) -> Optional[AuditLog]:
+    return (
+        db.query(AuditLog)
+        .filter(AuditLog.event_type == "safety_control", AuditLog.action == "set_kill_switch")
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+
+
 def _set_kill_switch_without_commit(db: Session, enabled: bool, reason: str, payload: dict) -> dict:
-    rule = get_active_risk_rule(db)
+    rule = lock_active_risk_rule(db) or get_active_risk_rule(db)
     old_value = DEFAULT_RISK_RULES | (rule.value or {})
+    if enabled and old_value["kill_switch_enabled"]:
+        # Someone turned it on since the caller looked.  A row from here would
+        # be the newest one, and the drawdown reset would undo that press.
+        return {"id": rule.id, "name": rule.name, "value": rule.value, "is_active": rule.is_active}
     new_value = old_value | {"kill_switch_enabled": enabled, "paper_only": True}
     rule.value = new_value
     write_audit_log(
@@ -214,12 +227,7 @@ def reset_drawdown_kill_switch_after_window(db: Session, *, now: Optional[dateti
     rule = get_active_risk_rule(db)
     if not bool((rule.value or {}).get("kill_switch_enabled")):
         return {"status": "not_engaged"}
-    latest_switch = (
-        db.query(AuditLog)
-        .filter(AuditLog.event_type == "safety_control", AuditLog.action == "set_kill_switch")
-        .order_by(AuditLog.id.desc())
-        .first()
-    )
+    latest_switch = _latest_switch_change(db)
     payload = (latest_switch.payload or {}) if latest_switch else {}
     if (
         latest_switch is None
@@ -237,6 +245,16 @@ def reset_drawdown_kill_switch_after_window(db: Session, *, now: Optional[dateti
     recovery = db.get(StockPaperRecoveryState, 1)
     if recovery is not None and recovery.status not in {"armed", "resumable"}:
         return {"status": "waiting", "reason": f"Stock paper recovery is {recovery.status}"}
+    # Now that it will write: take the lock and look again, so a press or a
+    # pause made meanwhile stands.  Not earlier, because the job goes on to wait
+    # for the recovery row, which a pause holds while it waits for this lock.
+    lock_active_risk_rule(db)
+    recovery = db.query(StockPaperRecoveryState).filter_by(id=1).populate_existing().one_or_none()
+    if _latest_switch_change(db).id != latest_switch.id or (
+        recovery is not None and recovery.status not in {"armed", "resumable"}
+    ):
+        db.commit()
+        return {"status": "waiting", "reason": "The kill switch or the recovery state changed during this check"}
     reason = "Drawdown kill switch reset automatically after the daily window reset with a clear risk evaluation."
     _set_kill_switch_without_commit(db, False, reason, {
         "source": RISK_RESET_SOURCE, "enabled_audit_id": latest_switch.id, "evaluation_audit_id": evaluation.id,

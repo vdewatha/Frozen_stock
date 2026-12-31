@@ -383,7 +383,7 @@ def test_risk_settings_reject_invalid_values(updates):
 
 def test_risk_settings_accept_valid_values():
     rule = SimpleNamespace(id=1, value={})
-    with patch("app.services.risk_settings.get_active_risk_rule", return_value=rule), \
+    with patch("app.services.risk_settings.lock_active_risk_rule", return_value=rule), \
          patch("app.services.risk_settings.write_audit_log"):
         update_risk_settings(MagicMock(), {"min_confidence": 0.6, "max_open_positions": 8})
     assert rule.value["min_confidence"] == 0.6 and rule.value["max_open_positions"] == 8

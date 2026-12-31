@@ -9,11 +9,14 @@ import logging
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.db.session import is_deadlock
 from app.models import (
     Asset,
+    AuditLog,
     Notification,
     RiskRule,
     StockMonitoringSnapshot,
@@ -30,9 +33,10 @@ from app.models.stock_paper import (
     StockPaperOrder,
     StockPaperPosition,
 )
-from app.services.audit import write_audit_log
+from app.services.audit import lock_audit_chain, write_audit_log
 from app.services.intraday_data import feed_status
 from app.services.notifications import create_notification
+from app.services.risk_settings import lock_active_risk_rule
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
     UNCERTAIN_ORDER_HALT_REASONS,
@@ -62,6 +66,8 @@ UTC = timezone.utc
 RECOVERY_COOLDOWN = timedelta(minutes=15)
 HEARTBEAT_TIMEOUT = timedelta(minutes=10)
 AUTOMATIC_RECOVERY_ACTOR = "stock_recovery_automation"
+# Anyone else who pauses is an operator, and only an operator lifts that pause.
+SYSTEM_PAUSE_ACTORS = frozenset({"stock_watchdog", "stock_monitor", AUTOMATIC_RECOVERY_ACTOR})
 
 
 def _now() -> datetime:
@@ -173,8 +179,6 @@ def _account_after_state(db: Session, *, wait: bool = True) -> StockPaperAccount
     """
     if wait:
         return active_paper_account(db, for_update=True)
-    from sqlalchemy.exc import DBAPIError
-
     from app.services.stock_paper_ledger import active_paper_broker_name
 
     query = db.query(StockPaperAccount).filter_by(broker=active_paper_broker_name(), archived_at=None)
@@ -219,41 +223,98 @@ def _event(
 
 
 def _set_kill_switch(db: Session, enabled: bool) -> None:
-    rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
+    rule = lock_active_risk_rule(db)
     if rule:
         rule.value = (rule.value or {}) | {"kill_switch_enabled": enabled, "paper_only": True}
 
 
-def operator_kill_switch_since(db: Session, since: datetime | None) -> dict | None:
-    """The operator's own kill-switch ON that no manual reset has undone, if set after ``since``.
-
-    A pause sets the same boolean the control room's kill switch does, and an
-    automatic resume cleared it whoever had set it: an operator who hit the
-    switch during a watchdog or monitor pause had it turned off again about
-    fifteen minutes later.  The manual switch leaves a ``safety_control``
-    audit row (a pause does not), so the latest such row tells the two apart.
-    """
-    from app.models import AuditLog
-
-    latest = (
+def _latest_switch_change(db: Session) -> AuditLog | None:
+    """The newest kill-switch change that was not a pause or a resume (those write no such row)."""
+    return (
         db.query(AuditLog)
         .filter(AuditLog.event_type == "safety_control", AuditLog.action == "set_kill_switch")
         .order_by(AuditLog.id.desc())
         .first()
     )
-    if latest is None or latest.status != "enabled":
-        return None
-    created = latest.created_at
-    if created is not None and created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
-    if since is not None and created is not None and created <= _utc(since):
-        return None
-    return {"actor": (latest.payload or {}).get("actor"), "at": created.isoformat() if created else None,
-            "reason": latest.message}
+
+
+def _pauses_in_force(db: Session) -> list[StockPaperRecoveryEvent]:
+    """Every pause since recovery was last tradable, oldest first."""
+    cleared = (
+        db.query(StockPaperRecoveryEvent.id)
+        .filter(or_(
+            StockPaperRecoveryEvent.action.in_(("resume", "automatic_restore")),
+            and_(StockPaperRecoveryEvent.action == "automatic_resume", StockPaperRecoveryEvent.status == "revalidated"),
+        ))
+        .order_by(StockPaperRecoveryEvent.id.desc())
+        .limit(1).scalar()
+    ) or 0
+    pauses = (
+        db.query(StockPaperRecoveryEvent)
+        .filter(StockPaperRecoveryEvent.action == "pause", StockPaperRecoveryEvent.id > cleared)
+        .order_by(StockPaperRecoveryEvent.id)
+        .all()
+    )
+    if pauses:
+        return pauses
+    latest = _latest_pause_event(db)
+    return [latest] if latest is not None else []
 
 
 OPERATOR_KILL_SWITCH_WAIT = ("The kill switch was turned on from the control room during this pause; "
                              "automatic resume leaves it on until an operator resets it")
+OPERATOR_KILL_SWITCH_BEFORE_PAUSE = ("The kill switch was already on when this pause began; "
+                                     "automatic resume leaves it on until an operator resets it")
+
+
+def operator_hold(db: Session) -> str | None:
+    """Why only an operator may lift the current halt, or ``None`` when an automatic resume may.
+
+    Pauses pile up: the watchdog or the monitor pauses again while an
+    operator's stop is on, and a pause sets the same kill switch the control
+    room does.  Looking only at the newest pause let a system pause hide the
+    operator's, and the automatic resume then lifted both.  So every pause
+    since recovery was last tradable counts, and the switch belongs to an
+    operator (unless the automatic drawdown action made the last change) when:
+
+    * it was changed after the first of those pauses and the last change is "on"; or
+    * it was already on when the first of them began.
+
+    "The last change is on" alone is not enough: an operator's Resume, before
+    it wrote its own row, left such a row behind for good.
+    """
+    db.flush()
+    pauses = _pauses_in_force(db)
+    for pause in pauses:
+        if pause.actor not in SYSTEM_PAUSE_ACTORS:
+            return f"Recovery was paused by {pause.actor}; only an operator's Resume lifts that"
+    if not pauses:
+        return None
+    first = pauses[0]
+    payload = first.payload or {}
+    recorded = payload.get("switch_before_pause")
+    latest = _latest_switch_change(db)
+    if latest is not None and latest.status == "enabled" and (latest.payload or {}).get("source") == "portfolio_risk_actions":
+        return None  # the automatic action writes only when the switch was off, so no operator's press is under it
+    if latest is not None:
+        # Recorded under the lock both sides take, so ids order them exactly.
+        # A pause written before that record existed only has the two clocks.
+        changed_since = (
+            latest.id > recorded["last_change_audit_id"] if recorded
+            else latest.created_at is not None and first.created_at is not None
+            and _utc(latest.created_at) > _utc(first.created_at)
+        )
+        if changed_since:
+            return OPERATOR_KILL_SWITCH_WAIT if latest.status == "enabled" else None
+    if not (recorded["enabled"] if recorded else payload.get("prior_kill_switch")):
+        return None
+    return OPERATOR_KILL_SWITCH_BEFORE_PAUSE
+
+
+def halted_with_stops_kept(db: Session) -> bool:
+    """Every pause in force is an operator's Halt, which stops new exposure and leaves the stop-losses working."""
+    pauses = _pauses_in_force(db)
+    return bool(pauses) and all((pause.payload or {}).get("stops_kept") for pause in pauses)
 
 
 def _chain_pause_context(db: Session, state: StockPaperRecoveryState, context: dict | None) -> dict | None:
@@ -304,15 +365,46 @@ def enter_stock_recovery(
     state.pause_reason = reason.strip()
     state.updated_by = actor
     state.updated_at = now
-    _set_kill_switch(db, True)
     account = active_paper_account(db, for_update=True)
     if account:
         _halt(account, reason)
         ledger_event(db, account, "recovery_pause", "halted", reason, {"flatten_policy": flatten_policy})
-    _event(db, action="pause", status="cooldown", actor=actor, reason=reason, payload={"flatten_policy": flatten_policy, "cooldown_until": state.cooldown_until.isoformat(), **(context or {})})
+    # After the account, which a reconciliation can hold for over a minute: a
+    # switch written before that wait carried the rule as it was at the start.
+    rule = lock_active_risk_rule(db)
+    latest_change = _latest_switch_change(db)
+    switch_before_pause = {
+        "enabled": bool((rule.value or {}).get("kill_switch_enabled")) if rule else False,
+        "last_change_audit_id": latest_change.id if latest_change else 0,
+    }
+    _set_kill_switch(db, True)
+    _event(db, action="pause", status="cooldown", actor=actor, reason=reason, payload={"flatten_policy": flatten_policy, "cooldown_until": state.cooldown_until.isoformat(), **(context or {}), "switch_before_pause": switch_before_pause})
     write_audit_log(db, event_type="stock_recovery", action="pause", status="complete", message=reason, entity_type="stock_paper", payload={"flatten_policy": flatten_policy, "cooldown_until": state.cooldown_until.isoformat()})
     _recovery_entry_alert(db, actor=actor, reason=reason)
     return state
+
+
+OPERATOR_PAUSE_ATTEMPTS = 3
+
+
+def enter_operator_pause(db: Session, **pause) -> StockPaperRecoveryState:
+    """:func:`enter_stock_recovery` for a button, tried again if PostgreSQL kills it to break a deadlock.
+
+    A pause holds the recovery row while it waits for the account, and a
+    reconciliation that holds the account asks for that row for up to half a
+    second.  PostgreSQL may end either one, and an operator's stop must not be
+    the one that is lost.  Call it as the first step of the transaction: the
+    failed attempt is rolled back whole.
+    """
+    for attempt in range(1, OPERATOR_PAUSE_ATTEMPTS + 1):
+        try:
+            return enter_stock_recovery(db, **pause)
+        except DBAPIError as exc:
+            if not is_deadlock(exc) or attempt == OPERATOR_PAUSE_ATTEMPTS:
+                raise
+            db.rollback()
+            logger.warning("operator pause was a deadlock victim; trying again (attempt %s)", attempt)
+    raise AssertionError("unreachable")
 
 
 def _recovery_entry_alert(db: Session, *, actor: str, reason: str) -> None:
@@ -406,7 +498,8 @@ def restore_after_transient_heartbeat_pause(db: Session, account: StockPaperAcco
         state.last_monitor_heartbeat_at, now, "continuous monitor heartbeat"
     ):
         return False
-    if operator_kill_switch_since(db, pause.created_at) is not None:
+    lock_audit_chain(db)  # an operator's press now waits for this decision, or has been made and is seen
+    if operator_hold(db) is not None:
         return False
     state.status = payload["prior_status"]
     state.cooldown_until = None
@@ -715,8 +808,10 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
     okay, monitoring_reason = _fresh_monitoring_is_clear(db, now)
     if not okay:
         return wait(monitoring_reason)
-    if operator_kill_switch_since(db, pause_at) is not None:
-        return wait(OPERATOR_KILL_SWITCH_WAIT)
+    lock_audit_chain(db)  # an operator's press now waits for this decision, or has been made and is seen
+    hold = operator_hold(db)
+    if hold is not None:
+        return wait(hold)
     open_positions = db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.quantity != 0,
     ).count()
@@ -778,6 +873,11 @@ def auto_resume_projection(db: Session, *, limit: int = 10) -> dict:
         .limit(limit)
         .all()
     )
+    current = classify_recovery_halt(db, state=_state(db, for_update=False))
+    if current["explained"]:
+        hold = operator_hold(db)
+        if hold is not None:
+            current |= {"explained": False, "reason": hold}
     return {
         "enabled": settings.paper_auto_resume_enabled,
         "classes": EXPLAINED_HALT_CLASSES,
@@ -788,7 +888,7 @@ def auto_resume_projection(db: Session, *, limit: int = 10) -> dict:
             "position drift, corporate action, or manual/operator halt",
             "model, execution, exposure, or concentration breach",
         ],
-        "current": classify_recovery_halt(db, state=_state(db, for_update=False)),
+        "current": current,
         "history": [
             {
                 "id": event.id, "action": event.action, "status": event.status, "actor": event.actor,
@@ -1126,7 +1226,58 @@ def _flatten_positions(db: Session, account_id: int, gateway: AlpacaPaperGateway
     return rows
 
 
+def _left_without_stop(db: Session, account_id: int) -> dict:
+    """After "Cancel orders": the positions it left with no stop-loss, which nothing else says."""
+    from app.services.target_weight_book import book_symbols
+
+    held = db.query(StockPaperPosition).filter(
+        StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0,
+    ).order_by(StockPaperPosition.symbol).all()
+    slow_book = book_symbols(db)  # rebalanced to a weight; never carries a stop-loss, before or after
+    bare = [row for row in held if row.symbol not in slow_book]
+    # Every stop was asked to cancel, so one that still shows as open is not
+    # protection to rely on, whatever status the broker gave it a moment ago.
+    unconfirmed = {row.symbol for row in _open_orders(db, account_id)
+                   if row.leg_role == "stop_loss" or row.order_type in {"stop", "stop_limit"}}
+
+    def names(rows) -> str:
+        return ", ".join(f"{row.symbol} {_number(row.quantity)}" for row in rows)
+
+    gone = [row for row in bare if row.symbol not in unconfirmed]
+    waiting = [row for row in bare if row.symbol in unconfirmed]
+    parts = []
+    if gone:
+        parts.append(f"NO stop-loss now: {names(gone)}.")
+    if waiting:
+        parts.append(f"The broker has not confirmed cancelling the stop-loss, so do not rely on it: {names(waiting)}.")
+    if bare:
+        parts.append("Cancel orders cancels stop-losses too, and none is put back until paper trading resumes.")
+    summary = " ".join(parts) or "No position that carries a stop-loss was left without one."
+    return {"summary": summary, "positions_without_stop": [row.symbol for row in bare]}
+
+
 def cancel_open_stock_orders(
+    db: Session,
+    *,
+    actor: str,
+    flatten_policy: str = "none",
+    gateway: AlpacaPaperGateway | None = None,
+) -> dict:
+    """Cancel every order (:func:`_cancel_open_stock_orders`) and say what that left without a stop."""
+    result = _cancel_open_stock_orders(db, actor=actor, flatten_policy=flatten_policy, gateway=gateway)
+    if flatten_policy != "none":
+        return result  # its own summary names them, position by position
+    try:
+        db.expire_all()
+        return result | _left_without_stop(db, active_paper_account(db).id)
+    except Exception as exc:  # the orders are cancelled; a failed read must not report otherwise
+        db.rollback()
+        logger.warning("positions without a stop could not be listed: %s", exc.__class__.__name__)
+        return result | {"summary": "The positions left without a stop-loss could not be listed. "
+                                    "Cancel orders cancels stop-losses too, so treat every position as unprotected."}
+
+
+def _cancel_open_stock_orders(
     db: Session,
     *,
     actor: str,
@@ -1145,7 +1296,7 @@ def cancel_open_stock_orders(
     stops the others: by then the protective stops are already cancelled.
     """
     flatten = flatten_policy == "positions"
-    state = enter_stock_recovery(
+    state = enter_operator_pause(
         db,
         reason=f"Recovery cancellation requested by {actor}",
         actor=actor,
@@ -1515,8 +1666,13 @@ def resume_stock_paper_after_revalidation(
     actor: str,
     reason: str,
     wait_for_account: bool = True,
+    automatic: bool = False,
 ) -> dict:
-    """Resume after revalidation; ``wait_for_account=False`` raises ``RecoveryAccountBusy`` instead of queueing."""
+    """Resume after revalidation; ``wait_for_account=False`` raises ``RecoveryAccountBusy`` instead of queueing.
+
+    An operator's call lifts every stop, the kill switch included, and records
+    that.  ``automatic=True`` refuses while an operator's stop is in force.
+    """
     now = _now()
     actor = actor.strip()
     reason = reason.strip()
@@ -1571,6 +1727,11 @@ def resume_stock_paper_after_revalidation(
     in_flight = in_flight_orders(db, account, now)
     if in_flight:
         raise StockPaperError("In-flight orders must be terminal before recovery can resume: " + describe_orders(in_flight))
+    if automatic:
+        lock_audit_chain(db)  # an operator's press now waits for this decision, or has been made and is seen
+        hold = operator_hold(db)
+        if hold is not None:
+            raise StockPaperError(hold)
     okay, monitoring_reason = _fresh_monitoring_is_clear(db, now)
     if not okay:
         _record_monitoring_preflight_rejection(db, actor=actor, reason=monitoring_reason, now=now)
@@ -1587,6 +1748,14 @@ def resume_stock_paper_after_revalidation(
     state.last_revalidation_at = now
     state.updated_by = actor
     state.pause_reason = None
+    if not automatic:
+        # Otherwise an operator's earlier press would still read as the last
+        # word on the switch and hold every later automatic resume.
+        write_audit_log(
+            db, event_type="safety_control", action="set_kill_switch", status="disabled",
+            message=f"Kill switch turned off by the operator's recovery resume: {reason}", entity_type="risk_rule",
+            payload={"actor": actor, "source": "recovery_resume"},
+        )
     _set_kill_switch(db, False)
     account.status, account.halt_reason, account.reconciliation_required = "reconciled", None, False
     _event(

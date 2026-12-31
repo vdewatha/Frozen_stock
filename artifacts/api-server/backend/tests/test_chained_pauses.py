@@ -155,13 +155,11 @@ def test_auto_resume_leaves_on_a_kill_switch_an_operator_set_during_the_pause():
         db.commit()
 
     switch("enabled", 20)
-    assert recovery.operator_kill_switch_since(db, NOW - timedelta(minutes=60))["actor"] == "admin"
     result = _resume(db, NOW)
     assert result["status"] == "waiting" and result["reason"] == recovery.OPERATOR_KILL_SWITCH_WAIT, result
     assert db.query(RiskRule).first().value["kill_switch_enabled"] is True
-    # A manual reset (or a switch set before the pause began) does not hold the resume.
-    assert recovery.operator_kill_switch_since(db, NOW - timedelta(minutes=10)) is None
+    # A manual reset lifts it.
     switch("disabled", 5)
-    assert recovery.operator_kill_switch_since(db, NOW - timedelta(minutes=60)) is None
+    assert recovery.operator_hold(db) is None
     assert _resume(db, NOW)["status"] == "resumed"
     assert db.query(RiskRule).first().value["kill_switch_enabled"] is False

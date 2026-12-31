@@ -24,7 +24,8 @@ Safety contract:
   the broker's ``qty_available``, read from a fresh positions call. So it can
   never double-sell or open a short.
 * Recovery cancel/flatten (any recovery state other than armed/resumable)
-  always blocks it, because recovery wants no resting orders. Any uncertain
+  blocks it, because recovery wants no resting orders. The one exception is an
+  operator's Halt account with no other pause on top. Any uncertain
   submission, external (broker_import) order, pending cancel, open entry or
   in-flight app-side sell on a symbol also blocks that symbol.
 * While halted or with the kill switch on it still runs by default
@@ -348,7 +349,9 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     if not getattr(gateway, "supports_bracket_orders", True):
         return base | {"status": "skipped", "reason": "active paper broker cannot carry broker-side exits"}
     recovery = db.get(StockPaperRecoveryState, 1)
-    if recovery is not None and recovery.status not in REARM_RECOVERY_STATES:
+    from app.services.stock_recovery import halted_with_stops_kept
+
+    if recovery is not None and recovery.status not in REARM_RECOVERY_STATES and not halted_with_stops_kept(db):
         return base | {"status": "skipped",
                        "reason": f"recovery is {recovery.status}; resting orders would fight cancel/flatten"}
     kill_switch, rules = _kill_switch(db)

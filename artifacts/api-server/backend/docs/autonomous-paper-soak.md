@@ -84,7 +84,11 @@ resume does, under the actor `stock_explained_halt_automation`.
 These stay with a human and raise a critical alert: unexplained accounting
 residuals, uncertain order outcomes, incomplete broker pagination, model
 performance breaches, missing (not stale) heartbeats, manual pauses, and
-legacy pauses without recorded prior state. Set `PAPER_AUTO_RESUME_ENABLED=false`
+legacy pauses without recorded prior state. Neither this job nor the
+two-minute re-arm (`auto_revalidation.py`) lifts a halt while an operator's
+stop is part of it: a pause by an operator at any point since trading was last
+allowed, or a kill switch an operator turned on before or during it
+(`stock_recovery.operator_hold`). Set `PAPER_AUTO_RESUME_ENABLED=false`
 to disable the automation.
 
 ### Edge-decay re-admission

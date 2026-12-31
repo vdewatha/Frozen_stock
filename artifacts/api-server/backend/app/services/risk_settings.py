@@ -6,7 +6,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.models import RiskRule
-from app.services.audit import write_audit_log
+from app.services.audit import lock_audit_chain, write_audit_log
 from app.services.risk import DEFAULT_RISK_RULES
 
 
@@ -91,6 +91,24 @@ def get_active_risk_rule(db: Session) -> RiskRule:
     return rule
 
 
+def lock_active_risk_rule(db: Session) -> Optional[RiskRule]:
+    """The active risk rule, read again under the lock every writer of it holds until it commits.
+
+    The kill switch and the risk limits share one JSON value, so each writer
+    rewrites both.  A writer that used a copy read earlier put back an old
+    switch: a settings save or an automatic resume could undo an operator's
+    press made a moment before.  The audit writers' lock is the one lock they
+    share, because each of them writes an audit row.  Take it here, before the
+    rule: the other order would deadlock with a writer that already holds it.
+    """
+    db.flush()  # the fresh read below replaces loaded values, unsaved ones included
+    lock_audit_chain(db)
+    return (
+        db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id)
+        .populate_existing().first()
+    )
+
+
 def update_risk_settings(
     db: Session,
     updates: dict,
@@ -104,7 +122,10 @@ def update_risk_settings(
         for field, value in updates.items()
         if field in UPDATABLE_RISK_FIELDS and value is not None
     }
-    rule = get_active_risk_rule(db)
+    rule = lock_active_risk_rule(db)
+    if rule is None:
+        get_active_risk_rule(db)  # creates the default rule and commits, which releases the lock
+        rule = lock_active_risk_rule(db)
     old_value = DEFAULT_RISK_RULES | ((rule.value or {}).copy())
     next_value = old_value.copy()
     next_value.update(validated)

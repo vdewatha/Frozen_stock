@@ -411,8 +411,10 @@ export type StockRecoveryActionResult = {
   cancelled_order_ids: number[];
   failures: Array<{ order_id?: number | null; symbol?: string | null; error: string }>;
   flattened_order_ids: number[];
-  /** Cancel and flatten only: what was and was not sold, in plain words. */
+  /** Cancel and flatten: what was and was not sold. Cancel orders: what was left without a stop-loss. */
   summary?: string;
+  /** Cancel orders only; missing when it could not be read. */
+  positions_without_stop?: string[];
   positions?: Array<{
     symbol: string;
     quantity: string | null;
