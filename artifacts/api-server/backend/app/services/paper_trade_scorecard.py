@@ -321,7 +321,7 @@ def reconstruct_round_trips(db: Session, account_id: int) -> dict:
 
 
 class _EquityCurve:
-    def __init__(self, snapshots: list[StockPaperEquitySnapshot]):
+    def __init__(self, snapshots: list):  # rows with observed_at and equity
         self.rows = snapshots
         self.times = [_utc(row.observed_at) for row in snapshots]
 
@@ -614,8 +614,11 @@ def build_scorecard(db: Session, *, days: int = 30, now: Optional[datetime] = No
         return _empty(now, days, "No initialized stock paper account")
     rebuilt = reconstruct_round_trips(db, account.id)
     strategies = rebuilt["strategies"]
-    snapshots = _EquityCurve(db.query(StockPaperEquitySnapshot).filter_by(account_id=account.id).order_by(
-        StockPaperEquitySnapshot.observed_at).all())
+    # Two columns: each row also carries the broker's whole account reply, which
+    # at one row every five minutes came to about 830 MB after a year.
+    snapshots = _EquityCurve(db.query(
+        StockPaperEquitySnapshot.observed_at, StockPaperEquitySnapshot.equity,
+    ).filter(StockPaperEquitySnapshot.account_id == account.id).order_by(StockPaperEquitySnapshot.observed_at).all())
     signal_ids = [lot.entry_order.signal_id for lot in rebuilt["lots"] if lot.entry_order.signal_id]
     probabilities = {
         row.id: float(row.probability_up) for row in db.query(StrategySignal).filter(StrategySignal.id.in_(signal_ids)).all()

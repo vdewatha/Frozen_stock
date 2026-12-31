@@ -14,7 +14,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -876,6 +876,36 @@ def validate_trial_artifact(db: Session, trial: StockPaperTrial) -> dict:
     return manifest
 
 
+BAR_PAGE = 500
+
+
+def _newest_bar(db: Session, symbol: str, before: datetime) -> IntradayBar | None:
+    """The newest minute opened before a moment, whatever session it belongs to."""
+    return db.scalars(select(IntradayBar).where(
+        IntradayBar.timeframe == "1m", IntradayBar.symbol == symbol,
+        func.lower(IntradayBar.provider) == MARKET_DATA_PROVIDER, IntradayBar.exchange_timestamp.is_not(None),
+        IntradayBar.opened_at < before.astimezone(timezone.utc),
+    ).order_by(IntradayBar.opened_at.desc()).limit(1)).first()
+
+
+def _newest_session_bar(db: Session, symbol: str, now: datetime) -> IntradayBar | None:
+    """The newest completed regular-session minute, read a page at a time: the table only grows."""
+    query = select(IntradayBar).where(
+        IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m",
+        IntradayBar.provider == MARKET_DATA_PROVIDER, IntradayBar.exchange_timestamp.is_not(None),
+        IntradayBar.opened_at < now,
+    ).order_by(IntradayBar.opened_at.desc())
+    offset = 0
+    while rows := db.scalars(query.limit(BAR_PAGE).offset(offset)).all():
+        for bar in rows:
+            opened = bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at
+            session = session_bounds(opened.date())
+            if session and session[0] <= opened < session[1]:
+                return bar
+        offset += BAR_PAGE
+    return None
+
+
 def trial_feed_preflight(
     db: Session,
     trial: StockPaperTrial,
@@ -1509,14 +1539,7 @@ def observe_trial(db: Session, trial_id: str) -> dict:
                                                    "pending_new", "partially_filled", "unknown",
                                                    "open", "held"}:
             continue
-        candidates = db.scalars(select(IntradayBar).where(
-            IntradayBar.symbol == lot.symbol, IntradayBar.timeframe == "1m",
-            IntradayBar.provider == MARKET_DATA_PROVIDER, IntradayBar.exchange_timestamp.is_not(None)
-        ).order_by(IntradayBar.opened_at.desc())).all()
-        final_bar = next((bar for bar in candidates
-            if (lambda opened: (session_bounds(opened.date()) and
-                session_bounds(opened.date())[0] <= opened < session_bounds(opened.date())[1] and opened < now))
-               (bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at)), None)
+        final_bar = _newest_session_bar(db, lot.symbol, now)
         entries = db.scalars(select(StockPaperFill).where(
             StockPaperFill.order_id == lot.entry_order_id, StockPaperFill.side == "buy"
         )).all()
@@ -1558,17 +1581,9 @@ def observe_trial(db: Session, trial_id: str) -> dict:
         return {"status": trial.status, "trial_id": trial_id, "decisions": 0, "paper_only": True}
     inserted = 0
     for symbol in symbols:
-        bars = db.scalars(select(IntradayBar).where(
-            IntradayBar.timeframe == "1m", IntradayBar.symbol == symbol
-        ).order_by(IntradayBar.opened_at.desc())).all()
-        bars = [bar for bar in bars
-                if (bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at)
-                < bounds[1] and
-                (bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at) < now
-                and str(bar.provider).lower() == MARKET_DATA_PROVIDER and bar.exchange_timestamp is not None]
-        if not bars:
+        bar = _newest_bar(db, symbol, min(bounds[1], now))
+        if bar is None:
             continue
-        bar = bars[0]
         opened = bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at
         if opened < bounds[0] or opened < bounds[1] - timedelta(minutes=1):
             continue
