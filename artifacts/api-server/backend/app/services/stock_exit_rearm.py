@@ -132,16 +132,28 @@ def _session_open(now: datetime) -> bool:
     return bounds is not None and _utc(bounds[0]) <= now < _utc(bounds[1])
 
 
+def recent_minute_closes(db: Session, symbol: str, now: datetime) -> list:
+    """``(opened_at, close)`` of the newest two minute bars of this session, newest first; none older than ten minutes."""
+    session = session_bounds(now.astimezone(ET).date())
+    return db.query(IntradayBar.opened_at, IntradayBar.close).filter(
+        IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m", IntradayBar.provider == MARKET_DATA_PROVIDER,
+        IntradayBar.opened_at >= max(now - CONFIRMING_BAR_MAX_AGE, _utc(session[0]) if session else now),
+        IntradayBar.opened_at <= now, IntradayBar.close > 0,
+    ).order_by(IntradayBar.opened_at.desc()).limit(2).all()
+
+
 def unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, stop: Decimal, now: datetime,
-                       *, average: Decimal | None = None) -> str | None:
+                       *, read_at: datetime | None = None, average: Decimal | None = None) -> str | None:
     """Why ``price`` alone does not prove that the stop was passed; ``None`` when a second reading agrees.
 
     ``price`` is one number in one broker reply. A single wrong print there would
     sell a healthy holding, and nothing can undo that. The second reading is the
     app's own newest minute bar or, when the last ten minutes have none, the
     broker's price from an earlier run. Each reading that is not enough yet is
-    recorded, so the next run (five minutes later) can count it. The app's
-    ordinary stop asks the same question when the broker's price is all it has.
+    recorded, so the next run (five minutes later) can count it. ``read_at`` is
+    when the broker gave ``price`` (now, unless it was stored): one stored price
+    looked at twice is still one reading. The app's ordinary stop asks the same
+    question when the broker's price is all it has.
     With ``average``, a fall the size of a stock split is never confirmed.
     """
     today = now.astimezone(ET).date()
@@ -153,39 +165,43 @@ def unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, stop: 
     if average is not None:
         usual = max(average, close[0] if close else average)
         split = price < usual * (1 - LARGEST_CREDIBLE_FALL)
-    session = session_bounds(today)
-    bar = db.query(IntradayBar.close).filter(
-        IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m", IntradayBar.provider == MARKET_DATA_PROVIDER,
-        IntradayBar.opened_at >= max(now - CONFIRMING_BAR_MAX_AGE, _utc(session[0]) if session else now),
-        IntradayBar.opened_at <= now, IntradayBar.close > 0,
-    ).order_by(IntradayBar.opened_at.desc()).first()
-    if not split and bar is not None and bar[0] <= stop:
+    read_at = _utc(read_at or now)
+    bars = recent_minute_closes(db, symbol, now)
+    bar = bars[0].close if bars else None
+    if not split and bar is not None and bar <= stop:
         return None
     if not split and bar is None:
-        earlier = db.query(StockPaperLedgerEvent).filter(
-            StockPaperLedgerEvent.account_id == account.id, StockPaperLedgerEvent.event_type == "exit_rearm",
-            StockPaperLedgerEvent.status == BREACH_UNCONFIRMED,
-        ).order_by(StockPaperLedgerEvent.id.desc()).limit(200).all()
-        for row in earlier:
-            if row.payload["symbol"] == symbol and (
-                SECOND_READING_AFTER <= now - datetime.fromisoformat(row.payload["read_at"]) <= SECOND_READING_WITHIN
-            ):
-                return None
+        if any(SECOND_READING_AFTER <= read_at - earlier <= SECOND_READING_WITHIN
+               for earlier in _unconfirmed_readings(db, account, symbol)):
+            return None
     reason = (f"price {_fmt(price)} is more than {LARGEST_CREDIBLE_FALL:.0%} under {_fmt(usual)}, as after a stock split; "
               "a person should look before anything is sold"
               if split else
-              f"the broker's price {_fmt(price)} is below the stop but the newest minute price {_fmt(bar[0])} is not"
+              f"the broker's price {_fmt(price)} is below the stop but the newest minute price {_fmt(bar)} is not"
               if bar is not None else
               f"the broker's price {_fmt(price)} is below the stop and no recent minute price confirms it; "
               "a second reading is needed")
-    record_unconfirmed(db, account, symbol, price, stop, bar[0] if bar is not None else None, now, reason)
+    record_unconfirmed(db, account, symbol, price, stop, bar, read_at, reason)
     return reason
 
 
+def _unconfirmed_readings(db: Session, account, symbol: str) -> list[datetime]:
+    """When the prices that were not enough to sell ``symbol`` were read, newest first."""
+    rows = db.query(StockPaperLedgerEvent.payload).filter(
+        StockPaperLedgerEvent.account_id == account.id, StockPaperLedgerEvent.event_type == "exit_rearm",
+        StockPaperLedgerEvent.status == BREACH_UNCONFIRMED,
+    ).order_by(StockPaperLedgerEvent.id.desc()).limit(200).all()
+    return [datetime.fromisoformat(payload["read_at"]) for (payload,) in rows if payload["symbol"] == symbol]
+
+
 def record_unconfirmed(db: Session, account, symbol: str, price: Decimal, stop: Decimal, other: Decimal | None,
-                       now: datetime, reason: str) -> None:
+                       read_at: datetime, reason: str) -> None:
+    """Keep the reading, at most one every three minutes per symbol: the trading cycle asks every minute."""
+    if any(timedelta(0) <= read_at - earlier < SECOND_READING_AFTER
+           for earlier in _unconfirmed_readings(db, account, symbol)[:1]):
+        return
     _event(db, account, "exit_rearm", BREACH_UNCONFIRMED, f"{symbol} was not sold: {reason}",
-           {"symbol": symbol, "price": str(price), "stop_price": str(stop), "read_at": now.isoformat(),
+           {"symbol": symbol, "price": str(price), "stop_price": str(stop), "read_at": read_at.isoformat(),
             "other_price": str(other) if other is not None else None})
 
 

@@ -670,19 +670,27 @@ def _stop_price_doubt(db: Session, account, position, price: Decimal, stop: Deci
     """Why ``price`` alone does not show that the stop was passed; ``None`` when nothing speaks against it.
 
     One wrong number, from the feed or in the broker's reply, would sell a
-    healthy holding. A minute price waits only while a fresh broker price says
-    otherwise. The broker's price with no minute price behind it needs a second
-    reading (``unconfirmed_breach``). Both are settled by the next cycle.
+    healthy holding. A minute price waits while a fresh broker price says
+    otherwise, unless that broker price is the older of the two and the minute
+    before is below the stop as well: then the market has moved on. The
+    broker's price with no minute price behind it needs a second reading
+    (``unconfirmed_breach``). The next cycle, a minute later, asks again.
     """
-    from app.services.stock_exit_rearm import CONFIRMING_BAR_MAX_AGE, record_unconfirmed, unconfirmed_breach
+    from app.services.stock_exit_rearm import (
+        CONFIRMING_BAR_MAX_AGE, recent_minute_closes, record_unconfirmed, unconfirmed_breach,
+    )
 
+    mark, observed = getattr(position, "current_price", None), getattr(position, "observed_at", None)
     if broker_price_only:
-        reason = unconfirmed_breach(db, account, position.symbol, price, stop, now)
+        reason = unconfirmed_breach(db, account, position.symbol, price, stop, now, read_at=observed)
     else:
-        mark, observed = getattr(position, "current_price", None), getattr(position, "observed_at", None)
         if mark is None or mark <= stop or observed is None:
             return None
         if not timedelta(0) <= now - _aware(observed) <= CONFIRMING_BAR_MAX_AGE:
+            return None
+        bars = recent_minute_closes(db, position.symbol, now)
+        if (len(bars) == 2 and all(bar.close <= stop for bar in bars)
+                and _aware(observed) < _aware(bars[0].opened_at) + timedelta(minutes=1)):
             return None
         reason = f"the minute price {price} is below the stop but the broker's own price {mark} is not"
         record_unconfirmed(db, account, position.symbol, price, stop, mark, now, reason)

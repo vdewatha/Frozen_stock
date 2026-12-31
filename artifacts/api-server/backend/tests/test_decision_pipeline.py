@@ -238,10 +238,16 @@ def test_the_ordinary_stop_does_not_sell_on_one_price_that_another_contradicts(d
     account, _strategy, now = _held_position(db)
     position, bar = db.query(StockPaperPosition).one(), db.query(IntradayBar).one()
 
-    def stop(price, *, mark="88", mark_age=1, minute=None, lone=False):
+    before = IntradayBar(symbol="PEP", timeframe="1m", open=100, high=100, low=100, volume=1, feed_class="iex",
+                         provider=bar.provider, close=100, opened_at=now, exchange_timestamp=now)
+    db.add(before)
+
+    def stop(price, *, mark="88", mark_age=1, minute=None, earlier="100", lone=False):
+        """``minute`` opened four minutes ago and ``earlier`` five; without ``minute`` both are too old to use."""
         db.query(StockPaperLedgerEvent).filter_by(status="below_stop_unconfirmed").delete()
         position.current_price, position.observed_at = Decimal(mark), now - timedelta(minutes=mark_age)
         bar.close, bar.opened_at = Decimal(minute or "100"), now - timedelta(minutes=4 if minute else 13)
+        before.close, before.opened_at = Decimal(earlier), bar.opened_at - timedelta(minutes=1)
         db.commit()
         return cycle_result(price, lone)
 
@@ -257,21 +263,25 @@ def test_the_ordinary_stop_does_not_sell_on_one_price_that_another_contradicts(d
         return result["status"]
 
     # Priced from a minute bar.
-    assert stop("88") == "submitted"
-    assert stop("88", mark="100") == "deferred"                 # one wrong minute
-    assert stop("88", mark="90") == "submitted"                 # the broker agrees, exactly at the stop
-    assert stop("88", mark="100", mark_age=11) == "submitted"   # an old broker price says nothing
+    assert stop("88", minute="88") == "submitted"
+    assert stop("88", minute="88", mark="100") == "deferred"                 # one wrong minute
+    assert stop("88", minute="88", mark="90") == "submitted"                 # the broker agrees, exactly at the stop
+    assert stop("88", minute="88", mark="100", mark_age=11) == "submitted"   # an old broker price says nothing
+    # A real fall since the broker's price was read: that price is the older one, and two minutes are below the stop.
+    assert stop("88", minute="88", earlier="89", mark="100", mark_age=4) == "submitted"
+    assert stop("88", minute="88", earlier="91", mark="100", mark_age=4) == "deferred"
+    assert stop("88", minute="88", earlier="89", mark="100", mark_age=2) == "deferred"  # the broker's price is the newer
     # Priced from the broker alone.
     assert stop("88", minute="100", lone=True) == "deferred"
     assert stop("88", minute="89", lone=True) == "submitted"
-    assert stop("88", lone=True) == "deferred"
-    assert cycle_result("88", True) == "deferred"               # the same moment is not a second reading
-    event = db.query(StockPaperLedgerEvent).filter_by(status="below_stop_unconfirmed").order_by(StockPaperLedgerEvent.id).first()
-    event.payload = event.payload | {"read_at": (now - timedelta(minutes=5)).isoformat()}
-    db.commit()
+    assert stop("88", lone=True, mark_age=6) == "deferred"
+    assert cycle_result("88", True) == "deferred"               # the same stored price is still one reading
+    position.observed_at = now - timedelta(minutes=4)
+    assert cycle_result("88", True) == "deferred"               # two minutes later is too soon
+    position.observed_at = now - timedelta(minutes=1)
     assert cycle_result("88", True) == "submitted"
     # A holding far below its stop is still sold when both prices say so, whatever the size of the fall.
-    assert stop("40", mark="40") == "submitted"
+    assert stop("40", minute="40", mark="40") == "submitted"
 
 # ------------------------------------------------- what a sell may and may not skip
 

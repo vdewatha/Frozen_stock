@@ -298,7 +298,8 @@ def test_a_stop_in_doubt_adds_nothing_and_holds_back_no_other_exit():
     held.symbol, held.current_price, held.observed_at = "SPY", Decimal("109"), datetime.now(timezone.utc)
     db = _ModelDb([_MA, _MACD], {"StockPaperPosition": [held]})
     db.commit = lambda: None
-    with patch("app.services.stock_exit_rearm.record_unconfirmed") as recorded:
+    with patch("app.services.stock_exit_rearm.record_unconfirmed") as recorded, \
+         patch("app.services.stock_exit_rearm.recent_minute_closes", return_value=[]):
         result, reserve = _run(db, {"moving_average_crossover": "BUY", "macd_momentum": "SELL"},
                                {"macd_momentum": Decimal("4")})
     by_strategy = {row["strategy"]: row for row in result["results"]}
