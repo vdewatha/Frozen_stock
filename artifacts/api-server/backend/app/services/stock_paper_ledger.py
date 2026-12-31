@@ -2416,6 +2416,14 @@ LATE_ACTIVITY_GRACE = timedelta(minutes=90)
 LATE_ACTIVITY_MAX_ORDERS = 10
 
 
+def _settled_roundings(db: Session, account: StockPaperAccount) -> dict:
+    """How the last matched check found the broker had rounded each order that can be rounded two ways."""
+    row = db.query(StockPaperLedgerEvent).filter_by(
+        account_id=account.id, event_type="activity_reconciliation", status="matched",
+    ).order_by(StockPaperLedgerEvent.id.desc()).first()
+    return (((row.payload or {}).get("cash_precision_diagnostic") or {}).get("ambiguous_rounding") or {}) if row else {}
+
+
 def _late_activity_explanation(
     baseline: dict | None,
     raw_fills: list[dict],
@@ -2501,6 +2509,7 @@ def _late_activity_explanation(
 
         if not settings.alpaca_paper_cent_rounding_explained or diagnose(
             baseline, rows, raw_orders, cash, positions, currency=currency, broker=broker, allow_unfinished=True,
+            allow_ambiguous=True,
         )["status"] != "consistent":
             return None
     return {
@@ -2845,7 +2854,8 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 report["cash_precision_diagnostic"] = diagnose(
                     account.activity_baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
-                    currency=account.currency, broker=account.broker, allow_unfinished=True,
+                    currency=account.currency, broker=account.broker, allow_unfinished=True, allow_ambiguous=True,
+                    settled=_settled_roundings(db, account),
                 )
                 from app.services.paper_cash_policy import reconcile_with_policy
                 report = reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
