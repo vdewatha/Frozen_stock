@@ -311,10 +311,19 @@ def operator_hold(db: Session) -> str | None:
     return OPERATOR_KILL_SWITCH_BEFORE_PAUSE
 
 
-def halted_with_stops_kept(db: Session) -> bool:
-    """Every pause in force is an operator's Halt, which stops new exposure and leaves the stop-losses working."""
+def paused_with_stops_kept(db: Session) -> bool:
+    """Whether no pause in force cancels orders or sells: each only stops new exposure and leaves stop-losses working.
+
+    That is an operator's Halt and every pause of the app's own. "Cancel orders"
+    and "Cancel and flatten" are operator pauses too, and they want no resting order.
+    """
+    def keeps_stops(pause: StockPaperRecoveryEvent) -> bool:
+        payload = pause.payload or {}
+        return bool(payload.get("stops_kept")) or (
+            pause.actor in SYSTEM_PAUSE_ACTORS and payload.get("flatten_policy", "none") == "none")
+
     pauses = _pauses_in_force(db)
-    return bool(pauses) and all((pause.payload or {}).get("stops_kept") for pause in pauses)
+    return bool(pauses) and all(keeps_stops(pause) for pause in pauses)
 
 
 def _chain_pause_context(db: Session, state: StockPaperRecoveryState, context: dict | None) -> dict | None:

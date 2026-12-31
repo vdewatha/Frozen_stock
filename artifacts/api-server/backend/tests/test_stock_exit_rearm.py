@@ -304,6 +304,76 @@ class ExitRearmTests(unittest.TestCase):
             self.assertTrue(result["kill_switch"])
             self.assertEqual(result["submitted_count"], 1)
 
+    def pause(self, db, actor, **changes):
+        from app.services.stock_recovery import enter_stock_recovery
+
+        enter_stock_recovery(db, reason="test pause", actor=actor, **changes)
+        db.commit()
+
+    def test_missing_stops_are_put_back_during_the_apps_own_pauses(self):
+        for actors in (["stock_monitor"], ["stock_watchdog"], ["stock_recovery_automation"],
+                       ["stock_monitor", "stock_watchdog"]):
+            with self.subTest(actors), Session(self.engine) as db:
+                db.query(StockPaperRecoveryState).delete()
+                self.reset(db)
+                for actor in actors:
+                    self.pause(db, actor)
+                gateway = RearmGateway(positions=[_position("10")])
+                result = self.rearm(db, gateway)
+                self.assertEqual(result["submitted_count"], 1, result)
+                self.assertTrue(result["account_halted"] and result["kill_switch"])
+                self.assertEqual(gateway.payloads[0]["side"], "sell")
+                # Trading itself stays paused.
+                self.assertEqual(db.get(StockPaperRecoveryState, 1).status, "cooldown")
+
+    def test_a_pause_that_cancels_or_sells_keeps_stops_off(self):
+        for before, after in ((None, None), ("stock_monitor", None), (None, "stock_monitor")):
+            for policy in ("none", "positions"):
+                with self.subTest((before, after, policy)), Session(self.engine) as db:
+                    self.reset(db)
+                    if before:
+                        self.pause(db, before)
+                    self.pause(db, "user_op", flatten_policy=policy)
+                    if after:
+                        self.pause(db, after)
+                    gateway = RearmGateway(positions=[_position("10")])
+                    self.assertIn("recovery is", self.rearm(db, gateway)["reason"])
+                    self.assertEqual(gateway.calls, 0)
+        with self.subTest("a system pause that sells"), Session(self.engine) as db:
+            self.reset(db)
+            self.pause(db, "stock_monitor", flatten_policy="positions")
+            self.assertIn("recovery is", self.rearm(db, RearmGateway(positions=[_position("10")]))["reason"])
+
+    def reset(self, db):
+        """A fresh account with one unprotected position, for the next case of a test."""
+        for table in reversed(Base.metadata.sorted_tables):
+            db.execute(table.delete())
+        db.commit()
+        return self.legacy(db)
+
+    def test_a_stop_that_never_arrived_is_sent_again_at_once_but_a_refused_one_waits(self):
+        from app.models.stock_paper import StockPaperLedgerEvent
+
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.rearm(db, RearmGateway(positions=[_position("10")], timeout=True))
+            row = db.query(StockPaperOrder).filter_by(status="unknown").one()
+            row.submission_attempted_at = self.now - timedelta(minutes=6)
+            db.commit()
+            # The broker never heard of it: the ledger closes the order.
+            reconcile_stock_paper_account(db, FakeAlpaca(account=_account_row(), positions=[_position("10")]))
+            db.refresh(row)
+            self.assertEqual(row.status, "rejected")
+            self.assertEqual(db.query(StockPaperLedgerEvent).filter_by(event_type="order_resolution").count(), 1)
+            again = self.rearm(db, RearmGateway(positions=[_position("10")]), now=datetime.now(timezone.utc))
+            self.assertEqual(again["submitted_count"], 1, again)
+        with Session(self.engine) as db:
+            self.reset(db)
+            self.rearm(db, RearmGateway(positions=[_position("10")], reject_status=422))
+            waiting = self.rearm(db, RearmGateway(positions=[_position("10")]))
+            self.assertEqual(waiting["submitted_count"], 0)
+            self.assertIn("backing off", waiting["results"][0]["reason"])
+
     def test_halt_policy_setting_can_block_rearm(self):
         with Session(self.engine) as db, patch.object(settings, "paper_exit_rearm_while_halted", False):
             self.legacy(db)

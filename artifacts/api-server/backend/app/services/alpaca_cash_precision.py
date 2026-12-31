@@ -4,6 +4,11 @@ from decimal import Decimal, ROUND_HALF_EVEN
 from app.services.alpaca_activity_v2 import amount, normalize, reconcile_baseline
 
 POLICY = "alpaca-usd-cent-diagnostic-v1"
+CENT = Decimal("0.01")
+FINISHED = frozenset({"filled", "canceled", "expired"})
+# Still working at the broker, so its cash is not settled to the cent yet.
+UNFINISHED = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace",
+                        "held", "stopped", "suspended", "calculated", "done_for_day"})
 
 
 def _cent(value):
@@ -12,7 +17,7 @@ def _cent(value):
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
 
 
-def _adjustment(rows, orders):
+def _adjustment(rows, orders, *, allow_unfinished=False):
     groups = {}
     seen = set()
     for raw in rows:
@@ -28,7 +33,8 @@ def _adjustment(rows, orders):
     details = []
     for identifier, events in sorted(groups.items()):
         order = orders.get(identifier)
-        if not order or order.get("status") not in {"filled", "canceled", "expired"}:
+        unfinished = bool(order) and allow_unfinished and order.get("status") in UNFINISHED
+        if not order or not (unfinished or order.get("status") in FINISHED):
             raise ValueError("Every included order needs terminal broker evidence")
         side = order.get("side")
         if side not in {"buy", "sell"}:
@@ -40,6 +46,15 @@ def _adjustment(rows, orders):
         if quantity != amount(order.get("filled_qty")):
             raise ValueError("Baseline or current journal contains an incomplete order")
         gross = sum((amount(e["gross_cash_delta"]) for e in events), Decimal(0))
+        if unfinished:
+            # What the finished-order rule would give if the order ended now. No tie or average
+            # check: ``diagnose`` allows for the broker rounding this one differently until it ends.
+            so_far = gross.quantize(CENT, rounding=ROUND_HALF_EVEN)
+            adjustment += so_far - gross
+            details.append({"order_id": identifier, "fill_count": len(events), "unfinished": True,
+                            "unrounded_cash_delta": format(gross, "f"), "rounded_cash_delta": format(so_far, "f"),
+                            "rounding_adjustment": format(so_far - gross, "f")})
+            continue
         per_order = _cent(gross)
         per_fill = sum((_cent(amount(e["gross_cash_delta"])) for e in events), Decimal(0))
         average = amount(order.get("filled_avg_price"))
@@ -54,7 +69,14 @@ def _adjustment(rows, orders):
     return adjustment, details
 
 
-def diagnose(baseline, activities, orders, cash, positions, *, currency, broker):
+def diagnose(baseline, activities, orders, cash, positions, *, currency, broker, allow_unfinished=False):
+    """Whether the cash residual is exactly the broker's rounding of each order to the cent.
+
+    ``allow_unfinished`` also accepts orders still working at the broker. Every
+    fill they report must be in the journal. How the broker rounds an order
+    before it ends is not known, so while one is open a remainder of at most
+    half a cent is put down to it (``unfinished_rounding``). A whole cent is not.
+    """
     result = {"policy": POLICY, "qualifying": False, "launch_authorized": False,
               "costs_verified": False, "status": "unavailable"}
     try:
@@ -74,11 +96,17 @@ def diagnose(baseline, activities, orders, cash, positions, *, currency, broker)
         if any(amount(order.get("filled_qty")) > 0 and identifier not in represented
                for identifier, order in index.items()):
             raise ValueError("Filled broker order is missing from the activity journal")
-        old, _ = _adjustment(baseline["activities"], index)
-        new, details = _adjustment(activities, index)
+        old, _ = _adjustment(baseline["activities"], index, allow_unfinished=allow_unfinished)
+        new, details = _adjustment(activities, index, allow_unfinished=allow_unfinished)
         adjustment = new - old
         raw_residual = amount(replay["cash_residual"])
         residual = raw_residual - adjustment
+        extra = {}
+        unfinished = [row["order_id"] for row in details if row.get("unfinished")]
+        if unfinished:
+            cents = residual.quantize(CENT, rounding=ROUND_HALF_EVEN)
+            extra = {"unfinished_orders": unfinished, "unfinished_rounding": format(residual - cents, "f")}
+            adjustment, residual = adjustment + residual - cents, cents
         consistent = residual == 0 and replay["inventory_equation_matches"] is True
         return {**result, "status": "consistent" if consistent else "mismatch",
                 "reason": "Rounding hypothesis only; no accounting approval or cost completeness implied",
@@ -86,6 +114,6 @@ def diagnose(baseline, activities, orders, cash, positions, *, currency, broker)
                 "rounding_adjustment_since_baseline": format(adjustment, "f"),
                 "cash_residual_after_rounding": format(residual, "f"),
                 "inventory_matches": replay["inventory_equation_matches"],
-                "orders": details}
+                "orders": details, **extra}
     except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
         return {**result, "reason": str(exc) if isinstance(exc, ValueError) else "Invalid numeric or structural evidence"}
