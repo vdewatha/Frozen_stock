@@ -231,3 +231,28 @@ def test_a_paid_out_or_renamed_holding_gives_its_learning_place_back(desk, after
     settle(db, broker, cash="900", symbol="NEW")
     assert settled(db, broker) and ledger._open_exploration_lots(db, account(db)) == 0
     assert observed_paper_performance(db, account(db))["status"] == "provisional"
+
+
+def test_shares_bought_before_a_rename_are_sold_first_by_their_own_owner(desk, after):  # noqa: F811
+    db, broker = desk
+    first = db.query(StockPaperOrder).one()
+    first.source = "strategy_signal"  # ten shares of an ordinary strategy, not a learning trade
+    other = Strategy(name="Learner", strategy_type="rsi", parameters={})
+    db.add(other)
+    db.commit()
+    after.gone()
+    after.holds("NEW", "10", "100")
+    halted(db, broker)
+    settle(db, broker, "became", into_symbol="NEW", into_shares=Decimal("10"))
+    for n, (side, qty, owner, source) in enumerate((("buy", "5", other.id, ledger.EXPLORATION_SOURCE),
+                                                    ("sell", "10", first.strategy_id, "strategy_signal"))):
+        order = StockPaperOrder(account_id=account(db).id, client_order_id=f"n{n}", symbol="NEW", side=side, quantity=Decimal(qty),
+                                status="filled", limit_price=Decimal("100"), strategy_id=owner, source=source, order_type="limit",
+                                time_in_force="day", reserved_cash=Decimal("0"), raw_payload={})
+        db.add(order)
+        db.flush()
+        db.add(StockPaperFill(account_id=account(db).id, order_id=order.id, broker_activity_id=f"n{n}", broker_order_id=f"n{n}",
+                              symbol="NEW", side=side, quantity=Decimal(qty), price=Decimal("100"), fee=Decimal("0"), cost_known=True,
+                              filled_at=NOW + timedelta(minutes=n), raw_payload={}))
+    db.commit()
+    assert ledger._open_exploration_lots(db, account(db)) == 1  # the learner's five are still held

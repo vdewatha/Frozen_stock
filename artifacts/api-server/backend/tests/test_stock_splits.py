@@ -551,3 +551,26 @@ def test_the_observed_gain_is_still_shown_after_a_split(desk):
     assert observed_paper_performance(db, account(db))["status"] == "provisional"
     _accepted(db, broker)
     assert observed_paper_performance(db, account(db))["status"] == "provisional"
+
+
+def test_an_owner_who_sold_everything_keeps_no_crumb_after_an_uneven_split(desk):
+    """Rounded one by one, 0.000000001 share stayed with a strategy that held nothing, and it still counted as an owner."""
+    db, broker = desk
+    other = Strategy(name="Other", strategy_type="rsi", parameters={})
+    db.add(other)
+    db.commit()
+    first = db.query(Strategy).filter_by(name="Breakout").one().id
+    for name, side, qty, owner in (("more", "buy", "2", first), ("theirs", "buy", "12", other.id),
+                                   ("part", "sell", "7", other.id),
+                                   ("out1", "sell", "7.2", first), ("out2", "sell", "4.8", first)):
+        broker.trade(side, qty, "100", BOUGHT + timedelta(minutes=len(broker.activities)), name)
+        reconcile_stock_paper_account(db, broker)
+        db.query(StockPaperOrder).filter_by(broker_order_id=name).one().strategy_id = owner
+        db.commit()
+    listed(db, new=1, old=3)
+    broker.split(1, 3, applied=True)
+    broker.qty = broker.qty.quantize(Decimal("0.000000001"))  # 1.666666667
+    halted(db, broker)
+    accept(db, broker, shares=str(broker.qty))
+    held = db.query(StockPaperPosition).all()
+    assert ledger._strategy_owned_position_counts(db, account(db), held) == {str(other.id): 1}

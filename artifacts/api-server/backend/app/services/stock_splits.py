@@ -323,10 +323,26 @@ def in_todays_shares(db: Session, account_id: int, fills: list) -> list:
         if name:
             after = Decimal(change["into_shares"])
         quantities = {i: (fills[i].quantity * after / before).quantize(SHARE) for i in episode}
-        if net == before:  # rounding must not leave a crumb of a share behind
-            total = sum((quantities[i] if fills[i].side == "buy" else -quantities[i] for i in episode), ZERO)
-            largest = max((i for i in episode if fills[i].side == "buy"), key=lambda i: quantities[i])
-            quantities[largest] += after - total
+        if net == before:  # rounding must not leave a crumb of a share behind, in the whole or with an owner who sold all
+            owners = dict(db.query(StockPaperOrder.id, StockPaperOrder.strategy_id).filter(
+                StockPaperOrder.id.in_({fills[i].order_id for i in episode if fills[i].order_id is not None})).all())
+            parts: dict[int | None, list[int]] = {}
+            for i in episode:
+                parts.setdefault(owners.get(fills[i].order_id), []).append(i)
+
+            def left(places: list[int], amounts: dict) -> Decimal:
+                return sum((amounts[i] if fills[i].side == "buy" else -amounts[i] for i in places), ZERO)
+
+            old = {i: fills[i].quantity for i in episode}
+            holding = []
+            for part in parts.values():
+                sales = [i for i in part if fills[i].side != "buy"]
+                if sales and left(part, old) == 0:
+                    quantities[max(sales, key=lambda i: quantities[i])] += left(part, quantities)
+                else:
+                    holding += part
+            buys = [i for i in holding if fills[i].side == "buy"] or [i for i in episode if fills[i].side == "buy"]
+            quantities[max(buys, key=lambda i: quantities[i])] += after - left(episode, quantities)
         bought = sum((fills[i].quantity for i in episode if fills[i].side == "buy"), ZERO)
         cash = Decimal(change.get("cash_received") or "0")
         for i in episode:
@@ -344,11 +360,13 @@ def fills_in_todays_shares(db: Session, account_id: int, symbols=None, since: da
     changes = accepted_changes(db, account_id)
     query = db.query(StockPaperFill).filter(StockPaperFill.account_id == account_id)
     if symbols is not None:
-        # A renamed holding may have been sold under its new name.
-        wanted = set(symbols)
-        for change in changes:
-            if change.get("kind") == "became" and change["symbol"] in wanted:
-                wanted.add(change["into_symbol"])
+        # A renamed holding was bought under one name and may have been sold under the next.
+        wanted, before = set(symbols), None
+        while wanted != before:
+            before = set(wanted)
+            for change in changes:
+                if change.get("kind") == "became" and {change["symbol"], change["into_symbol"]} & wanted:
+                    wanted |= {change["symbol"], change["into_symbol"]}
         query = query.filter(StockPaperFill.symbol.in_(wanted))
     if since is not None:
         query = query.filter(or_(StockPaperFill.filled_at >= since,

@@ -224,6 +224,13 @@ def _cover_by_hand(rows, raw: dict, pilot, submitted: datetime, now: datetime) -
             "id", "client_order_id", "symbol", "side", "qty", "filled_qty", "filled_avg_price", "status", "type")})
 
 
+def _bought_back_nothing(rows, raw: dict) -> bool:
+    """A first try at buying back by hand that was cancelled or ran out without a single share."""
+    return (raw.get("side") == "buy" and raw.get("status") in TERMINAL and not raw.get("legs")
+            and raw.get("symbol") in {row.symbol for row in rows if row.intent == "open_short"}
+            and _decimal(raw.get("filled_qty") or "0", "filled quantity") == 0)
+
+
 def _inventory(db, gateway, pilot, now):
     """Read a complete broker order snapshot; reject foreign orders and position drift."""
     rows = _orders(db)
@@ -250,6 +257,8 @@ def _inventory(db, gateway, pilot, now):
                 foreign.append((submitted, raw))
     # After the loop, so the fills of the pilot's own orders are known whatever the order of the history.
     for submitted, raw in sorted(foreign, key=lambda item: item[0]):
+        if _bought_back_nothing(rows, raw):
+            continue
         by_hand = _cover_by_hand(rows, raw, pilot, submitted, now)
         if by_hand is None:
             raise StockPaperError("Foreign broker order after pilot authorization")
