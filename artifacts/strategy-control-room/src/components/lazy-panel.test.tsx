@@ -4,7 +4,7 @@ import test from "node:test";
 import React from "react";
 import { renderToPipeableStream, renderToStaticMarkup } from "react-dom/server";
 import { Writable } from "node:stream";
-import { lazyPanel, PanelError, PanelLoader } from "./lazy-panel";
+import { lazyPanel, PanelError, PanelLoader, Panels } from "./lazy-panel";
 
 const render = (node: React.ReactNode) => new Promise<string>((resolve, reject) => {
   let html = "";
@@ -39,4 +39,21 @@ test("the controls used in an emergency are part of the main file", () => {
     assert.match(home, new RegExp(`^import \\{ ${name} \\} from`, "m"));
   }
   assert.doesNotMatch(home, /lazyPanel\(\(\) => import\("@\/components\/(stock-recovery|risk-settings|paper-overview)/);
+});
+
+test("each panel sharing a page has its own error message", () => {
+  const page = Panels({ className: "stack", children: [<p key="a">Positions</p>, <p key="b">Briefing</p>] });
+  const parts = React.Children.toArray(page.props.children) as React.ReactElement<{ children: React.ReactElement<{ children: string }> }>[];
+  assert.deepEqual(parts.map(part => part.type), [PanelLoader, PanelLoader]);
+  assert.deepEqual(parts.map(part => part.props.children.props.children), ["Positions", "Briefing"]);
+});
+
+test("no page puts two panels under one error message", () => {
+  const home = readFileSync(new URL("../pages/home.tsx", import.meta.url), "utf8");
+  const views = home.slice(home.indexOf("function PageContent"), home.indexOf("function Overview"));
+  // A run of panels, with the tag just before it.
+  const runs = [...views.matchAll(/(<[^<>]*>)(?:<[A-Z]\w+ \/>){2,}/g)];
+  assert.ok(runs.length >= 6);
+  const shared = runs.filter(run => !run[1].startsWith("<Panels")).map(run => run[0]);
+  assert.deepEqual(shared, []);
 });
