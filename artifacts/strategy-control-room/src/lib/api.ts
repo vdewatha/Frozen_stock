@@ -254,7 +254,7 @@ export type StockPaperOrder = {
 
 export type StockPaperOrderActionResponse = {
   mode: "paper";
-  action: "reserved" | "submitted" | "halted_uncertain" | "reserved_close" | "reserved_reduce" | string;
+  action: "reserved" | "submitted" | "halted_uncertain" | "dropped" | "reserved_close" | "reserved_reduce" | string;
   order: StockPaperOrder;
 };
 
