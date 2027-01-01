@@ -165,7 +165,8 @@ def _account_positions(db: Session, skip: set) -> list[dict]:
             "entry_price": float(lot.entry_price), "entry_session": _session(lot.entered_at), "closed": closed,
             "exit_reason": EXIT_WORDS.get(max(reasons, key=reasons.get), "other") if closed and reasons else None,
             "exit_price": sum(float(item["quantity"]) * float(item["price"]) for item in lot.exits) / sold if closed and sold else None,
-            "exit_session": _session(max(item["filled_at"] for item in lot.exits)) if closed and lot.exits else None})
+            "exit_session": _session(max(item["filled_at"] for item in lot.exits)) if closed and lot.exits else None,
+            "sold_quantity": sold, "sold_value": sum(float(item["quantity"]) * float(item["price"]) for item in lot.exits)})
     return out
 
 
@@ -206,7 +207,8 @@ def _trial_positions(db: Session) -> list[dict]:
             "entry_session": _session(min(t for _, _, t in entries)),
             "closed": closed, "exit_reason": lot.exit_reason if closed else None,
             "exit_price": sum(q * p for q, p, _ in exits) / exit_quantity if closed else None,
-            "exit_session": _session(max(t for _, _, t in exits)) if closed else None})
+            "exit_session": _session(max(t for _, _, t in exits)) if closed else None,
+            "sold_quantity": exit_quantity, "sold_value": sum(q * p for q, p, _ in exits)})
     return out
 
 
@@ -228,7 +230,12 @@ def review(position: dict, bars: list[tuple], market: dict[date, tuple]) -> dict
     highs, lows, closes = [b[2] for b in hold], [b[3] for b in hold], [b[4] for b in hold]
     best_at, worst_at = int(np.argmax(highs)), int(np.argmin(lows))
     best, worst = max(0.0, highs[best_at] / entry - 1), min(0.0, lows[worst_at] / entry - 1)
-    result = (position["exit_price"] if position["closed"] else closes[-1]) / entry - 1
+    if position["closed"]:
+        value = position["exit_price"]
+    else:  # shares already sold count at what they fetched, the rest at the latest close
+        quantity, sold = position["quantity"], position["sold_quantity"]
+        value = (position["sold_value"] + (quantity - sold) * closes[-1]) / quantity
+    result = value / entry - 1
     under = sum(1 for close in closes if close < entry)
     spy_in, spy_out = market.get(start), market.get(hold[-1][0])
     spy = spy_out[4] / spy_in[1] - 1 if spy_in and spy_out else None
