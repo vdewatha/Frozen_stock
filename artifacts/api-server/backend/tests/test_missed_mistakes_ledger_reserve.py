@@ -341,7 +341,7 @@ def test_a_trials_own_cap_per_stock_replaces_the_general_one(trial):
 
 @pytest.mark.parametrize("symbol,quantity,bound", [
     ("NEW", "4", None), ("NEW", "4.01", "max_aggregate_notional"), ("NEW", "5.01", "max_order_notional"),
-    ("SPY", "4.01", "max_symbol_notional"),
+    ("SPY", "4", None), ("SPY", "4.01", "max_symbol_notional"),
 ])
 def test_a_trials_amounts_are_checked_again_when_sending(trial, symbol, quantity, bound):
     _trial_money(trial)
