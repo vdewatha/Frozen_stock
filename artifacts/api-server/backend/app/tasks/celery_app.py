@@ -403,7 +403,7 @@ celery_app.conf.beat_schedule = {
     "strategy-readmission": {"task": "app.tasks.jobs.strategy_readmission_job", "schedule": 60 * 15},
     # Drift-triggered retraining: a persistent model.* monitoring breach starts
     # one governed challenger cycle (trigger "drift") instead of waiting for the
-    # 18:30 calendar retrain; one at a time, cooldown, back-off, daily cap.
+    # calendar retrain (weekdays 11:15 and 13:15); one at a time, cooldown, back-off, daily cap.
     "drift-retrain": {
         "task": "app.tasks.jobs.drift_retrain_job",
         "schedule": 60 * 15,

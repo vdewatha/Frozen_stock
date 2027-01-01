@@ -4,7 +4,7 @@ A paper-trading stock bot with a control room: it trades an Alpaca paper account
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
+- `pnpm --filter @workspace/api-server run dev` — run the API, workers and Redis together on `PORT` (8080 on Replit)
 - `bash scripts/run_local_app.sh` — run the whole app on your own machine for testing: API on :8080, dashboard on http://127.0.0.1:18936 (`/api` proxied), its own SQLite database, paper only, Celery workers off unless `LOCAL_WORKERS=true`; role keys are generated into `.local-app.env` (gitignored), where `DEV_PAPER_ALPACA_*` keys can be added to bind a paper account
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages

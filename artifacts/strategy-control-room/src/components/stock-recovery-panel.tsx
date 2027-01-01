@@ -317,7 +317,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         {recovery?.accounting_review_required ? (
           <div className="w-full rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
             <div className="font-semibold">Automatic accounting review is blocked</div>
-            <p className="mt-1">Paper trading stays halted until a later, timestamped Alpaca fill with a known commission exactly explains the residual. Stable balances or operator confirmation do not bypass this gate.</p>
+            <p className="mt-1">Paper trading stays halted until the broker's records explain the residual: an exact replay of the account activity, or a later fill with a known commission. Operator confirmation does not bypass this gate.</p>
             {recovery.accounting_review_reason ? <p className="mt-2 text-amber-900">{recovery.accounting_review_reason}</p> : null}
           </div>
         ) : null}

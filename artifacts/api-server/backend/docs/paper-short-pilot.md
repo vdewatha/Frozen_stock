@@ -18,7 +18,7 @@ Set `DEV_PAPER_SHORTS_AUTOMATION_ENABLED=true` to run the dedicated scheduler,
 and `DEV_PAPER_SHORTS_ENABLED=true` to allow new entries. Both are off by default.
 The local stack launcher supervises `python -m scripts.run_paper_short_automation` when
 automation is enabled. This worker is separate from the shared long-trading
-workers, which must stay off for this account/database.
+workers, which in local mode must stay off for this account/database.
 
 The read-only monitor is at **Portfolio > Short automation** (`/portfolio/shorts`).
 It polls broker-observed reconciliation, the worker heartbeat, signal evidence,
@@ -68,7 +68,7 @@ including after restart. Turning off the separate automation flag stops the
 whole scheduler. The stop is monitored by the app, not a guaranteed broker-side
 stop fill; gaps, missing feeds, downtime, limit nonfills, and borrow availability
 still matter. A 24/7 host/process supervisor is required for 24/7 operation.
-Nothing here deploys the worker, establishes profitability, or makes the fixed
+Nothing here establishes profitability or makes the fixed
 strategy self-modifying. Live and production gates are unchanged.
 
 `short_pilot_watch_job` runs every five minutes in another process. If an open
@@ -94,7 +94,7 @@ replaces a manual grant or lifts an operator pause. The hard caps above still ap
 ## Isolation
 
 - Off by default: `DEV_PAPER_SHORTS_ENABLED=false`.
-- Requires `ENVIRONMENT=local`, `ALLOW_LIVE_TRADING=false`,
+- Local mode requires `ENVIRONMENT=local`, `ALLOW_LIVE_TRADING=false`,
   `PAPER_WORKERS_ENABLED=false`, `ACTIVE_PAPER_BROKER=alpaca_paper`, and the
   complete `DEV_PAPER_*` credential/account trio. Never use production/live keys.
 - Requires an exclusive development paper account and pilot database. The same

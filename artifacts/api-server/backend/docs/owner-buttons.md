@@ -15,7 +15,7 @@ Paper account only. Times are New York. Each row was played for a simulated week
 - To stop buying, use **Kill Switch**. It is the mildest.
 - A buy sent before the press can still fill. Only the two cancel buttons cancel it at once.
 - If a cancel button reports something unfinished, press it again until it reports nothing left.
-- **Two buttons say Resume.** The one beside Pause Strategies only ends that pause. "Resume paper recovery" ends a halt or cancel, and turns the kill switch off too. It can refuse for 15 minutes after a pause, or while an order is being filled, and it says why.
+- **Three buttons say Resume.** The one beside Pause Strategies only ends that pause. "Resume paper recovery" ends a halt or cancel, and turns the kill switch off too; so does "Resume" on the ledger (Portfolio, Ledger), shown while halted. It can refuse for 15 minutes after a pause, or while an order is being filled, and it says why.
 - **Alerts** (Activity, Notifications): most open critical alerts block buying. Acknowledge does not lift that. **Resolve** does.
 
 ## A normal Monday
