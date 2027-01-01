@@ -9,6 +9,7 @@ export type WeeklyReport = {
   week: string;
   generated_at: string;
   this_week: Totals;
+  missed_sessions?: string[] | null;
   all_time: Totals;
   goal: { target: string; label: string; min_trades_for_evidence: number };
   strategies: {
@@ -38,7 +39,7 @@ export function WeeklyReportView({ report, stored }: { report: WeeklyReport; sto
       <div className="section-heading"><h2><CalendarCheck size={17} className="mr-2 inline" />Week {report.week}</h2>
         <span className="section-meta">{stored ? "Stored weekly report" : "Live preview; the stored report is written Saturday morning"} · {new Date(report.generated_at).toLocaleString("en-US", { timeZone: "America/New_York" })} ET</span></div>
       <dl className="short-monitor-metrics">
-        <div><dt>This week</dt><dd>{week.trades} trades<small>{formatUsd(week.total_pnl)} · win {formatPct(week.win_rate)}</small></dd></div>
+        <div><dt>This week</dt><dd>{week.trades} trades<small>{formatUsd(week.total_pnl)} · win {formatPct(week.win_rate)}{report.missed_sessions?.length ? ` · app off on ${report.missed_sessions.length} trading day${report.missed_sessions.length > 1 ? "s" : ""}` : ""}</small></dd></div>
         <div><dt>All time</dt><dd>{total.trades} trades<small>{formatUsd(total.total_pnl)} · win {formatPct(total.win_rate)}</small></dd></div>
         <div><dt>Avg per trade</dt><dd>{formatUsd(total.avg_pnl)}<small>{bps(total.paper_bps ?? null)}</small></dd></div>
         <div><dt>Open positions</dt><dd>{formatUsd(report.open_unrealized_pnl)}<small>unrealized, not in totals</small></dd></div>
