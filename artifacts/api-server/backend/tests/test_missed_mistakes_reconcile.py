@@ -1,6 +1,7 @@
 """Comparing the account with Alpaca: what must stop trading, and what must not (12-31 deliberate-mistake run)."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -11,13 +12,18 @@ from app.core.config import settings
 from app.models.stock_paper import (
     StockPaperAccount,
     StockPaperLedgerEvent,
+    StockPaperOrder,
 )
 from app.services import stock_paper_ledger as ledger_service
-from app.services.stock_paper_ledger import reconcile_stock_paper_account
+from app.services.stock_paper_ledger import (
+    StockPaperError,
+    reconcile_stock_paper_account,
+)
 from tests.test_alpaca_activity_ledger import initialize, ledger  # noqa: F401
 from tests.test_false_halts import _own, order
 
 D = Decimal
+NOW = datetime(2026, 1, 9, tzinfo=UTC)
 
 
 @pytest.fixture()
@@ -53,3 +59,129 @@ def test_only_the_configured_alpaca_account_is_ever_compared(book, configured, s
         assert book.compare() == status
     if status == "halted":
         assert "configured account" in book.account().halt_reason
+
+
+# ---------------------------------------------------------- reading what Alpaca sends
+
+ACCOUNT = {"id": "a", "currency": "usd", "status": "active", "cash": "1", "buying_power": "2", "equity": "3", "last_equity": "4"}
+
+
+def test_an_account_in_dollars_and_active_is_read(ledger):  # noqa: F811
+    values = ledger_service._account_values(ACCOUNT, NOW)
+    assert [values[k] for k in ("broker_account_id", "currency", "cash", "buying_power", "equity", "last_equity")] == ["a", "USD", 1, 2, 3, 4]
+    for raw, words in ((None, "USD"), ([], "USD"), (ACCOUNT | {"currency": "EUR"}, "USD"), (ACCOUNT | {"status": "ACCOUNT_CLOSED"}, "ACTIVE"),
+                       (ACCOUNT | {"id": " "}, "identifier"), (ACCOUNT | {"cash": "-1"}, "cash"), (ACCOUNT | {"equity": None}, "equity")):
+        with pytest.raises(StockPaperError, match=words):
+            ledger_service._account_values(raw, NOW)
+
+
+def test_a_holding_is_read_and_a_short_one_refused():
+    raw = {"symbol": " spy ", "qty": "2", "avg_entry_price": "10", "current_price": "11", "market_value": "22", "cost_basis": "20", "unrealized_pl": "-3"}
+    values = ledger_service._position_values(raw, NOW)
+    assert [values[k] for k in ("symbol", "quantity", "average_entry_price", "current_price", "market_value", "cost_basis", "unrealized_pl")] == [
+        "SPY", 2, 10, 11, 22, 20, -3]
+    bare = ledger_service._position_values({"symbol": "SPY", "qty": "0"}, NOW)
+    assert bare["quantity"] == 0 and bare["observed_at"] == NOW
+    assert [bare[k] for k in ("average_entry_price", "current_price", "market_value", "cost_basis", "unrealized_pl")] == [None] * 5
+    with pytest.raises(StockPaperError, match="Short position"):
+        ledger_service._position_values({"symbol": "SPY", "qty": "-1"}, NOW)
+    with pytest.raises(StockPaperError, match="symbol"):
+        ledger_service._position_values({"qty": "1"}, NOW)
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ({"transaction_time": "2026-01-02T15:00:00Z", "created_at": "2026-01-03T00:00:00Z", "date": "2026-01-04"}, datetime(2026, 1, 2, 15, tzinfo=UTC)),
+    ({"created_at": "2026-01-03T00:00:00Z", "date": "2026-01-04"}, datetime(2026, 1, 3, tzinfo=UTC)),
+    ({"date": "2026-01-04"}, datetime(2026, 1, 4, tzinfo=UTC)), ({}, datetime(2026, 1, 9, tzinfo=UTC))])
+def test_an_activity_keeps_alpacas_own_time(raw, expected):
+    assert ledger_service._activity_timestamp(raw, datetime(2026, 1, 9, tzinfo=UTC)) == expected
+
+
+@pytest.mark.parametrize("change,words", [
+    ({"id": ""}, "missing an identifier"), ({"side": "short"}, "unsupported side"), ({"symbol": ""}, "incomplete"), ({"type": "odd"}, "incomplete"),
+    ({"time_in_force": None}, "incomplete"), ({"symbol": "QQQ"}, "immutable"), ({"side": "sell"}, "immutable"), ({"qty": "6"}, "immutable"),
+    ({"time_in_force": "gtc"}, "immutable"), ({"type": "limit", "limit_price": "9"}, "immutable")])
+def test_an_order_that_changed_at_alpaca_stops_trading(book, change, words):
+    row = order("mine", "5", "0", None, status="new")
+    _own(book.db, book.broker, row)
+    assert book.compare() == "reconciled"
+    book.broker.order_rows[:] = [row | change]
+    assert book.compare() == "halted" and words in book.account().halt_reason
+
+
+def _leg(name, **values):
+    return {"id": name, "client_order_id": f"alpaca-{name}", "symbol": "SPY", "side": "sell", "qty": "5", "type": "stop", "time_in_force": "gtc",
+            "stop_price": "90", "status": "new", **values}
+
+
+@pytest.fixture()
+def protected(book):
+    """A bought lot with its stop, both known."""
+    account = book.account()
+    entry = StockPaperOrder(account_id=account.id, client_order_id="client-entry", broker_order_id="entry", symbol="SPY", side="buy", quantity=D("5"),
+                            order_type="limit", limit_price=D("100"), time_in_force="gtc", status="filled", source="scheduled_paper_signal", order_class="oto")
+    book.db.add(entry)
+    book.db.commit()
+    book.row = {"id": "entry", "client_order_id": "client-entry", "symbol": "SPY", "side": "buy", "qty": "5", "type": "limit", "limit_price": "100",
+                "time_in_force": "gtc", "status": "filled"}
+    book.entry = entry
+
+    def take(*rows, hints=None):
+        ledger_service._upsert_orders(book.db, account, list(rows), hints)
+        return {row.broker_order_id: row for row in book.db.query(StockPaperOrder).all()}
+
+    book.take = take
+    take(book.row, _leg("stop"), hints={"stop": "entry"})
+    return book
+
+
+def test_a_stop_follows_alpacas_size_price_and_state_but_nothing_else(protected):
+    rows = protected.take(_leg("stop", qty="3", stop_price="91", status="canceled"))
+    assert (rows["stop"].quantity, rows["stop"].stop_price, rows["stop"].status, rows["stop"].parent_order_id) == (3, 91, "canceled", protected.entry.id)
+    assert protected.take(_leg("stop", stop_price=None))["stop"].stop_price == 91
+    for change in ({"symbol": "QQQ"}, {"time_in_force": "day"}, {"type": "stop_limit"}, {"limit_price": "1"}):
+        with pytest.raises(StockPaperError, match="exit leg immutable"):
+            protected.take(_leg("stop", **change))
+
+
+def test_a_stop_that_replaced_another_still_belongs_to_the_lot(protected):
+    rows = protected.take(_leg("newer", replaces="stop"), _leg("stranger", replaces="nobody"), _leg("odd", replaces="entry"))
+    assert (rows["newer"].parent_order_id, rows["newer"].leg_role, rows["newer"].source) == (protected.entry.id, "stop_loss", "scheduled_paper_signal")
+    for name in ("stranger", "odd"):
+        assert (rows[name].parent_order_id, rows[name].source) == (None, "broker_import")
+
+
+def test_a_stop_without_a_strategy_takes_the_one_of_its_lot(protected):
+    from app.models import Strategy
+
+    protected.db.add(Strategy(id=51, name="s", strategy_type="t", parameters={}))
+    protected.entry.strategy_id = 51
+    protected.db.commit()
+    assert protected.take(_leg("stop"))["stop"].strategy_id == 51
+
+
+def test_the_stop_of_an_unknown_buy_is_not_taken_for_our_own(protected):
+    outside = protected.row | {"id": "x", "client_order_id": "x"}
+    rows = protected.take(outside, _leg("x-stop"), hints={"x-stop": "x"})
+    assert (rows["x-stop"].parent_order_id, rows["x-stop"].source) == (None, "broker_import")
+
+
+def test_an_order_of_another_account_is_never_taken_over(protected):
+    other = StockPaperAccount(broker_account_id="other", cash=D("1"), buying_power=D("1"), equity=D("1"), last_equity=D("1"), status="reconciled", raw_payload={})
+    protected.db.add(other)
+    protected.db.flush()
+    protected.entry.account_id = other.id
+    protected.db.commit()
+    with pytest.raises(StockPaperError, match="another ledger account"):
+        protected.take(protected.row)
+
+
+def test_the_answer_to_an_uncertain_order_settles_it(book):
+    row = order("sent", "5", "0", None, status="accepted")
+    _own(book.db, book.broker, row)
+    mine = book.db.query(StockPaperOrder).filter_by(client_order_id="client-sent").one()
+    mine.broker_order_id, mine.status, mine.uncertain_submission = None, "unknown", True
+    book.db.commit()
+    with patch.object(book.broker, "order_by_client_id", return_value=row):
+        assert book.compare() == "reconciled"
+    assert (mine.broker_order_id, mine.status, mine.uncertain_submission) == ("sent", "accepted", False)
