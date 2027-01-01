@@ -1183,7 +1183,9 @@ def _vanished_holdings(db: Session, account_id: int, gateway: AlpacaPaperGateway
         db.commit()
         return []
     # What the app started with, and every fill since.
-    baseline = account.activity_baseline if isinstance(account.activity_baseline, dict) else {}
+    from app.services.stock_splits import baseline_with_accepted
+
+    baseline = baseline_with_accepted(db, account) if isinstance(account.activity_baseline, dict) else {}
     counted = {str(row.get("id")) for row in baseline.get("activities") or []}
     owned = {symbol: Decimal(str(quantity)) for symbol, quantity in (baseline.get("positions") or {}).items()}
     for fill in db.query(StockPaperFill).filter_by(account_id=account_id):

@@ -2181,7 +2181,9 @@ def _strategy_owned_position_counts(db: Session, account: StockPaperAccount,
     current = {row.symbol: row.quantity for row in positions if row.quantity > 0}
     if not current:
         return {}
-    fills = db.query(StockPaperFill).filter_by(account_id=account.id).all()
+    from app.services.stock_splits import fills_in_todays_shares
+
+    fills = fills_in_todays_shares(db, account.id)
     order_ids = {row.order_id for row in fills if row.order_id is not None}
     orders = {
         row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()
@@ -3124,7 +3126,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 report = hold_for_fee_debit(db, account, report, raw_fills, prior_activity_ids, observed)
                 from app.services.paper_cost_sensitivity import evaluate
                 report["modeled_cost_sensitivity"] = evaluate(
-                    account.activity_baseline, raw_fills,
+                    baseline, raw_fills,
                     {row["symbol"]: row["quantity"] for row in position_values},
                     currency=account.currency,
                 )
@@ -3681,13 +3683,15 @@ def target_weight_buy_refusals(db: Session, account: StockPaperAccount, buys: li
 
     Asked before the sells go out: a sale whose buy is then refused leaves the
     book in cash.  These are the checks ``reserve_stock_paper_order`` makes of
-    a buy but not of a sell (price of the bought symbol, sleeve, daily
-    drawdown, the governed caps, gross exposure); the launch checks, the
+    a buy but not of a sell (a split of the bought symbol, its price, sleeve,
+    daily drawdown, the governed caps, gross exposure); the launch checks, the
     account and the session stop both sides alike.  It only answers: the
     reservation and the dispatch still check every order themselves.
     ``buys`` and ``sells`` hold ``symbol``, ``quantity``, ``price`` and, for a
     buy, ``strategy_id``.
     """
+    from app.services.stock_splits import buy_block
+
     now = datetime.now(UTC)
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
     rules = DEFAULT_RISK_RULES | ((rule.value if rule else {}) or {})
@@ -3701,6 +3705,9 @@ def target_weight_buy_refusals(db: Session, account: StockPaperAccount, buys: li
     for buy in buys:
         symbol, price = buy["symbol"], broker_limit_price("buy", buy["price"])
         try:
+            blocked = buy_block(db, account.id, symbol, now)
+            if blocked:
+                raise StockPaperError(blocked)
             _require_order_market_data(db, account, source=TARGET_WEIGHT_SOURCE, side="buy", symbol=symbol,
                                        price=price, signal_id=None, now=now, label="Stock paper order")
             _validate_target_weight_buy(db, account, symbol, buy["strategy_id"], buy["quantity"], price, rules,
@@ -3785,9 +3792,9 @@ def _open_exploration_lots(db: Session, account: StockPaperAccount, *, exclude_o
     exploration_buy_ids = {row.id for row in exploration_orders if row.side == "buy"}
     symbols = {row.symbol for row in exploration_orders if row.side == "buy"}
     if exploration_buy_ids:
-        fills = db.query(StockPaperFill).filter(
-            StockPaperFill.account_id == account.id, StockPaperFill.symbol.in_(symbols)
-        ).all()
+        from app.services.stock_splits import fills_in_todays_shares
+
+        fills = fills_in_todays_shares(db, account.id, symbols)
         order_ids = {row.order_id for row in fills if row.order_id is not None}
         orders = {
             row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()
@@ -4611,9 +4618,12 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
                     approved_bound=symbol_cap,
                     observed_exposure=position_symbol + trial_symbol_pending + notional,
                 )
+            # As when the buy was sized: the slow book's own funds are not part of what a trial may hold.
+            slow_book = _book_symbols_or_empty(db)
             position_total = sum(
                 (row.market_value or Decimal("0")
-                 for row in db.query(StockPaperPosition).filter_by(account_id=account.id).all()),
+                 for row in db.query(StockPaperPosition).filter_by(account_id=account.id).all()
+                 if row.symbol not in slow_book),
                 Decimal("0"),
             )
             if position_total + trial_pending + notional > aggregate_cap:

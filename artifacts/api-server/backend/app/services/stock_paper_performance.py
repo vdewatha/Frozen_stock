@@ -5,6 +5,7 @@ from decimal import Decimal
 from app.models import StockPaperBrokerActivity, StockPaperEquitySnapshot, StockPaperLedgerEvent, StockPaperPosition, StockPaperOrder
 from app.services import alpaca_activity_v2 as activity
 from app.services.alpaca_cash_precision import diagnose
+from app.services.stock_splits import baseline_with_accepted
 from app.services.paper_cash_policy import EXACT, CENT, MONETARY_REVIEW_REASON, apply_policy
 
 
@@ -139,7 +140,7 @@ def observed_paper_performance(db, account):
         account_id=account.id, event_type="activity_reconciliation",
     ).order_by(StockPaperLedgerEvent.id.desc()).first()
     result = calculate_observed_change(
-        baseline, [row.raw_payload for row in rows], opening_equity=first.equity,
+        baseline_with_accepted(db, account), [row.raw_payload for row in rows], opening_equity=first.equity,
         closing_equity=last.equity, closing_cash=account.cash,
         closing_positions={row.symbol: row.quantity for row in positions},
         cash_policy=account.cash_policy, broker=account.broker, currency=account.currency,

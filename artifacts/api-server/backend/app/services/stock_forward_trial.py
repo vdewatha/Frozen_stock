@@ -32,7 +32,7 @@ from app.services.stock_training import FEATURES, _calibrated_probability
 from app.services.stock_training_jobs import StockTrainingError, _dataset_from_record, validate_registered_stock_model
 from app.services.stock_paper_ledger import (
     approved_caps, broker_limit_price, reserve_stock_paper_order, dispatch_reserved_order, StockPaperError,
-    active_paper_account, NONTERMINAL_ORDER_STATUSES, _book_symbols_or_empty,
+    active_paper_account, NONTERMINAL_ORDER_STATUSES, _book_symbols_or_empty, release_unsubmitted_reservation,
 )
 from app.services.audit import write_audit_log
 from app.services.safety_controls import strategies_paused
@@ -1943,6 +1943,10 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
             executed += 1
         except StockPaperError as exc:
             decision.action, decision.qualifying, decision.rejection_reason = "reject", False, str(exc)
+            # Refused before it was sent: left reserved, it kept its cash from every other buy.
+            order = db.get(StockPaperOrder, decision.order_id) if decision.order_id else None
+            if order is not None and order.status == "reserved" and order.submission_attempted_at is None:
+                release_unsubmitted_reservation(db, order.id, f"Trial buy was not sent: {exc}")
     return {"status": trial.status, "trial_id": trial_id, "executed": executed, "paper_only": True}
 
 def evaluate_trial(db: Session, trial_id: str) -> StockPaperTrialMetric:

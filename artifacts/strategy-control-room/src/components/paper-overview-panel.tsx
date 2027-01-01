@@ -155,11 +155,13 @@ function StatusStrip({ overview }: { overview: PaperOverview }) {
   const state = session.state === "open" ? `Open${countdown}` : "Closed";
   const activeMandate = bot.mandate_status ? `Mandate: ${bot.mandate_status}` : "No mandate";
   const switchState = bot.kill_switch === null ? "Kill switch state unknown" : bot.kill_switch ? "Kill switch on" : "Kill switch off";
-  const boundsSummary = bounds.starts_at ? `${bounds.max_positions ?? "Unknown"} positions · ${money(bounds.max_gross)} gross` : "No current session approval";
+  const boundsSummary = bounds.starts_at ? `${bounds.ends_at || bounds.max_positions ? `${bounds.max_positions ?? "Unknown"} positions · ` : ""}${money(bounds.max_gross)} gross` : "No current session approval";
   return <section className={`ov-status-strip${account.stale ? " is-stale" : ""}`} aria-label="Paper operating status">
     <div className="ov-state-cell"><span className="ov-state-icon session"><Clock3 size={16} /></span><div><small>MARKET SESSION</small><strong>{state}</strong><span>NYSE · {dateOnly(overview.generated_at)}</span><span>Entry {timeOnly(session.entry_start)} – {timeOnly(session.entry_end)} ET</span></div></div>
     <div className="ov-state-cell"><span className="ov-state-icon bot"><Activity size={16} /></span><div><small>PAPER BOT</small><strong>{bot.state || "Unknown"}</strong><span>{switchState} · {activeMandate}</span><span>{bot.reason || "Runtime health unknown"}</span></div></div>
-    <div className="ov-state-cell"><span className="ov-state-icon bounds"><ShieldCheck size={16} /></span><div><small>APPROVED BOUNDS</small><strong>{boundsSummary}</strong>{bounds.starts_at && <><span>Per symbol {money(bounds.per_symbol)}</span><span title={`${dateTime(bounds.starts_at)} – ${dateTime(bounds.ends_at)}`}>{timeOnly(bounds.starts_at)} – {timeOnly(bounds.ends_at)} ET</span></>}</div></div>
+    <div className="ov-state-cell"><span className="ov-state-icon bounds"><ShieldCheck size={16} /></span><div><small>APPROVED BOUNDS</small><strong>{boundsSummary}</strong>{bounds.starts_at && <><span>Per symbol {money(bounds.per_symbol)}</span>{bounds.ends_at
+      ? <span title={`${dateTime(bounds.starts_at)} – ${dateTime(bounds.ends_at)}`}>{timeOnly(bounds.starts_at)} – {timeOnly(bounds.ends_at)} ET</span>
+      : <span>Several sessions, since {dateOnly(bounds.starts_at)}</span>}</>}</div></div>
     <div className="ov-state-cell reconcile"><span className="ov-state-icon time"><Clock3 size={16} /></span><div><small>LAST RECONCILIATION</small><strong>{timeOnly(account.last_reconciled_at)} ET</strong><span>{account.stale ? "Last known snapshot · values may have changed" : `Account status: ${account.status}`}</span><span>{dateOnly(account.last_reconciled_at)} · paper only</span></div></div>
   </section>;
 }

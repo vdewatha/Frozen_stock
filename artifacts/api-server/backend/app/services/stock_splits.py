@@ -25,6 +25,7 @@ import logging
 from zoneinfo import ZoneInfo
 
 import httpx
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -264,13 +265,15 @@ def plans_in_todays_shares(db: Session, rows: list) -> list:
 class _InNewShares:
     """A fill from before an accepted change, in today's shares and name. The stored fill is never altered."""
 
-    __slots__ = ("_fill", "symbol", "quantity", "price")
+    __slots__ = ("_fill", "symbol", "quantity", "price", "price_step")
 
     def __init__(self, fill, quantity: Decimal, symbol: str | None = None, cash_back: Decimal = ZERO):
         price = getattr(fill, "price", None)
         self._fill, self.symbol, self.quantity = fill, symbol or fill.symbol, quantity
         # ``cash_back`` is what the broker paid beside the new shares: it lowers their cost.
         self.price = max(price * fill.quantity - cash_back, SHARE) / quantity if price is not None and quantity else price
+        # What one old dollar of price is now; the prices on the order, its stop and target, are still in old shares.
+        self.price_step = getattr(fill, "price_step", ONE) * (self.price / price if price else ONE)
 
     def __getattr__(self, name):
         return getattr(self._fill, name)
@@ -320,16 +323,56 @@ def in_todays_shares(db: Session, account_id: int, fills: list) -> list:
         if name:
             after = Decimal(change["into_shares"])
         quantities = {i: (fills[i].quantity * after / before).quantize(SHARE) for i in episode}
-        if net == before:  # rounding must not leave a crumb of a share behind
-            total = sum((quantities[i] if fills[i].side == "buy" else -quantities[i] for i in episode), ZERO)
-            largest = max((i for i in episode if fills[i].side == "buy"), key=lambda i: quantities[i])
-            quantities[largest] += after - total
+        if net == before:  # rounding must not leave a crumb of a share behind, in the whole or with an owner who sold all
+            owners = dict(db.query(StockPaperOrder.id, StockPaperOrder.strategy_id).filter(
+                StockPaperOrder.id.in_({fills[i].order_id for i in episode if fills[i].order_id is not None})).all())
+            parts: dict[int | None, list[int]] = {}
+            for i in episode:
+                parts.setdefault(owners.get(fills[i].order_id), []).append(i)
+
+            def left(places: list[int], amounts: dict) -> Decimal:
+                return sum((amounts[i] if fills[i].side == "buy" else -amounts[i] for i in places), ZERO)
+
+            old = {i: fills[i].quantity for i in episode}
+            holding = []
+            for part in parts.values():
+                sales = [i for i in part if fills[i].side != "buy"]
+                if sales and left(part, old) == 0:
+                    quantities[max(sales, key=lambda i: quantities[i])] += left(part, quantities)
+                else:
+                    holding += part
+            buys = [i for i in holding if fills[i].side == "buy"] or [i for i in episode if fills[i].side == "buy"]
+            quantities[max(buys, key=lambda i: quantities[i])] += after - left(episode, quantities)
         bought = sum((fills[i].quantity for i in episode if fills[i].side == "buy"), ZERO)
         cash = Decimal(change.get("cash_received") or "0")
         for i in episode:
             back = cash * fills[i].quantity / bought if fills[i].side == "buy" else ZERO
             fills[i] = _InNewShares(fills[i], quantities[i], name, back)
     return fills
+
+
+def fills_in_todays_shares(db: Session, account_id: int, symbols=None, since: datetime | None = None) -> list:
+    """The account's trades in today's shares, of some symbols or since a moment only.
+
+    A split restates a holding from its first buy on, so that buy is read too
+    when it is older than ``since``.
+    """
+    changes = accepted_changes(db, account_id)
+    query = db.query(StockPaperFill).filter(StockPaperFill.account_id == account_id)
+    if symbols is not None:
+        # A renamed holding was bought under one name and may have been sold under the next.
+        wanted, before = set(symbols), None
+        while wanted != before:
+            before = set(wanted)
+            for change in changes:
+                if change.get("kind") == "became" and {change["symbol"], change["into_symbol"]} & wanted:
+                    wanted |= {change["symbol"], change["into_symbol"]}
+        query = query.filter(StockPaperFill.symbol.in_(wanted))
+    if since is not None:
+        query = query.filter(or_(StockPaperFill.filled_at >= since,
+                                 StockPaperFill.symbol.in_({change["symbol"] for change in changes})))
+    return [fill for fill in in_todays_shares(db, account_id, query.all())
+            if since is None or _utc(fill.filled_at) >= _utc(since)]
 
 
 def names_of(db: Session, account_id: int, symbol: str) -> set[str]:
@@ -437,10 +480,13 @@ def open_differences(db: Session, account) -> tuple[dict, dict[str, tuple[Decima
     """The last check's report and, by symbol, the shares the trades give and those the broker shows, where they differ."""
     if account is None or not account.unexplained_residual:
         return {}, {}
-    event = db.query(StockPaperLedgerEvent).filter_by(
-        account_id=account.id, event_type="activity_reconciliation").order_by(StockPaperLedgerEvent.id.desc()).first()
+    event = db.query(StockPaperLedgerEvent).filter(
+        StockPaperLedgerEvent.account_id == account.id,
+        StockPaperLedgerEvent.event_type.in_(("activity_reconciliation", ACCEPTED, SETTLED))).order_by(StockPaperLedgerEvent.id.desc()).first()
     report = (event.payload or {}) if event is not None else {}
-    if event is None or event.status != "mismatch":
+    # A change accepted after the last check is not in its report yet: read now,
+    # a second person pressing the same button recorded the change twice.
+    if event is None or event.event_type != "activity_reconciliation" or event.status != "mismatch":
         return {}, {}
     return report, {symbol: (Decimal(row["expected"]), Decimal(row["broker"]))
                     for symbol, row in sorted((report.get("position_differences") or {}).items())}

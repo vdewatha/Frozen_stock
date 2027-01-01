@@ -153,9 +153,11 @@ def review_cent_residual(db, *, actor, apply=False):
     if any(order.uncertain_submission for order in orders):
         raise ValueError("Uncertain order submissions require separate review")
     raw = [row.raw_payload for row in rows]
-    replay = reconcile_baseline(account.activity_baseline, raw, account.cash, {},
+    from app.services.stock_splits import baseline_with_accepted
+    baseline = baseline_with_accepted(db, account)
+    replay = reconcile_baseline(baseline, raw, account.cash, {},
                                 previously_seen_ids={row.broker_activity_id for row in rows})
-    diagnostic = diagnose(account.activity_baseline, raw,
+    diagnostic = diagnose(baseline, raw,
                           [order.raw_payload for order in orders], account.cash, {},
                           currency=account.currency, broker=account.broker)
     candidate = apply_policy(replay, diagnostic, CENT, broker=account.broker, currency=account.currency)

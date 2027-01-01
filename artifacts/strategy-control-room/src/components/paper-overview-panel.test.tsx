@@ -354,3 +354,11 @@ test("the day panel says what the whole account gained or lost, and nothing when
   assert.doesNotMatch(render({ ...overview, day: { ...day, account: null } }), /Whole account/);
   assert.doesNotMatch(render({ ...overview, day }), /Whole account/);
 });
+
+test("a trial approved for several sessions shows its limits instead of no approval", () => {
+  const bounds = { starts_at: "2027-01-04T15:00:00Z", ends_at: null, max_positions: null, max_gross: "10000", per_symbol: "2500" };
+  const html = render({ ...overview, bounds });
+  assert.match(html, /\$10,000(\.00)? gross/);
+  assert.match(html, /Several sessions, since Jan 4, 2027/);
+  assert.doesNotMatch(html, /No current session approval|Unknown positions/);
+});

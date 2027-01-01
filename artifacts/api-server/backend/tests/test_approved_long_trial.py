@@ -17,12 +17,13 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.config import settings
 from app.db.base import Base
-from app.models import IntradayBar, StockPaperTrialDecision, StockPaperTrialLot
+from app.models import IntradayBar, Strategy, StockPaperTrialDecision, StockPaperTrialLot
 from app.models.stock_paper import (
     StockPaperAccount, StockPaperFill, StockPaperOrder, StockPaperPosition,
 )
 from app.services import paper_mandate, stock_forward_trial as trials, stock_paper_ledger as ledger
 from app.services.intraday_data import session_bounds
+from app.services.paper_overview import paper_overview
 from app.services.stock_forward_trial import execute_pending_decisions, start_trial, stop_trial
 from tests.test_unattended_paper import _cycle_with_trial, _mandate
 
@@ -150,3 +151,50 @@ def test_an_approval_for_another_length_is_refused(world):
     db.commit()
     with pytest.raises(ledger.StockPaperError, match="no longer matches"):
         ledger._approved_trial_context(db, SimpleNamespace(trial_id=None, trial_lot_id=None), trial_id=trial.id)
+
+
+def _slow_book_holds(db, value):
+    account = db.query(StockPaperAccount).one()
+    account.equity = account.last_equity = account.cash = account.buying_power = Decimal("100000")
+    db.add(StockPaperPosition(account_id=account.id, symbol="VOO", quantity=Decimal("100"), market_value=Decimal(value),
+                              average_entry_price=Decimal("200"), observed_at=NOW, raw_payload={}))
+    sleeve = Strategy(name="Slow book", strategy_type="target_weight", parameters={})
+    db.add(sleeve)
+    db.flush()
+    order = StockPaperOrder(account_id=account.id, client_order_id="voo", symbol="VOO", side="buy", quantity=Decimal("100"), status="filled",
+                            limit_price=Decimal("200"), strategy_id=sleeve.id, source="target_weight_book", order_type="limit",
+                            time_in_force="day", reserved_cash=Decimal("0"), raw_payload={})
+    db.add(order)
+    db.flush()
+    db.add(StockPaperFill(account_id=account.id, order_id=order.id, broker_activity_id="voo", broker_order_id="voo", symbol="VOO", side="buy",
+                          quantity=Decimal("100"), price=Decimal("200"), fee=Decimal("0"), cost_known=True, filled_at=NOW, raw_payload={}))
+    db.commit()
+
+
+def test_the_slow_books_money_is_not_part_of_what_a_trial_may_hold(world):
+    """It was left out when the buy was sized and counted again when it was sent, so every buy was refused."""
+    db, trial = world
+    _slow_book_holds(db, "20000")
+    decision = _started(db, trial)
+    with patch.object(trials, "_book_symbols_or_empty", return_value={"VOO"}), \
+            patch.object(ledger, "_book_symbols_or_empty", return_value={"VOO"}):
+        execute_pending_decisions(db, trial.id)
+    assert len(Broker.sent) == 1, decision.rejection_reason
+
+
+def test_a_trial_buy_refused_at_the_last_moment_gives_its_cash_back(world):
+    db, trial = world
+    decision = _started(db, trial)
+    with patch.object(trials, "dispatch_reserved_order", side_effect=ledger.StockPaperError("over the cap")):
+        execute_pending_decisions(db, trial.id)
+    order = db.query(StockPaperOrder).one()
+    assert (order.status, order.reserved_cash, decision.rejection_reason) == ("cancelled", 0, "over the cap")
+
+
+def test_the_overview_shows_the_limits_of_a_running_long_trial(world):
+    db, trial = world
+    start_trial(db, trial.id)
+    db.commit()
+    bounds = paper_overview(db, now=NOW)["bounds"]
+    assert bounds["starts_at"] and bounds["ends_at"] is None
+    assert None not in (bounds["max_gross"], bounds["per_symbol"])

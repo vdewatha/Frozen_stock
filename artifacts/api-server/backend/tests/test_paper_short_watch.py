@@ -185,6 +185,15 @@ def test_shares_bought_back_by_hand_settle_the_short_and_the_pilot_goes_on(held,
     assert cycle(db, broker, tomorrow)["action"] == "open_short"  # it may trade again, from the next day
 
 
+def test_a_first_try_by_hand_that_bought_nothing_does_not_stop_the_pilot(held):
+    db, broker = held
+    cycle(db, broker, ENTRY + timedelta(minutes=2))
+    buy_back_in_the_dashboard(broker, ENTRY + timedelta(minutes=13), status="canceled", filled_qty="0", filled_avg_price=None)
+    buy_back_in_the_dashboard(broker, ENTRY + timedelta(minutes=14))
+    assert cycle(db, broker, ENTRY + timedelta(minutes=15))["action"] == "hold"
+    assert watch(db, ENTRY + timedelta(minutes=16)) == "clear"
+
+
 def test_it_also_settles_when_the_worker_had_died_before_it_saw_its_own_fill(held):
     db, broker = held
     buy_back_in_the_dashboard(broker, ENTRY + timedelta(minutes=14))
