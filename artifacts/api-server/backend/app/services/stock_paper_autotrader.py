@@ -23,7 +23,6 @@ from app.core.config import settings
 from app.models import RiskRule, Strategy, StrategySignal
 from app.models.stock_paper import StockPaperFill, StockPaperOrder, StockPaperPosition
 from app.services.stock_paper_ledger import (
-    EXIT_BROKER_MARK_MAX_AGE,
     NONTERMINAL_ORDER_STATUSES,
     StockPaperError,
     active_paper_account,
@@ -36,6 +35,7 @@ from app.services.stock_paper_ledger import (
     cancel_aged_open_exits,
     cancel_stale_exit_entries,
     dispatch_reserved_order,
+    exit_mark_refusal,
     live_exit_orders,
     release_unsubmitted_reservation,
     reserve_stock_paper_order,
@@ -1124,9 +1124,6 @@ def _is_sleeve(row) -> bool:
     return is_sleeve(row)
 
 
-EXIT_FALLBACK_PRICE_MAX_AGE = EXIT_BROKER_MARK_MAX_AGE  # the reservation accepts the same price
-
-
 def _held_outside_cycle(db: Session, account, symbols: set[str], target_book) -> set[str]:
     """Held slot symbols that today's lists left out of the cycle.
 
@@ -1164,10 +1161,9 @@ def _exit_fallback_price(db: Session, account, symbol: str, now: datetime) -> tu
     price, observed = getattr(position, "current_price", None), getattr(position, "observed_at", None)
     if price is None or price <= 0 or observed is None:
         return None, "held position has no trusted price this cycle and no broker mark; exits retry next cycle"
-    if observed.tzinfo is None:
-        observed = observed.replace(tzinfo=UTC)
-    if now - observed > EXIT_FALLBACK_PRICE_MAX_AGE:
-        return None, "held position has no trusted price this cycle and its broker mark is stale; exits retry next cycle"
+    refusal = exit_mark_refusal(observed, now)
+    if refusal:
+        return None, f"held position has no trusted price this cycle and its broker mark is {refusal}; exits retry next cycle"
     return Decimal(str(price)), None
 
 
