@@ -264,6 +264,8 @@ def test_a_halt_nobody_explains_raises_one_alert_and_a_resume_closes_it():
     pause.payload = pause.payload | {"monitor_breach_keys": ["unheard.of", "nor.this"]}  # a new reason, the same halt
     session.commit()
     assert unattended._resume(session, now)["status"] == "needs_operator"
+    message = session.query(Notification).filter_by(status="open").one().message
+    assert "nor.this" in message, message  # the open alert gives the reason of now
     assert alerts() == ["open"]
     pause.payload = pause.payload | {"monitor_breach_keys": ["health.broker"]}
     session.commit()
