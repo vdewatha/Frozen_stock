@@ -437,6 +437,7 @@ def e_process_verdict(clusters: Sequence[Observation], *, bound_bps: float, sigm
 
 HURDLE_T = 3.0
 HURDLE_DSR = 0.95
+MAX_OVERLAP_DAYS = 30         # entry days looked ahead for a shared holding period; the longest tested hold is 20
 
 
 def hold_returns(trades, frame) -> np.ndarray:
@@ -492,6 +493,27 @@ def paired_backtest(base, cand, *, spy=None, adjust: bool = True):
     return out.loc[keep].sort_values(["exit_date", "entry_date"]).reset_index(drop=True)
 
 
+def overlap_inflation(sums: Mapping[str, float], exits: Mapping[str, str]) -> float:
+    """How much wider the variance of a mean is because trades of different entry days are held on the same days.
+
+    Entry days count as independent in ``paired_stats``.  Trades of Monday and
+    Tuesday held for two weeks share nine market days, so a run of luck in the
+    market counts many times.  Products of two entry days' sums are added with
+    the share of the earlier one's holding time left at the later entry.
+    At least 1: the correction only ever asks for more.
+    """
+    days = sorted(sums)
+    base = sum(value * value for value in sums.values())
+    if len(days) < 3 or base <= 0:
+        return 1.0
+    shared = 0.0
+    for i, day in enumerate(days):
+        held = [other for other in days[i + 1:i + 1 + MAX_OVERLAP_DAYS] if other <= exits[day]]
+        for step, other in enumerate(held, 1):
+            shared += (1.0 - step / (len(held) + 1)) * sums[day] * sums[other]
+    return max(1.0, 1.0 + 2.0 * shared / base)
+
+
 def paired_stats(frame) -> dict:
     """Mean, std, per-decision Sharpe, moments and the entry-date cluster-robust t of a paired-difference frame."""
     values = np.asarray(frame["value_bps"], dtype=float) if frame is not None and len(frame) else np.zeros(0)
@@ -510,10 +532,17 @@ def paired_stats(frame) -> dict:
     var_mean = float(sum(v * v for v in sums.values())) / (n * n)
     # One cluster has no spread between clusters: its centred sum is zero up to rounding, and dividing by it gave t of 1e15.
     t_stat = mean / math.sqrt(var_mean) if len(sums) >= 2 and var_mean > 0 else None
+    independent = {}
+    if "exit_date" in frame and var_mean > 0:
+        exits = frame.groupby(frame["entry_date"].astype(str))["exit_date"].max().astype(str).to_dict()
+        wider = var_mean * overlap_inflation(sums, exits)
+        independent = {"t_stat_overlap": None if t_stat is None else round(mean / math.sqrt(wider), 3),
+                       # the number of separate trades whose mean would be as uncertain as this one
+                       "effective_decisions": round(max(1.0, min(float(n), std * std / wider)), 1)}
     return {"decisions": n, "clusters": len(sums), "mean_bps": round(mean, 3), "std_bps": round(std, 3),
             "nonzero_share": round(float(np.mean(np.abs(values) > 1e-9)), 4),
             "sharpe": round(mean / std, 6) if std > 0 else None, "skewness": round(skew, 4),
-            "kurtosis": round(kurt, 4), "t_stat": None if t_stat is None else round(t_stat, 3)}
+            "kurtosis": round(kurt, 4), "t_stat": None if t_stat is None else round(t_stat, 3), **independent}
 
 
 def multiplicity_hurdle(stats: Optional[Mapping], *, trials: int, trial_sharpes: Optional[Sequence[float]] = None,
@@ -547,13 +576,15 @@ def multiplicity_hurdle(stats: Optional[Mapping], *, trials: int, trial_sharpes:
                        "mean_bps": stats.get("mean_bps"), "decisions": stats.get("decisions", 0),
                        "reason": "no paired backtest difference to test"}
     sharpes = [float(s) for s in (trial_sharpes or []) if s is not None and math.isfinite(float(s))]
-    dsr = deflated_sharpe_ratio(float(stats["sharpe"]), int(stats["decisions"]), trials=max(int(trials), 1),
+    # Trades held on the same days are not separate evidence, for either test.
+    count = int(stats.get("effective_decisions") or stats["decisions"])
+    dsr = deflated_sharpe_ratio(float(stats["sharpe"]), count, trials=max(int(trials), 1),
                                 trial_sharpes=sharpes, skewness=float(stats.get("skewness") or 0.0),
                                 kurtosis=float(stats.get("kurtosis") or 3.0))["deflated_sharpe_ratio"]
-    t_stat = stats.get("t_stat")
+    t_stat = stats.get("t_stat_overlap", stats.get("t_stat"))
     passed = bool((t_stat is not None and t_stat >= HURDLE_T) or (dsr is not None and dsr > HURDLE_DSR))
     return base | {"t_stat": t_stat, "deflated_sharpe": dsr, "passed": passed, "mean_bps": stats.get("mean_bps"),
-                   "decisions": stats.get("decisions")}
+                   "decisions": stats.get("decisions"), "effective_decisions": stats.get("effective_decisions")}
 
 
 # ------------------------------------------------------------ measured inputs
