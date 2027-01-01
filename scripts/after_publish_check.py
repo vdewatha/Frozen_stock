@@ -13,6 +13,7 @@ import argparse
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +46,14 @@ def same_commit(live: str | None, wanted: str | None) -> bool:
     return not wanted or (min(len(live), len(wanted)) >= 7 and (live.startswith(wanted) or wanted.startswith(live)))
 
 
+def running_minutes(boot_at: str | None) -> int | None:
+    try:
+        started = datetime.fromisoformat(str(boot_at).replace("Z", "+00:00")).astimezone(timezone.utc)
+    except ValueError:
+        return None
+    return int((datetime.now(timezone.utc) - started).total_seconds() // 60)
+
+
 def look(wanted: str | None) -> tuple[int, str, str]:
     """(result, what is going on, what to do if it stays like this)."""
     _code, startup, error = uptime_check.fetch("/api/startup")
@@ -67,8 +76,12 @@ def look(wanted: str | None) -> tuple[int, str, str]:
         return PAUSED, "It runs, but trading is paused.", (
             "A pause just after publishing is normal and ends by itself within about 20 minutes. If it is still there "
             "after 40 minutes: Risk & Safety, Recovery, Resume paper recovery, and read its answer.")
-    return GOOD, f"All well. Version {str(live or 'unknown')[:8]} runs, started {startup.get('boot_at')}, and can trade on paper.", (
-        "Nothing to do.")
+    minutes = running_minutes(startup.get("boot_at"))
+    since = "at an unknown time" if minutes is None else f"{minutes} minutes ago" if minutes < 120 else f"{minutes // 60} hours ago"
+    older = ("" if minutes is None or minutes < 30 else
+             "If you published after that, this is still the old one: run this again in ten minutes. ")
+    return GOOD, f"All well. Version {str(live or 'unknown')[:8]} runs, started {since}, and is not halted.", (
+        f"{older}Kill Switch and Pause Strategies cannot be seen from here; the Overview shows them. Nothing to do.")
 
 
 def watch(wanted: str | None, *, minutes: float = 15, every: float = 20, say=print, sleep=time.sleep,

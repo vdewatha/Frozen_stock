@@ -10,7 +10,9 @@ test("an account without rights is told why the stop buttons are gone and what t
   assert.match(html, /not on the list/);
   assert.match(html, /Sign out<\/button>/);
   assert.match(html, /user_other/);
-  assert.match(html, /Alpaca/);
+  // Selling by hand at Alpaca did not stop the bot: it bought again the next day.
+  assert.match(html, /stop the app itself in Replit/);
+  assert.match(html, /Selling by hand at Alpaca is not enough/);
 });
 
 test("a visitor who is not signed in is told that instead", () => {
