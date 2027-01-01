@@ -6,7 +6,8 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import logging
-from typing import Any
+import time
+from typing import Any, Callable
 from uuid import uuid4
 
 from sqlalchemy import and_, or_, select
@@ -169,6 +170,28 @@ class RecoveryAccountBusy(StockPaperError):
 
 ACCOUNT_BUSY_REASON = ("Broker reconciliation holds the account; the automatic resume check "
                        "will run again on its next tick")
+
+
+ACCOUNT_BUSY_WAIT_SECONDS = 50
+ACCOUNT_BUSY_RETRY_SECONDS = 2
+
+
+def retry_while_account_busy(db: Session, attempt: Callable[[], dict], *, seconds: float = ACCOUNT_BUSY_WAIT_SECONDS) -> dict:
+    """Run one automatic resume check again until the account is free, for at most ``seconds``.
+
+    "The next tick decides" was not enough: the minutely reconciliation of
+    in-flight orders (a resting stop-loss is one) starts on the same beat tick
+    as every automatic resume check, so each check met the lock and the bot
+    stayed paused for hours. Every attempt starts afresh and checks every
+    gate; between attempts no lock and no transaction is held.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        result = attempt()
+        if result.get("status") != "busy" or time.monotonic() >= deadline:
+            return result
+        db.rollback()
+        time.sleep(ACCOUNT_BUSY_RETRY_SECONDS)
 
 
 def _account_after_state(db: Session, *, wait: bool = True) -> StockPaperAccount | None:
