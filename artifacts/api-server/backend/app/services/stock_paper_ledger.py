@@ -2309,7 +2309,7 @@ def initialize_stock_paper_account(db: Session, gateway: AlpacaPaperGateway | No
     return stock_paper_status(db)
 
 
-def transition_stock_paper_account(db: Session, *, reason: str) -> dict:
+def transition_stock_paper_account(db: Session, *, reason: str, abandon_holdings: bool = False) -> dict:
     """Archive an old local ledger before initializing a different broker account.
 
     This preserves the old account's audit rows. A ledger with no open
@@ -2317,8 +2317,10 @@ def transition_stock_paper_account(db: Session, *, reason: str) -> dict:
     orders are exclusively broker-imported (never reserved by this database)
     may be handed off to the deployment that owns them. Any open inventory that
     traces to a locally reserved order, or to a fill without an order link,
-    still refuses the transition. The old account's halt state is never reset;
-    archiving it is the only way it stops being active.
+    still refuses the transition, unless a person sets ``abandon_holdings``: an
+    account that was deleted at the broker can never be sold empty. The old
+    account's halt state is never reset; archiving it is the only way it stops
+    being active.
     """
     if not reason.strip():
         raise StockPaperError("An account transition reason is required")
@@ -2332,9 +2334,9 @@ def transition_stock_paper_account(db: Session, *, reason: str) -> dict:
         StockPaperOrder.account_id == old.id,
         StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
     ).all()
-    if any(order.source != "broker_import" for order in open_orders):
+    if not abandon_holdings and any(order.source != "broker_import" for order in open_orders):
         raise StockPaperError("Account transition refused: a nonterminal order was reserved by this local ledger")
-    if open_positions:
+    if open_positions and not abandon_holdings:
         local_orders = db.query(StockPaperOrder).filter(
             StockPaperOrder.account_id == old.id,
             StockPaperOrder.symbol.in_(open_positions),
@@ -2364,7 +2366,8 @@ def transition_stock_paper_account(db: Session, *, reason: str) -> dict:
         "old_account_id_sha256": hashlib.sha256(old.broker_account_id.encode()).hexdigest(),
         "new_account_id_sha256": hashlib.sha256(values["broker_account_id"].encode()).hexdigest(),
         "new_snapshot_observed_at": observed.isoformat(),
-        "handed_off_to_other_deployment": handoff,
+        "handed_off_to_other_deployment": handoff and not abandon_holdings,
+        "holdings_abandoned": handoff and abandon_holdings,
         "imported_open_order_count": len(open_orders),
         "imported_open_position_count": len(open_positions),
         "imported_open_position_symbols": open_positions,
