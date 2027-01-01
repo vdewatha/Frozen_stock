@@ -7,6 +7,8 @@ halted the account as "unexplained", operator-only, for the rest of the session.
 """
 from decimal import Decimal
 
+import pytest
+
 from app.core.config import settings
 from app.models import StockPaperRecoveryEvent, StockPaperRecoveryState
 from app.models.stock_paper import StockPaperAccount, StockPaperLedgerEvent
@@ -95,3 +97,132 @@ def test_explained_rounding_clears_an_existing_residual_halt(ledger):
     assert Decimal(payload["cash_rounding_adjustment"]) == Decimal("0.0032")
     classified = classify_recovery_halt(db)
     assert classified["explained"] and classified["class"] == "transient_broker"
+
+
+# --- an order whose cents can be rounded two ways ---
+def ordered(broker, identifier, fills, settled, symbol="SPY"):
+    """A finished buy of ``fills`` [(qty, price)], for which the broker took ``settled`` out of cash."""
+    quantity = sum(Decimal(qty) for qty, _ in fills)
+    gross = sum(Decimal(qty) * Decimal(price) for qty, price in fills)
+    broker.order_rows = [*getattr(broker, "order_rows", []), {
+        "id": identifier, "client_order_id": f"tw-{identifier}", "symbol": symbol, "side": "buy", "qty": str(quantity),
+        "filled_qty": str(quantity), "filled_avg_price": str(gross / quantity), "status": "filled", "type": "limit",
+        "time_in_force": "day"}]
+    broker.rows += [fill_event(id=f"{identifier}-{n}", order_id=identifier, symbol=symbol, qty=qty, price=price)
+                    for n, (qty, price) in enumerate(fills)]
+    broker.cash = str(Decimal(broker.cash) - Decimal(settled))
+    set_position(broker, qty=str(sum(Decimal(row["qty"]) for row in broker.rows if row.get("symbol") == symbol)))
+
+
+HALF_CENT = [("1", "656.335")]                          # settled as 656.33 or 656.34
+TWO_PIECES = [("1.203", "101.37"), ("2.303", "101.37")]  # 355.41 fill by fill, 355.40 as one order
+CASES = [(HALF_CENT, "656.33"), (HALF_CENT, "656.34"), (TWO_PIECES, "355.40"), (TWO_PIECES, "355.41")]
+
+
+@pytest.mark.parametrize("fills, settled", CASES)
+def test_an_order_that_can_be_rounded_two_ways_does_not_halt_the_account_for_good(ledger, fills, settled):
+    db, broker = ledger
+    initialize(db, broker)
+    ordered(broker, "odd", fills, settled)
+    for _ in range(3):
+        assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    paid = report(db)
+    gross = sum(Decimal(qty) * Decimal(price) for qty, price in fills)
+    assert Decimal(paid["cash_precision_diagnostic"]["ambiguous_rounding"]["odd"]) == gross - Decimal(settled)
+    ordered(broker, "later", [("0.1512", "686")], "103.72")  # an ordinary order afterwards is explained as before
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+
+
+@pytest.mark.parametrize("fills, settled", [(HALF_CENT, "656.32"), (HALF_CENT, "656.35"), (HALF_CENT, "656.335"),
+                                            (TWO_PIECES, "355.39"), (TWO_PIECES, "355.42"), (TWO_PIECES, "355.405")])
+def test_cash_that_is_none_of_the_possible_roundings_still_halts(ledger, fills, settled):
+    db, broker = ledger
+    initialize(db, broker)
+    if settled == "656.335":
+        fills = [*fills, ("0.1", "100.01")]  # so that the exact amount is not a plain match
+    ordered(broker, "odd", fills, settled)
+    result = reconcile_stock_paper_account(db, broker)
+    assert result["status"] == "halted" and result["account"]["unexplained_residual"]
+
+
+def test_a_listed_fee_is_still_held_beside_such_an_order(ledger):
+    from tests.test_fee_listed_before_debit import fee
+
+    db, broker = ledger
+    initialize(db, broker)
+    ordered(broker, "odd", HALF_CENT, "656.34")
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    broker.rows.append(fee("fee-1", "-0.03"))
+    for _ in range(2):
+        assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert Decimal(report(db)["fees_awaiting_debit"]["total"]) == Decimal("0.03")
+    broker.cash = str(Decimal(broker.cash) - Decimal("0.03"))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert "fees_awaiting_debit" not in report(db)
+
+
+def test_more_than_five_new_orders_of_this_kind_at_once_are_not_explained(ledger):
+    db, broker = ledger
+    broker.cash = "10000"
+    initialize(db, broker)
+    for number in range(6):
+        ordered(broker, f"odd-{number}", HALF_CENT, "656.34")
+    assert reconcile_stock_paper_account(db, broker)["status"] == "halted"
+
+
+def test_any_number_of_them_is_explained_one_after_the_other(ledger):
+    db, broker = ledger
+    broker.cash = "10000"
+    initialize(db, broker)
+    for number in range(8):
+        ordered(broker, f"odd-{number}", HALF_CENT, "656.34" if number % 3 else "656.33")
+        assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert len(report(db)["settled_roundings"]) == 8
+
+
+@pytest.mark.parametrize("settled, lost", [("656.33", "-0.01"), ("656.34", "0.01")])
+def test_a_cent_that_goes_missing_later_is_not_put_down_to_a_settled_order(ledger, settled, lost):
+    """The other rounding of the same order is exactly one cent away, so it used to explain the loss."""
+    db, broker = ledger
+    initialize(db, broker)
+    ordered(broker, "odd", HALF_CENT, settled)
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    right = broker.cash
+    broker.cash = str(Decimal(right) + Decimal(lost))
+    for _ in range(2):  # the record outlives a check that did not match
+        assert reconcile_stock_paper_account(db, broker)["status"] == "halted"
+    broker.cash = right
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+
+
+def test_a_rounding_guessed_beside_an_open_order_is_not_recorded_yet(ledger):
+    db, broker = ledger
+    broker.cash = "2000"
+    initialize(db, broker)
+    ordered(broker, "odd", HALF_CENT, "656.33")
+    ordered(broker, "open", [("0.1512", "686")], "103.72")
+    broker.order_rows[-1] |= {"qty": "5", "status": "partially_filled"}
+    reconcile_stock_paper_account(db, broker)  # (an open order this app did not send halts the account by itself)
+    assert report(db)["status"] == "matched" and "settled_roundings" not in report(db)
+    broker.order_rows[-1] |= {"status": "canceled"}
+    reconcile_stock_paper_account(db, broker)
+    assert report(db)["status"] == "matched" and report(db)["settled_roundings"] == {"odd": "0.005"}
+
+
+def test_a_recorded_rounding_also_holds_while_a_fill_is_still_to_be_posted(ledger):
+    """That explanation works the rounding out again, and it had forgotten the record."""
+    from datetime import datetime, timezone
+
+    for lost, status in (("0", "reconciled"), ("-0.01", "halted")):
+        db, broker = ledger
+        if lost == "0":
+            broker.cash = "5000"
+            initialize(db, broker)
+            ordered(broker, "odd", HALF_CENT, "656.33")
+            assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+            ordered(broker, "late", [("2", "100")], "200")
+            broker.order_rows[-1]["filled_at"] = datetime.now(timezone.utc).isoformat()
+            broker.rows.pop()  # the order is filled, its activity is not listed yet
+        broker.cash = str(Decimal(broker.cash) + Decimal(lost))
+        assert reconcile_stock_paper_account(db, broker)["status"] == status
+        assert report(db)["settled_roundings"] == {"odd": "0.005"}
