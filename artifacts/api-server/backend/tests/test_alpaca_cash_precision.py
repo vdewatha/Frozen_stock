@@ -87,3 +87,40 @@ def test_frozen_baseline_adjustment_is_subtracted_and_cash_fees_preserved():
 def test_only_paper_usd_scope(currency, broker):
     baseline, rows, orders = evidence()
     assert diagnose(baseline, rows, orders, "100000", {}, currency=currency, broker=broker)["status"] == "unavailable"
+
+
+def split_order(average, *, quantities=("126.634397", "66.317603"), prices=("100.54", "100.72"), side="buy"):
+    """One order filled in two pieces. Together and one by one they come to $19,411.33."""
+    baseline = observed_baseline([], "100000", {}, "2026-09-29T19:00:00Z") if side == "buy" else \
+        observed_baseline([], "100000", {"SGOV": "192.952"}, "2026-09-29T19:00:00Z")
+    rows = [{"id": f"piece-{n}", "activity_type": "FILL", "symbol": "SGOV", "order_id": "split", "side": side,
+             "qty": qty, "price": price, "transaction_time": f"2026-09-29T19:0{n + 1}:00Z"}
+            for n, (qty, price) in enumerate(zip(quantities, prices))]
+    return baseline, rows, [{"id": "split", "symbol": "SGOV", "side": side, "status": "filled",
+                             "filled_qty": "192.952", "filled_avg_price": average}]
+
+
+# The exact average is 100.60186600...; times 192.952 shares the four-decimal one gives $19,411.34.
+@pytest.mark.parametrize("average", ["100.6019", "100.6018", "100.60187", "100.601866"])
+def test_the_brokers_rounded_average_does_not_leave_a_split_fill_unexplained(average):
+    bought = run(*split_order(average), cash="80588.67", positions={"SGOV": "192.952"})
+    assert (bought["status"], bought["cash_residual_after_rounding"].rstrip("0")) == ("consistent", "0.")
+    assert run(*split_order(average, side="sell"), cash="119411.33")["status"] == "consistent"
+
+
+@pytest.mark.parametrize("cash", ["80588.66", "80588.68"])
+def test_a_rounded_average_does_not_hide_a_cent(cash):
+    assert run(*split_order("100.6019"), cash=cash, positions={"SGOV": "192.952"})["status"] == "mismatch"
+
+
+@pytest.mark.parametrize("average", ["100.6021", "100.6016", "100.602", "100.60", "100.63", "0", "-100.6019"])
+def test_an_average_of_other_fills_is_still_refused(average):
+    report = run(*split_order(average), cash="80588.67", positions={"SGOV": "192.952"})
+    assert (report["status"], report["reason"]) == ("unavailable", "Order average price does not corroborate fill proceeds")
+
+
+def test_a_tie_made_by_the_rounded_average_alone_is_not_a_tie():
+    # 50 x 20.0001 = $1,000.005, but the fills come to $1,000.003, which is no tie.
+    baseline, rows, orders = split_order("20.0001", quantities=("49.9", "0.1"), prices=("20", "20.03"))
+    orders[0]["filled_qty"] = "50"
+    assert run(baseline, rows, orders, cash="99000", positions={"SGOV": "50"})["status"] == "consistent"
