@@ -633,6 +633,8 @@ def attribute_round_trips(db: Session, *, account_id: Optional[int] = None,
         news_used, news_sentiment = loss_diagnosis.news_from_features(features)
         market = features.get("market_context") if isinstance(features.get("market_context"), dict) else {}
         sector = _sector_symbol(lot.symbol)
+        regime = _regime(db, lot.symbol, opened_at, cache)
+        volatility = regime.get("annualized_volatility")
         reported = loss_diagnosis.earnings_between(lot.symbol, opened_at, closed_at, lookup)
         reaction = loss_diagnosis.earnings_reaction(
             lot.symbol, opened_at, closed_at, lookup, _daily_bars(db, lot.symbol, entry_session, exit_session),
@@ -652,7 +654,7 @@ def attribute_round_trips(db: Session, *, account_id: Optional[int] = None,
             macro_events_in_hold=market_events.events_between(calendar, opened_at, closed_at),
             entry_vix=_f(market.get("vix")), entry_breadth=_f(market.get("breadth_above_200d")),
             exit_cause=cause, post_exit=post_exit, hold_mfe=hold_path["mfe"] if hold_path else None,
-            held_sessions=sessions,
+            held_sessions=sessions, daily_volatility=volatility / math.sqrt(252) if volatility else None,
             take_profit_pct=_f(policy.take_profit_pct) if policy is not None else None,
         )
         record = _record(
@@ -671,7 +673,7 @@ def attribute_round_trips(db: Session, *, account_id: Optional[int] = None,
             },
             holding={"sessions": sessions, "minutes": trade["holding_minutes"], "rule_sessions": max_hold,
                      "relation": holding_relation(sessions, max_hold)},
-            regime=_regime(db, lot.symbol, opened_at, cache),
+            regime=regime,
             exit={"cause": cause, "raw_reason": trade["exit_reason"], "reasons_by_quantity": trade["exit_reasons"]},
             post_exit=post_exit,
             excursion=hold_path,
