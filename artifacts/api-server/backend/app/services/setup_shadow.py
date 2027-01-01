@@ -31,6 +31,9 @@ live setup makes, so a forward record exists for all of them at once.
    against the live value over the overlapping decisions.  The live value is
    scored on the same counterfactual trades, so the delta measures the gate
    decision alone (not fills, not the other gates).
+   A candidate *beats* the live value only when the decisions the two settle
+   differently favour it beyond chance, one figure a day (``differing_days``,
+   ``gate_cost.judge``); days that leave the window stay in that evidence.
 4. **Feed the engine.**  ``review_changes`` adds the alternatives' record to
    each verdict and calls a change ``not_helping`` when an alternative beats
    the adopted value by ``REVERT_EXPECTANCY_BPS`` over ``min_trades``
@@ -57,6 +60,7 @@ from app.models import AuditLog
 from app.services.audit import write_audit_log
 from app.services import gate_cost
 from app.services.experiment_engine import GATE_TEMPLATES, TEMPLATE_BY_NAME, REVERT_EXPECTANCY_BPS, Template
+from app.services.strategy_execution_policy import previous_session
 
 logger = logging.getLogger(__name__)
 UTC = timezone.utc
@@ -402,16 +406,33 @@ def recorded_decisions(rows: Iterable[AuditLog]) -> list[dict]:
 
 SCORE_KEYS = ("status", "why", "entry_date", "exit_date", "entry_price", "exit_price", "barrier", "holding_sessions",
               "gross_return", "net_return", "win", "sessions_elapsed", "entry_source", "exit_plan")
+COMPARED_KEYS = ("settled_return", "same_day_return")
 
 
 def score_decisions(db: Session, decisions: list[dict], **kwargs) -> list[dict]:
     """Score each decision's hypothetical trade once (``gate_cost.score_trades``) and attach the result."""
     # A decision's ``session`` is the last completed one: the bar it was made on.
     trades = [{"symbol": d["symbol"], "strategy": d["strategy"], "decision_bar": d["session"]} for d in decisions]
-    scored = gate_cost.score_trades(db, trades, **kwargs) if trades else []
+    listed = kwargs.pop("listed", None)
+    frames: dict[str, Any] = {}
+    load = kwargs.pop("loader", None) or (lambda symbol: gate_cost.daily_frame(db, symbol))
+
+    def once(symbol: str) -> Any:
+        if symbol not in frames:
+            frames[symbol] = load(symbol)
+        return frames[symbol]
+
+    scored = gate_cost.score_trades(db, trades, loader=once, **kwargs) if trades else []
+    # The same comparison as the gate-cost report: whole holding time passed, against that day's other stocks.
+    entered = [{"symbol": t["symbol"], "strategy": t["strategy"], "session": t["entry_date"]}
+               for t in scored if t.get("entry_date")]
+    compared = iter(gate_cost.same_day_returns(db, entered, loader=once, policies=kwargs.get("policies"), listed=listed)
+                    if entered else [])
     out = []
     for decision, trade in zip(decisions, scored):
-        out.append({**decision, **{key: trade[key] for key in SCORE_KEYS if key in trade}})
+        beside = next(compared) if trade.get("entry_date") else {}
+        out.append({**decision, **{key: trade[key] for key in SCORE_KEYS if key in trade},
+                    **{key: beside[key] for key in COMPARED_KEYS if key in beside}})
     return out
 
 
@@ -425,9 +446,47 @@ def _stats(returns: list[float]) -> dict:
             "total_profit_bps": _bps(sum(returns))}
 
 
+def differing_days(decisions: Iterable[Mapping]) -> dict[tuple[str, str, str, str], list[list]]:
+    """``(strategy, template, candidate, live) -> [entry day, trades, mean gain of the candidate]``, a row a day.
+
+    Only decisions the candidate and the live value settle differently, each
+    once its whole holding time has passed (losers finish first).  A trade only
+    the candidate takes counts as it is, one it alone avoids with its sign
+    turned, both less what ``gate_cost`` compares that kind of gate with.
+    """
+    gains: dict[tuple[str, str, str, str], list[dict]] = defaultdict(list)
+    for decision in decisions:
+        own, peers = decision.get("settled_return"), decision.get("same_day_return")
+        if own is None:
+            continue
+        for template, view in (decision.get("templates") or {}).items():
+            live, live_allowed = (view or {}).get("live"), (view or {}).get("live_allowed")
+            if live is None or live_allowed is None:
+                continue
+            for label, allowed in (view.get("candidates") or {}).items():
+                if allowed is not None and bool(allowed) != bool(live_allowed):
+                    sign = 1.0 if allowed else -1.0
+                    gains[(decision["strategy"], template, label, live)].append({
+                        "session": decision["entry_date"], "settled_return": sign * own,
+                        "same_day_return": None if peers is None else sign * peers})
+    return {key: gate_cost.daily_figures(rows, gate_cost.compared_with(key[1])) for key, rows in gains.items()}
+
+
+def _evidence(report: Optional[Mapping]) -> dict[tuple[str, str, str, str], list[list]]:
+    return {(item["strategy_type"], item["template"], item["candidate"], item["live"]): [list(day) for day in item["days"]]
+            for item in (report or {}).get("evidence_days") or []}
+
+
 def candidate_record(decisions: Iterable[Mapping], template: str, label: str, live_label: str, *,
-                     min_trades: int, margin_bps: float = 0.0) -> dict:
-    """One candidate's forward record against the live value, over the decisions where both were evaluated."""
+                     min_trades: int, margin_bps: float = 0.0, days: Iterable[Iterable] = ()) -> dict:
+    """One candidate's forward record against the live value, over the decisions where both were evaluated.
+
+    ``beats_live`` also needs the decisions the two settle differently to
+    favour the candidate beyond chance: ``days``, one figure a day
+    (``differing_days``), read by ``gate_cost.judge``.
+    The difference of two averages over ``min_trades`` decisions is positive
+    half the time when the setting does nothing.
+    """
     cand_returns, live_returns, overlap_cand, overlap_live = [], [], [], []
     counts = {"decisions": 0, "allowed": 0, "open": 0, "unknown": 0, "differing": 0}
     for decision in decisions:
@@ -467,15 +526,17 @@ def candidate_record(decisions: Iterable[Mapping], template: str, label: str, li
         live_exp = (sum(live_returns) / len(live_returns)) if live_returns else 0.0
         delta_expectancy = _bps(cand_exp - live_exp)
     delta_total = _bps(sum(overlap_cand) - sum(overlap_live)) if overlap else None
-    beats = bool(overlap >= min_trades and candidate["trades"] >= min_trades and delta_expectancy is not None
-                 and delta_expectancy >= margin_bps and (delta_total or 0.0) > 0)
+    enough = overlap >= min_trades and candidate["trades"] >= min_trades
+    judged = gate_cost.judge(days, gate_cost.compared_with(template))
+    beats = bool(enough and delta_expectancy is not None and delta_expectancy >= margin_bps
+                 and (delta_total or 0.0) > 0 and judged["verdict"] == gate_cost.COSTLY)
     return {
         "template": template, "candidate": label, "live": live_label, "is_live": label == live_label,
         **counts, **candidate, "live_record": live, "overlap": overlap,
         "delta_expectancy_bps": delta_expectancy, "delta_total_bps": delta_total,
         "beats_live": beats, "min_trades": min_trades, "margin_bps": margin_bps,
-        "evidence": ("enough overlapping decisions to compare" if overlap >= min_trades and candidate["trades"] >= min_trades
-                     else f"{max(min_trades - overlap, min_trades - candidate['trades'], 0)} more scored decisions before comparing"),
+        "days_compared": judged["days_compared"], "days_worth": judged["days_worth"],
+        "evidence": (f"where the two differ: {judged['evidence']}" if enough else f"{max(min_trades - overlap, min_trades - candidate['trades'], 0)} more scored decisions before comparing"),
     }
 
 
@@ -491,8 +552,14 @@ def _current_live(decisions: Iterable[Mapping], template: str) -> Optional[str]:
 
 
 def track_records(decisions: list[dict], *, min_trades: int, margin_bps: float = 0.0,
-                  strategy_type: Optional[str] = None, template: Optional[str] = None) -> list[dict]:
-    """Per (strategy, template, candidate) records against the current live value, most promising first."""
+                  strategy_type: Optional[str] = None, template: Optional[str] = None,
+                  days: Optional[Mapping[tuple[str, str, str, str], list]] = None) -> list[dict]:
+    """Per (strategy, template, candidate) records against the current live value, most promising first.
+
+    ``days`` are the daily figures to judge on when they reach further back
+    than ``decisions``; without it those of ``decisions``.
+    """
+    days = differing_days(decisions) if days is None else days
     by_strategy: dict[str, list[dict]] = defaultdict(list)
     for decision in decisions:
         if strategy_type is None or decision.get("strategy") == strategy_type:
@@ -509,7 +576,8 @@ def track_records(decisions: list[dict], *, min_trades: int, margin_bps: float =
                     if label not in labels:
                         labels.append(label)
             for label in labels:
-                record = candidate_record(members, name, label, live_label, min_trades=min_trades, margin_bps=margin_bps)
+                record = candidate_record(members, name, label, live_label, min_trades=min_trades, margin_bps=margin_bps,
+                                          days=days.get((strategy, name, label, live_label)) or ())
                 out.append({"strategy_type": strategy, **record})
     out.sort(key=lambda item: (item["strategy_type"], item["template"], item["is_live"],
                                -(item["delta_expectancy_bps"] if item["delta_expectancy_bps"] is not None else -1e9),
@@ -529,7 +597,13 @@ def build_scores(db: Session, *, now: Optional[datetime] = None, sessions: Optio
     start = datetime.combine(first, datetime.min.time(), ET)
     decisions = recorded_decisions(_decision_rows(db, start, now))
     scored = score_decisions(db, decisions, **kwargs)
-    records = track_records(scored, min_trades=min_trades)
+    # The test holds however often it is read only while its evidence grows, so the days that leave the window stay.
+    # A decision of the window is entered after ``first``.
+    evidence = {key: kept for key, found in _evidence(latest_scores(db)).items()
+                if (kept := [day for day in found if day[0] <= first.isoformat()])}
+    for key, found in differing_days(scored).items():
+        evidence[key] = evidence.get(key, []) + found
+    records = track_records(scored, min_trades=min_trades, days=evidence)
     stored = scored[-MAX_STORED_DECISIONS:]
     return {
         "as_of": as_of.isoformat(), "generated_at": now.isoformat(),
@@ -538,12 +612,17 @@ def build_scores(db: Session, *, now: Optional[datetime] = None, sessions: Optio
         "totals": {"decisions": len(scored), "scored": sum(d.get("status") == "scored" for d in scored),
                    "open": sum(d.get("status") == "open" for d in scored),
                    "unscorable": sum(d.get("status") == "unscorable" for d in scored)},
-        "records": records, "decisions": stored, "decisions_truncated": len(scored) - len(stored),
+        "records": records,
+        "evidence_days": [{"strategy_type": key[0], "template": key[1], "candidate": key[2], "live": key[3], "days": found}
+                          for key, found in sorted(evidence.items()) if found],
+        "decisions": stored, "decisions_truncated": len(scored) - len(stored),
         "method": ("Every BUY decision of the window is one hypothetical trade per (symbol, strategy, session): "
                    "entry at the next session's open, the strategy's tested exits over stored daily bars, costs on "
                    "both sides (gate_cost.score_trades). Each candidate value's record counts the trades it would "
                    "have allowed; the live value is scored on the same trades, so the delta is the gate decision "
-                   "alone. Trades still inside their horizon are open, not scored."),
+                   "alone. Trades still inside their horizon are open, not scored. A candidate beats the live value only "
+                   "when the decisions they settle differently favour it beyond chance, one figure a day, against the "
+                   "other listed stocks bought that day, or against cash for a gate that stops the whole day."),
         "paper_only": True, "mutates_strategy_state": False,
     }
 
@@ -583,12 +662,16 @@ def shadow_track_record(db: Session, strategy_type: str, template: str, *, since
     min_trades = int(min_trades if min_trades is not None else settings.experiment_verdict_min_trades)
     latest = latest_scores(db) or {}
     decisions = [d for d in latest.get("decisions") or [] if d.get("strategy") == strategy_type]
+    days = _evidence(latest) if latest.get("evidence_days") is not None else None
     if since is not None:
         first = gate_cost.last_completed_session(_utc(since)).isoformat()
         # The decision on the session of the change may predate it; count from the next session.
         decisions = [d for d in decisions if str(d.get("session")) > first]
+        days = None if days is None else {
+            key: [day for day in found if previous_session(date.fromisoformat(day[0])).isoformat() > first]
+            for key, found in days.items()}
     records = track_records(decisions, min_trades=min_trades, margin_bps=margin_bps,
-                            strategy_type=strategy_type, template=template)
+                            strategy_type=strategy_type, template=template, days=days)
     live = next((r["live"] for r in records), _current_live(decisions, template))
     return {"strategy_type": strategy_type, "template": template, "live": live, "as_of": latest.get("as_of"),
             "since": _utc(since).isoformat() if since else None, "decisions": len(decisions),
@@ -610,7 +693,8 @@ def shadow_lessons(db: Session, *, report: Optional[Mapping] = None, min_trades:
     if not report:
         return []
     min_trades = int(min_trades if min_trades is not None else settings.experiment_verdict_min_trades)
-    records = track_records(report.get("decisions") or [], min_trades=min_trades, margin_bps=margin_bps)
+    records = track_records(report.get("decisions") or [], min_trades=min_trades, margin_bps=margin_bps,
+                            days=_evidence(report) if report.get("evidence_days") is not None else None)
     best: dict[tuple[str, str], dict] = {}
     for record in records:
         if not record["beats_live"] or record["is_live"]:
