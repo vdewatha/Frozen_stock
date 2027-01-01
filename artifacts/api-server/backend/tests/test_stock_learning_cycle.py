@@ -2057,3 +2057,34 @@ def test_a_person_can_pause_a_trial_that_waits_for_prices(status):
     assert (trial.status, trial.pause_reason) == (status, "I want this stopped")
     assert pause_waits_for_a_person(trial)
     db.close()
+
+
+@pytest.mark.parametrize("halted", [True, False])
+def test_a_resume_before_the_prices_or_the_account_are_ready_is_not_lost(halted):
+    """Pressed in the evening it left the old pause in place, and the next morning the trial still waited for a person."""
+    from types import SimpleNamespace
+
+    from app.services import stock_forward_trial as trials
+
+    db = _db()
+    cycle, trial = _awaiting_handoff(db)
+    trial.status = "running"
+    trials.pause_trial(db, trial.id, "I want this stopped", actor="admin")
+    db.commit()
+    account = SimpleNamespace(status="halted" if halted else "reconciled", reconciliation_required=halted,
+                              unexplained_residual=False, equity=Decimal("100000"))
+    feed = {"ready": False, "status": "waiting", "regular_session": False, "reason": "Regular-session prices are missing"}
+    with (
+        patch.object(trials, "validate_trial_artifact", return_value={}),
+        patch.object(trials, "trial_feed_preflight", side_effect=lambda *a, **k: dict(feed)),
+        patch.object(trials, "active_paper_account", return_value=account),
+        patch("app.services.stock_learning_cycle.validate_trial_artifact", return_value={}),
+        patch("app.services.stock_learning_cycle.trial_feed_preflight", side_effect=lambda *a, **k: dict(feed)),
+    ):
+        assert trials.start_trial(db, trial.id, actor="admin").status == "blocked"
+        db.commit()
+        account.status, account.reconciliation_required = "reconciled", False
+        feed.update(ready=True, status="ready", regular_session=True, reason=None)
+        start_scheduled_learning_trial(db, cycle.cycle_id)
+        assert trial.status == "running"
+    db.close()
