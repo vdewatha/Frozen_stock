@@ -52,6 +52,8 @@ def test_verdict_waits_for_evidence_then_compares_to_backtest():
     assert weekly.verdict(30, -2.0, 15.0) == "losing money"
     assert weekly.verdict(30, 5.0, 15.0) == "profitable but below half its backtest"
     assert weekly.verdict(30, 9.0, 15.0) == "on track with its backtest"
+    for nothing_to_compare_with in (None, 0.0, -15.6):   # a discovered rule has no figure; a retired one a loss
+        assert weekly.verdict(30, 9.0, nothing_to_compare_with).startswith("profitable so far; no positive backtest")
 
 
 def test_report_puts_paper_results_next_to_the_backtest(db):
