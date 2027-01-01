@@ -422,9 +422,10 @@ def test_overlapping_symbol_holdout_is_blocked_even_for_a_different_universe():
         Base.metadata.create_all(engine)
         with Session(engine) as db, patch.object(settings, "stock_training_artifact_root", artifacts):
             now = datetime.now(timezone.utc)
+            today = now.date()  # the app's day; this computer's own date is a day behind in the evening
             for symbol, offset in (("SPY", 0), ("QQQ", 10)):
                 db.add(Asset(symbol=symbol, name=symbol, asset_type="stock", is_active=True))
-                for index, stamp in enumerate(pd.bdate_range(end=date.today(), periods=120)):
+                for index, stamp in enumerate(pd.bdate_range(end=today, periods=120)):
                     close = 100 + offset + index * .1
                     db.add(MarketPrice(
                         symbol=symbol, price_date=stamp.date(), open=close, high=close * 1.01,
@@ -433,20 +434,20 @@ def test_overlapping_symbol_holdout_is_blocked_even_for_a_different_universe():
                     ))
             db.commit()
             first, duplicate = create_stock_training_job(
-                db, symbols=["SPY"], cutoff_at=date.today(), horizon_bars=5, provider="yfinance", actor="researcher",
+                db, symbols=["SPY"], cutoff_at=today, horizon_bars=5, provider="yfinance", actor="researcher",
             )
             assert not duplicate and first.status == "queued"
             db.commit()
             try:
                 create_stock_training_job(
-                    db, symbols=["QQQ", "SPY"], cutoff_at=date.today(), horizon_bars=5, provider="yfinance", actor="researcher",
+                    db, symbols=["QQQ", "SPY"], cutoff_at=today, horizon_bars=5, provider="yfinance", actor="researcher",
                 )
             except StockTrainingError as exc:
                 assert "overlaps" in str(exc)
             else:
                 raise AssertionError("Intersecting-universe holdout reuse was admitted")
             deferred, duplicate = create_stock_training_job(
-                db, symbols=["QQQ", "SPY"], cutoff_at=date.today(), horizon_bars=5,
+                db, symbols=["QQQ", "SPY"], cutoff_at=today, horizon_bars=5,
                 provider="yfinance", actor="scheduler", trigger="scheduled",
             )
             assert not duplicate

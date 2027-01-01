@@ -582,6 +582,11 @@ class ExitRearmTests(unittest.TestCase):
             initialize_stock_paper_account(db, FakeAlpaca(account=_account_row(), positions=both))
             db.add(RiskRule(name="rearm", value={"max_open_positions": 10}))
             enter_stock_recovery(db, reason="test pause", actor="stock_monitor")
+            shared = {"account_id": 1, "symbol": "IWM", "quantity": 1, "status": "filled", "source": "test"}
+            entry = StockPaperOrder(client_order_id="iwm", side="buy", **shared)
+            db.add(entry)
+            db.flush()
+            db.add(StockPaperOrder(client_order_id="iwm-stop", side="sell", parent_order_id=entry.id, **shared))
             db.commit()
             gateway = RearmGateway(positions=both)
             submit = gateway.submit_order
@@ -601,7 +606,8 @@ class ExitRearmTests(unittest.TestCase):
             self.assertEqual(result["submitted_count"], 0)
             self.assertEqual(result["results"][0]["lots"][0]["status"], "withdrawn")
             self.assertEqual(cancelled, [ROOT])
-            self.assertEqual({row.status for row in db.query(StockPaperOrder)}, {"pending_cancel"})
+            self.assertEqual({(row.symbol, row.status) for row in db.query(StockPaperOrder)},
+                             {("QQQ", "pending_cancel"), ("IWM", "filled")})
             self.assertIn("fight cancel/flatten", result["results"][1]["lots"][0]["reason"])
 
     def test_a_cancel_that_already_has_the_new_stop_is_left_to_finish_it(self):
