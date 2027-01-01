@@ -659,6 +659,59 @@ def test_demotion_requires_a_fresh_shadow_sample_before_re_enforcing(db):
     assert final[0]["mode"] == "enforce"
 
 
+def _buys(db, strategy, days, decision, *, start, symbols=("AAA", "BBB"), status="scored"):
+    """Recorded BUYs the enforced filter ruled on, each repeated as the cycle repeats it."""
+    for day in range(days):
+        for symbol in symbols:
+            for minute in (0, 1):
+                db.add(StrategySignal(strategy_id=strategy.id, symbol=symbol, action="BUY",
+                                      signal_time=(start + timedelta(days=day, minutes=minute)).replace(tzinfo=None),
+                                      features={"meta_label": {"mode": "enforce", "status": status, "decision": decision}}))
+    db.flush()
+
+
+def test_a_filter_that_refuses_everything_goes_back_to_watching(db):
+    """Nothing it refuses becomes a trade, so the check on its trades alone would leave it in charge for good."""
+    strategy = _strategy(db, "trend_a")
+    _useful_labels(db)
+    review = lambda when: meta_label_modes.review_meta_label_modes(db, ["trend_a"], now=when)[0]
+    assert review(NOW)["mode"] == "enforce"
+    _buys(db, strategy, 19, "skip", start=NOW + timedelta(hours=1))
+    held = review(NOW + timedelta(days=20))
+    assert held["mode"] == "enforce" and "19 of 20 days with BUYs" in held["evidence"]["monitor_reason"]
+    _buys(db, strategy, 1, "skip", start=NOW + timedelta(days=21))
+    out = review(NOW + timedelta(days=22))
+    assert out["mode"] == "shadow" and meta_label_modes.enforced_strategy_types(db) == set()
+    assert out["evidence"]["reason"].startswith("refused 40 of 40 BUYs on 20 days, against 50% while it was judged")
+    # Back in shadow it must earn enforcement again with new trades.
+    assert review(NOW + timedelta(days=23))["mode"] == "shadow"
+
+
+def test_a_filter_that_refuses_as_much_as_it_did_stays_in_charge(db):
+    strategy = _strategy(db, "trend_a")
+    _useful_labels(db)
+    start = NOW + timedelta(hours=1)
+    review = lambda when: meta_label_modes.review_meta_label_modes(db, ["trend_a"], now=when)[0]
+    review(NOW)
+    _buys(db, strategy, 25, "skip", start=start, symbols=("AAA", "BBB", "CCC"))
+    _buys(db, strategy, 25, "take", start=start, symbols=("DDD",))  # a quarter, where it took half
+    assert review(NOW + timedelta(days=30))["mode"] == "enforce"
+    # A stock refused in one minute and let through in the next was let through.
+    _buys(db, strategy, 25, "take", start=start + timedelta(minutes=5), symbols=("AAA",))
+    decisions = meta_label_modes.enforced_decisions(db, "trend_a", NOW)
+    assert decisions == {"days": 25, "buys": 100, "take": 50, "skip": 50}
+
+
+def test_buys_the_filter_could_not_score_do_not_count_against_it(db):
+    strategy = _strategy(db, "trend_a")
+    _useful_labels(db)
+    assert meta_label_modes.review_meta_label_modes(db, ["trend_a"], now=NOW)[0]["mode"] == "enforce"
+    _buys(db, strategy, 30, "skip", start=NOW + timedelta(hours=1), status="model_unavailable")
+    _buys(db, strategy, 30, "skip", start=NOW - timedelta(days=40))  # before it was switched on
+    _buys(db, _strategy(db, "trend_b"), 30, "skip", start=NOW + timedelta(hours=1))
+    assert meta_label_modes.review_meta_label_modes(db, ["trend_a"], now=NOW + timedelta(days=40))[0]["mode"] == "enforce"
+
+
 def test_loss_feedback_routes_are_readable_by_viewers():
     from app.core.security import required_role
 
