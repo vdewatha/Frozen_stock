@@ -694,8 +694,10 @@ def admit_survivors(db: Session, result: dict, *, now: Optional[datetime] = None
     from app.models import Strategy
     from app.services.audit import write_audit_log
     from app.services.forward_experiments import is_registered_row
+    from app.services.safety_controls import strategies_paused
 
     now = now or datetime.now(UTC)
+    paused = strategies_paused(db)
     by_id = {row["id"]: row for row in result["candidates"]}
     existing = {row.strategy_type: row for row in
                 db.query(Strategy).filter(Strategy.strategy_type.like(f"{RULE_SLUG_PREFIX}%")).all()}
@@ -738,6 +740,12 @@ def admit_survivors(db: Session, result: dict, *, now: Optional[datetime] = None
             continue
         if len(admitted) >= max_new or live >= max_live:
             break
+        # A new row would trade at once.  While "Pause Strategies" is in force
+        # it waits for the first weekly run after a Resume.
+        if paused:
+            refused.append({"slug": slug, "family": row.get("family"), "reasons": ["Pause Strategies is in force"],
+                            "years_to_verdict": None})
+            continue
         # A new row is a new experiment: it starts only if it can reach a
         # verdict in a useful time and its family is not closed
         # (experiment_admission.py).  Rows already admitted are not re-judged.
