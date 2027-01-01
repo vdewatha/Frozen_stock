@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 import os
 
 import redis
@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.models import Notification
 from app.services.audit import write_audit_log
 from app.services.broker import broker_status
+from app.services.intraday_data import NY, session_bounds
 from app.services.notifications import create_notification
 from app.services.readiness import monitor_readiness, readiness_snapshot  # noqa: F401  (readiness_snapshot: patched by tests)
 from app.tasks.celery_app import (
@@ -437,6 +438,22 @@ def deployment_monitor_snapshot(db: Session) -> dict:
     }
 
 
+# The first minute of a session is stored one to three minutes after the open.
+FIRST_MINUTE_WAIT = timedelta(minutes=3)
+
+
+def _only_waits_for_the_first_minute(snapshot: dict) -> bool:
+    """Blocked by nothing but the minute feed, judged when the new session cannot have a minute yet."""
+    if snapshot["blockers"] or snapshot["readiness_blockers"] != ["Intraday feed"]:
+        return False
+    judged = (snapshot.get("readiness") or {}).get("generated_at")
+    if not isinstance(judged, datetime):
+        return False
+    judged = judged.replace(tzinfo=UTC) if judged.tzinfo is None else judged
+    bounds = session_bounds(judged.astimezone(NY).date())
+    return bounds is not None and bounds[0] <= judged < bounds[0] + FIRST_MINUTE_WAIT
+
+
 def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
     snapshot = deployment_monitor_snapshot(db)
     snapshot_payload = jsonable_encoder(snapshot)
@@ -481,6 +498,8 @@ def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
             notification.updated_at = datetime.utcnow()
             notification_action = "resolved"
             notification_id = notification.id
+    elif _only_waits_for_the_first_minute(snapshot):
+        notification_action = "waiting_for_the_first_minute"  # the next check, 15 minutes later, speaks up if it stays
     elif notification:
         notification.severity = severity
         notification.title = title
