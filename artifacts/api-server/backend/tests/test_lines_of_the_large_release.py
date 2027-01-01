@@ -11,7 +11,8 @@ from app.models.paper_short_pilot import PaperShortOrder
 from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperOrder
 from app.services import (earnings_calendar, forward_experiments as fe, gate_cost as gc, loss_diagnosis as ld, market_events,
                           paper_short_watch, shares_without_stop, stock_exit_rearm, stock_forward_trial, stock_learning_cycle,
-                          stock_paper_ledger, stock_paper_performance as performance, strategy_diversification, verdict_stats as vs)
+                          stock_paper_ledger, stock_paper_performance as performance,
+                          stock_paper_signal_batch as batch, strategy_diversification, verdict_stats as vs)
 from app.tasks import jobs
 from tests.test_operator_stops_hold import db as paused_db  # noqa: F401  (fixture)
 from tests.test_shares_without_stop import _hold
@@ -235,6 +236,13 @@ def test_a_report_due_today_is_a_known_date(monkeypatch, ahead, warned):
     assert len(told) == 1 and bool(told[0]) is warned
 
 
+@pytest.mark.parametrize("needed", ["uses_sector", "uses_news", "uses_feature", None])
+def test_a_rule_that_needs_outside_data_is_recognised(monkeypatch, needed):
+    for name in ("uses_sector", "uses_news", "uses_feature"):
+        monkeypatch.setattr(batch, name, lambda *_a, answer=name == needed: answer)
+    assert batch._read_outside_data("discovered", {"rule": {"any": "rule"}}, None) is (needed is not None)
+
+
 def test_an_unknown_earnings_answer_is_asked_again_sooner_than_a_known_one(monkeypatch):
     monkeypatch.setattr(earnings_calendar, "_cache", {})
     asked = []
@@ -261,7 +269,9 @@ def test_another_cycles_alert_is_left_alone(db):  # noqa: F811
 @pytest.mark.parametrize("job, module, name", [
     ("database_size_warning_job", "app.services.database_size", "record_size_warning"),
     ("gate_cost_job", "app.services.gate_cost", "record_gate_costs"),
+    ("short_pilot_watch_job", "app.services.paper_short_watch", "check_short_watch"),
     ("explained_halt_auto_resume_job", "app.services.stock_recovery", "attempt_explained_halt_auto_resume"),
+    ("paper_auto_revalidation_job", "app.services.auto_revalidation", "run_auto_revalidation"),
 ])
 def test_the_job_does_its_work_and_saves_it(monkeypatch, job, module, name):
     import importlib
@@ -274,5 +284,5 @@ def test_the_job_does_its_work_and_saves_it(monkeypatch, job, module, name):
     monkeypatch.setattr("app.services.risk_actions.reset_drawdown_kill_switch_after_window", lambda _db: {})
     result = getattr(jobs, job)()
     assert result["status"] == "complete" and done[0] == "worked"
-    if job != "explained_halt_auto_resume_job":                      # that one saves for itself
+    if "resume" not in job and "revalidation" not in job:            # those two save for themselves
         assert done == ["worked", "saved"]
