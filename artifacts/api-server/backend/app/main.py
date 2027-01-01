@@ -61,11 +61,12 @@ def _seed_defaults_background() -> None:
 @app.middleware("http")
 async def wait_for_application_routes(request: Request, call_next):
     """Keep hosted boot truthful while the large router graph loads."""
-    if request.url.path == "/api/health":
+    path = request.scope["path"]
+    if path == "/api/health":
         return await call_next(request)
-    scalp_path = request.url.path.startswith("/api/research/scalp")
-    iex_status_path = request.url.path == "/api/market-data/iex/status"
-    if request.url.path.startswith("/api/") and not _routers_ready and not (
+    scalp_path = path.startswith("/api/research/scalp")
+    iex_status_path = path == "/api/market-data/iex/status"
+    if path.startswith("/api/") and not _routers_ready and not (
         (scalp_path and _scalp_routes_ready) or iex_status_path
     ):
         body = {
