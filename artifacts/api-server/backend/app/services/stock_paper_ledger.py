@@ -1191,6 +1191,27 @@ def cancel_broker_exit_orders(db: Session, orders: list[StockPaperOrder],
             "leg_filled": leg_filled, "clear": not still_live and not leg_filled}
 
 
+def _cancel_each(gateway: AlpacaPaperGateway, rows: list[StockPaperOrder], what: str) -> tuple[list[int], bool]:
+    """Ask the broker to cancel each order; the ids it accepted, and whether it answered every time.
+
+    A refusal concerns one order, so the others still go, and reconciliation
+    settles it. No answer at all concerns them all: each would wait 20 seconds
+    for nothing and hold up the sells of this cycle. The next cycle tries again.
+    """
+    cancelled = []
+    for row in rows:
+        try:
+            gateway.cancel_order(row.broker_order_id)
+        except Exception as exc:  # never block the cycle
+            logger.warning("%s cancel failed for order %s: %s", what, row.id, exc)
+            if isinstance(exc, StockPaperUnavailable) and exc.status_code is None:
+                return cancelled, False
+            continue
+        row.status = "pending_cancel"
+        cancelled.append(row.id)
+    return cancelled, True
+
+
 def cancel_stale_exit_entries(db: Session, account: StockPaperAccount, now: datetime,
                               gateway: AlpacaPaperGateway | None = None) -> list[int]:
     """Cancel GTC bracket entries left open from an earlier session.
@@ -1219,20 +1240,12 @@ def cancel_stale_exit_entries(db: Session, account: StockPaperAccount, now: date
     if not stale:
         return cancel_aged_open_entries(db, account, now, gateway)
     gateway = gateway or active_paper_gateway()
-    cancelled = []
-    for row in stale:
-        try:
-            gateway.cancel_order(row.broker_order_id)
-        except Exception as exc:  # leave it for reconciliation; the other old entries still go
-            logger.warning("earlier-session entry cancel failed for order %s: %s", row.id, exc)
-            continue
-        row.status = "pending_cancel"
-        cancelled.append(row.id)
+    cancelled, answered = _cancel_each(gateway, stale, "earlier-session entry")
     if cancelled:
         _event(db, account, "stale_exit_entry_cancel", "requested",
                "Unfilled GTC bracket entry from an earlier session was cancelled", {"order_ids": cancelled})
         db.commit()
-    return cancelled + cancel_aged_open_entries(db, account, now, gateway)
+    return cancelled + (cancel_aged_open_entries(db, account, now, gateway) if answered else [])
 
 
 def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetime,
@@ -1271,15 +1284,7 @@ def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetim
     if not aged:
         return []
     gateway = gateway or active_paper_gateway()
-    cancelled = []
-    for row in aged:
-        try:
-            gateway.cancel_order(row.broker_order_id)
-        except Exception as exc:  # leave it for reconciliation; never block the cycle
-            logger.warning("stale exit cancel failed for order %s: %s", row.id, exc)
-            continue
-        row.status = "pending_cancel"
-        cancelled.append(row.id)
+    cancelled, _ = _cancel_each(gateway, aged, "stale exit")
     if cancelled:
         _event(db, account, "stale_open_exit_cancel", "requested",
                f"Unfilled exit sell still open after {minutes} minutes was cancelled for re-issue",
@@ -1327,15 +1332,7 @@ def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datet
     if not aged:
         return []
     gateway = gateway or active_paper_gateway()
-    cancelled = []
-    for row in aged:
-        try:
-            gateway.cancel_order(row.broker_order_id)
-        except Exception as exc:  # leave it for reconciliation; never block the cycle
-            logger.warning("stale entry cancel failed for order %s: %s", row.id, exc)
-            continue
-        row.status = "pending_cancel"
-        cancelled.append(row.id)
+    cancelled, _ = _cancel_each(gateway, aged, "stale entry")
     if cancelled:
         _event(db, account, "stale_open_entry_cancel", "requested",
                f"Unfilled entry still open after {minutes} minutes was cancelled", {"order_ids": cancelled})
