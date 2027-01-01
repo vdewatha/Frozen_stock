@@ -34,6 +34,12 @@ class BrokerFaults:
     wrong_price: tuple[datetime, datetime] | None = None
     wrong_factor: Decimal = Decimal(1)
     wrong_symbols: tuple[str, ...] = ()
+    # Answers, but refuses every order.
+    refuses: tuple[datetime, datetime] | None = None
+    clock_error: timedelta = timedelta(0)
+    # Nothing in these stocks trades in this window.
+    halted: tuple[datetime, datetime] | None = None
+    halted_symbols: tuple[str, ...] = ()
 
 
 def _inside(window, moment: datetime) -> bool:
@@ -49,6 +55,9 @@ class CrisisBroker(SimBroker):
         self.unanswered = 0
         self.stream_failures = 0
         self.seen_labels: set[str] = set()
+        self.refused = 0
+        self.dividends: list[dict] = []
+        self.other_cash = ZERO
 
     # ------------------------------------------------------------- reads
 
@@ -67,7 +76,7 @@ class CrisisBroker(SimBroker):
         for row in self.activity:
             sign = -1 if row["side"] == "buy" else 1
             gross[row["order_id"]] = gross.get(row["order_id"], ZERO) + sign * Decimal(row["qty"]) * Decimal(row["price"])
-        return self.cash + sum((value.quantize(CENT, rounding=ROUND_HALF_EVEN) - value for value in gross.values()), ZERO)
+        return self.cash + self.other_cash + sum((value.quantize(CENT, rounding=ROUND_HALF_EVEN) - value for value in gross.values()), ZERO)
 
     def account(self) -> dict:
         self._answer()
@@ -89,13 +98,21 @@ class CrisisBroker(SimBroker):
             for row in rows:
                 if row["symbol"] in self.faults.wrong_symbols:
                     row["current_price"] = str(Decimal(row["current_price"]) * self.faults.wrong_factor)
-        return rows
+        return [row | {"updated_at": self._told(row["updated_at"])} for row in rows]
+
+    @property
+    def refusing(self) -> bool:
+        return _inside(self.faults.refuses, self.clock.now)
+
+    def _told(self, stamp: str) -> str:
+        """A time as the broker's own clock has it."""
+        return (datetime.fromisoformat(stamp) + self.faults.clock_error).isoformat()
 
     def _raw(self, order: SimOrder, nested: bool = True) -> dict:
         row = super()._raw(order, nested)
         if order.id in self.filled_at:
-            row["filled_at"] = self.filled_at[order.id].isoformat()
-        return row
+            row["filled_at"] = self._told(self.filled_at[order.id].isoformat())
+        return row | {"submitted_at": self._told(row["submitted_at"])}
 
     def orders(self, after=None) -> list[dict]:
         self._answer()
@@ -117,14 +134,15 @@ class CrisisBroker(SimBroker):
 
     def _activity_pages(self, _params) -> list[dict]:
         # Alpaca reports no commission on paper fills.
-        return [{key: value for key, value in row.items() if key != "commission"} for row in self._posted()]
+        fills = [{key: value for key, value in row.items() if key != "commission"} for row in self._posted()]
+        return [row | {"transaction_time": self._told(row["transaction_time"])} for row in fills] + self.dividends
 
     def _activity_sse(self) -> list[dict]:
         if any(_inside(window, self.clock.now) for window in self.faults.stream_down):
             self.stream_failures += 1
             raise StockPaperUnavailable("Alpaca paper activity stream is unavailable or invalid")
         rows = []
-        for row in self._posted():
+        for row in (row | {"transaction_time": self._told(row["transaction_time"])} for row in self._posted()):
             sign = -1 if row["side"] == "buy" else 1
             rows.append({"ref_id": row["id"].split("::")[-1], "event_id": f"event-{row['id']}", "activity_type": "TRD",
                          "at": row["transaction_time"], "executed_at": row["transaction_time"], "qty": row["qty"],
@@ -143,6 +161,9 @@ class CrisisBroker(SimBroker):
         self._answer()
         if self.on_submit is not None:
             self.on_submit(payload)
+        if self.refusing:
+            self.refused += 1
+            self._reject(payload, "the broker refuses every order", 403)
         lost = None
         if _inside(self.faults.lost_replies, self.clock.now):
             draw = self._draw("lost", payload["client_order_id"])
@@ -204,6 +225,28 @@ class CrisisBroker(SimBroker):
         family = self.order_book[order.parent] if order.parent else order
         if order.status == "filled" and family.order_class == "oco" and family.side == "sell":
             self._end(family, "canceled")
+
+    def _attempt(self, order: SimOrder, at: datetime) -> None:
+        if order.symbol not in self.faults.halted_symbols or not _inside(self.faults.halted, at):
+            super()._attempt(order, at)
+
+    def corporate_action(self, action: dict, symbols: tuple[str, ...], day: str) -> int:
+        """What the paper broker does before the open. Returns the stocks touched.
+
+        A dividend is paid. A split changes nothing here: users of Alpaca paper
+        accounts report that shares, cost and resting orders stay as they were.
+        """
+        touched = [symbol for symbol in symbols if self.holdings.get(symbol)]
+        for symbol in touched if action["kind"] == "dividend" else ():
+            held, price = self.holdings[symbol], Decimal(str(self.store.price(symbol, self.clock.now)))
+            paid = (held * price * Decimal(str(action["size"]))).quantize(CENT)
+            self.other_cash += paid
+            self.dividends.append({"id": f"{day.replace('-', '')}000000000::{symbol}", "date": day, "symbol": symbol,
+                                   "qty": str(held), "net_amount": str(paid), "status": "executed", "activity_type": "DIV"})
+        return len(touched)
+
+    def equity(self) -> Decimal:
+        return super().equity() + self.other_cash
 
     def drop_stops(self) -> int:
         """The broker ends every resting protective order, as it may around a corporate action."""
