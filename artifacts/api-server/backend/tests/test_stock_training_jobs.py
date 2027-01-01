@@ -422,7 +422,7 @@ def test_overlapping_symbol_holdout_is_blocked_even_for_a_different_universe():
         Base.metadata.create_all(engine)
         with Session(engine) as db, patch.object(settings, "stock_training_artifact_root", artifacts):
             now = datetime.now(timezone.utc)
-            today = now.date()  # the app's day; this computer's own date is a day behind in the evening
+            today = now.date()  # the app's day: UTC, whatever zone this computer is in
             for symbol, offset in (("SPY", 0), ("QQQ", 10)):
                 db.add(Asset(symbol=symbol, name=symbol, asset_type="stock", is_active=True))
                 for index, stamp in enumerate(pd.bdate_range(end=today, periods=120)):
