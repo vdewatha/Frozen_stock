@@ -152,7 +152,7 @@ def _stop(price, *, entry="100", quantity="4", covered="0", pending=(), rules=No
         orders.append(kwargs)
         return SimpleNamespace(id=5)
 
-    with patch.multiple(cycle, _position=lambda *_: held, _pending_orders=lambda *_: list(pending), broker_stop_coverage=lambda *_: D(covered),
+    with patch.multiple(cycle, _position=lambda *_: held, stop_basis=lambda _db, _a, _s, _q, paid, _p, _now: paid, _pending_orders=lambda *_: list(pending), broker_stop_coverage=lambda *_: D(covered),
                         _sell_key=lambda _db, _a, _s, base, _now: base, reserve_stock_paper_order=reserve,
                         dispatch_reserved_order=lambda _db, number: SimpleNamespace(id=number, status="accepted")):
         answer = _protective_stop(None, SimpleNamespace(id=1), "SPY", None if price is None else D(price),

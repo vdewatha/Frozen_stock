@@ -100,7 +100,7 @@ def _halt_alerts(db):
                                          Notification.status != "resolved").count()
 
 
-def test_the_halt_stays_while_the_record_still_differs_or_is_missing(db, monkeypatch):
+def test_the_halt_stays_while_the_record_still_differs(db, monkeypatch):
     from app.services.stock_paper_ledger import initialize_stock_paper_account, reconcile_stock_paper_account
 
     monkeypatch.setattr(settings, "active_paper_broker", "alpaca_paper")
@@ -111,11 +111,25 @@ def test_the_halt_stays_while_the_record_still_differs_or_is_missing(db, monkeyp
         reconcile_stock_paper_account(db, ActivityBroker(description))
         assert db.query(StockPaperAccount).one().status == "halted", description
     assert _halt_alerts(db) == 1  # one alert, not one per pass
-    reconcile_stock_paper_account(db, FakeAlpaca())  # the record is gone: a different halt, which stays
-    for _ in range(3):
-        reconcile_stock_paper_account(db, ActivityBroker("Cash DIV"))
+
+
+def test_a_halt_over_a_missing_record_clears_only_once_every_record_is_back(db, monkeypatch):
+    """One incomplete reply halted the account for good: the record came back, and nothing cleared the halt."""
+    from app.services.stock_paper_ledger import initialize_stock_paper_account, reconcile_stock_paper_account
+
+    monkeypatch.setattr(settings, "active_paper_broker", "alpaca_paper")
+    monkeypatch.setattr(settings, "paper_broker_account_id", "")
+    initialize_stock_paper_account(db, ActivityBroker("Cash DIV"), activity_contract="alpaca-activities-v2")
+    reconcile_stock_paper_account(db, ActivityBroker("Cash DIV"))
+    for broker in (FakeAlpaca(), FakeAlpaca(), ActivityBroker("Cash DIV"), FakeAlpaca(), ActivityBroker("Cash DIV")):
+        reconcile_stock_paper_account(db, broker)  # never two complete replies in a row
+        account = db.query(StockPaperAccount).one()
+        assert (account.status, account.halt_reason) == (
+            "halted", "Previously observed activity missing from broker history")
+    assert _halt_alerts(db) == 1
+    reconcile_stock_paper_account(db, ActivityBroker("Cash DIV"))
     account = db.query(StockPaperAccount).one()
-    assert (account.status, account.halt_reason) == ("halted", "Previously observed activity missing from broker history")
+    assert (account.status, account.halt_reason) == ("reconciled", None) and _halt_alerts(db) == 0
 
 
 def test_a_halt_from_before_record_ids_were_kept_also_clears(db, monkeypatch):
@@ -206,6 +220,36 @@ def test_a_due_time_stop_is_sent_when_the_minute_feed_is_late(db, monkeypatch):
     rows = [row for row in result["results"] if row.get("signal_action") == "SELL"]
     assert rows, "the time stop was not even due; the scenario is wrong"
     assert sent, f"exit not sent: {[(row['status'], row.get('reason')) for row in rows]}"
+
+@pytest.mark.parametrize("read_before_open,sends", [(True, False), (False, True)])
+def test_an_exit_at_the_open_waits_for_a_price_of_the_day(db, monkeypatch, read_before_open, sends):
+    """A due exit in the first cycle keeps its stop until the broker's price is from after the open."""
+    account, strategy, now = _held_position(db)
+    opened = now - timedelta(seconds=30)
+    db.query(StockPaperPosition).one().observed_at = opened + timedelta(seconds=-20 if read_before_open else 20)
+    db.add(StockPaperOrder(account_id=account.id, client_order_id="stop", broker_order_id="stop", symbol="PEP", side="sell",
+                           order_type="stop", quantity=Decimal("5"), status="new", source="paper_exploration",
+                           raw_payload={}, leg_role="stop_loss", stop_price=Decimal("90"), strategy_id=strategy.id))
+    db.commit()
+    monkeypatch.setattr(settings, "paper_execution_symbols", ["PEP"])
+    gap = stock_paper_ledger.StockPaperError("no completed minute bar today")
+    steps = []
+    cancelled = {"cancelled_order_ids": [], "leg_filled": False, "clear": True}
+    with patch.object(stock_paper_autotrader, "_is_regular_session", return_value=True), \
+         patch.object(stock_paper_autotrader, "generate_cycle_signals",
+                      side_effect=lambda _db, symbols, strategies, **_k: ({(s, r.strategy_type): gap for s in symbols
+                                                                          for r in strategies}, {})), \
+         patch.object(stock_paper_autotrader, "_daily_frame", return_value=four_down()), \
+         patch.object(stock_paper_autotrader, "cancel_broker_exit_orders",
+                      side_effect=lambda *_a: steps.append("stop cancelled") or cancelled), \
+         patch.object(stock_paper_autotrader, "dispatch_reserved_order",
+                      side_effect=lambda _db, order_id: steps.append("sent") or SimpleNamespace(id=order_id, status="new")), \
+         patch.object(stock_paper_ledger, "session_bounds", return_value=(opened, opened + timedelta(hours=6))), \
+         patch.object(stock_paper_ledger, "feed_status", return_value=_late_feed(now)):
+        result = stock_paper_autotrader.run_stock_paper_signal_cycle(db)
+    assert steps == (["stop cancelled", "sent"] if sends else [])
+    assert sends or any("from before the open" in str(row.get("reason")) for row in result["results"])
+
 
 def test_an_unrelated_critical_alert_does_not_hold_back_an_exit(db, monkeypatch):
     """-12% from entry, no live broker stop, and one failed background job: the sell must still go out."""

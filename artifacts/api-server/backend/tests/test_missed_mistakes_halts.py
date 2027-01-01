@@ -64,12 +64,13 @@ def test_an_order_somebody_else_placed_stops_trading(book):
     assert book.events("reconcile", "halted")[-1].payload == {"external_broker_order_ids": ["outside"], "outstanding_order_count": 1}
 
 
-@pytest.mark.parametrize("days,symbol,stops", [(0, "SPY", True), (3, "SPY", True), (-2, "SPY", False), (0, "XOM", False)])
-def test_a_corporate_action_from_today_on_in_a_held_stock_stops_trading(book, days, symbol, stops):
+@pytest.mark.parametrize("days,symbol", [(0, "SPY"), (3, "SPY"), (-2, "SPY"), (0, "XOM")])
+def test_a_listed_split_alone_does_not_stop_trading_but_shares_that_changed_do(book, days, symbol):
     book.db.add(CorporateAction(symbol=symbol, action_type="forward_split", ex_date=datetime.now(UTC).date() + timedelta(days=days), value=D("2")))
     book.db.commit()
-    status, reason = book.compare()
-    assert (status == "halted" and "Corporate action" in reason) if stops else status == "reconciled"
+    assert book.compare() == ("reconciled", None)
+    holding(book.broker, "4", "800")  # the broker applied it
+    assert book.compare() == ("halted", MISMATCH)
 
 
 def test_holding_more_than_the_account_is_worth_stops_trading(book):

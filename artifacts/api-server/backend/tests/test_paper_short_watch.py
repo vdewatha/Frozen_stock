@@ -153,3 +153,63 @@ def test_a_cover_on_its_way_counts_and_a_covered_short_needs_no_watching(held):
     cycle(db, broker, now + timedelta(minutes=12))
     assert watch(db, now + timedelta(minutes=60)) == "clear"  # nothing is short any more
     assert alerts(db) == [("resolved", "critical")]
+
+
+def buy_back_in_the_dashboard(broker, when, *, quantity="2", price="104", **changes):
+    """A person buys the shares back in Alpaca's own screen: a market order the app never sent."""
+    raw = {"id": f"by-hand-{len(broker.book)}", "client_order_id": f"web-{len(broker.book)}", "symbol": "AAPL", "side": "buy",
+           "qty": quantity, "type": "market", "limit_price": None, "time_in_force": "day", "order_class": "",
+           "status": "filled", "filled_qty": quantity, "filled_avg_price": price,
+           "submitted_at": when.isoformat(), **changes}
+    broker.book[raw["client_order_id"]] = raw
+    left = Decimal("-2") + Decimal(raw["filled_qty"])
+    broker.raw_positions = [{"symbol": "AAPL", "qty": str(left), "market_value": str(left * 104)}] if left else []
+    return raw
+
+
+def test_shares_bought_back_by_hand_settle_the_short_and_the_pilot_goes_on(held, monkeypatch):
+    db, broker = held
+    cycle(db, broker, ENTRY + timedelta(minutes=2))
+    assert watch(db, ENTRY + timedelta(minutes=13)) == "unwatched"
+    buy_back_in_the_dashboard(broker, ENTRY + timedelta(minutes=14))
+    result = cycle(db, broker, ENTRY + timedelta(minutes=15))
+    assert (result["status"], result["action"]) == ("observed", "hold"), result
+    assert watch(db, ENTRY + timedelta(minutes=15)) == "clear"
+    assert alerts(db) == [("resolved", "critical")]
+    by_hand = db.query(PaperShortOrder).filter_by(intent="cover_short").one()
+    assert (by_hand.actor, by_hand.status, by_hand.filled_quantity) == ("broker-dashboard", "filled", 2)
+    assert by_hand.filled_avg_price == 104
+    assert len(broker.posts) == 1  # the app sent nothing for it
+    monkeypatch.setattr(auto, "daily_signal", lambda *a, **kw: signal(enter=True))
+    tomorrow = ENTRY + timedelta(days=1)
+    assert cycle(db, broker, tomorrow)["action"] == "open_short"  # it may trade again, from the next day
+
+
+def test_a_first_try_by_hand_that_bought_nothing_does_not_stop_the_pilot(held):
+    db, broker = held
+    cycle(db, broker, ENTRY + timedelta(minutes=2))
+    buy_back_in_the_dashboard(broker, ENTRY + timedelta(minutes=13), status="canceled", filled_qty="0", filled_avg_price=None)
+    buy_back_in_the_dashboard(broker, ENTRY + timedelta(minutes=14))
+    assert cycle(db, broker, ENTRY + timedelta(minutes=15))["action"] == "hold"
+    assert watch(db, ENTRY + timedelta(minutes=16)) == "clear"
+
+
+def test_it_also_settles_when_the_worker_had_died_before_it_saw_its_own_fill(held):
+    db, broker = held
+    buy_back_in_the_dashboard(broker, ENTRY + timedelta(minutes=14))
+    broker.book = dict(reversed(broker.book.items()))  # Alpaca lists the newest order first
+    assert cycle(db, broker, ENTRY + timedelta(minutes=15))["action"] == "hold"
+    assert watch(db, ENTRY + timedelta(minutes=16)) == "clear"
+
+
+@pytest.mark.parametrize("changes", [
+    {"side": "sell"}, {"symbol": "SPY"}, {"quantity": "3"}, {"status": "new", "filled_qty": "0", "filled_avg_price": None},
+    {"order_class": "bracket"}, {"filled_qty": "0.5", "status": "canceled"}])
+def test_any_other_order_of_someone_else_still_stops_the_pilot(held, changes):
+    db, broker = held
+    cycle(db, broker, ENTRY + timedelta(minutes=2))
+    positions = broker.raw_positions
+    buy_back_in_the_dashboard(broker, ENTRY + timedelta(minutes=14), **changes)
+    broker.raw_positions = positions
+    assert cycle(db, broker, ENTRY + timedelta(minutes=15))["status"] == "blocked"
+    assert db.query(PaperShortOrder).count() == 1

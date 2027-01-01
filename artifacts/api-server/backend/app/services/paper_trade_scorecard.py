@@ -49,12 +49,13 @@ from app.services.exchange_sessions import session_bounds
 from app.services.market_data import covering_source
 from app.services.trade_mistakes import aggregate_mistakes, classify_round_trips
 from app.services.entry_protections import protective_stop_idempotency_key, sell_key_variants
+from app.services.stock_splits import in_todays_shares
 
 SCORECARD_VERSION = "paper-trade-scorecard-v1"
 SNAPSHOT_EVENT_TYPE = "paper_scorecard_snapshot"
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
-ZERO = Decimal("0")
+ZERO, ONE = Decimal("0"), Decimal("1")
 QTY_EPSILON = Decimal("0.000000001")
 
 # The owner's goal (2026-11-06): profit after costs. Win rate is context.
@@ -190,7 +191,7 @@ class _ExitAttribution:
 class _Lot:
     __slots__ = (
         "entry_order", "strategy_id", "symbol", "source", "quantity", "remaining", "cost", "entry_fees",
-        "entry_fills", "entered_at", "exits", "costs_known",
+        "entry_fills", "entered_at", "exits", "costs_known", "price_step",
     )
 
     def __init__(self, order: StockPaperOrder):
@@ -206,6 +207,7 @@ class _Lot:
         self.entered_at: Optional[datetime] = None
         self.exits: list[dict] = []
         self.costs_known = True
+        self.price_step = ONE
 
     def add_entry(self, fill: StockPaperFill) -> None:
         self.quantity += fill.quantity
@@ -213,6 +215,7 @@ class _Lot:
         self.cost += fill.quantity * fill.price
         self.entry_fees += _dec(fill.fee)
         self.entry_fills += 1
+        self.price_step = getattr(fill, "price_step", ONE)
         self.costs_known = self.costs_known and bool(fill.cost_known) and fill.fee is not None
         moment = _utc(fill.filled_at)
         self.entered_at = moment if self.entered_at is None else min(self.entered_at, moment)
@@ -220,6 +223,10 @@ class _Lot:
     @property
     def entry_price(self) -> Decimal:
         return self.cost / self.quantity if self.quantity > 0 else ZERO
+
+    def in_new_shares(self, price: Optional[Decimal]) -> Optional[Decimal]:
+        """A price written on the entry order, such as its stop, in the shares of today (after a split)."""
+        return _dec(price) * self.price_step if price is not None else None
 
     @property
     def closed(self) -> bool:
@@ -246,7 +253,7 @@ def reconstruct_round_trips(db: Session, account_id: int) -> dict:
     """Rebuild every lot for the account from its orders and fills."""
     orders = {row.id: row for row in db.query(StockPaperOrder).filter_by(account_id=account_id).all()}
     by_broker_id = {row.broker_order_id: row for row in orders.values() if row.broker_order_id}
-    fills = db.query(StockPaperFill).filter_by(account_id=account_id).all()
+    fills = in_todays_shares(db, account_id, db.query(StockPaperFill).filter_by(account_id=account_id).all())
     fills.sort(key=lambda fill: (_utc(fill.filled_at), 0 if fill.side == "buy" else 1, fill.id))
     strategies = {row.id: row for row in db.query(Strategy).all()}
     ids_by_type: dict[str, set[int]] = defaultdict(set)
@@ -274,6 +281,7 @@ def reconstruct_round_trips(db: Session, account_id: int) -> dict:
             lot = lot_by_order.get(order.id)
             if lot is None or lot.closed:
                 lot = _Lot(order)
+                lot.symbol = fill.symbol  # a renamed stock: the order keeps the old name
                 lot_by_order[order.id] = lot
                 lots_by_symbol[fill.symbol].append(lot)
             lot.add_entry(fill)
@@ -354,8 +362,9 @@ def _trade_row(lot: _Lot, strategies: dict, snapshots: "_EquityCurve", probabili
     entry = lot.entry_order
     entry_price = lot.entry_price
     stop_fraction = None
-    if entry.stop_price and entry_price > 0:
-        stop_fraction = float((entry_price - _dec(entry.stop_price)) / entry_price)
+    stop_price, take_profit_price = lot.in_new_shares(entry.stop_price), lot.in_new_shares(entry.take_profit_price)
+    if stop_price and entry_price > 0:
+        stop_fraction = float((entry_price - stop_price) / entry_price)
     equity = _equity_before(snapshots, lot.entered_at)
     planned_risk = None
     if equity and stop_fraction and stop_fraction > 0:
@@ -387,8 +396,8 @@ def _trade_row(lot: _Lot, strategies: dict, snapshots: "_EquityCurve", probabili
         "net_return": float(net / lot.cost) if lot.cost > 0 else None,
         "costs_known": lot.costs_known,
         "win": net > 0,
-        "stop_price": float(entry.stop_price) if entry.stop_price is not None else None,
-        "take_profit_price": float(entry.take_profit_price) if entry.take_profit_price is not None else None,
+        "stop_price": float(stop_price) if stop_price is not None else None,
+        "take_profit_price": float(take_profit_price) if take_profit_price is not None else None,
         "stop_fraction": stop_fraction if stop_fraction else DEFAULT_STOP_FRACTION,
         "probability": probability,
         "equity_at_entry": equity,
@@ -406,6 +415,8 @@ def _open_row(lot: _Lot, strategies: dict, positions: dict) -> dict:
     mark = position.current_price if position is not None and position.current_price else None
     unrealized = (remaining * (mark - entry_price) - entry_fee_share) if mark is not None else None
     strategy = strategies.get(lot.strategy_id)
+    stop_price = lot.in_new_shares(lot.entry_order.stop_price)
+    take_profit_price = lot.in_new_shares(lot.entry_order.take_profit_price)
     return {
         "entry_order_id": lot.entry_order.id if lot.entry_order.id and lot.entry_order.id > 0 else None,
         "strategy_id": lot.strategy_id,
@@ -420,8 +431,8 @@ def _open_row(lot: _Lot, strategies: dict, positions: dict) -> dict:
         "marked_at": _utc(position.observed_at).isoformat() if position is not None and position.observed_at else None,
         "unrealized_pnl": float(unrealized) if unrealized is not None else None,
         "realized_partial_pnl": float(realized) if lot.exits else 0.0,
-        "stop_price": float(lot.entry_order.stop_price) if lot.entry_order.stop_price is not None else None,
-        "take_profit_price": float(lot.entry_order.take_profit_price) if lot.entry_order.take_profit_price is not None else None,
+        "stop_price": float(stop_price) if stop_price is not None else None,
+        "take_profit_price": float(take_profit_price) if take_profit_price is not None else None,
     }
 
 

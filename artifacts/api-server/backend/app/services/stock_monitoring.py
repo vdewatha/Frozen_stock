@@ -1,9 +1,11 @@
 """Continuous, fail-closed monitoring for the active paper stock path."""
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from statistics import mean, pstdev
+from typing import Sequence
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -68,6 +70,10 @@ MONITOR_KEY = "stock_continuous_monitor"
 OFFHOURS_DEFERRABLE_KEYS = frozenset({"health.broker", "health.reconciliation", "data.freshness_provenance"})
 PERSISTENCE_WINDOW = timedelta(minutes=20)
 MIN_PREDICTIONS = 10
+# Sessions the distribution checks compare: the newest ones against those before them.
+DRIFT_RECENT_SESSIONS = 3
+DRIFT_BASELINE_SESSIONS = 10
+DRIFT_MIN_BASELINE_SESSIONS = 5
 
 
 def _now() -> datetime:
@@ -125,15 +131,40 @@ def _check(
     }
 
 
+def _drift_windows(rows: Sequence, days: Sequence, value) -> tuple[list, list]:
+    """``value`` of the same stocks in the newest sessions (``days`` is newest first) and in those before them.
+
+    A stock counts when both windows hold it on at least half of their
+    sessions, so a stock that joined or left cannot look like a shift.
+    """
+    recent_days, seen = set(days[:DRIFT_RECENT_SESSIONS]), defaultdict(lambda: ([], []))
+    for row in rows:
+        found = value(row)
+        if found is not None:
+            seen[(row.symbol, row.horizon_days, row.source)][0 if row.prediction_date in recent_days else 1].append(found)
+    needed = (len(recent_days) / 2, (len(days) - len(recent_days)) / 2)
+    kept = [pair for pair in seen.values() if len(pair[0]) >= needed[0] and len(pair[1]) >= needed[1]]
+    return [item for pair in kept for item in pair[0]], [item for pair in kept for item in pair[1]]
+
+
 def _distribution_drift(db: Session) -> list[dict]:
-    rows = db.query(ModelPrediction).order_by(ModelPrediction.created_at.desc()).limit(180).all()
-    recent = rows[:30]
-    baseline = rows[30:120]
+    """Do the forecasts, and what they are made from, differ from those of earlier sessions?
+
+    The newest 30 rows used to be compared with the 90 before them. One run
+    writes three rows a stock in ticker order, so that compared the last ten
+    tickers of a session with the others on the same day.
+    """
+    days = [day for (day,) in db.query(ModelPrediction.prediction_date).distinct().order_by(
+        ModelPrediction.prediction_date.desc()).limit(DRIFT_RECENT_SESSIONS + DRIFT_BASELINE_SESSIONS).all()]
+    comparable = len(days) >= DRIFT_RECENT_SESSIONS + DRIFT_MIN_BASELINE_SESSIONS
+    identity = (ModelPrediction.symbol, ModelPrediction.horizon_days, ModelPrediction.source, ModelPrediction.prediction_date)
+    rows = db.query(*identity, ModelPrediction.probability_up).filter(
+        ModelPrediction.prediction_date.in_(days)).all() if comparable else []
+    recent, baseline = _drift_windows(rows, days, lambda row: float(row.probability_up))
     results: list[dict] = []
     # The evidence is the newest session of predictions: a breach is counted
     # again only when a later session still shows it (_persist_breach).
-    dates = [value for value in (getattr(row, "prediction_date", None) for row in rows) if value is not None]
-    evidence = {"key": max(dates).isoformat() if dates else None}
+    evidence = {"key": days[0].isoformat() if days else None}
     if len(recent) < MIN_PREDICTIONS or len(baseline) < MIN_PREDICTIONS:
         results.append(_check(
             "model.prediction_distribution", "model", "prediction_distribution_drift", "unknown",
@@ -144,8 +175,7 @@ def _distribution_drift(db: Session) -> list[dict]:
             action_scope="model",
         ))
     else:
-        recent_mean = mean(float(row.probability_up) for row in recent)
-        baseline_mean = mean(float(row.probability_up) for row in baseline)
+        recent_mean, baseline_mean = mean(recent), mean(baseline)
         shift = abs(recent_mean - baseline_mean)
         status = "breach" if shift >= 0.20 else "warning" if shift >= 0.10 else "clear"
         results.append(_check(
@@ -157,9 +187,12 @@ def _distribution_drift(db: Session) -> list[dict]:
             details={"recent_count": len(recent), "baseline_count": len(baseline), "evidence": evidence},
             action_scope="model",
         ))
-    feature_rows = [row for row in rows if row.features]
-    recent_features = [_flatten_numeric(row.features or {}) for row in feature_rows[:30]]
-    baseline_features = [_flatten_numeric(row.features or {}) for row in feature_rows[30:120]]
+    # The features of a stock are the same for every horizon of a run: read them once.
+    horizon = min((row.horizon_days for row in rows), default=None)
+    feature_rows = db.query(*identity, ModelPrediction.features).filter(
+        ModelPrediction.prediction_date.in_(days), ModelPrediction.horizon_days == horizon).all() if rows else []
+    recent_features, baseline_features = _drift_windows(
+        feature_rows, days, lambda row: _flatten_numeric(row.features) if row.features else None)
     feature_names = sorted(set().union(*(row.keys() for row in recent_features), *(row.keys() for row in baseline_features)))
     if len(recent_features) < MIN_PREDICTIONS or len(baseline_features) < MIN_PREDICTIONS or not feature_names:
         results.append(_check(
@@ -351,28 +384,55 @@ def _freshness_and_provenance(db: Session, now: datetime | None = None) -> dict:
     )
 
 
+# Below this many fills the 95th percentile is the single worst fill.
+FILL_DIVERGENCE_MIN_SAMPLE = 20
+
+
+def _last_resume_by_a_person(db: Session) -> datetime | None:
+    from app.services.auto_revalidation import AUTO_REVALIDATION_ACTOR
+
+    return _aware(db.scalar(select(StockPaperRecoveryEvent.created_at).where(
+        StockPaperRecoveryEvent.action == "resume", StockPaperRecoveryEvent.actor != AUTO_REVALIDATION_ACTOR,
+    ).order_by(StockPaperRecoveryEvent.id.desc()).limit(1)))
+
+
 def _execution_divergence(db: Session, now: datetime) -> dict:
-    since = now - timedelta(days=7)
+    # Fills a person has seen and resumed after do not pause trading a second time.
+    since = max(now - timedelta(days=7), _last_resume_by_a_person(db) or now - timedelta(days=7))
     rows = db.query(StockPaperFill, StockPaperOrder).join(
         StockPaperOrder, StockPaperOrder.id == StockPaperFill.order_id
     ).filter(StockPaperFill.filled_at >= since, StockPaperOrder.limit_price.is_not(None)).all()
     if not rows:
         return _check("execution.fill_divergence", "execution", "slippage_and_fill_divergence", "unknown", "Fill divergence is unavailable because no broker fills have a matched paper reference price.", threshold={"warning_p95_slippage": 0.005, "breach_p95_slippage": 0.01}, action_scope="safety")
-    slippages = []
+    slippages, worst = [], None
     for fill, order in rows:
         reference = float(order.limit_price)
         actual = float(fill.price)
         slippages.append(max(0.0, (actual - reference) / reference) if fill.side == "buy" else max(0.0, (reference - actual) / reference))
+        if slippages[-1] == max(slippages):
+            worst = {"order_id": order.id, "symbol": fill.symbol, "side": fill.side, "quantity": float(fill.quantity),
+                     "expected": reference, "filled": actual, "filled_at": _aware(fill.filled_at).isoformat()}
     p95 = nearest_rank_percentile(slippages, 95)
     average = mean(slippages)
-    status = "breach" if p95 >= 0.01 else "warning" if p95 >= 0.005 else "clear"
+    # In a week with few fills one bad fill is not a pattern: judge by the second worst.
+    # Limit orders cannot fill beyond their limit, so only a cost probe (one share, at
+    # market) can land here, and it used to refuse every resume until it was a week old.
+    judged = p95
+    if len(slippages) < FILL_DIVERGENCE_MIN_SAMPLE:
+        judged = sorted(slippages)[-2] if len(slippages) > 1 else 0.0
+    status = "breach" if judged >= 0.01 else "warning" if judged >= 0.005 else "clear"
+    message = "Broker fills remain within the reference-price divergence threshold."
+    if status != "clear":
+        message = ("Broker fills diverge materially from persisted reference prices. Worst: "
+                   f"{worst['side']} {worst['quantity']:g} {worst['symbol']} at {worst['filled']:g}, expected {worst['expected']:g}.")
+    elif p95 >= 0.005:
+        message = (f"One of {len(slippages)} fills was {p95:.2%} worse than its reference price; "
+                   "one fill in a week this quiet is not a pattern.")
     return _check(
-        "execution.fill_divergence", "execution", "slippage_and_fill_divergence", status,
-        "Broker fills diverge materially from persisted reference prices."
-        if status != "clear" else "Broker fills remain within the reference-price divergence threshold.",
+        "execution.fill_divergence", "execution", "slippage_and_fill_divergence", status, message,
         value={"matched_fills": len(rows), "average_adverse_slippage": round(average, 8), "p95_adverse_slippage": round(p95, 8)},
         threshold={"warning_p95_slippage": 0.005, "breach_p95_slippage": 0.01},
-        details={"window_days": 7, "reference": "paper order limit_price"},
+        details={"window_days": 7, "since": since.isoformat(), "reference": "paper order limit_price", "worst_fill": worst},
         action_scope="safety",
     )
 
@@ -404,7 +464,10 @@ def _stock_risk_metrics(db: Session, now: datetime) -> list[dict]:
     fills = db.query(StockPaperFill).filter(StockPaperFill.account_id == account.id, StockPaperFill.filled_at >= now - timedelta(days=1)).all()
     book_order_ids = {row[0] for row in db.query(StockPaperOrder.id).filter(
         StockPaperOrder.account_id == account.id, StockPaperOrder.source == BOOK_SOURCE).all()} if fills else set()
-    fills = [fill for fill in fills if fill.order_id not in book_order_ids]
+    # By symbol too: "Cancel and flatten" sells the book's holdings under its own
+    # source. That alone read as a turnover of most of the account, a breach that
+    # refused every Resume for the next 24 hours.
+    fills = [fill for fill in fills if fill.order_id not in book_order_ids and fill.symbol not in target_book]
     turnover = sum(float(fill.quantity * fill.price) for fill in fills) / equity if equity > 0 else None
     start_local = now.astimezone(NY).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
     snapshots = db.query(StockPaperEquitySnapshot).filter(

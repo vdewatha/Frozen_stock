@@ -31,8 +31,8 @@ from app.services.stock_accuracy import manifest_cost_assumptions, market_price_
 from app.services.stock_training import FEATURES, _calibrated_probability
 from app.services.stock_training_jobs import StockTrainingError, _dataset_from_record, validate_registered_stock_model
 from app.services.stock_paper_ledger import (
-    reserve_stock_paper_order, dispatch_reserved_order, StockPaperError,
-    active_paper_account, NONTERMINAL_ORDER_STATUSES,
+    approved_caps, broker_limit_price, reserve_stock_paper_order, dispatch_reserved_order, StockPaperError,
+    active_paper_account, NONTERMINAL_ORDER_STATUSES, _book_symbols_or_empty, release_unsubmitted_reservation,
 )
 from app.services.audit import write_audit_log
 from app.services.safety_controls import strategies_paused
@@ -569,7 +569,8 @@ def _trial_approved_bounds(
     db: Session, trial: StockPaperTrial,
 ) -> tuple[datetime, datetime] | None:
     approval = _trial_approval(db, trial)
-    if not approval:
+    if not approval or approval.duration_sessions > 1:
+        # A longer trial is approved for a number of sessions, which it counts itself.
         return None
     try:
         return (
@@ -583,7 +584,7 @@ def _trial_approved_bounds(
 def _trial_approved_limits(db: Session, trial: StockPaperTrial) -> dict:
     approval = _trial_approval(db, trial)
     if approval:
-        return dict(approval.exposure_limits or {})
+        return approved_caps(approval.exposure_limits or {})
     return {
         "max_order_notional": trial.policy.get("max_order_notional", "2500"),
         "max_symbol_notional": trial.policy.get("max_symbol_notional", "2500"),
@@ -1886,7 +1887,9 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
             # Fixed policy: trial remaining, global symbol/equity cap, and
             # 0.25% equity risk at the declared 2% stop.
             positions = db.query(StockPaperPosition).filter_by(account_id=account.id).all()
-            total_exposure = sum((p.market_value or Decimal("0") for p in positions), Decimal("0"))
+            slow_book = _book_symbols_or_empty(db)
+            # The slow book parks idle cash in its own funds; counted here it would leave a trial no room.
+            total_exposure = sum((p.market_value or Decimal("0") for p in positions if p.symbol not in slow_book), Decimal("0"))
             symbol_exposure = sum((p.market_value or Decimal("0") for p in positions if p.symbol == symbol), Decimal("0"))
             trial_exposure = _trial_allocated_notional(db, trial)
             limits = _trial_approved_limits(db, trial)
@@ -1904,12 +1907,19 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
             risk_cap = min(trial_stop_risk_cap, ledger_risk_cap)
             notional = min(remaining, symbol_cap, order_cap, risk_cap,
                            max(Decimal("0"), account.equity * Decimal("0.10") - total_exposure))
-            quantity = (notional / reference.close).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+            # Sized at the price the order will carry: rounding it up to a cent
+            # afterwards put a full-size buy just over the limits above.
+            quantity = (notional / broker_limit_price("buy", reference.close)).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
             if quantity <= 0:
                 decision.action, decision.qualifying, decision.rejection_reason = "reject", False, "position_size_zero"
                 continue
-            if not trial.strategy_id:
-                _evidence_allows_trade(db, trial, validate_trial_artifact(db, trial), now)
+            # Checked again at the time of the buy. The permission lasts one day,
+            # so the one from Friday's close had run out by Monday's open.
+            allowed, why = _evidence_allows_trade(
+                db, trial, {} if trial.strategy_id else validate_trial_artifact(db, trial), now)
+            if not allowed:
+                decision.action, decision.qualifying, decision.rejection_reason = "reject", False, why
+                continue
             signal = StrategySignal(strategy_id=trial.strategy_id, symbol=symbol,
                 signal_time=now, action="BUY",
                 probability_up=Decimal(str(decision.lineage.get("probability") or 0)),
@@ -1935,6 +1945,10 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
             executed += 1
         except StockPaperError as exc:
             decision.action, decision.qualifying, decision.rejection_reason = "reject", False, str(exc)
+            # Refused before it was sent: left reserved, it kept its cash from every other buy.
+            order = db.get(StockPaperOrder, decision.order_id) if decision.order_id else None
+            if order is not None and order.status == "reserved" and order.submission_attempted_at is None:
+                release_unsubmitted_reservation(db, order.id, f"Trial buy was not sent: {exc}")
     return {"status": trial.status, "trial_id": trial_id, "executed": executed, "paper_only": True}
 
 def evaluate_trial(db: Session, trial_id: str) -> StockPaperTrialMetric:

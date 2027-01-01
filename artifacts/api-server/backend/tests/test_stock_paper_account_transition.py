@@ -138,6 +138,27 @@ class AccountTransitionTests(unittest.TestCase):
             db.commit()
             self.assert_refused(db, "fills without an order link")
 
+    def test_a_person_can_leave_the_holdings_of_a_deleted_account_behind(self):
+        with Session(self.engine) as db, patch(GATEWAY, return_value=self.new_gateway()):
+            old = db.query(StockPaperAccount).one()
+            db.add(StockPaperOrder(account_id=old.id, client_order_id="sp-local-3", symbol="SPY", side="sell",
+                                   quantity=Decimal("1"), order_type="stop", time_in_force="gtc",
+                                   stop_price=Decimal("90"), status="new", source="paper_exploration"))
+            db.commit()
+            result = transition_stock_paper_account(db, reason="The old paper account was deleted",
+                                                    abandon_holdings=True)
+            self.assertEqual((result["status"], result["positions"]), ("reconciled", []))
+            event = db.query(StockPaperLedgerEvent).filter_by(event_type="account_transition").one()
+            self.assertTrue(event.payload["holdings_abandoned"])
+            self.assertFalse(event.payload["handed_off_to_other_deployment"])
+            # What it held stays on record with the old account.
+            self.assertEqual(db.query(StockPaperPosition).filter_by(account_id=old.id).count(), 1)
+
+    def test_leaving_holdings_behind_still_needs_another_account(self):
+        with Session(self.engine) as db, patch(GATEWAY, return_value=shared_book()):
+            with self.assertRaisesRegex(StockPaperError, "already the active local account"):
+                transition_stock_paper_account(db, reason="No-op", abandon_holdings=True)
+
     def test_configured_binding_mismatch_refuses(self):
         with Session(self.engine) as db, patch(GATEWAY, return_value=self.new_gateway("unexpected")), \
                 patch.object(settings, "paper_broker_account_id", "dev-account"):

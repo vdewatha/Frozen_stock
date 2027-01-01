@@ -115,6 +115,8 @@ class Settings(BaseSettings):
     # per order, the reconciliation counts as matched under the account's own
     # policy instead of halting for an operator. Never a cost or trading approval.
     alpaca_paper_cent_rounding_explained: bool = True
+    # Days for which every minute's "nothing to do" signal is kept (signal_retention.py).
+    signal_detail_days: int = Field(default=10, ge=2)
     # Alpaca lists the regulatory fees of a sale around 03:00 New York time the
     # next morning and takes them out of cash some minutes later. While the gap
     # is exactly those listed fees (at most $1, at most 24 hours) the account is
@@ -491,7 +493,10 @@ class Settings(BaseSettings):
     loss_agenda_max_symbols: int = Field(default=4, ge=1, le=25)
     # Passing experiments become versioned parameter sets that must clear a
     # governed cycle (fresh holdout, challenger, forward trial, promotion).
-    paper_parameter_application_enabled: bool = True
+    # Off: that cycle trains the stock model and never reads the parameters, so
+    # its promotion says nothing about them, and each try uses up fresh dates.
+    # Turn on only once a cycle tests the parameters themselves.
+    paper_parameter_application_enabled: bool = False
     # Meta-label auto-enforce bar (only when paper_meta_label_mode="shadow").
     meta_label_auto_enforce_enabled: bool = True
     meta_label_enforce_min_samples: int = Field(default=30, ge=5, le=10000)

@@ -134,6 +134,9 @@ Do not put keys in URLs or source code. Routes are under `/api/stock-paper`:
    expiry, the entry flag being disabled, or the entry kill switch being enabled.
    Environment/account/feed/session checks still apply. Use the broker paper
    dashboard for an emergency exit if those checks or this app are unavailable.
+   A finished buy made there that only buys back owned short shares is recorded as
+   a cover (actor `broker-dashboard`), and the pilot goes on. Any other order the
+   app did not send still blocks it.
 
 ## Execution Contract
 
@@ -155,9 +158,10 @@ Timeouts, missing lookups, unknown states, changed broker order fields, foreign
 orders, unexpected longs, and mismatched signed inventory block new orders.
 An abandoned `checking` intent can be canceled locally: an atomic status claim
 prevents its original process from subsequently submitting it. A `submitting`
-or uncertain order is not cleared merely because a lookup returns 404. Stop the
-submitting process and investigate with the broker before any manual recovery;
-never delete an unresolved intent.
+or uncertain order stays unresolved while a lookup returns 404, for 15 minutes.
+After that the order is taken as never received: it is closed as `blocked`, the
+audit log records `submission_never_arrived`, and covers work again. If Alpaca
+shows it later after all, it is adopted. Never delete an unresolved intent.
 
 Only known short inventory can be covered; quantity cannot cross through zero
 into a long. Broker-observed order prices and quantities are recorded, but the

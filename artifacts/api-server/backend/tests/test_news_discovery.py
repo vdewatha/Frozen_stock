@@ -271,6 +271,83 @@ def test_alpaca_news_is_paged(monkeypatch):
     assert seen[0]["sort"] == "desc" and seen[0]["limit"] == "50"
 
 
+def _newswire(stories, *, busy_at=()):
+    """An Alpaca-shaped news endpoint: fifty stories a page, "too many requests" at the given requests."""
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) in busy_at:
+            return httpx.Response(429, headers={"Retry-After": "7"}, json={"message": "too many requests."})
+        first = int(request.url.params.get("page_token") or 0)
+        rest = str(first + 50) if first + 50 < len(stories) else None
+        return httpx.Response(200, json={"news": stories[first:first + 50], "next_page_token": rest})
+
+    return httpx.Client(base_url="https://data.example", transport=httpx.MockTransport(handler)), calls
+
+
+def test_the_whole_window_is_read_on_an_ordinary_busy_day(monkeypatch):
+    """A weekday has about 2,700 stories. The read stopped at 300, so "24 hours" meant the last two."""
+    monkeypatch.setattr(type(settings), "research_alpaca_credentials", lambda self: ("key", "secret"))
+    stories = [{"id": n} for n in range(2700)]
+    waits = []
+    client, _ = _newswire(stories)
+    assert nd.fetch_alpaca_news(NOW - timedelta(hours=24), NOW, client=client, sleep=waits.append) == stories
+    assert len(waits) == 53 and set(waits) == {nd.NEWS_PAGE_PAUSE}
+    # Part of a window is never passed off as all of it.
+    client, _ = _newswire(stories)
+    with pytest.raises(nd.NewsUnavailable, match="more than 5 pages"):
+        nd.fetch_alpaca_news(NOW - timedelta(hours=24), NOW, client=client, max_pages=5, sleep=waits.append)
+
+
+def test_too_many_requests_is_waited_out_a_few_times(monkeypatch):
+    monkeypatch.setattr(type(settings), "research_alpaca_credentials", lambda self: ("key", "secret"))
+    stories, waits = [{"id": n} for n in range(120)], []
+    client, _ = _newswire(stories, busy_at={2, 3})
+    assert nd.fetch_alpaca_news(NOW - timedelta(hours=24), NOW, client=client, sleep=waits.append) == stories
+    assert waits.count(7.0) == 2
+    client, calls = _newswire(stories, busy_at=set(range(2, 20)))
+    with pytest.raises(nd.NewsUnavailable, match="429"):
+        nd.fetch_alpaca_news(NOW - timedelta(hours=24), NOW, client=client, sleep=waits.append)
+    assert len(calls) == 1 + 1 + nd.NEWS_BUSY_RETRIES
+
+
+def test_a_company_screened_out_is_not_screened_again_that_day_and_a_run_checks_only_so_many(db, monkeypatch):  # noqa: F811
+    """Each check imports daily prices, and a full day of news names some 45 new companies."""
+    monkeypatch.setattr(nd, "MAX_SCREENS_PER_RUN", 2)
+    names = ["AAAA", "BBBB", "CCCC", "DDDD"]
+    news = [_article(f"{name}{n}", [name], f"{name} beats estimates, raises outlook {n}") for name in names for n in (1, 2)]
+    asked = []
+
+    def lookup(symbol):
+        asked.append(symbol)
+        if symbol == "BBBB" and asked.count("BBBB") == 1:
+            raise TimeoutError("no answer")
+        return None if symbol == "AAAA" else {"name": symbol, "class": "us_equity", "status": "active",
+                                              "tradable": True, "exchange": "NYSE"}
+
+    def run(at):
+        return nd.run_news_discovery(db, now=at, fetch_news=lambda *_: news, lookup_asset=lookup,
+                                     import_prices=_importer({}))
+
+    at = datetime(2026, 12, 16, 15, 10, tzinfo=UTC)
+    assert run(at)["newly_admitted"] == [] and asked == ["AAAA", "BBBB"]
+    # Next run: AAAA is known to be unfit, BBBB was never answered and is asked again.
+    second = run(at + timedelta(minutes=30))
+    assert asked[2:] == ["BBBB", "CCCC"] and second["newly_admitted"] == ["BBBB", "CCCC"]
+    assert [row["symbol"] for row in second["screened_out"]] == ["AAAA"]
+    assert run(at + timedelta(minutes=60))["newly_admitted"] == ["DDDD"] and asked[4:] == ["DDDD"]
+    run(at + timedelta(days=1))
+    assert asked[5:] == ["AAAA"]
+
+
+def test_the_stored_story_check_reads_only_the_days_it_is_about(db):  # noqa: F811
+    old = [_article(1, ["PLTR"], "Palantir declares dividend", hours_ago=24 * 90)]
+    assert nd.store_articles(db, old) == 1 and nd.store_articles(db, old) == 0
+    # The same headline three months later is a new story.
+    assert nd.store_articles(db, [_article(2, ["PLTR"], "Palantir declares dividend")]) == 1
+
+
 def test_news_job_is_scheduled_on_the_fast_learning_queue():
     from app.tasks.celery_app import celery_app
 

@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.db.session import get_db
 from app.schemas.trading import StockPaperAccountTransitionRequest, StockPaperInitializeRequest
-from app.schemas.trading import PaperTradingSignalRequest, StockPaperAccountingReviewRequest, StockPaperCloseRequest, StockPaperHaltRequest, StockPaperOrderRequest, StockPaperReduceRequest, StockPaperRecoveryRequest, StockPaperRollbackRequest, StockPaperRevalidationRequest, StockPaperResearchVenueActivationRequest, StockPaperVenueActivationRequest, StockPaperVenueQualificationRequest
+from app.schemas.trading import PaperTradingSignalRequest, StockPaperAccountingReviewRequest, StockPaperCloseRequest, StockPaperHaltRequest, StockPaperOrderRequest, StockPaperReduceRequest, StockPaperRecoveryRequest, StockPaperRollbackRequest, StockPaperSettleHoldingRequest, StockPaperSplitAcceptRequest, StockPaperRevalidationRequest, StockPaperResearchVenueActivationRequest, StockPaperVenueActivationRequest, StockPaperVenueQualificationRequest
 from app.services.paper_venue_qualification import authorize_paper_venue_activation, paper_venue_qualification_status, record_paper_venue_qualification
 from app.services.paper_research_venue import authorize as authorize_research_venue, record_qualification as create_research_venue_qualification, status as research_venue_status
 from app.services.paper_transport_recovery import review as review_paper_transport_recovery
@@ -23,6 +23,7 @@ from app.services.stock_paper_ledger import (
     halt_stock_paper_account,
     initialize_stock_paper_account,
     reconcile_stock_paper_account,
+    release_refused_manual_exit,
     reserve_full_close,
     reserve_position_reduction,
     reserve_stock_paper_order,
@@ -31,6 +32,8 @@ from app.services.stock_paper_ledger import (
     active_paper_account,
     transition_stock_paper_account,
 )
+from app.services.holding_settlements import settle_holding
+from app.services.stock_splits import accept_split
 from app.services.stock_recovery import acknowledge_stock_paper_accounting_review, cancel_open_stock_orders, recovery_evidence, recovery_status, rollback_to_last_known_good
 from app.services.stock_training_jobs import StockTrainingError
 from app.services.paper_short_simulation import ShortSimulationConfig, simulate_short_history
@@ -604,6 +607,26 @@ def accounting_review(payload: StockPaperAccountingReviewRequest, request: Reque
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@router.post("/recovery/accept-split")
+def accept_stock_split(payload: StockPaperSplitAcceptRequest, request: Request, db: Session = Depends(get_db)) -> dict:
+    _attribute(db, request)
+    try:
+        return accept_split(db, actor=str(getattr(request.state, "actor", "operator")), **payload.model_dump())
+    except StockPaperError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/recovery/settle-holding")
+def settle_stock_holding(payload: StockPaperSettleHoldingRequest, request: Request, db: Session = Depends(get_db)) -> dict:
+    _attribute(db, request)
+    try:
+        return settle_holding(db, actor=str(getattr(request.state, "actor", "operator")), **payload.model_dump())
+    except StockPaperError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/initialize")
 def initialize(request: Request, payload: StockPaperInitializeRequest | None = None, db: Session = Depends(get_db)) -> dict:
     _attribute(db, request)
@@ -623,7 +646,7 @@ def initialize(request: Request, payload: StockPaperInitializeRequest | None = N
 def account_transition(payload: StockPaperAccountTransitionRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     _attribute(db, request)
     try:
-        return transition_stock_paper_account(db, reason=payload.reason)
+        return transition_stock_paper_account(db, reason=payload.reason, abandon_holdings=payload.abandon_holdings)
     except StockPaperError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -730,6 +753,7 @@ def dispatch_order(order_id: int, request: Request, db: Session = Depends(get_db
         return {"mode": "paper", "action": "submitted" if order.status != "unknown" else "halted_uncertain",
                 "order": _order_response(order)}
     except StockPaperError as exc:
+        release_refused_manual_exit(db, order_id, exc)
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

@@ -17,9 +17,10 @@ from sqlalchemy.orm import Session
 import app.models  # noqa: F401  register all tables
 from app.core.config import settings
 from app.db.base import Base
-from app.models import RiskRule, StockPaperRecoveryEvent, StockPaperRecoveryState
+from app.models import RiskRule, StockMonitoringSnapshot, StockPaperRecoveryEvent, StockPaperRecoveryState
 from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition
 from app.services import stock_recovery
+from app.services.stock_monitoring import _stock_risk_metrics
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
     StockPaperError,
@@ -33,6 +34,7 @@ from app.services.stock_recovery import (
     _broker_holdings,
     _flatten_position,
     _flatten_positions,
+    _fresh_monitoring_is_clear,
     _reconcile_after_cancel,
     _unanswered_buys,
     cancel_open_stock_orders,
@@ -439,6 +441,28 @@ class RecoveryFlattenTests(unittest.TestCase):
         event = self.db.query(StockPaperLedgerEvent).filter_by(event_type="recovery_flatten_reservation").one()
         self.assertEqual(event.payload["order_id"], order.id)
         self.assertEqual(self.db.query(StockPaperRecoveryEvent).filter_by(action="flatten").one().status, "complete")
+
+    def test_flattening_the_slow_book_does_not_refuse_resume_for_a_day(self):
+        broker = self.account({"VOO": ("40", "100"), "SGOV": ("60", "100"), "SPY": ("2", "100")})
+        self.assertEqual(set(self.outcomes(self.flatten(broker)).values()), {"sold"})
+        reconcile_stock_paper_account(self.db, broker)
+
+        def turnover():
+            now = datetime.now(timezone.utc)
+            check = next(row for row in _stock_risk_metrics(self.db, now) if row["key"] == "risk.turnover")
+            self.db.add(StockMonitoringSnapshot(
+                monitor_key="stock_continuous_monitor", generated_at=now, status=check["status"], source="test",
+                checks=[check], actions=[]))
+            self.db.commit()
+            return check, _fresh_monitoring_is_clear(self.db, now)[0]
+
+        check, may_resume = turnover()
+        self.assertEqual((check["status"], check["value"], may_resume), ("clear", {"turnover": 0.01}, True))
+        # Heavy trading in any other symbol is still a breach that refuses Resume.
+        self.db.query(StockPaperFill).filter_by(symbol="SPY").one().quantity = Decimal("120")
+        self.db.commit()
+        check, may_resume = turnover()
+        self.assertEqual((check["status"], may_resume), ("breach", False))
 
     def test_account_without_positions_says_so(self):
         broker = self.account({})
@@ -1224,6 +1248,14 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertFalse(allowed(price="90"))
         self.assertFalse(allowed(side="buy"))
         self.assertFalse(allowed(source="manual_close"))
+        # A price from before the open will do for a recovery sale, which has no stop left, and for no other.
+        opened = (now + timedelta(minutes=1), now + timedelta(hours=6))
+        with patch("app.services.stock_paper_ledger.session_bounds", return_value=opened):
+            self.assertTrue(allowed(at=now + timedelta(minutes=2)))
+            self.assertFalse(allowed(source="paper_exploration", at=now + timedelta(minutes=2)))
+        opened = (now - timedelta(minutes=1), now + timedelta(hours=6))
+        with patch("app.services.stock_paper_ledger.session_bounds", return_value=opened):
+            self.assertTrue(allowed(source="paper_exploration", at=now + timedelta(minutes=2)))
 
     def test_no_other_order_can_claim_to_be_a_recovery_sell(self):
         from app.services.stock_paper_ledger import reserve_stock_paper_order

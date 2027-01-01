@@ -543,6 +543,28 @@ class ExitRearmTests(unittest.TestCase):
             self.below_stop(db, price="99", minute=None, later=20)
             self.assertEqual(alerts()[0].status, "resolved")
 
+    def test_shares_below_their_stop_are_sold_once_the_app_has_used_up_its_tries(self):
+        """Each safety net used to leave the shares to the other for the rest of the day."""
+        from app.services.entry_protections import SELL_RETRY_LIMIT
+
+        def failed_sells(db, count):
+            account = db.query(StockPaperAccount).one()
+            for n in range(count):
+                db.add(StockPaperOrder(
+                    account_id=account.id, client_order_id=f"try{n}", broker_order_id=f"b-try{n}", symbol="SPY",
+                    side="sell", order_type="limit", quantity=Decimal("10"), limit_price=Decimal("96"),
+                    status="canceled", source="scheduled_paper_signal", raw_payload={}))
+            db.commit()
+
+        for count, opened, sold in ((SELL_RETRY_LIMIT, True, False), (SELL_RETRY_LIMIT + 1, True, True),
+                                    (SELL_RETRY_LIMIT + 1, False, False)):
+            with self.subTest(count=count, opened=opened), Session(self.engine) as db:
+                self.reset(db)
+                failed_sells(db, count)
+                result, payloads = self.below_stop(db, opened=opened)
+                self.assertEqual([(row["type"], row["qty"]) for row in payloads], [("market", "10")] if sold else [],
+                                 result)
+
     def test_the_direct_sale_uses_regular_hours(self):
         from app.services.stock_exit_rearm import _session_open
 
@@ -770,9 +792,9 @@ class ExitRearmTests(unittest.TestCase):
             row = db.query(StockPaperOrder).filter_by(status="unknown").one()
             db.refresh(account)
             self.assertEqual(account.status, "halted")
-            # Nothing more is armed while the outcome is uncertain.
+            # Nothing more is armed for these shares while the outcome is uncertain.
             blocked = self.rearm(db, RearmGateway(positions=[_position("10")]))
-            self.assertIn("uncertain", blocked["reason"])
+            self.assertIn("uncertain", blocked["results"][0]["reason"])
 
             nested = _oco_root(row.client_order_id)
             gateway = FakeAlpaca(
@@ -1247,6 +1269,58 @@ class ExitRearmTests(unittest.TestCase):
             gateway.submit_order = refuse_the_first
             result = self.rearm(db, gateway)
             self.assertEqual([row["lots"][0]["status"] for row in result["results"]], ["rejected", "submitted"])
+
+    def test_a_lost_answer_holds_up_only_its_own_symbol(self):
+        """Every other stock waited for that one answer, and the next run could lose the next one."""
+        with Session(self.engine) as db:
+            rows = [_position("10", symbol=symbol) for symbol in ("DIA", "QQQ", "SPY")]
+            initialize_stock_paper_account(db, FakeAlpaca(account=_account_row(), positions=rows))
+            db.add(RiskRule(name="rearm", value={"max_open_positions": 10}))
+            db.commit()
+            gateway, sent = RearmGateway(positions=rows), []
+
+            def submit(payload):
+                sent.append(payload["symbol"])
+                if payload["symbol"] == "DIA":
+                    raise TimeoutError("network lost")
+                if payload["symbol"] == "SPY" and sent.count("SPY") == 1:
+                    raise StockPaperUnavailable("not this one", status_code=500)
+                return {"id": f"stop-{payload['symbol']}", "client_order_id": payload["client_order_id"], "symbol": payload["symbol"],
+                        "side": "sell", "qty": payload["qty"], "status": "new", "legs": []}
+
+            gateway.submit_order = submit
+            first = self.rearm(db, gateway)
+            self.assertEqual((sent, first["status"], first["submitted_count"]), (["DIA", "QQQ", "SPY"], "halted", 1))
+            self.assertEqual(db.query(StockPaperAccount).one().status, "halted")
+            # SPY's order turns out never to have arrived; DIA's is still unanswered.
+            db.query(StockPaperOrder).filter_by(symbol="SPY").one().status = "canceled"
+            db.commit()
+            second = self.rearm(db, gateway, now=self.now + timedelta(seconds=30))
+            self.assertEqual(sent, ["DIA", "QQQ", "SPY", "SPY"])
+            self.assertIn("uncertain for this symbol", second["results"][0]["reason"])
+
+    def test_a_run_stops_when_the_broker_answers_nothing(self):
+        """Each unclear order keeps "Cancel and flatten" from selling that stock for some minutes."""
+        for answered, sent in ((set(), ["DIA", "IWM"]), ({"IWM"}, ["DIA", "IWM", "QQQ", "SPY"])):
+            with self.subTest(answered=answered), Session(self.engine) as db:
+                for table in reversed(Base.metadata.sorted_tables):
+                    db.execute(table.delete())
+                rows = [_position("10", symbol=symbol) for symbol in ("DIA", "IWM", "QQQ", "SPY", "XLE")]
+                initialize_stock_paper_account(db, FakeAlpaca(account=_account_row(), positions=rows))
+                db.add(RiskRule(name="rearm", value={"max_open_positions": 10}))
+                db.commit()
+                gateway, tried = RearmGateway(positions=rows), []
+
+                def submit(payload):
+                    tried.append(payload["symbol"])
+                    if payload["symbol"] not in answered:
+                        raise TimeoutError("network lost")
+                    return {"id": "stop-1", "client_order_id": payload["client_order_id"], "symbol": payload["symbol"],
+                            "side": "sell", "qty": payload["qty"], "status": "new", "legs": []}
+
+                gateway.submit_order = submit
+                self.rearm(db, gateway)
+                self.assertEqual(tried, sent)
 
     # ------------------------------------------------------- what counts as halted
     def test_any_sign_of_a_halt_counts_as_one(self):

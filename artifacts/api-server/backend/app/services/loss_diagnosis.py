@@ -15,7 +15,9 @@ Every closed trade gets one primary cause in one of four families:
 * ``strategy`` - ``signal_wrong``: the stock fell on its own, well beyond the
   market and its sector.  A wrong entry signal and plain chance look the same
   here; only many trades can tell them apart.
-* ``noise`` - a loss smaller than ``NOISE_RETURN``.
+* ``noise`` - a loss smaller than ``NOISE_RETURN``, or ``normal_swing``: the
+  stock's own fall was smaller than one usual move of that stock over the
+  hold, so it is no evidence against the signal.
 
 ``unknown_context`` means the benchmark prices were missing, so the cause
 cannot be told apart.  Contributing flags are recorded next to the cause:
@@ -54,7 +56,7 @@ from zoneinfo import ZoneInfo
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
 MARKET_CLOSE = time(16, 0)
-DIAGNOSIS_VERSION = "loss-diagnosis-v4"
+DIAGNOSIS_VERSION = "loss-diagnosis-v5"
 # A benchmark that moved this much over the hold, with the stock within this
 # much of it, explains the trade.
 MOVE_RETURN = 0.01
@@ -77,11 +79,14 @@ NOISE_RETURN = 0.005
 SPLIT_RETURN = 0.30
 # A report is to blame when the session that reacted to it made this share of the loss.
 EARNINGS_SHARE = 0.5
+# A stock's own fall says something about the signal only beyond this many of
+# its usual moves over the hold (daily volatility x square root of the sessions).
+OWN_MOVE_BAR = 1.0
 CLUSTERED_STOPS = 3
 EXIT_TOLERANCE = 0.005
 FAMILIES = {
     "missed_earnings": "missed", "missed_market_move": "missed", "missed_sector_move": "missed",
-    "news_wrong": "news", "signal_wrong": "strategy", "noise": "noise", "unknown_context": "unknown",
+    "news_wrong": "news", "signal_wrong": "strategy", "noise": "noise", "normal_swing": "noise", "unknown_context": "unknown",
     "market_tailwind": "win", "edge": "win",
 }
 LESSONS = {
@@ -92,6 +97,8 @@ LESSONS = {
     "signal_wrong": "The stock fell on its own, beyond the market and its sector: a wrong entry signal or plain chance. "
                     "One trade cannot tell which.",
     "noise": "A small loss inside normal day-to-day movement.",
+    "normal_swing": "The stock fell on its own, but by less than it usually moves over such a hold; "
+                    "no evidence against the signal.",
     "unknown_context": "Benchmark prices were missing; the cause cannot be separated from the market.",
 }
 PROPOSALS = {
@@ -150,7 +157,7 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
              entry_breadth: Optional[float] = None, exit_cause: Optional[str] = None,
              post_exit: Optional[dict] = None, hold_mfe: Optional[float] = None,
              take_profit_pct: Optional[float] = None, held_sessions: Optional[int] = None,
-             earnings_reaction: Optional[float] = None) -> dict:
+             earnings_reaction: Optional[float] = None, daily_volatility: Optional[float] = None) -> dict:
     """One trade's cause and contributing flags.  Pure and deterministic.
 
     ``held_sessions`` scales the market and sector move bar (``move_threshold``).
@@ -160,13 +167,17 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
     (``mfe`` from the exit price); ``hold_mfe`` the hold's best excursion from
     the entry price; ``take_profit_pct`` the strategy's declared target;
     ``earnings_reaction`` the price move of the session that reacted to a
-    report inside the hold (None when it is not known: the report is then blamed).
+    report inside the hold (None when it is not known: the report is then blamed);
+    ``daily_volatility`` the stock's daily volatility before the entry.
     """
     r = float(gross_return)
     move = move_threshold(held_sessions)
     excess_market = r - benchmark_return if benchmark_return is not None else None
     sector_differs = sector_symbol not in {None, "SPY"} and sector_return is not None
     excess_sector = r - sector_return if sector_differs else None
+    usual = daily_volatility * math.sqrt(max(int(held_sessions or 1), 1)) if daily_volatility else None
+    own = max((value for value in (excess_market, excess_sector) if value is not None), default=None)
+    own_moves = own / usual if usual and own is not None else None
     contributing = []
     if concurrent_same_symbol > 0:
         contributing.append("crowded_symbol")
@@ -200,6 +211,8 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
         cause = "missed_sector_move"
     elif news_used and (news_sentiment or 0) > 0:
         cause = "news_wrong"
+    elif own_moves is not None and own_moves > -OWN_MOVE_BAR:
+        cause = "normal_swing"
     else:
         cause = "signal_wrong"
     return {
@@ -215,6 +228,7 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
         "post_exit_return": _ret((post_exit or {}).get("return")), "post_exit_mfe": _ret((post_exit or {}).get("mfe")),
         "hold_mfe": _ret(hold_mfe), "take_profit_pct": take_profit_pct, "hindsight_only": True,
         "held_sessions": held_sessions, "move_threshold": _ret(move),
+        "own_move_in_usual_moves": None if own_moves is None else round(own_moves, 2),
     }
 
 
@@ -370,8 +384,9 @@ def repeating_failures(rows: Iterable, *, window: int = 20, min_count: int = 3,
 
     ``rows`` are attribution rows (or their ``detail`` dicts with
     ``strategy_type``, ``symbol``, ``closed_at``).  A cause repeats when it is
-    the primary cause of at least ``min_count`` losses and ``min_share`` of
-    the strategy's losses in the window.  The account-wide ``"all"`` entry
+    the primary cause of at least ``min_count`` losses, closed on as many
+    different days, and ``min_share`` of the strategy's losses in the window:
+    five positions lost on one bad day are one event.  The account-wide ``"all"`` entry
     catches a failure spread across strategies (a market move hits them all).
     """
     by_strategy: dict[str, list] = defaultdict(list)
@@ -393,13 +408,18 @@ def repeating_failures(rows: Iterable, *, window: int = 20, min_count: int = 3,
         losses = [item for item in recent if FAMILIES.get(item[2]["cause"]) not in {"win", None}]
         causes = Counter(item[2]["cause"] for item in losses)
         flags = Counter(flag for item in losses for flag in item[2].get("contributing") or [])
+        days = defaultdict(set)
+        for item in losses:
+            for name in (item[2]["cause"], *(item[2].get("contributing") or [])):
+                days[name].add(item[0][:10])
         for cause, count in causes.most_common():
-            if cause in {"noise", "unknown_context"} or count < min_count or count / len(losses) < min_share:
+            if (FAMILIES[cause] in {"noise", "unknown"} or len(days[cause]) < min_count
+                    or count / len(losses) < min_share):
                 continue
             members = [item for item in losses if item[2]["cause"] == cause]
             out.append({
                 "strategy_type": strategy, "cause": cause, "family": FAMILIES[cause], "count": count,
-                "losses_in_window": len(losses), "trades_in_window": len(recent),
+                "days": len(days[cause]), "losses_in_window": len(losses), "trades_in_window": len(recent),
                 "share_of_losses": round(count / len(losses), 4),
                 "symbols": sorted({item[1] for item in members if item[1]}),
                 "first_seen": members[0][0], "last_seen": members[-1][0],
@@ -411,7 +431,8 @@ def repeating_failures(rows: Iterable, *, window: int = 20, min_count: int = 3,
                 # be enough to trigger an experiment template, so the run's budget, not
                 # the diagnosis, decided which experiments ran.
                 "contributing": {flag: n for flag, n in flags.most_common()
-                                 if flag in CONTRIBUTING_PROPOSALS and n >= min_count and n / len(losses) >= min_share},
+                                 if flag in CONTRIBUTING_PROPOSALS and len(days[flag]) >= min_count
+                                 and n / len(losses) >= min_share},
                 "auto_apply": False, "requires_fresh_holdout_and_forward_trial": True,
             })
     out.sort(key=lambda item: (item["strategy_type"] != "all", -item["count"], item["strategy_type"], item["cause"]))

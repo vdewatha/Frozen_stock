@@ -1839,6 +1839,16 @@ def alert_daily_digest_job() -> dict:
 
 
 @celery_app.task
+def signal_retention_job() -> dict:
+    def work(db):
+        from app.services.signal_retention import thin_old_signals
+
+        return thin_old_signals(db, now=datetime.now(timezone.utc))
+
+    return _run_job("signal_retention_job", work)
+
+
+@celery_app.task
 def paper_mandate_expiry_warning_job() -> dict:
     def work(db):
         from app.services.paper_mandate import warn_expiring_mandate

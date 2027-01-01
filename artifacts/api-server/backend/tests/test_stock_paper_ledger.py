@@ -1183,6 +1183,11 @@ class StockPaperLedgerTests(unittest.TestCase):
                     price=Decimal("100"), fee=None, cost_known=False, filled_at=now, raw_payload={}),
                 StockPaperPosition(account_id=account.id, symbol="SPY", quantity=Decimal("1"),
                     market_value=Decimal("100"), observed_at=now, raw_payload={}),
+                # Its resting stop and target close this position; they are not two more.
+                *(StockPaperOrder(account_id=account.id, strategy_id=strategy.id, client_order_id=f"owned-{role}",
+                    broker_order_id=f"owned-{role}", symbol="SPY", side="sell", quantity=Decimal("1"),
+                    order_type="limit", time_in_force="gtc", reserved_cash=Decimal("0"), status="new",
+                    leg_role=role, source="manual_control_room") for role in ("stop_loss", "take_profit")),
                 RiskRule(name="filled-plus-pending", value={"max_risk_per_trade": "0.02",
                     "max_open_positions": 3, "max_open_positions_per_strategy": 2}),
             ])
