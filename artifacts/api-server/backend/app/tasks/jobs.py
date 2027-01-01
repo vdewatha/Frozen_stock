@@ -1181,6 +1181,15 @@ def trade_candidate_scan_job() -> dict:
 
 
 @celery_app.task
+def scanner_refresh_job(job_id: int) -> dict:
+    """The scan behind the Rescan button; its progress and any failure are kept on the job's own row."""
+    from app.services.scanner_refresh_jobs import run_scanner_refresh_job
+
+    run_scanner_refresh_job(job_id)
+    return {"job": "scanner_refresh_job", "refresh_job_id": job_id, "paper_only": True}
+
+
+@celery_app.task
 def paper_trading_signal_job() -> dict:
     def work(db):
         from app.services.held_back_alarm import record_held_back, signal_cycle_held_back

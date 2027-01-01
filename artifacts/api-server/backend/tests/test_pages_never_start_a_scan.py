@@ -1,4 +1,4 @@
-"""Opening a page reads the saved candidate scan; only a worker or the Rescan button runs one (about 2.6 hours)."""
+"""Opening a page reads the saved candidate scan; only a worker runs one (about 2.6 hours)."""
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
@@ -14,9 +14,11 @@ from app.api import routes
 from app.db.base import Base
 from app.db.session import get_db
 from app.models import Asset, ScannerRefreshJob, Strategy, TradeCandidateSnapshot
-from app.services import candidate_evidence, trade_candidates
+from app.services import candidate_evidence, scanner_refresh_jobs, trade_candidates
 from app.services.portfolio_allocation import allocation_plan
 from app.services.scanner_refresh_jobs import expire_stale_scanner_refresh_jobs
+from app.tasks.celery_app import celery_app
+from app.tasks.jobs import scanner_refresh_job
 
 ROW = {"symbol": "SPY", "strategy": "rsi", "candidate_status": "watch", "base_score": 0.4, "score": 0.4, "execution_eligible": True}
 SAVED = {"generated_at": "2026-11-13T02:45:00", "trusted_data_version": 1, "candidate_count": 7, "blocked_assets": [], "candidates": []}
@@ -79,7 +81,7 @@ def test_evidence_and_allocation_do_not_scan_and_do_not_use_an_old_one(db):
 
 
 def test_a_second_rescan_joins_the_first(client, db):
-    with patch.object(routes, "run_scanner_refresh_job") as run:
+    with patch.object(routes.scanner_refresh_job, "apply_async") as run:
         first = client.post("/trade-candidates/refresh-jobs", json={"trigger": "manual", "limit": 12}).json()
         second = client.post("/trade-candidates/refresh-jobs", json={"trigger": "manual", "limit": 12}).json()
         assert first["id"] == second["id"] and run.call_count == 1
@@ -95,3 +97,31 @@ def test_a_rescan_of_normal_length_is_not_called_dead(db):
     db.add(ScannerRefreshJob(status="running", created_at=started, started_at=started))
     db.commit()
     assert expire_stale_scanner_refresh_jobs(db, now=now)["expired_job_ids"] == []
+
+
+def test_rescan_runs_in_the_research_worker_not_in_the_web_process(client, db):
+    with patch.object(routes.scanner_refresh_job, "apply_async") as send, \
+         patch.object(scanner_refresh_jobs, "get_trade_candidate_snapshot", side_effect=AssertionError("scanned")):
+        job = client.post("/trade-candidates/refresh-jobs", json={"trigger": "manual", "limit": 12}).json()
+    assert job["status"] == "queued" and send.call_args.kwargs["args"] == [job["id"]]
+    assert celery_app.conf.task_routes["app.tasks.jobs.scanner_refresh_job"] == {"queue": "learning"}
+
+
+def test_a_rescan_that_cannot_be_queued_says_so_and_can_be_pressed_again(client, db):
+    with patch.object(routes.scanner_refresh_job, "apply_async", side_effect=ConnectionError):
+        assert client.post("/trade-candidates/refresh-jobs", json={"trigger": "manual", "limit": 12}).status_code == 503
+    assert [(row.status, row.message) for row in db.query(ScannerRefreshJob)] == [
+        ("failed", "Scanner refresh could not be queued: ConnectionError")]
+
+
+def test_the_worker_runs_a_waiting_rescan_once_and_never_one_given_up(db, monkeypatch):
+    db.add_all([ScannerRefreshJob(id=1, status="queued"), ScannerRefreshJob(id=2, status="failed")])
+    db.commit()
+    monkeypatch.setattr(scanner_refresh_jobs, "SessionLocal", lambda: Session(db.get_bind()))
+    saved = {**SAVED, "positive_count": 0, "cache_status": "fresh"}
+    with patch.object(scanner_refresh_jobs, "get_trade_candidate_snapshot", return_value=saved) as scan:
+        for job_id in (1, 1, 2):
+            scanner_refresh_job(job_id)
+    db.expire_all()
+    assert scan.call_count == 1
+    assert [row.status for row in db.query(ScannerRefreshJob).order_by(ScannerRefreshJob.id)] == ["complete", "failed"]

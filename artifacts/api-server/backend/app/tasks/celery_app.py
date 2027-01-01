@@ -193,6 +193,7 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.model_realization_scoring_job": {"queue": "learning"},
     "app.tasks.jobs.daily_market_regime_detection": {"queue": "market_data"},
     "app.tasks.jobs.trade_candidate_scan_job": {"queue": "market_data"},
+    "app.tasks.jobs.scanner_refresh_job": {"queue": "learning"},
     "app.tasks.jobs.nightly_backtest_job": {"queue": "learning"},
     "app.tasks.jobs.nightly_strategy_learning_job": {"queue": "learning"},
     "app.tasks.jobs.strategy_learning_scope_job": {"queue": "learning"},
