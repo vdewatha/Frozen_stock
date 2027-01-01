@@ -55,7 +55,7 @@ export function ScorecardMoney({ card }: { card: PaperScorecard }) {
     <div><span className="text-xs text-slate-500">Open strategy trades (not in the figures above)</span><div className="font-medium">{open ? <>{open.positions} open · <span className={tone(open.unrealized_pnl)}>{formatUsd(open.unrealized_pnl)}</span></> : "n/a"}</div></div>
     <div><span className="text-xs text-slate-500">Slow book, index fund and treasury bills (separate)</span>
       {slow?.status === "available" && slow.since_start && slow.window ? <><div className="font-medium"><span className={tone(slow.window.pnl)}>{formatUsd(slow.window.pnl)}</span> in {card.days} days · <span className={tone(slow.since_start.pnl)}>{formatUsd(slow.since_start.pnl)}</span> since {slow.first_session}</div>
-        <div className="text-xs text-slate-500">holds {formatUsd(slow.value)}{slow.since_start.distributions ? ` · ${formatUsd(slow.since_start.distributions)} of dividends counted, paid by the paper broker or not` : ""}</div></>
+        <div className="text-xs text-slate-500">held {formatUsd(slow.value)}{slow.last_session ? ` at the close of ${slow.last_session}` : ""}{slow.since_start.distributions ? ` · ${formatUsd(slow.since_start.distributions)} of dividends counted, paid by the paper broker or not` : ""}</div></>
         : <div className="font-medium">{slow?.reason ?? "n/a"}</div>}</div>
     <div><span className="text-xs text-slate-500">Small test purchases (separate)</span><div className="font-medium">{tests ? <>{tests.trades} closed · <span className={tone(tests.total_pnl)}>{formatUsd(tests.total_pnl)}</span></> : "none"}</div></div>
   </div>;

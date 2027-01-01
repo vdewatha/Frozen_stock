@@ -35,7 +35,8 @@ test("an empty account shows no invented trades", () => {
   const html = renderToStaticMarkup(<WeeklyReportView report={{ ...report, strategies: [], blocked_buys: { submitted_buys: 0, blocked_buys: 0, top_reasons: [] }, short_pilot: null }} stored={false} />);
   assert.match(html, /No closed trades yet/);
   assert.match(html, /No blocked buy signals recorded this week/);
-  assert.match(html, /Live preview/);
+  assert.match(html, /Live preview of the last 7 days/);
+  assert.match(html, /^<div class="short-monitor /); // the class that gives its tables their columns
   assert.doesNotMatch(html, /Short automation/);
 });
 

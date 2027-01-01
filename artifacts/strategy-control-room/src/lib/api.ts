@@ -1816,7 +1816,7 @@ export type PaperScorecardRolling = { window: number; trades: number; complete: 
 
 export type PaperScorecardSameDays = { symbol: string; trades: number; trades_without_a_price: number; bot_pnl: number | null; benchmark_pnl: number | null };
 export type PaperBookTotal = { sessions: number; pnl: number | null; return: number | null; distributions: number | null };
-export type PaperScorecardSlowBook = { status: string; reason?: string; value?: number | null; first_session?: string; window?: PaperBookTotal; since_start?: PaperBookTotal };
+export type PaperScorecardSlowBook = { status: string; reason?: string; value?: number | null; first_session?: string; last_session?: string; window?: PaperBookTotal; since_start?: PaperBookTotal };
 
 export type PaperScorecard = {
   version: string;

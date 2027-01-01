@@ -27,7 +27,7 @@ const card = {
   benchmark: { symbol: "SPY", status: "available", benchmark_return: -0.032, bot_return_on_equity: -0.0044,
     same_days: { symbol: "SPY", trades: 60, trades_without_a_price: 1, bot_pnl: -430.1, benchmark_pnl: -385.2 } },
   open_mark_to_market: { positions: 11, unrealized_pnl: 92.35, unmarked_positions: 0, note: "", strategy_trades: { positions: 2, unrealized_pnl: 4.5, unmarked_positions: 0 } },
-  books: { slow_book: { status: "available", value: 93660.39, first_session: "2026-11-10",
+  books: { slow_book: { status: "available", value: 93660.39, first_session: "2026-11-10", last_session: "2026-12-24",
     window: { sessions: 20, pnl: 310.2, return: 0.003, distributions: 474.62 }, since_start: { sessions: 32, pnl: 566.97, return: 0.0047, distributions: 474.62 } } },
 } as unknown as PaperScorecard;
 
@@ -35,7 +35,7 @@ test("the trades are compared with the same money on the same days, apart from t
   const html = renderToStaticMarkup(<ScorecardMoney card={card} />).replace(/<[^>]+>/g, "");
   assert.match(html, /same money on the same days-\$430\.10 trades · -\$385\.20 SPY60 trades compared, 1 without an index price/);
   assert.match(html, /2 open · \$4\.50/);
-  assert.match(html, /\$310\.20 in 90 days · \$566\.97 since 2026-11-10holds \$93,660\.39 · \$474\.62 of dividends counted/);
+  assert.match(html, /\$310\.20 in 90 days · \$566\.97 since 2026-11-10held \$93,660\.39 at the close of 2026-12-24 · \$474\.62 of dividends counted/);
   assert.match(html, /13 closed · -\$21\.54/);
   // A few percent of the account against all of it in the index made idle money look like skill.
   assert.doesNotMatch(html, /-3\.2%|-0\.4%|11 open|92\.35/);
