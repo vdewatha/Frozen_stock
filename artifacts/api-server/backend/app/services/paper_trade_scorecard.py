@@ -45,6 +45,7 @@ from app.models.stock_paper import (
     StockPaperOrder,
     StockPaperPosition,
 )
+from app.services.exchange_sessions import session_bounds
 from app.services.market_data import covering_source
 from app.services.trade_mistakes import aggregate_mistakes, classify_round_trips
 from app.services.entry_protections import protective_stop_idempotency_key, sell_key_variants
@@ -799,7 +800,10 @@ def slow_book_line(db: Session, *, window_start: datetime, now: datetime) -> dic
         if ret is not None and base > 0:
             book["return"] = float(ret) + amount / base
     sessions = sorted(by_session)
-    start_day = window_start.astimezone(ET).date().isoformat()
+    start_date = window_start.astimezone(ET).date()
+    bounds = session_bounds(start_date)
+    # A day that had closed when the window began is not in it: seven days back from a Friday evening are five sessions.
+    first_day = (start_date + timedelta(days=1) if bounds and bounds[1] <= window_start else start_date).isoformat()
 
     def total(days: list[str]) -> dict:
         pnl = sum(float(by_session[d].get("pnl") or 0.0) for d in days)
@@ -814,7 +818,7 @@ def slow_book_line(db: Session, *, window_start: datetime, now: datetime) -> dic
     latest = by_session[sessions[-1]]
     return {"status": "available", "first_session": sessions[0], "last_session": sessions[-1],
             "value": _r(float(latest.get("value") or 0.0), 2),
-            "window": total([d for d in sessions if d >= start_day]), "since_start": total(sessions),
+            "window": total([d for d in sessions if d >= first_day]), "since_start": total(sessions),
             "note": ("The book's own daily P&L rows (target_weight_book.sleeve_daily_pnl) and every dividend recorded "
                      "for it, the ones the paper broker never paid included.")}
 

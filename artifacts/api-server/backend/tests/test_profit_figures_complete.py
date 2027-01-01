@@ -95,6 +95,16 @@ def test_a_dividend_on_a_flat_day_moves_the_return_by_its_share_of_the_book(db):
     assert _line(db)["since_start"] == {"sessions": 1, "pnl": 50.0, "return": 0.001, "distributions": 50.0}
 
 
+def test_a_week_back_from_friday_evening_does_not_hold_last_friday_as_well(db):
+    """The Friday report set six days of the slow book beside five days of the account."""
+    for day in ("04", "07", "08", "09", "10", "11"):
+        _day(db, f"2026-12-{day}", 10.0, 0.001)
+    evening = datetime(2026, 12, 4, 23, 30, tzinfo=UTC)
+    assert _line(db, evening)["window"]["sessions"] == 5
+    assert _line(db, evening - timedelta(hours=5))["window"]["sessions"] == 6  # that Friday's session still ran
+    assert _line(db, evening + timedelta(days=1))["window"]["sessions"] == 5  # a Saturday
+
+
 # ------------------------------------------------------------- the same money in the index
 
 def _attribution(db, key, move, *, revision=1, closed=NOW, net=None, gross=-0.02, detail=None):
