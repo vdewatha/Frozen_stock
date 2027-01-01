@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         version: [monday, main]
-        start: ["09:00", "14:45"]
+        start: ["09:22", "15:38"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,12 +32,12 @@ jobs:
       - run: pip install -q -r app/artifacts/api-server/backend/requirements.txt && sudo apt-get update -q && sudo apt-get install -yq redis-server postgresql postgresql-contrib | tail -1
       - env:
           START: ${{ matrix.start }}
-          SECONDS_: "900"
+          SECONDS_: "1800"
         run: |
           git -C app log -1 --format="testing %h"
           export SOAK=$PWD/rig/.soak APP=$PWD/app; bash $SOAK/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: soak-${{ matrix.version }}-${{ matrix.start == '09:00' && 'morning' || 'afternoon' }}
+          name: soak-${{ matrix.version }}-${{ startsWith(matrix.start, '09') && 'morning' || 'afternoon' }}
           path: rig/.soak/run

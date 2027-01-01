@@ -16,3 +16,6 @@ with SessionLocal() as db:
     print(set_exemption(db,active=True,reason="soak",actor="soak-authorizer")); db.commit()
     print("sleeves",[(r.id,r.current_status) for r in sleeve_rows(db)],engine_state(db))
     print(reconcile_stock_paper_account(db)["paper_execution"])
+from app.services.stock_recovery import record_stock_monitor_heartbeat, record_stock_watchdog_heartbeat
+with SessionLocal() as db:  # the live database always has these from the previous start
+    record_stock_monitor_heartbeat(db); record_stock_watchdog_heartbeat(db, status="clear"); db.commit()
