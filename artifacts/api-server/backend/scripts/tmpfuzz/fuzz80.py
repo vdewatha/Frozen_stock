@@ -20,6 +20,7 @@ from app.services.market_simulator.crisis_broker import CrisisBroker
 
 HAND = ["hand_buy", "hand_buy_waits", "hand_sell_part", "hand_sell_all", "hand_cancel_stop"]
 plain_plan = fuzz.make_plan
+from app.services.stock_paper_ledger import reconcile_stock_paper_account as REAL_RECONCILE
 
 
 def make_plan(seed):
@@ -111,8 +112,23 @@ class Broker(CrisisBroker):
 class Run80(FuzzRun):
     def make_broker(self, execution):
         self.hand, self.fee_days, self.nights = [], 0, 0
+        # A flatten reads the broker twice. On a clock that stands still both reads carry the same time, which the
+        # database refuses; real reads are a second apart.
+        from app.services import stock_recovery
+        def reading(*args, _real=REAL_RECONCILE, **kwargs):
+            self.clock.advance_to(self.clock.now + timedelta(seconds=1))
+            return _real(*args, **kwargs)
+        stock_recovery.reconcile_stock_paper_account = reading
         return Broker(self.store, self.clock, cash=self.config.starting_cash, seed=self.seed, assumptions=execution,
                       faults=self._faults(), on_submit=self._submitted, pieces=self.plan["pieces"])
+
+    def _slow_book_buy(self, *args, **kwargs):
+        # Part of the set-up, not of the app: here a random refusal ended the whole sequence.
+        rate, self.broker.assumptions = self.broker.assumptions, replace(self.broker.assumptions, reject_probability=0.0)
+        try:
+            return super()._slow_book_buy(*args, **kwargs)
+        finally:
+            self.broker.assumptions = rate
 
     # a person at the broker's own screen
     def _events_at_the_broker(self, moment):
