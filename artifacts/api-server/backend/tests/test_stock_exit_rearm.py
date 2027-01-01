@@ -74,9 +74,10 @@ class RearmGateway(FakeAlpaca):
 
     supports_bracket_orders = True
 
-    def __init__(self, *, reject_status=None, timeout=False, **kwargs):
+    def __init__(self, *, reject_status=None, names_id=False, timeout=False, **kwargs):
         super().__init__(**kwargs)
         self.payloads = []
+        self.names_id = names_id
         self.reject_status = reject_status
         self.timeout = timeout
 
@@ -84,7 +85,8 @@ class RearmGateway(FakeAlpaca):
         self.calls += 1
         self.payloads.append(payload)
         if self.reject_status:
-            raise StockPaperUnavailable("rejected", status_code=self.reject_status)
+            raise StockPaperUnavailable("rejected", status_code=self.reject_status,
+                                        names_client_order_id=self.names_id)
         if self.timeout:
             raise TimeoutError("network lost")
         if payload.get("order_class") == "oco":
@@ -559,6 +561,21 @@ class ExitRearmTests(unittest.TestCase):
             again = self.rearm(db, gateway)
             self.assertEqual(gateway.calls, 1)
             self.assertIn("backing off", again["results"][0]["reason"])
+
+    def test_a_stop_the_broker_was_too_busy_to_take_is_sent_again_in_minutes_not_an_hour(self):
+        for status, names_id in ((429, False), (409, False), (422, True)):
+            with self.subTest(status=status, names_id=names_id), Session(self.engine) as db:
+                self.reset(db)
+                self.rearm(db, RearmGateway(positions=[_position("10")], reject_status=status, names_id=names_id))
+                row = db.query(StockPaperOrder).one()
+                self.assertEqual((row.status, row.uncertain_submission), ("unknown", True))
+                # Six minutes on, the broker still has no such order.
+                row.submission_attempted_at = self.now - timedelta(minutes=6)
+                db.commit()
+                reconcile_stock_paper_account(db, FakeAlpaca(account=_account_row(), positions=[_position("10")]))
+                again = self.rearm(db, RearmGateway(positions=[_position("10")]), now=datetime.now(timezone.utc))
+                self.assertEqual(again["submitted_count"], 1, again)
+                self.assertFalse(again["account_halted"])
 
     def test_uncertain_submission_halts_and_reconciliation_adopts_the_oco(self):
         with Session(self.engine) as db:

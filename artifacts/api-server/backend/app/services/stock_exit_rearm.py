@@ -101,6 +101,10 @@ REJECTION_BACKOFF = timedelta(minutes=60)
 # A fresh app-side sell reservation is about to replace exits; give it this long.
 RESERVED_SELL_GRACE = timedelta(minutes=10)
 UNCERTAIN_STATUSES = frozenset({"unknown", "submitting"})
+# 4xx answers that refuse nothing (timeout, conflict, too early, too many
+# requests). As for every other order, the broker is asked whether it has the
+# order; counted as a rejection, one left the shares without a stop for an hour.
+NOT_A_REFUSAL = frozenset({408, 409, 425, 429})
 ET = ZoneInfo("America/New_York")
 
 
@@ -334,7 +338,8 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
             raise StockPaperUnavailable("Broker accepted an order without an identifier")
     except StockPaperUnavailable as exc:
         db.rollback()
-        if exc.status_code is not None and 400 <= exc.status_code < 500 and exc.status_code != 408:
+        code = exc.status_code
+        if code is not None and 400 <= code < 500 and code not in NOT_A_REFUSAL and not exc.names_client_order_id:
             order = db.get(StockPaperOrder, order_id)
             order.status = "rejected"
             _event(db, db.get(type(account), account_id), "exit_rearm", "rejected",
