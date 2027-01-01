@@ -1437,7 +1437,40 @@ def _position_values(raw: dict, observed: datetime) -> dict:
     }
 
 
+# A reading takes several requests. Alpaca's clock and ours may differ by a second.
+_SNAPSHOT_READINGS = 3
+_SNAPSHOT_CLOCK_SLACK = timedelta(seconds=1)
+
+
 def _snapshot(gateway: AlpacaPaperGateway, after: datetime | None = None) -> tuple[dict, list[dict], list[dict], list[dict], datetime]:
+    """Cash, positions, orders and activities, read again when something filled meanwhile.
+
+    They are asked for one after another. A fill between two requests is in the
+    later answers and not in the earlier ones, which looks like missing cash.
+    The last reading is used whatever it shows, so a real gap halts as before.
+    """
+    for _ in range(_SNAPSHOT_READINGS):
+        snapshot = _one_snapshot(gateway, after)
+        if not _filled_since(snapshot, snapshot[-1] - _SNAPSHOT_CLOCK_SLACK):
+            break
+    return snapshot
+
+
+def _filled_since(snapshot: tuple, since: datetime) -> bool:
+    _account, _positions, orders, activities, _observed = snapshot
+    stamps = [row.get("transaction_time") for row in activities if isinstance(row, dict)]
+    stamps += [row.get("filled_at") or row.get("updated_at") for row in orders
+               if isinstance(row, dict) and str(row.get("filled_qty") or "0") != "0"]
+    for stamp in stamps:
+        try:
+            if stamp and _utc(datetime.fromisoformat(str(stamp))) >= since:
+                return True
+        except ValueError:
+            continue  # the ordinary checks judge a malformed row
+    return False
+
+
+def _one_snapshot(gateway: AlpacaPaperGateway, after: datetime | None = None) -> tuple[dict, list[dict], list[dict], list[dict], datetime]:
     observed = datetime.now(UTC)
     # Alpaca's `after` filter is based on submission time rather than
     # a terminal-state watermark. A prior order can fill or cancel days later,
