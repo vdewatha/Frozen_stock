@@ -25,8 +25,10 @@ const args = process.argv.slice(2), line = args.join(" "), room = ${JSON.stringi
 const named = /--hostname=([a-z-]+)@/.exec(line)?.[1];
 const name = process.argv[1].endsWith("redis-server") ? "redis" : line.includes("alembic") ? "migration" : line.includes("uvicorn") ? "api"
   : named ?? (line.includes("short_automation") ? "short-pilot" : line.includes("watchdog") ? "watchdog" : line.includes("monitor_loop") ? "direct-monitor" : line.includes("beat") ? "beat" : line);
-const { REDIS_URL, AUTH_MODE, INTERNAL_AUTH_SECRET, ALLOW_LIVE_TRADING, PAPER_BOOT_ID, PAPER_WORKERS_STARTED_AT } = process.env;
-fs.appendFileSync(room + "/journal", JSON.stringify({ name, pid: process.pid, args, env: { REDIS_URL, AUTH_MODE, INTERNAL_AUTH_SECRET, ALLOW_LIVE_TRADING, PAPER_BOOT_ID, PAPER_WORKERS_STARTED_AT } }) + "\\n");
+const { REDIS_URL, AUTH_MODE, INTERNAL_AUTH_SECRET, ALLOW_LIVE_TRADING, PAPER_BOOT_ID, PAPER_WORKERS_STARTED_AT, PAPER_WORKER_QUEUE_MODE } = process.env;
+// A program whose lines nobody reads stands still once the pipe is full.
+if (name !== "redis") for (const pipe of [1, 2]) fs.writeSync(pipe, ("INFO " + "x".repeat(194) + "\\n").repeat(1000));
+fs.appendFileSync(room + "/journal", JSON.stringify({ name, pid: process.pid, args, env: { REDIS_URL, AUTH_MODE, INTERNAL_AUTH_SECRET, ALLOW_LIVE_TRADING, PAPER_BOOT_ID, PAPER_WORKERS_STARTED_AT, PAPER_WORKER_QUEUE_MODE } }) + "\\n");
 if (name === "migration") {
   const first = !fs.existsSync(room + "/migrated");
   fs.writeFileSync(room + "/migrated", "");
@@ -34,10 +36,25 @@ if (name === "migration") {
 }
 // With the file "late" the queue is ready only after the API.
 if (name === "redis") setTimeout(() => process.stdout.write("* Ready to accept connections tcp\\n"), fs.existsSync(room + "/late") ? 2500 : 0);
-if (name === "api") http.createServer((request, response) => response.end(JSON.stringify(
-  request.url === "/api/health" ? { routes_ready: true }
-  : request.url === "/api/heartbeat" ? { worker_alive: true, beat_alive: true, generated_at: new Date().toISOString() }
-  : { url: request.url, headers: request.headers }))).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
+// As the real API: it answers before its pages are loaded. From then on every second health question fails, never two in a row.
+// With the file "deaf" the next API never gets that far.
+const deaf = name === "api" && fs.existsSync(room + "/deaf");
+if (deaf) fs.rmSync(room + "/deaf");
+// The file "sick" holds the number of the program that answers nothing but errors.
+const sick = () => fs.existsSync(room + "/sick") && fs.readFileSync(room + "/sick", "utf8") === String(process.pid);
+let asked = 0, beats = 0;
+if (name === "api") http.createServer((request, response) => {
+  if (request.url === "/api/health") {
+    asked += 1;
+    fs.writeFileSync(room + "/asked", String(asked));
+    response.statusCode = (asked > 2 && asked % 2) || sick() ? 500 : 200;
+    return response.end(JSON.stringify({ routes_ready: !deaf && asked > 1 }));
+  }
+  response.end(JSON.stringify(request.url === "/api/heartbeat" ? { worker_alive: ++beats > 1, beat_alive: true, generated_at: new Date().toISOString() }
+    : { url: request.url, headers: request.headers }));
+}).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
+// One worker needs a while to finish its job when it is asked to stop.
+if (name === "paper-core") process.on("SIGTERM", () => setTimeout(() => process.exit(0), 3000));
 setInterval(() => {}, 1000);
 `;
 
@@ -79,6 +96,8 @@ let gateway: ChildProcess;
 let publicPort = 0;
 let output = "";
 let early: Answer | undefined;
+let earlyHealth: Answer | undefined;
+const states = new Set<string>();
 
 async function ask(path: string, headers: Record<string, string> = {}): Promise<Answer> {
   const response = await fetch(`http://127.0.0.1:${publicPort}${path}`, { headers });
@@ -93,9 +112,9 @@ before(async () => {
   for (const name of ["python3.11", "redis-server"]) writeFileSync(join(room, name), STAND_IN, { mode: 0o755 });
   const [apiPort, redisPort] = [await freePort(), await freePort()];
   publicPort = await freePort();
-  // Only the two fixed ports are changed, so that a running app is never touched.
+  // Only the two fixed ports are changed, so that a running app is never touched, and the patience with an API that never gets ready.
   let code = readFileSync(BUNDLE, "utf8");
-  for (const [name, fixed, free] of [["internalPort", 8090, apiPort], ["embeddedRedisPort", 6380, redisPort]] as const) {
+  for (const [name, fixed, free] of [["internalPort", 8090, apiPort], ["embeddedRedisPort", 6380, redisPort], ["backendHealthMaxAttempts", 1200, 15]] as const) {
     assert.equal(code.split(`${name} = ${fixed};`).length, 2, name);
     code = code.replace(`${name} = ${fixed};`, `${name} = ${free};`);
   }
@@ -123,9 +142,14 @@ async function startGateway(): Promise<void> {
   gateway.stderr!.on("data", (chunk) => { output += chunk; });
   await until("an answer before the database is ready", async () => {
     early = await ask("/api/stock-paper/status").catch(() => undefined);
+    earlyHealth = early && (await ask("/api/health"));
     return early !== undefined;
   });
-  await until("ready", async () => (await ask("/api/startup")).status === 200);
+  await until("ready", async () => {
+    const { status, body } = await ask("/api/startup");
+    states.add(body.status);
+    return status === 200;
+  });
   await until("every worker", () => WORKERS.every((name) => started().slice(earlier).some((row) => row.name === name)));
 }
 
@@ -138,6 +162,7 @@ after(() => {
 
 test("the database comes first, then the API, then every worker once", () => {
   assert.equal(early!.status, 503); // and not a page that looks healthy
+  assert.equal(earlyHealth!.status, 200); // or the host ends the app before it has started
   const order = names().filter((name) => name !== "redis");
   assert.deepEqual(order.slice(0, 3), ["migration", "migration", "api"]);
   assert.deepEqual(order.slice(3).sort(), [...WORKERS].sort());
@@ -147,7 +172,7 @@ test("the database comes first, then the API, then every worker once", () => {
 test("no program is told that live trading is allowed, and all share one secret and one queue", () => {
   const programs = started().filter((row) => row.name !== "redis");
   for (const { name, env } of programs) {
-    assert.deepEqual([env.ALLOW_LIVE_TRADING, env.AUTH_MODE], ["false", "clerk_gateway"], name);
+    assert.deepEqual([env.ALLOW_LIVE_TRADING, env.AUTH_MODE, env.PAPER_WORKER_QUEUE_MODE], ["false", "clerk_gateway", "compact"], name);
     assert.match(env.INTERNAL_AUTH_SECRET, /^[0-9a-f]{64}$/);
     assert.ok(env.PAPER_BOOT_ID && env.REDIS_URL.startsWith("redis://127.0.0.1:"), name);
   }
@@ -175,17 +200,37 @@ test("a stranger cannot name themselves, and a signed-in person gets the role of
   assert.deepEqual(Object.keys(internal(await ask("/api/anything", { authorization: changed }))), ["x-internal-client-ip"]);
 });
 
+test("an API that fails to answer now and then is left alone", async () => {
+  const { pid } = latest("api");
+  await until("two failed answers, each followed by a good one", () => Number(readFileSync(join(room, "asked"), "utf8")) >= 6, 40);
+  assert.deepEqual([latest("api").pid, alive(pid), (await ask("/api/startup")).body.api_liveness.restarts], [pid, true, 0]);
+});
+
+test("an API that answers nothing but errors is replaced, and is not called ready meanwhile", async () => {
+  const { pid } = latest("api");
+  writeFileSync(join(room, "sick"), String(pid));
+  await until("it is ended", () => !alive(pid), 40);
+  await until("the app says so", async () => (await ask("/api/startup")).status === 503, 2);
+  await until("another one is ready", async () => latest("api").pid !== pid && (await ask("/api/startup")).status === 200, 20);
+});
+
 test("a dead worker, a dead queue and an API that hangs each come back, and nothing runs twice", async () => {
   const first = Object.fromEntries(["paper-fast", "api", "redis"].map((name) => [name, latest(name).pid]));
   for (const [name, pid] of Object.entries(first)) process.kill(pid, name === "api" ? "SIGSTOP" : "SIGKILL");
   await until("the API is reported as gone", async () => (await ask("/api/startup")).status === 503);
   await until("all three are back", () => Object.entries(first).every(([name, pid]) => latest(name).pid !== pid));
-  await until("ready again", async () => (await ask("/api/startup")).status === 200);
+  states.clear();
+  await until("ready again", async () => {
+    const { status, body } = await ask("/api/startup");
+    states.add(body.status);
+    return status === 200;
+  });
+  assert.ok(states.has("queue_recovering"), [...states].join()); // not before the workers have been heard again
   const { body } = await ask("/api/startup");
-  assert.deepEqual([Object.keys(body.worker_restarts), body.redis_restarts, body.api_liveness.restarts], [["paper-fast"], 1, 1]);
+  assert.deepEqual([Object.keys(body.worker_restarts), body.redis_restarts, body.api_liveness.restarts], [["paper-fast"], 1, 2]);
   for (const name of [...WORKERS, "api", "redis"]) {
     const rows = started().filter((row) => row.name === name);
-    assert.equal(rows.length, name in first ? 2 : 1, name);
+    assert.equal(rows.length, name === "api" ? 3 : name in first ? 2 : 1, name);
     assert.equal(rows.filter((row) => alive(row.pid)).length, 1, name);
   }
 });
@@ -201,9 +246,13 @@ test("the memory guard knows every program by its name", { skip: process.platfor
   }).catch(() => assert.deepEqual(seen, expected));
 });
 
-test("a stop ends every program, and none is left behind", async () => {
+test("a stop waits for a job, keeps the queue until then, starts nothing again and leaves nothing behind", async () => {
   const ended = new Promise<number | null>((resolve) => gateway.once("exit", resolve));
+  const before = started().length;
   gateway.kill("SIGTERM");
+  await until("the others are gone", () => WORKERS.every((name) => alive(latest(name).pid) === (name === "paper-core")), 2);
+  await new Promise((resolve) => setTimeout(resolve, 2_300)); // a worker that ends by accident is back after two seconds
+  assert.deepEqual([alive(latest("paper-core").pid), alive(latest("redis").pid), started().length], [true, true, before]);
   assert.equal(await ended, 0);
   await until("no program is left", () => started().every((row) => !alive(row.pid)), 5);
 });
@@ -212,7 +261,12 @@ test("a stop ends every program, and none is left behind", async () => {
 for (const [accident, signal, ending] of [["stands still", "SIGUSR2", "SIGKILL"], ["fails", "SIGHUP", null]] as const) {
   test(`a gateway that ${accident} takes its programs along`, async () => {
     writeFileSync(join(room, "late"), "");
+    if (signal === "SIGHUP") writeFileSync(join(room, "deaf"), ""); // and the first API never gets ready: it is replaced
+    states.clear();
+    const apis = names().filter((name) => name === "api").length;
     await startGateway();
+    assert.equal(names().filter((name) => name === "api").length - apis, signal === "SIGHUP" ? 2 : 1);
+    if (signal !== "SIGHUP") assert.ok(states.has("redis_unavailable"), [...states].join()); // a start without the queue is not called ready
     const ended = new Promise<NodeJS.Signals | null>((resolve) => gateway.once("exit", (_code, by) => resolve(by)));
     gateway.kill(signal);
     assert.equal(await ended, ending);

@@ -25,7 +25,7 @@ from app.services.paper_trade_scorecard import (
     same_days_in_benchmark,
     slow_book_line,
 )
-from app.services.weekly_report import _account_sentence, _slow_book_section
+from app.services.weekly_report import _account_sentence, _slow_book_section, build_weekly_report
 
 NOW = datetime(2026, 12, 24, 22, 0, tzinfo=UTC)
 
@@ -190,6 +190,7 @@ def test_the_week_of_the_whole_account_leaves_out_deposits_and_names_unpaid_divi
     assert (out["change"], out["equity"], out["unpaid_dividends"]) == (-110.0, 100590.0, 247.09)
     assert _account_sentence(out) == ("The whole account this week: -$110.00, and $247.09 of dividends the paper "
                                       "broker did not pay. ")
+    assert build_weekly_report(db, now=NOW)["account"] == out
 
 
 def test_the_week_of_the_account_is_unknown_without_two_readings(db):
