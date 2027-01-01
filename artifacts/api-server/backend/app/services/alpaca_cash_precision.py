@@ -6,7 +6,8 @@ from app.services.alpaca_activity_v2 import amount, normalize, reconcile_baselin
 POLICY = "alpaca-usd-cent-diagnostic-v1"
 CENT = Decimal("0.01")
 AVERAGE_STEP = Decimal("0.0001")  # A shorter average is read as one whose last zeros were left out.
-FINISHED = frozenset({"filled", "canceled", "expired"})
+# "replaced": changed at the broker. What it had filled by then is final; the rest is another order.
+FINISHED = frozenset({"filled", "canceled", "expired", "replaced"})
 # Still working at the broker, so its cash is not settled to the cent yet.
 UNFINISHED = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace",
                         "accepted_for_bidding", "held", "stopped", "suspended", "calculated", "done_for_day"})

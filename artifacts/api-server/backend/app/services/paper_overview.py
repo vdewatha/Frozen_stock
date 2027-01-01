@@ -270,6 +270,12 @@ def _stop_warning(db: Session, row, orders: dict, slow_book: set[str]) -> str | 
     if row.symbol in slow_book:
         return None
     groups, covered, probe = defaultdict(list), ZERO, ZERO
+    if any(_is_probe(order, row.symbol) for order in orders.values()):
+        from app.services.cost_probes import buys_sold_elsewhere
+
+        # Another order sold that share: what is held now is not the probe's.
+        gone = buys_sold_elsewhere(db)
+        orders = {key: order for key, order in orders.items() if order.client_order_id not in gone}
     for order in orders.values():
         if order.symbol != row.symbol:
             continue

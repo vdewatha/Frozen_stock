@@ -66,3 +66,19 @@ def test_the_open_alert_names_the_stocks_of_the_latest_run(run):
     run(refused("KO"))
     ((status, _severity, _title, message),) = run(refused("KO, MSFT"))[1]
     assert status == "open" and "KO, MSFT" in message
+
+
+def test_the_phone_hears_which_other_stock_lost_its_stop_but_not_every_new_number(run, sessions, monkeypatch):  # noqa: F811
+    from app.models import NotificationDelivery
+    from app.services import alert_delivery
+
+    monkeypatch.setattr(alert_delivery, "configured_channels", lambda: ["telegram"])
+
+    def refused(names):
+        return lambda _db: {"status": "failed", "reason": f"Alpaca refused the stop-loss for {names}"}
+
+    for names in ("KO at 61.20", "KO, MSFT at 410.10", "KO, MSFT at 409.95", "KO, MSFT at 409.95"):
+        run(refused(names))
+    with sessions() as db:
+        sent = [row.message for row in db.query(NotificationDelivery).order_by(NotificationDelivery.id)]
+    assert len(sent) == 2 and "KO at 61.20" in sent[0] and "KO, MSFT" in sent[1]

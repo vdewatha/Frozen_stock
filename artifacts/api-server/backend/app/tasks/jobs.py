@@ -28,7 +28,7 @@ from app.services.intraday_data import ingest_corporate_actions, collect_schedul
 from app.services.market_regime import detect_and_store_market_regime
 from app.services.memory_replay import run_memory_replay_gate_monitor
 from app.services.model_tracking import run_and_persist_model_predictions, score_realized_predictions
-from app.services.notifications import create_notification, resolve_successful_job_notifications
+from app.services.notifications import create_notification, resolve_successful_job_notifications, rewrite_alert
 from app.services.paper_trading import reconcile_open_paper_trades, run_paper_signal, update_all_strategy_memory
 from app.services.risk_actions import evaluate_portfolio_risk_actions
 from app.services.trade_candidates import get_trade_candidate_snapshot
@@ -1248,8 +1248,8 @@ def _tell_stop_repair(db, rearm: dict) -> None:
                     db, category="scheduled_job", severity="critical", source=STOP_REPAIR_SOURCE,
                     title="Missing stops are not being put back", message=message,
                     entity_type="job", payload={"job": "stock_paper_broker_reconciliation_job", "error": rearm.get("reason")})
-            elif alert.message != message:  # other holdings are without a stop now
-                alert.message = message
+            else:  # other holdings may be without a stop now
+                rewrite_alert(db, alert, message=message)
         db.commit()
     except Exception as exc:  # telling must never break reconciliation either
         db.rollback()

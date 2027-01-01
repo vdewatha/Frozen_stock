@@ -663,6 +663,26 @@ def test_a_holding_says_how_many_shares_have_no_stop_loss(book):
     assert warning() == "Stop-loss on 7 of 10 shares"
 
 
+def test_a_test_share_sold_by_another_order_hides_no_missing_stop(book):
+    """It counted as the cost test's own share for ever, so a later holding of one share showed no warning."""
+    from app.services import cost_probes
+
+    db, account, strategy = book
+    _, entry = add_holding(db, account, strategy)
+    probe = StockPaperOrder(account_id=account.id, symbol="SPY", quantity=Decimal(1), client_order_id=cost_probes.probe_client_order_id("b"),
+                            side="buy", source="cost_probe", order_type="limit", status="filled")
+    db.add(probe)
+    db.query(StockPaperPosition).one().quantity = entry.quantity = Decimal(1)
+    db.query(StockPaperFill).one().quantity = Decimal(1)
+    db.flush()
+    cost_probes._audit(db, cost_probes.ACTION_BUY, {"buy_key": "b", "sell_key": "s", "buy_order_id": probe.id, "symbol": "SPY"}, "bought")
+    db.commit()
+    assert paper_overview(db, now=NOW)["positions"][0]["stop_warning"] is None  # the one share held is the test's
+    cost_probes._audit(db, cost_probes.ACTION_CLOSED_ELSEWHERE, {"buy_key": "b"}, "sold")
+    db.commit()
+    assert paper_overview(db, now=NOW)["positions"][0]["stop_warning"] == "No stop-loss"
+
+
 def test_holdings_that_never_carry_a_stop_get_no_warning(book):
     db, account, strategy = book
     strategy.strategy_type, strategy.current_status = PASSIVE_ARM_TYPE, "target_weight_active"
