@@ -345,9 +345,9 @@ def engine_state(db: Session) -> dict:
 
 def stopped_with_all_strategies(db: Session, arm: Optional[Strategy]) -> bool:
     """Whether the book stands still because somebody pressed "Pause Strategies"."""
-    from app.services.safety_controls import _statuses_before_pause
+    from app.services.safety_controls import statuses_before_pause
 
-    return arm is not None and arm.current_status == "paused" and arm.id in _statuses_before_pause(db)
+    return arm is not None and arm.current_status == "paused" and arm.id in statuses_before_pause(db)
 
 
 def held_back_by(db: Session, account: Any, arm: Optional[Strategy]) -> Optional[str]:
