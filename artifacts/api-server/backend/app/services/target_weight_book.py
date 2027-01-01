@@ -423,7 +423,9 @@ def _rows(db: Session, action: str) -> list[AuditLog]:
 
 
 def tranche_rows(db: Session) -> list[AuditLog]:
-    return _rows(db, REBALANCE_ACTION)
+    from app.services.stock_splits import plans_in_todays_shares
+
+    return plans_in_todays_shares(db, _rows(db, REBALANCE_ACTION))
 
 
 def tranche_states(rows: Iterable[AuditLog], *, through: Optional[date] = None) -> dict[int, dict]:
@@ -1087,11 +1089,13 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
 # ------------------------------------------------------------ daily ledger
 
 def _fills_by_symbol(db: Session, account_id: int, symbols: Iterable[str]) -> dict[str, list[StockPaperFill]]:
+    from app.services.stock_splits import in_todays_shares
+
     rows = db.query(StockPaperFill).filter(StockPaperFill.account_id == account_id,
                                            StockPaperFill.symbol.in_(list(symbols))) \
         .order_by(StockPaperFill.filled_at, StockPaperFill.id).all()
     out: dict[str, list[StockPaperFill]] = defaultdict(list)
-    for row in rows:
+    for row in in_todays_shares(db, account_id, rows):
         out[row.symbol].append(row)
     return out
 

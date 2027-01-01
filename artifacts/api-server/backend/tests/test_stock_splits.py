@@ -14,7 +14,7 @@ from app.db.base import Base
 from app.models import CorporateAction, Notification, RiskRule, Strategy
 from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition
 from app.services import stock_splits
-from app.services.alpaca_activity_v2 import VERSION
+from app.services.alpaca_activity_v2 import VERSION, normalize
 from app.services.intraday_data import upsert_corporate_actions
 from app.services.stock_exit_rearm import rearm_broker_exits
 from app.services.stock_paper_autotrader import _protective_stop, _strategy_lots
@@ -427,3 +427,31 @@ def test_the_endpoint_is_for_admins():
     from app.core.security import required_role
 
     assert required_role("POST", "/stock-paper/recovery/accept-split") == "admin"
+
+
+def test_a_stock_dividend_adds_its_rate_to_the_shares_held(desk):
+    db, broker = desk
+    upsert_corporate_actions(db, "SPY", [{"type": "stock_dividend", "symbol": "SPY", "ex_date": TODAY.isoformat(), "rate": 0.05}])
+    assert [row[1] for row in stock_splits.known_splits(db, ["SPY"], TODAY, TODAY)["SPY"]] == [Decimal("1.05")]
+    broker.split("1.05", "1", applied=True)
+    halted(db, broker)
+    assert accept(db, broker, "10.5")["account_status"] == "reconciled"
+
+
+def test_cash_for_a_part_share_does_not_keep_the_split_from_being_accepted(desk):
+    db, broker = desk
+    listed(db, new=1, old=3)
+    broker.split("1", "3", applied=True)
+    part, broker.qty = broker.qty - 3, Decimal("3")
+    paid = (part * broker.price).quantize(Decimal("0.01"))
+    broker.cash += paid
+    broker.activities.append({"id": "part-share", "activity_type": "CIL", "date": TODAY.isoformat(), "symbol": "SPY", "net_amount": str(paid)})
+    halted(db, broker)
+    assert accept(db, broker, "3")["account_status"] == "reconciled"
+
+
+def test_every_cash_record_alpaca_lists_is_counted_and_an_unknown_one_still_is_not():
+    for kind in ("CIL", "CGD", "DIVCGL", "DIVCGS", "DIVROC", "DIVFEE", "DIVFT", "DIVTW", "DIVTXEX", "DIVWH", "WH", "INTNRA", "INTTW", "PTC", "PTR"):
+        assert normalize({"id": "a", "activity_type": kind, "date": "2027-01-04", "net_amount": "-1.25"})["gross_cash_delta"] == "-1.25"
+    with pytest.raises(ValueError):
+        normalize({"id": "a", "activity_type": "OPASN", "date": "2027-01-04", "net_amount": "0"})

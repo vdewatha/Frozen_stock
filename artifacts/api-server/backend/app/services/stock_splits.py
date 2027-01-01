@@ -94,7 +94,9 @@ def fetch_share_changes(symbols: list[str], start: date, end: date, *, client=No
     try:
         for first in range(0, len(symbols), SYMBOLS_PER_REQUEST):
             params = {"symbols": ",".join(symbols[first:first + SYMBOLS_PER_REQUEST]), "types": ",".join(GROUPS.values()),
-                      "start": start.isoformat(), "end": end.isoformat(), "limit": 1000}
+                      "start": start.isoformat(), "end": end.isoformat(), "limit": 1000,
+                      # Without this Alpaca leaves out a coming split until its last details are known.
+                      "data_quality": "all"}
             for _ in range(MAX_PAGES):
                 response = client.get(ACTIONS_PATH, params=params)
                 if response.status_code != 200:
@@ -121,7 +123,8 @@ def ratio(action: CorporateAction) -> Decimal | None:
     """New shares for each old share; ``None`` when the row does not say."""
     raw = action.raw_payload or {}
     if action.action_type == "stock_dividend":
-        return _positive(raw.get("rate"))
+        extra = _positive(raw.get("rate"))  # Alpaca: extra shares for each share held, 0.05 for 5%
+        return ONE + extra if extra else None
     if action.action_type not in GROUPS.values():
         return None
     new, old = _positive(raw.get("new_rate")), _positive(raw.get("old_rate"))
@@ -217,6 +220,43 @@ def baseline_with_accepted(db: Session, account) -> dict | None:
     unrecorded = sum((Decimal(change.get("cash_unrecorded") or "0") for change in changes), ZERO)
     return {**baseline, "positions": {symbol: str(value) for symbol, value in positions.items()},
             "cash": str(Decimal(str(baseline["cash"])) + unrecorded)}
+
+
+class _PlanInNewShares:
+    """A slow-book plan from before an accepted split, in today's shares. The stored plan is never altered."""
+
+    __slots__ = ("_row", "payload")
+
+    def __init__(self, row, payload: dict):
+        self._row, self.payload = row, payload
+
+    def __getattr__(self, name):
+        return getattr(self._row, name)
+
+
+def plans_in_todays_shares(db: Session, rows: list) -> list:
+    """The slow book's plans with the shares and prices of a split holding restated.
+
+    They hold share counts, and the book sells what it holds above them: after
+    an accepted 2 for 1 split it would have sold shares nobody wanted sold.
+    """
+    from app.services.stock_paper_ledger import active_paper_account
+
+    account = active_paper_account(db) if rows else None
+    for change in accepted_changes(db, account.id) if account is not None else []:
+        symbol, factor = change["symbol"], Decimal(change["shares_after"]) / Decimal(change["shares_before"])
+        for place, row in enumerate(rows):
+            plan = row.payload or {}
+            if str(plan.get("executed_on") or "") >= change["ex_date"]:
+                continue  # planned in new shares already
+            new = dict(plan)
+            for part in ("sleeves", "previous"):
+                new[part] = {sid: {name: str((Decimal(qty) * factor).quantize(SHARE)) if name == symbol else qty
+                                   for name, qty in (shares or {}).items()} for sid, shares in (plan.get(part) or {}).items()}
+            if symbol in (plan.get("prices") or {}):
+                new["prices"] = {**plan["prices"], symbol: str(Decimal(plan["prices"][symbol]) / factor)}
+            rows[place] = _PlanInNewShares(row, new)
+    return rows
 
 
 class _InNewShares:
