@@ -7,6 +7,18 @@ moment of a random step, and the other trades on alone.
 """
 import copy, json, os, pickle, random, signal, sys, threading, time, traceback
 from collections import Counter
+import datetime as _real, io
+REAL_DATETIME, REAL_DATE = _real.datetime, _real.date
+def _datetime(text): return REAL_DATETIME.fromisoformat(text)
+def _date(text): return REAL_DATE.fromisoformat(text)
+class _Pickler(pickle.Pickler):
+    """The simulated clock swaps the datetime type, which pickle then refuses to name."""
+    def reducer_override(self, obj):
+        if isinstance(obj, REAL_DATETIME): return _datetime, (obj.isoformat(),)
+        if isinstance(obj, REAL_DATE): return _date, (obj.isoformat(),)
+        return NotImplemented
+def dumps(obj):
+    out = io.BytesIO(); _Pickler(out).dump(obj); return out.getvalue()
 from multiprocessing import Pipe
 sys.path.insert(0, os.getcwd()); sys.path.insert(0, os.getcwd() + "/scripts")
 COPIES, SEED, OUT, KILL = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], "kill" in sys.argv[4:]
@@ -31,7 +43,7 @@ sim_engine.SimDatabase = PgDatabase
 
 RULES = copy.deepcopy(crisis.load_rules())
 RULES["scenarios"]["overlap"] = {"text": "a 10% slide, and the resting stops vanish", "shape": "slide", "size": -0.1, "drop_stops": "11:00"}
-RULES["calendar"] |= {"shock_session": "2023-03-14", "last_session": "2023-03-17"}
+RULES["calendar"] |= {"shock_session": "2023-03-14", "last_session": os.environ.get("LAST", "2023-03-17")}
 
 def watchdog():
     from app.db.session import SessionLocal
@@ -50,7 +62,7 @@ class Proxy:
         if not callable(value): return value
         def call(*args, **kwargs):
             pipe = self._pipe()
-            time.sleep(self._pick.random() * 0.08); pipe.send(pickle.dumps((name, args, kwargs)))
+            time.sleep(self._pick.random() * 0.08); pipe.send(dumps((name, args, kwargs)))
             good, answer = pickle.loads(pipe.recv()); time.sleep(self._pick.random() * 0.08)
             if good: return answer
             kind, words, extra = answer; error = kind.__new__(kind); error.args = words; error.__dict__.update(extra); raise error
@@ -70,6 +82,7 @@ class Run(crisis.CrisisRun):
                     other["command"].close(); [c.close() for c in other["calls"]]
                 command[0].close(); [c[0].close() for c in calls]
                 try: self._live(number, command[1], [c[1] for c in calls])
+                except BaseException: traceback.print_exc(); sys.stderr.flush()
                 finally: os._exit(0)
             command[1].close(); [c[1].close() for c in calls]
             self.copies[number] = {"pid": pid, "command": command[0], "calls": [c[0] for c in calls], "alive": True}
@@ -83,7 +96,7 @@ class Run(crisis.CrisisRun):
             with self.lock:
                 try: answer = (True, getattr(self.broker, name)(*args, **kwargs))
                 except Exception as exc: answer = (False, (type(exc), exc.args, {k: v for k, v in exc.__dict__.items() if isinstance(v, (str, int, type(None)))}))
-            try: pipe.send(pickle.dumps(answer))
+            try: pipe.send(dumps(answer))
             except (OSError, ConnectionError): return
     def _live(self, number, command, calls):
         """One copy of the app."""
@@ -93,7 +106,7 @@ class Run(crisis.CrisisRun):
         self.broker = Proxy(self.broker, lambda: mine.pipe, pick)
         while True:
             try: moment = pickle.loads(command.recv())
-            except EOFError: return
+            except EOFError: traceback.print_exc(); sys.stderr.flush(); return
             self.clock.advance_to(moment); said = []
             def lane(index):
                 mine.pipe = calls[index]; order = list(WORK[index])
@@ -107,13 +120,13 @@ class Run(crisis.CrisisRun):
                     said.append((name, str(result.get("status")), str(result.get("reason"))[:120] if result.get("status") in ("skipped", "failed") else ""))
             lanes = [threading.Thread(target=lane, args=(i,)) for i in (0, 1)]
             [t.start() for t in lanes]; [t.join() for t in lanes]
-            command.send(pickle.dumps(said))
+            command.send(dumps(said))
     def _work(self, db, moment):
         if not self.copies: self._start(); self.steps = 0
         self.notes.counts["steps"] += 1; self._partial_seen = []; self.waiting_for = []
         db.commit(); self.steps += 1
         for one in self.copies.values():
-            if one["alive"]: one["command"].send(pickle.dumps(moment))
+            if one["alive"]: one["command"].send(dumps(moment))
         if self.kill_at is not None and self.steps == self.kill_at and COPIES > 1:
             time.sleep(rng.random() * 2.5); victim = self.copies[0]
             os.kill(victim["pid"], signal.SIGKILL); os.waitpid(victim["pid"], 0); victim["alive"] = False; self.killed = str(moment)
@@ -122,7 +135,7 @@ class Run(crisis.CrisisRun):
             while one["alive"]:
                 if one["command"].poll(1):
                     try: said = pickle.loads(one["command"].recv())
-                    except EOFError: one["alive"] = False; self.errors.append((str(moment), number, "the copy died")); break
+                    except EOFError: one["alive"] = False; raise RuntimeError(f"copy {number} died at {moment}, status {os.waitpid(one['pid'], 0)[1]}")
                     for name, status, reason in said:
                         self.log[f"{name} {status} {reason}".strip()] += 1
                         if status == "ERROR": self.errors.append((str(moment), number, name, reason))
