@@ -50,15 +50,18 @@ def test_every_symbol_is_read_together_on_a_separate_session(file_db, monkeypatc
 
 def test_a_failed_shared_read_falls_back_to_parallel_loads_that_overlap(file_db, monkeypatch):
     monkeypatch.setattr(settings, "paper_signal_load_workers", 6)
-    with patch.object(batch.ledger, "_load_signal_inputs", side_effect=fake_load), \
+    together = threading.Barrier(6, timeout=30)
+
+    def load(session, symbol):
+        together.wait()  # passes only once six loads are under way at the same time
+        return fake_load(session, symbol)
+
+    with patch.object(batch.ledger, "_load_signal_inputs", side_effect=load), \
             patch.object(batch.ledger, "_load_signal_inputs_many", side_effect=RuntimeError("connection reset")):
-        started = time.perf_counter()
         inputs = batch._prefetch_inputs(file_db, SYMBOLS)
-        elapsed = time.perf_counter() - started
     assert list(inputs) == SYMBOLS
     assert inputs["SPY"][0] == "frame-SPY"
     assert isinstance(inputs["BAD"], StockPaperError)  # a per-symbol failure stays per symbol
-    assert elapsed < 0.6  # six 0.2 s loads ran concurrently, not in 1.2 s
     assert all(inputs[s][2]["thread"].startswith("signal-load") for s in SYMBOLS[:-1])
     assert len({inputs[s][2]["session"] for s in SYMBOLS[:-1]} - {id(file_db)}) >= 2  # isolated sessions
 
