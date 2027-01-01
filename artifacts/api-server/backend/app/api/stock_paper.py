@@ -23,6 +23,7 @@ from app.services.stock_paper_ledger import (
     halt_stock_paper_account,
     initialize_stock_paper_account,
     reconcile_stock_paper_account,
+    release_refused_manual_exit,
     reserve_full_close,
     reserve_position_reduction,
     reserve_stock_paper_order,
@@ -707,6 +708,7 @@ def dispatch_order(order_id: int, request: Request, db: Session = Depends(get_db
         return {"mode": "paper", "action": "submitted" if order.status != "unknown" else "halted_uncertain",
                 "order": _order_response(order)}
     except StockPaperError as exc:
+        release_refused_manual_exit(db, order_id, exc)
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

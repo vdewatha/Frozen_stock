@@ -6,6 +6,7 @@ import { RoleGate } from "@/components/access-control";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  ApiError,
   generateStockPaperSignal,
   getErrorMessage,
   getPaperTrades,
@@ -425,6 +426,17 @@ export function StockPaperLedgerPanel() {
       );
       await refreshStatusOnly();
     } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        // A refusal: nothing reached the broker. A Close or Reduce is let go by the server.
+        const refusedActionKey = positionActionByOrder.current.get(order.id);
+        if (refusedActionKey) {
+          positionActionKeys.current.delete(refusedActionKey);
+          positionActionByOrder.current.delete(order.id);
+          setPendingOrder(null);
+        }
+        setStatusMessage(`Not sent. ${error.message}`);
+        return;
+      }
       setPendingOrder({ ...order, status: "unknown", uncertain_submission: true });
       setStatusMessage("Dispatch outcome is uncertain. Reconcile before any further action; retry is intentionally unavailable.");
       if (error instanceof Error && error.message) {

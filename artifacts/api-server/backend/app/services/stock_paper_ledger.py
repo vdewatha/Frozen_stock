@@ -81,6 +81,12 @@ ALLOWED_ORDER_SOURCES = frozenset({
     "manual_control_room", "manual_close", "manual_reduce",
     "broker_import", "scheduled_paper_signal", "paper_exploration", "target_weight_book", "cost_probe",
 })
+# A person's Close and Reduce buttons. The app picks their price, and a stop that
+# rests on the same shares makes way for them when they are sent.
+MANUAL_EXIT_SOURCES = frozenset({"manual_close", "manual_reduce"})
+STOP_MADE_WAY = "stop_made_way"  # the ledger event
+# How long a sale waits for the broker to confirm that the stop is cancelled.
+STOP_CANCEL_CHECKS, STOP_CANCEL_PAUSE_SECONDS = 5, 1.0
 # Cost probes (cost_probes.py): one-share paper round trips that keep the cost
 # cells filling. Their own source and client-order-id prefix keep them out of
 # trade attribution, the loss diagnosis and every scoreboard.
@@ -1240,9 +1246,10 @@ def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetim
     close, never reduce the position, and as in-flight orders block every
     resume path (2026-11-05: one AAPL sell held a paused bot for hours). The
     next cycle re-issues the exit at the current price under a numbered
-    idempotency key. Broker exit legs, partially filled sells and manual or
-    recovery orders are never touched; a refused cancel is left for
-    reconciliation. ``settings.paper_stale_exit_cancel_minutes`` = 0 disables.
+    idempotency key. A person's sale is cancelled too if a stop made way for it:
+    the stop comes back only once that sale is gone. Broker exit legs, partially
+    filled sells and other manual or recovery orders are never touched; a
+    refused cancel is left for reconciliation. ``settings.paper_stale_exit_cancel_minutes`` = 0 disables.
     """
     minutes = settings.paper_stale_exit_cancel_minutes if max_open_minutes is None else max_open_minutes
     if not minutes:
@@ -1258,9 +1265,12 @@ def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetim
         StockPaperOrder.leg_role.is_(None),
         StockPaperOrder.parent_order_id.is_(None),
     ).all()
+    without_stop = {(event.payload or {}).get("order_id") for event in db.query(StockPaperLedgerEvent).filter(
+        StockPaperLedgerEvent.account_id == account.id, StockPaperLedgerEvent.event_type == STOP_MADE_WAY,
+    )} if any(row.source in MANUAL_EXIT_SOURCES for row in rows) else set()
     aged = [
         row for row in rows
-        if row.broker_order_id and row.source in AUTONOMOUS_ORDER_SOURCES
+        if row.broker_order_id and (row.source in AUTONOMOUS_ORDER_SOURCES or row.id in without_stop)
         and row.submitted_at is not None and bounds[0] <= _utc(row.submitted_at) <= cutoff
     ]
     if not aged:
@@ -4100,13 +4110,58 @@ def release_unsubmitted_reservation(db: Session, order_id: int, reason: str) -> 
     return order
 
 
+def _resting_exit_ids(db: Session, account_id: int, symbol: str) -> set[int]:
+    return {row.id for row in live_exit_orders(db, account_id, symbol)}
+
+
+def _stop_makes_way(db: Session, exit_orders: list[StockPaperOrder], symbol: str, gateway: AlpacaPaperGateway | None) -> None:
+    """Cancel the stop that holds the shares of a person's sale, and wait until the broker confirms it."""
+    for check in range(STOP_CANCEL_CHECKS):
+        if check:
+            time.sleep(STOP_CANCEL_PAUSE_SECONDS)
+        cancel = cancel_broker_exit_orders(db, exit_orders, gateway)
+        if cancel["leg_filled"]:
+            raise StockPaperError(f"The stop or target of {symbol} is already selling these shares; no second sale was sent")
+        if cancel["clear"]:
+            return
+    raise StockPaperError(f"The broker has not confirmed yet that the stop of {symbol} is cancelled; nothing was sold. Try again in a minute")
+
+
+def _dispatch_manual_exit(db: Session, order_id: int, exit_orders: list[StockPaperOrder], symbol: str,
+                          gateway: AlpacaPaperGateway | None) -> StockPaperOrder:
+    """Send a person's sale of shares that a stop protects.
+
+    Every check has passed before the stop is touched, and all of them run
+    again on the sale itself. If the sale is refused after all, its reservation
+    is released: left in place, it would keep the stop from coming back.
+    """
+    try:
+        _stop_makes_way(db, exit_orders, symbol, gateway)
+        _event(db, active_paper_account(db), STOP_MADE_WAY, "complete", f"The stop of {symbol} made way for a person's sale",
+               {"order_id": order_id, "stop_order_ids": [row.id for row in exit_orders]})
+        db.commit()
+        return dispatch_reserved_order(db, order_id, gateway, stop_is_gone=True)
+    except StockPaperError as exc:
+        release_refused_manual_exit(db, order_id, exc)
+        raise
+
+
+def release_refused_manual_exit(db: Session, order_id: int, refusal: StockPaperError) -> None:
+    """Let go of a Close or Reduce that was refused, so that it can be pressed again at a new price."""
+    db.rollback()
+    order = db.get(StockPaperOrder, order_id, populate_existing=True)
+    if order is not None and order.status == "reserved" and order.source in MANUAL_EXIT_SOURCES:
+        release_unsubmitted_reservation(db, order_id, f"A person's sale was not sent: {refusal}")
+
+
 def reserve_full_close(db: Session, symbol: str, idempotency_key: str) -> StockPaperOrder:
     account = active_paper_account(db)
     position = db.query(StockPaperPosition).filter_by(account_id=account.id if account else None, symbol=symbol.strip().upper()).one_or_none()
     if not position or position.quantity <= 0 or not position.current_price or position.current_price <= 0:
         raise StockPaperError("No reconciled long position with a current broker price is available to close")
     return reserve_stock_paper_order(db, symbol=position.symbol, side="sell", quantity=position.quantity,
-                                     reference_price=position.current_price, idempotency_key=idempotency_key, source="manual_close")
+                                     reference_price=position.current_price, idempotency_key=idempotency_key, source="manual_close",
+                                     replacing_exit_order_ids=_resting_exit_ids(db, account.id, position.symbol))
 
 
 def reserve_position_reduction(db: Session, symbol: str, reduce_pct: Decimal, idempotency_key: str) -> StockPaperOrder:
@@ -4120,10 +4175,12 @@ def reserve_position_reduction(db: Session, symbol: str, reduce_pct: Decimal, id
     if quantity <= 0:
         raise StockPaperError("Reduction quantity rounds to zero and is rejected")
     return reserve_stock_paper_order(db, symbol=position.symbol, side="sell", quantity=quantity,
-                                     reference_price=position.current_price, idempotency_key=idempotency_key, source="manual_reduce")
+                                     reference_price=position.current_price, idempotency_key=idempotency_key, source="manual_reduce",
+                                     replacing_exit_order_ids=_resting_exit_ids(db, account.id, position.symbol))
 
 
-def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGateway | None = None) -> StockPaperOrder:
+def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGateway | None = None,
+                            *, stop_is_gone: bool = False) -> StockPaperOrder:
     """Exactly-once submission: exceptions become unknown + halt; never retry POST."""
     # The account first, as the emergency buttons lock them.  The other order
     # deadlocked with a Cancel, and PostgreSQL could drop the button's work.
@@ -4173,6 +4230,10 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
         raise StockPaperError("Reserved order blocked outside the regular market session")
     _require_order_market_data(db, account, source=order.source, side=order.side, symbol=order.symbol,
                                price=order.limit_price, signal_id=order.signal_id, now=now, label="Reserved order")
+    if order.source in MANUAL_EXIT_SOURCES and not stop_is_gone:
+        exit_orders = live_exit_orders(db, account.id, order.symbol)
+        if exit_orders:
+            return _dispatch_manual_exit(db, order.id, exit_orders, order.symbol, gateway)
     pending = db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account.id,
         StockPaperOrder.id != order.id,
