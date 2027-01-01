@@ -22,7 +22,7 @@ from app.core.config import settings
 from app.models import (
     StockDatasetSnapshot, StockModelRegistry, StockPaperModelBinding,
     StockPaperTrial, StockPaperTrialDecision, StockPaperTrialMetric, StockLearningCycle,
-    StockPaperRunApproval, IntradayBar, MarketPrice,
+    StockPaperRunApproval, IntradayBar, MarketPrice, RiskRule,
     Strategy, StrategySignal,
 )
 from app.models.stock_paper import StockPaperOrder, StockPaperPosition, StockPaperStrategyEvidence, StockPaperAccount, StockPaperTrialLot, StockPaperFill
@@ -1865,7 +1865,11 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
             remaining = max(Decimal("0"), aggregate_cap - trial_exposure)
             symbol_cap = max(Decimal("0"), symbol_cap_limit - symbol_exposure)
             trial_stop_risk_cap = account.equity * Decimal("0.0025") / Decimal("0.02")
-            ledger_risk_cap = account.equity * Decimal(str(DEFAULT_RISK_RULES["max_risk_per_trade"]))
+            # The ledger refuses a buy over the saved limit, so size by that one.  A
+            # looser setting never enlarges a trial order.
+            rule = db.scalar(select(RiskRule).where(RiskRule.is_active.is_(True)).order_by(RiskRule.id))
+            saved_risk = Decimal(str((DEFAULT_RISK_RULES | ((rule.value if rule else {}) or {}))["max_risk_per_trade"]))
+            ledger_risk_cap = account.equity * min(saved_risk, Decimal(str(DEFAULT_RISK_RULES["max_risk_per_trade"])))
             risk_cap = min(trial_stop_risk_cap, ledger_risk_cap)
             notional = min(remaining, symbol_cap, order_cap, risk_cap,
                            max(Decimal("0"), account.equity * Decimal("0.10") - total_exposure))
