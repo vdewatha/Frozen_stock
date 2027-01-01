@@ -94,10 +94,19 @@ def _ret(row) -> float:
     return float(row.net_return if row.net_return is not None else row.gross_return)
 
 
+def _pnl(row) -> float | None:
+    """Dollars made; before costs when the broker reported none (the paper broker never does)."""
+    if row.net_pnl is not None:
+        return float(row.net_pnl)
+    detail = row.detail or {}
+    price, quantity = (detail.get("slippage") or {}).get("entry_price"), detail.get("quantity")
+    return None if price is None or quantity is None else float(row.gross_return) * float(price) * float(quantity)
+
+
 def totals(rows: Iterable) -> dict:
     rows = list(rows)
     wins = sum(not row.is_loss for row in rows)
-    pnl = [float(row.net_pnl) for row in rows if row.net_pnl is not None]
+    pnl = [value for value in map(_pnl, rows) if value is not None]
     return {
         "trades": len(rows),
         "wins": wins,
@@ -105,6 +114,7 @@ def totals(rows: Iterable) -> dict:
         # Expectancy: average net return per trade (fraction of the position).
         "avg_return": round(sum(_ret(row) for row in rows) / len(rows), 6) if rows else None,
         "net_pnl": round(sum(pnl), 2) if pnl else None,
+        "costs_unknown": sum(row.net_pnl is None for row in rows),
     }
 
 
