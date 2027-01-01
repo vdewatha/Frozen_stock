@@ -10,7 +10,8 @@ FINISHED = frozenset({"filled", "canceled", "expired"})
 # Still working at the broker, so its cash is not settled to the cent yet.
 UNFINISHED = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace",
                         "held", "stopped", "suspended", "calculated", "done_for_day"})
-# One such order can hide one missing cent, so beyond this many nothing is explained.
+# One such order can hide one missing cent until its rounding is recorded, so
+# beyond this many new ones at once nothing is explained.
 MAX_AMBIGUOUS_ORDERS = 5
 
 
@@ -91,7 +92,9 @@ def _adjustment(rows, orders, *, allow_unfinished=False, allow_ambiguous=False):
 
 
 def _choose(residual, options, unfinished):
-    """One rounding per order that together explain the cash, or None."""
+    """One rounding per order that together explain the cash, or None. With no order to choose for, nothing is asked."""
+    if not options:
+        return ()
     if len(options) > MAX_AMBIGUOUS_ORDERS:
         return None
     for chosen in product(*options):
@@ -116,9 +119,9 @@ def diagnose(baseline, activities, orders, cash, positions, *, currency, broker,
     total rounded one by one than together. The cash must then equal one of
     those roundings exactly, and which one is recorded
     (``ambiguous_rounding``). Without it one such order leaves the whole
-    account unexplained on every later check. ``settled`` is what the last
-    matched check recorded: it is tried first, and it stands while something
-    else, such as a fee the broker has listed but not charged, explains a gap.
+    account unexplained on every later check. The broker rounds an order once:
+    ``settled`` is what earlier matched checks recorded, and it is not chosen
+    again, so a cent that goes missing later is not put down to that order.
     """
     result = {"policy": POLICY, "qualifying": False, "launch_authorized": False,
               "costs_verified": False, "status": "unavailable"}
@@ -141,24 +144,23 @@ def diagnose(baseline, activities, orders, cash, positions, *, currency, broker,
             raise ValueError("Filled broker order is missing from the activity journal")
         allowed = {"allow_unfinished": allow_unfinished, "allow_ambiguous": allow_ambiguous}
         old, _, before = _adjustment(baseline["activities"], index, **allowed)
-        new, details, ambiguous = _adjustment(activities, index, **allowed)
-        adjustment = new - old
+        now, details, ambiguous = _adjustment(activities, index, **allowed)
+        adjustment = now - old
         raw_residual = amount(replay["cash_residual"])
         residual = raw_residual - adjustment
         extra = {}
         # An order settled before the baseline is in the opening cash already.
         ambiguous = {identifier: options for identifier, options in ambiguous.items() if identifier not in before}
         if ambiguous:
-            known = [amount(settled[identifier]) if identifier in (settled or {}) else None for identifier in ambiguous]
-            options = [([value] if value in values else []) + [item for item in values if item != value]
-                       for value, values in zip(known, ambiguous.values())]
-            chosen = _choose(residual, options, any(row.get("unfinished") for row in details))
+            rounding = {identifier: amount(settled[identifier]) for identifier, options in ambiguous.items()
+                        if identifier in (settled or {}) and amount(settled[identifier]) in options}
+            new = {identifier: options for identifier, options in ambiguous.items() if identifier not in rounding}
+            chosen = _choose(residual - sum(rounding.values()), new.values(), any(row.get("unfinished") for row in details))
             if chosen is None:
-                if not all(value in values for value, values in zip(known, ambiguous.values())):
-                    raise ValueError("Cash matches no possible rounding of the orders that can be rounded two ways")
-                chosen = known
-            extra["ambiguous_rounding"] = {identifier: format(value, "f") for identifier, value in zip(ambiguous, chosen)}
-            adjustment, residual = adjustment + sum(chosen), residual - sum(chosen)
+                raise ValueError("Cash matches no possible rounding of the orders that can be rounded two ways")
+            rounding |= zip(new, chosen)
+            extra["ambiguous_rounding"] = {identifier: format(value, "f") for identifier, value in rounding.items()}
+            adjustment, residual = adjustment + sum(rounding.values()), residual - sum(rounding.values())
         unfinished = [row["order_id"] for row in details if row.get("unfinished")]
         if unfinished:
             cents = residual.quantize(CENT, rounding=ROUND_HALF_EVEN)
