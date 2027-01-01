@@ -2224,6 +2224,23 @@ def _late_feed_acceptable_for_book_order(market: dict, now: datetime, symbol: st
 EXIT_BROKER_MARK_MAX_AGE = timedelta(minutes=15)
 
 
+def exit_mark_refusal(observed_at: datetime | None, now: datetime) -> str | None:
+    """Why the broker's price of a holding may not price an exit now; None when it may.
+
+    A price read before today's open is refused during the session. The first
+    cycle runs at the open, before any minute bar, and priced its exits from
+    the previous close: when the stock opened lower that limit could not fill,
+    and the sale waited ten minutes with its stop already cancelled. The price
+    is read again every minute, so this costs the sale one minute.
+    """
+    if observed_at is None or not timedelta(0) <= now - _utc(observed_at) <= EXIT_BROKER_MARK_MAX_AGE:
+        return "stale"
+    bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
+    if bounds is not None and _utc(observed_at) < _utc(bounds[0]) <= now:
+        return "from before the open"
+    return None
+
+
 def _sell_exits_exposure(side: str, source: str) -> bool:
     """True for a sell that only gets out of a holding, so the launch checks and the kill switch let it through."""
     return side == "sell" and source != TARGET_WEIGHT_SOURCE
@@ -2247,7 +2264,11 @@ def _broker_mark_prices_exit(db: Session, account: StockPaperAccount, source: st
     if position is None or not position.quantity or position.quantity <= 0 or not position.observed_at:
         return False
     mark = position.current_price
-    if mark is None or mark <= 0 or not timedelta(0) <= now - _utc(position.observed_at) <= EXIT_BROKER_MARK_MAX_AGE:
+    if mark is None or mark <= 0:
+        return False
+    refusal = exit_mark_refusal(position.observed_at, now)
+    # A recovery flatten has no stop left to wait behind, so any recent price will do.
+    if refusal == "stale" or (refusal and source != "recovery_flatten"):
         return False
     return abs(price - mark) / mark <= MAX_REFERENCE_PRICE_DEVIATION
 

@@ -1204,6 +1204,14 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertFalse(allowed(price="90"))
         self.assertFalse(allowed(side="buy"))
         self.assertFalse(allowed(source="manual_close"))
+        # A price from before the open will do for a recovery sale, which has no stop left, and for no other.
+        opened = (now + timedelta(minutes=1), now + timedelta(hours=6))
+        with patch("app.services.stock_paper_ledger.session_bounds", return_value=opened):
+            self.assertTrue(allowed(at=now + timedelta(minutes=2)))
+            self.assertFalse(allowed(source="paper_exploration", at=now + timedelta(minutes=2)))
+        opened = (now - timedelta(minutes=1), now + timedelta(hours=6))
+        with patch("app.services.stock_paper_ledger.session_bounds", return_value=opened):
+            self.assertTrue(allowed(source="paper_exploration", at=now + timedelta(minutes=2)))
 
     def test_no_other_order_can_claim_to_be_a_recovery_sell(self):
         from app.services.stock_paper_ledger import reserve_stock_paper_order
