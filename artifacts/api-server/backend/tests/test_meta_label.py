@@ -157,8 +157,7 @@ def test_high_win_rate_with_negative_expectancy_is_rejected():
     net = np.where(probability > 0.3, 0.001, -0.05)  # tiny wins, huge losses
     net[::5] = -0.05
     selection = meta_label.select_threshold(probability, net, meta_label.ThresholdPolicy(min_win_rate=0.75, min_trades=30))
-    if selection["feasible"]:
-        assert selection["validation_expectancy"] > 0
+    assert not selection["feasible"] and selection["threshold"] is None
 
 
 @pytest.mark.parametrize("method", ["isotonic", "platt"])
