@@ -180,6 +180,22 @@ def _import_prices(db, *arriving):
     return [(row.severity, row.status, row.message[:31]) for row in db.query(Notification).filter_by(source="daily_prices_missing")]
 
 
+@pytest.mark.parametrize("judged, other, alerts", [
+    ("2026-10-27T13:30:05", [], 0),  # 09:30:05: no minute of the new session can be stored yet
+    ("2026-10-27T13:33:05", [], 1),
+    ("2026-10-27T13:29:55", [], 1),
+    ("2026-10-27T13:30:05", ["Risk state"], 1),
+    ("2026-10-24T13:30:05", [], 1),  # a Saturday has no first minute
+])
+def test_the_first_minute_of_a_session_is_no_blocked_deployment(sqlite_db, judged, other, alerts):  # noqa: F811
+    snapshot = {"deployable": False, "blockers": [], "readiness_status": "blocked", "checks": [],
+                "readiness_blockers": ["Intraday feed", *other],
+                "readiness": {"generated_at": datetime.fromisoformat(judged)}}
+    with patch("app.services.deployment_monitor.deployment_monitor_snapshot", return_value=snapshot):
+        run_deployment_monitor(sqlite_db, source="test")
+    assert sqlite_db.query(Notification).count() == alerts
+
+
 def test_missing_daily_prices_give_one_warning_until_they_arrive(sqlite_db):  # noqa: F811
     assert _import_prices(sqlite_db) == [("warning", "open", "Only 0 of 3 stocks have a daily")]
     assert _import_prices(sqlite_db, "KO") == [("warning", "open", "Only 1 of 3 stocks have a daily")]
