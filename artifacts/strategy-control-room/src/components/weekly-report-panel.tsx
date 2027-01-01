@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { CalendarCheck } from "lucide-react";
-import { API_BASE_URL, authenticatedFetch, getErrorMessage, readJson } from "@/lib/api";
+import { API_BASE_URL, authenticatedFetch, getErrorMessage, readJson, type PaperBookTotal } from "@/lib/api";
 import { formatPct, formatUsd } from "@/components/paper-scorecard-panel";
 
 type Totals = { trades: number; win_rate: number | null; total_pnl: number | null; avg_pnl: number | null; paper_bps?: number | null };
@@ -21,6 +21,9 @@ export type WeeklyReport = {
   blocked_buys: { submitted_buys: number; blocked_buys: number; top_reasons: { reason: string; count: number }[] };
   short_pilot: { enabled: boolean; gross_pl: string | null; filled_orders: number } | null;
   open_unrealized_pnl: number | null;
+  open_trades_unrealized_pnl?: number | null;
+  slow_book?: { value: number | null; first_session: string; this_week: PaperBookTotal; since_start: PaperBookTotal } | null;
+  account?: { change: number; equity: number; unpaid_dividends: number } | null;
 };
 
 async function loadReport(): Promise<{ latest: WeeklyReport | null; preview: WeeklyReport }> {
@@ -34,15 +37,22 @@ function label(value: string | null) { return value ? value.replaceAll("_", " ")
 
 export function WeeklyReportView({ report, stored }: { report: WeeklyReport; stored: boolean }) {
   const { this_week: week, all_time: total, goal } = report;
-  return <div className="space-y-6">
+  return <div className="short-monitor space-y-6">
     <section>
       <div className="section-heading"><h2><CalendarCheck size={17} className="mr-2 inline" />Week {report.week}</h2>
-        <span className="section-meta">{stored ? "Stored weekly report" : "Live preview; the stored report is written Saturday morning"} · {new Date(report.generated_at).toLocaleString("en-US", { timeZone: "America/New_York" })} ET</span></div>
+        <span className="section-meta">{stored ? "Stored weekly report" : "Live preview of the last 7 days; the stored report is written Saturday morning"} · {new Date(report.generated_at).toLocaleString("en-US", { timeZone: "America/New_York" })} ET</span></div>
+      {(report.account || report.slow_book) && <dl className="short-monitor-metrics">
+        {report.account && <div><dt>Whole account, this week</dt><dd>{formatUsd(report.account.change)}<small>now {formatUsd(report.account.equity)}{report.account.unpaid_dividends ? ` · plus ${formatUsd(report.account.unpaid_dividends)} of dividends the paper broker did not pay` : ""}</small></dd></div>}
+        {report.slow_book && <div><dt>Slow book, this week</dt><dd>{formatUsd(report.slow_book.this_week.pnl)}<small>dividends included · {formatUsd(report.slow_book.since_start.pnl)} since {report.slow_book.first_session}</small></dd></div>}
+      </dl>}
+      <h3 className="section-meta">The strategies' own trades</h3>
       <dl className="short-monitor-metrics">
         <div><dt>This week</dt><dd>{week.trades} trades<small>{formatUsd(week.total_pnl)} · win {formatPct(week.win_rate)}{report.missed_sessions?.length ? ` · app off on ${report.missed_sessions.length} trading day${report.missed_sessions.length > 1 ? "s" : ""}` : ""}</small></dd></div>
         <div><dt>All time</dt><dd>{total.trades} trades<small>{formatUsd(total.total_pnl)} · win {formatPct(total.win_rate)}</small></dd></div>
         <div><dt>Avg per trade</dt><dd>{formatUsd(total.avg_pnl)}<small>{bps(total.paper_bps ?? null)}</small></dd></div>
-        <div><dt>Open positions</dt><dd>{formatUsd(report.open_unrealized_pnl)}<small>unrealized, not in totals</small></dd></div>
+        {report.open_trades_unrealized_pnl == null
+          ? <div><dt>Open positions</dt><dd>{formatUsd(report.open_unrealized_pnl)}<small>slow book included, not in totals</small></dd></div>
+          : <div><dt>Open trades</dt><dd>{formatUsd(report.open_trades_unrealized_pnl)}<small>unrealized, not in totals</small></dd></div>}
       </dl>
       <p className="section-meta">Goal: {goal.label}. Results are judged once a strategy has {goal.min_trades_for_evidence} closed trades.</p>
     </section>

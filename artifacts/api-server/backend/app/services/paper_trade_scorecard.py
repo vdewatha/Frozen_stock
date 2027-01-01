@@ -36,6 +36,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import MarketPrice, Strategy, StrategySignal
+from app.models.loss_feedback import StockTradeAttribution
 from app.models.stock_paper import (
     StockPaperAccount,
     StockPaperEquitySnapshot,
@@ -585,6 +586,34 @@ def benchmark_comparison(db: Session, start: datetime, end: datetime, *, bot_pnl
     }
 
 
+def same_days_in_benchmark(db: Session, trades: list[dict]) -> dict:
+    """What the money of ``trades`` would have made in SPY between each trade's own entry and exit.
+
+    The whole-window comparison sets a few percent of the account against an
+    account fully in SPY, so in a falling market any idle cash looks like
+    skill.  This one holds the same dollars for the same time.  The market's
+    move per trade is the one ``trade_attribution`` stored with it; a trade
+    without one is left out of both sides and counted.
+    """
+    wanted = {f"round_trip:{trade['entry_order_id']}": trade for trade in trades if trade["entry_order_id"]}
+    moves: dict[str, Optional[float]] = {}
+    if wanted:
+        since = _utc(datetime.fromisoformat(min(trade["exited_at"] for trade in wanted.values()))) - timedelta(days=1)
+        for key, move in db.execute(select(
+                StockTradeAttribution.source_key, StockTradeAttribution.detail["diagnosis"]["benchmark_return"].as_float(),
+        ).where(StockTradeAttribution.source_key.like("round_trip:%"), StockTradeAttribution.closed_at >= since)
+                .order_by(StockTradeAttribution.revision)).all():
+            moves[key] = move  # the latest revision wins
+    compared = [(trade, moves[key]) for key, trade in wanted.items() if moves.get(key) is not None]
+    return {
+        "symbol": BENCHMARK_SYMBOL, "trades": len(compared), "trades_without_a_price": len(trades) - len(compared),
+        "bot_pnl": _r(sum(trade["net_pnl"] for trade, _ in compared), 2) if compared else None,
+        "benchmark_pnl": _r(sum(trade["quantity"] * trade["entry_price"] * move for trade, move in compared), 2)
+        if compared else None,
+        "note": "The same dollars in SPY from each trade's own entry to its exit.",
+    }
+
+
 # ----------------------------------------------------------------- report
 
 def _account(db: Session, account_id: Optional[int]) -> Optional[StockPaperAccount]:
@@ -655,6 +684,8 @@ def build_scorecard(db: Session, *, days: int = 30, now: Optional[datetime] = No
     start_equity = _equity_before(snapshots, window_start)
     bot_pnl = sum(trade["net_pnl"] for trade in bot)
     unrealized = [row["unrealized_pnl"] for row in open_rows if row["unrealized_pnl"] is not None]
+    open_bot = [row for row in open_rows if row["source"] in BOT_SOURCES]
+    bot_marks = [row["unrealized_pnl"] for row in open_bot if row["unrealized_pnl"] is not None]
     def strategy_key(trade: dict):
         return trade["strategy_id"] if trade["strategy_id"] is not None else "unattributed"
 
@@ -692,11 +723,15 @@ def build_scorecard(db: Session, *, days: int = 30, now: Optional[datetime] = No
             "positions": len(open_rows),
             "unrealized_pnl": _r(sum(unrealized), 2) if unrealized else 0.0,
             "unmarked_positions": sum(1 for row in open_rows if row["unrealized_pnl"] is None),
+            # The slow book's purchases are in the figures above; these are the strategies' open trades alone.
+            "strategy_trades": {"positions": len(open_bot), "unrealized_pnl": _r(sum(bot_marks), 2) if bot_marks else 0.0,
+                                "unmarked_positions": len(open_bot) - len(bot_marks)},
             "note": "Marks use the last reconciled broker position price; not included in trade statistics.",
         },
         # No earlier than the first recorded equity: the account cannot be compared with days before it existed.
         "benchmark": benchmark_comparison(db, max([window_start, *snapshots.times[:1]]), now, bot_pnl=bot_pnl,
-                                          start_equity=start_equity),
+                                          start_equity=start_equity)
+        | {"same_days": same_days_in_benchmark(db, bot)},
         "books": book_lines(db, closed=closed, open_rows=open_rows, lots=rebuilt["lots"],
                             window_start=window_start, now=now),
         "trades": closed[-RECENT_TRADES:][::-1],
@@ -743,17 +778,26 @@ def _book_line(db: Session, build) -> dict:
 
 def slow_book_line(db: Session, *, window_start: datetime, now: datetime) -> dict:
     from app.models import AuditLog
-    from app.services.target_weight_book import EVENT as BOOK_EVENT, PNL_ACTION
+    from app.services.target_weight_book import DISTRIBUTION_ACTION, EVENT as BOOK_EVENT, PNL_ACTION
 
-    rows = db.query(AuditLog).filter(AuditLog.event_type == BOOK_EVENT, AuditLog.action == PNL_ACTION) \
+    rows = db.query(AuditLog).filter(AuditLog.event_type == BOOK_EVENT, AuditLog.action.in_((PNL_ACTION, DISTRIBUTION_ACTION))) \
         .order_by(AuditLog.id).all()
-    by_session: dict[str, dict] = {}
+    days: dict[str, dict] = {}
     for row in rows:  # a later row for the same session wins
         payload = row.payload or {}
-        if payload.get("session") and isinstance(payload.get("book"), dict):
-            by_session[str(payload["session"])] = payload["book"]
-    if not by_session:
+        if row.action == PNL_ACTION and payload.get("session") and isinstance(payload.get("book"), dict):
+            days[str(payload["session"])] = payload
+    if not days:
         return {"status": "not_started", "reason": "the slow book has no recorded daily P&L yet"}
+    by_session = {session: dict(payload["book"]) for session, payload in days.items()}
+    for amount, session in _dividends_in_no_daily_row(rows, days):
+        book = by_session[session]
+        pnl, ret = float(book.get("pnl") or 0.0), book.get("return")
+        base = pnl / float(ret) if ret and pnl else float(book.get("value") or 0.0)
+        book["pnl"] = pnl + amount
+        book["distributions"] = float(book.get("distributions") or 0.0) + amount
+        if ret is not None and base > 0:
+            book["return"] = float(ret) + amount / base
     sessions = sorted(by_session)
     start_day = window_start.astimezone(ET).date().isoformat()
 
@@ -771,7 +815,31 @@ def slow_book_line(db: Session, *, window_start: datetime, now: datetime) -> dic
     return {"status": "available", "first_session": sessions[0], "last_session": sessions[-1],
             "value": _r(float(latest.get("value") or 0.0), 2),
             "window": total([d for d in sessions if d >= start_day]), "since_start": total(sessions),
-            "note": "The book's own daily P&L rows (target_weight_book.sleeve_daily_pnl), distributions included."}
+            "note": ("The book's own daily P&L rows (target_weight_book.sleeve_daily_pnl) and every dividend recorded "
+                     "for it, the ones the paper broker never paid included.")}
+
+
+def _dividends_in_no_daily_row(rows: Iterable, days: dict[str, dict]) -> list[tuple[float, str]]:
+    """``(amount, ex-date session)`` of each recorded dividend that no daily row of the book contains.
+
+    A payment is recorded the evening it is published, often after its
+    ex-date's row, and the next row then books it.  Rows written before that
+    existed never did, and one older than ten sessions is not booked at all.
+    """
+    from app.services.target_weight_book import DISTRIBUTION_ACTION
+
+    booked = {entry.get("distribution_audit_id") for payload in days.values()
+              for entry in payload.get("late_distributions") or []}
+    missing = []
+    for row in rows:
+        payload = row.payload or {}
+        session = str(payload.get("ex_date"))
+        if row.action != DISTRIBUTION_ACTION or row.id in booked or session not in days:
+            continue
+        priced = (days[session].get("symbols") or {}).get(payload.get("symbol")) or {}
+        if float(priced.get("distribution") or 0) == 0 and not priced.get("dividend_adjusted"):
+            missing.append((float(payload.get("amount") or 0), session))
+    return missing
 
 
 def _registered(db: Session) -> list[dict]:
@@ -1047,10 +1115,13 @@ def render_markdown(scorecard: dict) -> str:
     lines += ["", "## SPY buy-and-hold", ""]
     if bench["status"] == "available":
         lines.append(f"- SPY {bench['start_date']} to {bench['end_date']}: {_pct(bench['benchmark_return'])} "
-                     f"({_usd(bench['benchmark_pnl_on_start_equity'])} on start equity); bot realized "
-                     f"{_pct(bench['bot_return_on_equity'])}; excess {_pct(bench['excess_return'])}")
+                     f"({_usd(bench['benchmark_pnl_on_start_equity'])} with the whole account in it)")
     else:
         lines.append(f"- {bench['reason']}")
+    same = bench.get("same_days") or {}
+    if same.get("trades"):
+        lines.append(f"- The money of these trades in SPY for the same days: {_usd(same['benchmark_pnl'])}; "
+                     f"the trades made {_usd(same['bot_pnl'])} ({same['trades']} trades compared)")
     lines += [""]
     lines += _books_markdown(scorecard.get("books") or {})
     lines += _table("By strategy", scorecard["by_strategy"], "Strategy")

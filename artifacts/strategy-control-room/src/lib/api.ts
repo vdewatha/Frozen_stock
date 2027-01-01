@@ -1814,6 +1814,10 @@ export type PaperScorecardTrade = {
 
 export type PaperScorecardRolling = { window: number; trades: number; complete: boolean; win_rate: number | null; expectancy: number | null; total_pnl: number; profit_factor: number | null };
 
+export type PaperScorecardSameDays = { symbol: string; trades: number; trades_without_a_price: number; bot_pnl: number | null; benchmark_pnl: number | null };
+export type PaperBookTotal = { sessions: number; pnl: number | null; return: number | null; distributions: number | null };
+export type PaperScorecardSlowBook = { status: string; reason?: string; value?: number | null; first_session?: string; last_session?: string; window?: PaperBookTotal; since_start?: PaperBookTotal };
+
 export type PaperScorecard = {
   version: string;
   status: "available" | "unavailable";
@@ -1840,8 +1844,9 @@ export type PaperScorecard = {
   by_exit_reason?: PaperScorecardGroup[];
   by_time_bucket?: PaperScorecardGroup[];
   mistakes?: { losing_trades: number; primary_counts: Record<string, number>; primary_net_pnl: Record<string, number | null> };
-  open_mark_to_market?: { positions: number; unrealized_pnl: number; unmarked_positions: number; note: string };
-  benchmark?: { symbol: string; status: string; reason?: string; benchmark_return?: number | null; bot_return_on_equity?: number | null; excess_return?: number | null; start_date?: string; end_date?: string };
+  open_mark_to_market?: { positions: number; unrealized_pnl: number; unmarked_positions: number; note: string; strategy_trades?: { positions: number; unrealized_pnl: number; unmarked_positions: number } };
+  benchmark?: { symbol: string; status: string; reason?: string; benchmark_return?: number | null; bot_return_on_equity?: number | null; excess_return?: number | null; start_date?: string; end_date?: string; same_days?: PaperScorecardSameDays };
+  books?: { slow_book?: PaperScorecardSlowBook };
   trades: PaperScorecardTrade[];
   history?: { as_of_date: string | null; trades: number | null; win_rate: number | null; expectancy: number | null; total_pnl: number | null }[];
   exploration_note?: string;

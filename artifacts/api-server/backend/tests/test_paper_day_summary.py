@@ -8,7 +8,15 @@ from sqlalchemy.orm import Session
 
 import app.models  # noqa: F401
 from app.db.base import Base
-from app.models import AuditLog, Strategy, StockPaperAccount, StockPaperFill, StockPaperOrder
+from app.models import (
+    AuditLog,
+    StockPaperAccount,
+    StockPaperBrokerActivity,
+    StockPaperEquitySnapshot,
+    StockPaperFill,
+    StockPaperOrder,
+    Strategy,
+)
 from app.services import paper_day_summary as summary
 from app.services.stock_paper_autotrader import _record_buy_outcomes
 
@@ -147,3 +155,29 @@ def test_a_cost_probe_is_named_like_on_the_rest_of_the_page(book):
                           quantity=Decimal(1), price=Decimal(600), filled_at=OPEN + timedelta(hours=1), raw_payload={}))
     db.commit()
     assert [t["strategy"] for t in summary.day_summary(db, account, {}, EVENING)["trades"]] == ["Cost probe"]
+
+
+def test_the_day_says_what_the_whole_account_gained_or_lost(book):
+    db, account, _strategy = book
+
+    def reading(at, equity):
+        db.add(StockPaperEquitySnapshot(account_id=account.id, cash=Decimal(1), buying_power=Decimal(1),
+                                        equity=Decimal(equity), observed_at=at, raw_payload={}))
+        db.commit()
+
+    assert summary.day_summary(db, account, {}, EVENING)["account"] is None
+    reading(OPEN - timedelta(days=1), "100500")
+    reading(OPEN - timedelta(hours=17), "100000")  # the evening before
+    assert summary.day_summary(db, account, {}, EVENING)["account"] is None  # nothing read on the day itself yet
+    reading(OPEN + timedelta(hours=1), "100200")
+    reading(OPEN + timedelta(hours=7), "99940")
+    reading(OPEN + timedelta(days=1), "5")  # the next day is not this one
+    # Money paid in the evening before is in the first reading already; the day's own 1,000 is no gain.
+    for key, day, amount in (("before", "2026-12-29", "700"), ("on", "2026-12-30", "1000")):
+        db.add(StockPaperBrokerActivity(
+            account_id=account.id, broker_activity_id=key, activity_type="CSD", raw_payload={},
+            normalized_payload={"effective_date": day, "gross_cash_delta": amount}))
+    db.commit()
+    out = summary.day_summary(db, account, {}, EVENING)["account"]
+    assert (out["change"], out["equity"], out["unpaid_dividends"]) == (-1060.0, 99940.0, 0.0)
+    assert out["from"] == (OPEN - timedelta(hours=17)).isoformat()
