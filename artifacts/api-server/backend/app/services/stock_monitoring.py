@@ -40,6 +40,7 @@ from app.services.intraday_data import (
 )
 from app.services.notifications import create_notification
 from app.services import model_performance_monitor, vm_memory
+from app.services.pause_words import explain_pause
 from app.services.risk import DEFAULT_RISK_RULES
 from app.services.stock_recovery import enter_stock_recovery, record_stock_monitor_heartbeat
 from app.services.stock_restart_grace import (
@@ -563,6 +564,8 @@ def _pause_stock_path(db: Session, reasons: list[str], now: datetime) -> dict:
             "deduplicated": True,
         }
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
+    account = active_paper_account(db)
+    told = explain_pause(reason, account.halt_reason if account else None)
     enter_stock_recovery(
         db, reason=reason, actor="stock_monitor", flatten_policy="none",
         # Classification evidence for explained-halt auto-resume: what was
@@ -593,14 +596,14 @@ def _pause_stock_path(db: Session, reasons: list[str], now: datetime) -> dict:
     if notification:
         notification.severity = "critical"
         notification.title = "Stock paper trading paused"
-        notification.message = reason
+        notification.message = told
         notification.payload = payload
         notification.updated_at = now
     else:
         create_notification(
             db, category="stock_monitoring", severity="critical",
             source="stock_monitoring", title="Stock paper trading paused",
-            message=reason, entity_type="stock_paper", payload=payload,
+            message=told, entity_type="stock_paper", payload=payload,
         )
     return {
         "action": "pause_stock_path",

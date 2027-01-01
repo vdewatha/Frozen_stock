@@ -57,3 +57,12 @@ def test_another_alert_of_the_same_source_does_not_keep_it_quiet(run, sessions):
     titles = lambda told: [row[2] for row in told if row[0] == "open"]  # noqa: E731
     assert titles(run(crash)[1]) == ["SPY is far below its stop", "Missing stops are not being put back"]
     assert titles(run(lambda _db: {"status": "complete"})[1]) == ["SPY is far below its stop"]
+
+
+def test_the_open_alert_names_the_stocks_of_the_latest_run(run):
+    def refused(names):
+        return lambda _db: {"status": "failed", "reason": f"Alpaca refused the stop-loss for {names}"}
+
+    run(refused("KO"))
+    ((status, _severity, _title, message),) = run(refused("KO, MSFT"))[1]
+    assert status == "open" and "KO, MSFT" in message
