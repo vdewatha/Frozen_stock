@@ -1332,9 +1332,24 @@ def _left_without_stop(db: Session, account_id: int) -> dict:
     return {"summary": summary, "positions_without_stop": [row.symbol for row in bare]}
 
 
+def _stops_left(db: Session, account_id: int) -> str:
+    """Which holdings still have a stop: an earlier "Cancel orders" may have taken every one of them."""
+    from app.services.target_weight_book import book_symbols
+
+    stopped = {row.symbol for row in _open_orders(db, account_id)
+               if row.status != "pending_cancel"
+               and (row.leg_role == "stop_loss" or row.order_type in {"stop", "stop_limit"})}
+    slow_book = book_symbols(db)  # never carries a stop-loss
+    bare = [f"{row.symbol} {_number(row.quantity)}" for row in db.query(StockPaperPosition).filter(
+        StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0,
+    ).order_by(StockPaperPosition.symbol) if row.symbol not in stopped and row.symbol not in slow_book]
+    kept = "Stop-losses are left in place." if stopped else ""
+    return " ".join(part for part in (f"NO stop-loss protects: {', '.join(bare)}." if bare else "", kept) if part)
+
+
 def _flatten_refused_for_outside_order(db: Session, account_id: int, outside: str, actor: str,
                                        gateway: AlpacaPaperGateway) -> dict:
-    """The pause is in force and the stops stay at the broker. Only the app's own waiting buys are cancelled."""
+    """The pause is in force and any stop stays at the broker. Only the app's own waiting buys are cancelled."""
     cancelled, failures = [], [{"order_id": None, "symbol": None, "error": f"an outside order is open: {outside}"}]
     for order in db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account_id, StockPaperOrder.side == "buy",
@@ -1350,7 +1365,7 @@ def _flatten_refused_for_outside_order(db: Session, account_id: int, outside: st
         order.status = "pending_cancel"
         cancelled.append(order.id)
     summary = (f"Trading is paused, but NO position was sold: an order placed outside this app is open: {outside}. "
-               "Stop-losses are left in place. Cancel that order at Alpaca, then press Cancel and flatten again.")
+               f"{_stops_left(db, account_id)} Cancel that order at Alpaca, then press Cancel and flatten again.")
     if cancelled:
         summary += f" Waiting buys cancelled: {len(cancelled)}."
     if len(failures) > 1:
@@ -1423,9 +1438,10 @@ def _cancel_open_stock_orders(
     account = active_paper_account(db, for_update=True)
     if not account:
         raise StockPaperError("Stock paper account is not initialized")
-    if flatten and _outside_orders(_open_orders(db, account.id)):
-        # The ledger can be a reconciliation behind the broker: look again
-        # before refusing, so pressing it after cancelling that order works.
+    if flatten:
+        # The ledger can be a reconciliation behind the broker, either way: an
+        # outside order placed a minute ago would only be found once every stop
+        # was cancelled, and one cancelled a minute ago would still be refused.
         account_id = account.id
         db.commit()  # the pause stands whatever happens next
         gateway = gateway or active_paper_gateway()

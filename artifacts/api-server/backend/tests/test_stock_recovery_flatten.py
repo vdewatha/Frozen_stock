@@ -307,6 +307,22 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertEqual(self.outcomes(result), {"QQQ": "sold", "SPY": "sold"})
         self.assertEqual((broker.sold("QQQ"), broker.sold("SPY")), (Decimal("3"), Decimal("2")))
 
+    def test_flatten_after_cancel_orders_says_that_no_stop_is_left(self):
+        broker = self.with_outside_order()
+        self.cancel(broker)
+        result = self.flatten(broker)
+        self.assertIn("NO stop-loss protects: QQQ 3, SPY 2.", result["summary"])
+        self.assertNotIn("left in place", result["summary"])
+
+    def test_an_outside_order_the_ledger_has_not_seen_yet_does_not_cost_the_stops(self):
+        """It was found only after every stop was cancelled, when nothing could be sold either."""
+        broker = self.account({"SPY": ("2", "100"), "QQQ": ("3", "100")})
+        self.protect(broker, "SPY", "2")
+        broker.add_order("by-hand", "typed-on-alpaca", "SPY", "2", limit_price="130")
+        result = self.flatten(broker)
+        self.assertEqual((broker.cancelled, broker.payloads), ([], []))
+        self.assertIn("NO stop-loss protects: QQQ 3. Stop-losses are left in place.", result["summary"])
+
     def test_a_waiting_buy_the_broker_will_not_cancel_is_named_beside_the_outside_order(self):
         broker = self.with_outside_order()
         broker.cancel_refused.add("own-buy")
@@ -713,10 +729,12 @@ class RecoveryFlattenTests(unittest.TestCase):
     def test_shares_bought_during_the_reconciliation_are_reported(self):
         broker = self.account({"SPY": ("2", "100")})
         broker.holdings["QQQ"] = [Decimal("0"), "100"]
+        self.protect(broker, "SPY", "2")
         real = broker.orders
 
         def orders(after=None):
-            broker.holdings["QQQ"][0], broker.holdings["SPY"][0] = Decimal("1"), Decimal("3")
+            if broker.cancelled:  # the reconciliation after the cancels; the one before only looks for outside orders
+                broker.holdings["QQQ"][0], broker.holdings["SPY"][0] = Decimal("1"), Decimal("3")
             return real(after)
 
         broker.orders = orders
