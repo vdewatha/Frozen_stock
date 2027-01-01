@@ -2,7 +2,7 @@
 
 **No learning question can be answered yet on that day.** "Too early" is the right result, not a failure. Use this day to check that the app recorded everything and kept your shares safe. The first real learning review makes sense in **mid-August 2027**.
 
-10 February is a Wednesday. Look after 18:00 New York time, when the evening jobs are done.
+10 February is a Wednesday. Look after 20:00 New York time, when the evening jobs are done.
 
 ## Look at these screens, in this order (15 minutes)
 
@@ -22,7 +22,7 @@ The ranges come from a simulated January with invented prices and from the real 
 ## Do not judge by this
 
 - **Profit or loss.** Until 24 December the learning trades lost about what the market lost in the same hours. Another 30 days cannot show skill. The slow book simply follows the market.
-- **A "winner" under Setup shadow** or the best of many strategies. Among many, one always looks good by luck.
+- **The best of many strategies.** Among many, one always looks good by luck.
 - **The win rate.** With about 100 trades it can be 8 points off by chance, and more when trades share a day.
 
 ## Numbers that changed their meaning
