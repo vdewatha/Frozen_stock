@@ -183,7 +183,8 @@ def test_a_missing_account_is_unknown(desk):
     ("buy", "100.49", "clear"), ("buy", "100.5", "warning"), ("buy", "101", "breach"), ("buy", "90", "clear"),
     ("sell", "99.51", "clear"), ("sell", "99.5", "warning"), ("sell", "99", "breach"), ("sell", "110", "clear")])
 def test_a_price_worse_than_asked_for_is_noticed(desk, side, price, status):
-    _fill(desk, "AAA", price, side=side, limit="100", at=NOON - timedelta(days=7))
+    for _ in range(2):  # one bad fill in a quiet week is not a pattern, two are
+        _fill(desk, "AAA", price, side=side, limit="100", at=NOON - timedelta(days=7))
     _fill(desk, "AAA", "200", limit="100", at=NOON - timedelta(days=7, seconds=1))
     _fill(desk, "AAA", "50", side="sell")  # a stop has no asking price
     desk.db.commit()
@@ -353,20 +354,21 @@ def test_an_old_pause_alert_is_reused_while_it_is_open(run):
 
 # ---------------------------------------------------------------- the model's forecasts
 
-def _forecasts(desk, recent, before, *, feature=(0.0, 0.0), n_recent=30, n_before=90):
-    """The newest ``n_recent`` forecasts average ``recent``, the ones before ``before``; even older ones must not count."""
+def _forecasts(desk, recent, before, *, feature=(0.0, 0.0), days_before=10, stocks=10):
+    """The newest three sessions average ``recent``, the ``days_before`` before them ``before``; even older ones must not count."""
     from datetime import date
 
-    groups = [(n_recent, recent, feature[0]), (n_before, before, feature[1]), (60 if n_recent == 30 and n_before == 90 else 0, 0.99, 99.0)]
-    row = 0
+    groups = [(3, recent, feature[0]), (days_before, before, feature[1]), (4 if days_before == 10 else 0, 0.99, 99.0)]
+    day = 0
     for count, mean, level in groups:
-        for k in range(count):
-            swing = 1 if k % 2 else -1  # the feature moves one up, one down around its level
-            desk.db.add(ModelPrediction(symbol=f"S{row}", prediction_date=date(2026, 10, 27) - timedelta(days=row // 10), horizon_days=5,
-                                        probability_up=D(str(mean)), probability_down=1 - D(str(mean)), expected_return=D("0"), source="t",
-                                        features={"deep": {"x": level + swing}, "macro_context": {"y": level * 50}, "note": "text", "flag": True},
-                                        created_at=datetime(2026, 10, 27, 12) - timedelta(minutes=row)))
-            row += 1
+        for _ in range(count):
+            for stock in range(stocks):
+                swing = 1 if stock % 2 else -1  # the feature moves one up, one down around its level
+                desk.db.add(ModelPrediction(symbol=f"S{stock}", prediction_date=date(2026, 10, 27) - timedelta(days=day), horizon_days=5,
+                                            probability_up=D(str(mean)), probability_down=1 - D(str(mean)), expected_return=D("0"), source="t",
+                                            features={"deep": {"x": level + swing}, "macro_context": {"y": level * 50}, "note": "text", "flag": True},
+                                            created_at=datetime(2026, 10, 27, 12) - timedelta(days=day)))
+            day += 1
     desk.db.commit()
     return {check["key"]: check for check in monitor._distribution_drift(desk.db)}
 
@@ -384,9 +386,9 @@ def test_inputs_far_from_their_usual_range_are_noticed(desk, level, status):
     assert check["status"] == status and list(check["value"]["features"]) == ["deep.x"]
 
 
-@pytest.mark.parametrize("n_recent,n_before,known", [(30, 10, True), (30, 9, False), (9, 0, False)])
-def test_too_few_forecasts_say_nothing(desk, n_recent, n_before, known):
-    checks = _forecasts(desk, "0.9", "0.1", feature=(9.0, 0.0), n_recent=n_recent, n_before=n_before)
+@pytest.mark.parametrize("days_before,stocks,known", [(5, 4, True), (4, 4, False), (5, 3, False)])
+def test_too_few_forecasts_say_nothing(desk, days_before, stocks, known):
+    checks = _forecasts(desk, "0.9", "0.1", feature=(9.0, 0.0), days_before=days_before, stocks=stocks)
     assert {check["status"] for check in checks.values()} == ({"breach"} if known else {"unknown"})
 
 
