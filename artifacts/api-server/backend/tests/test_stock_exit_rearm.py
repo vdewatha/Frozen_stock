@@ -493,6 +493,28 @@ class ExitRearmTests(unittest.TestCase):
                     self.minute_price(db, price, age=4 - later)
                     self.assertIn("stock split", self.doubt(db, price=price, minute=None, later=later))
 
+    def test_a_holding_left_for_a_person_is_named_in_one_critical_alert(self):
+        from app.models import Notification
+        from app.services.notifications import trading_blocking_critical_filter
+
+        with Session(self.engine) as db:
+            self.reset(db)
+            db.query(Notification).delete()
+            self.pause(db, "stock_monitor")
+            alerts = lambda: db.query(Notification).filter_by(source="stock_exit_rearm").all()  # noqa: E731
+            self.doubt(db, minute=None)  # one doubtful price: the next run settles it, no alert
+            self.assertEqual(alerts(), [])
+            for later in (5, 10):
+                self.doubt(db, price="65", minute=None, later=later)
+                alert, = alerts()
+                self.assertEqual((alert.severity, alert.status, alert.payload), ("critical", "open", {"symbol": "SPY"}))
+                self.assertIn("SPY is far below its stop", alert.title)
+            self.assertEqual(db.query(Notification).filter(trading_blocking_critical_filter()).count(), 0)
+            self.below_stop(db, price="65", minute=None, later=15, opened=False)  # the closed market settles nothing
+            self.assertEqual(alerts()[0].status, "open")
+            self.below_stop(db, price="99", minute=None, later=20)
+            self.assertEqual(alerts()[0].status, "resolved")
+
     def test_the_direct_sale_uses_regular_hours(self):
         from app.services.stock_exit_rearm import _session_open
 

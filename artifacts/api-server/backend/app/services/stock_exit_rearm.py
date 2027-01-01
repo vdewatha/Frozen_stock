@@ -61,10 +61,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import IntradayBar, MarketPrice, RiskRule, StockPaperRecoveryState, Strategy
+from app.models import IntradayBar, MarketPrice, Notification, RiskRule, StockPaperRecoveryState, Strategy
 from app.models.stock_paper import StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition
 from app.services.exchange_sessions import session_bounds
 from app.services.intraday_data import MARKET_DATA_PROVIDER
+from app.services.notifications import LEFT_UNSOLD_CATEGORY, create_notification
 from app.services.stock_paper_ledger import (
     ENTRY_EXIT_ORDER_CLASSES,
     MAX_BROKER_SNAPSHOT_AGE,
@@ -142,6 +143,36 @@ def recent_minute_closes(db: Session, symbol: str, now: datetime) -> list:
     ).order_by(IntradayBar.opened_at.desc()).limit(2).all()
 
 
+def split_like_fall(db: Session, symbol: str, price: Decimal, average: Decimal, now: datetime) -> Decimal | None:
+    """What the shares were worth (cost or last close), when ``price`` is so far under it that it looks like a split."""
+    today = now.astimezone(ET).date()
+    close = db.query(MarketPrice.close).filter(
+        MarketPrice.symbol == symbol, MarketPrice.price_date < today,
+        MarketPrice.price_date >= today - timedelta(days=7), MarketPrice.close > 0,
+    ).order_by(MarketPrice.price_date.desc(), MarketPrice.id.desc()).first()
+    usual = max(average, close[0] if close else average)
+    return usual if price < usual * (1 - LARGEST_CREDIBLE_FALL) else None
+
+
+def _alert_left_unsold(db: Session, account, unsold: dict[str, str]) -> None:
+    """One critical alert for each holding that nothing sells until a person looks; closed once that is over."""
+    still = set(unsold)
+    for row in db.query(Notification).filter(Notification.category == LEFT_UNSOLD_CATEGORY,
+                                             Notification.status != "resolved").all():
+        symbol = (row.payload or {}).get("symbol")
+        if symbol in still:
+            still.discard(symbol)
+        else:
+            row.status, row.resolved_at = "resolved", datetime.utcnow()
+    for symbol in sorted(still):
+        create_notification(
+            db, category=LEFT_UNSOLD_CATEGORY, severity="critical", source="stock_exit_rearm",
+            title=f"{symbol} is far below its stop and will not be sold automatically",
+            message=(f"{unsold[symbol]}. If the company split its stock, the broker's share count is out of date and "
+                     f"nothing is lost. If the fall is real, close {symbol} under Portfolio as soon as trading is on again."),
+            entity_type="stock_paper_account", entity_id=account.id, payload={"symbol": symbol})
+
+
 def unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, stop: Decimal, now: datetime,
                        *, read_at: datetime | None = None, average: Decimal | None = None) -> str | None:
     """Why ``price`` alone does not prove that the stop was passed; ``None`` when a second reading agrees.
@@ -156,15 +187,8 @@ def unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, stop: 
     question when the broker's price is all it has.
     With ``average``, a fall the size of a stock split is never confirmed.
     """
-    today = now.astimezone(ET).date()
-    split, usual = False, average
-    close = None if average is None else db.query(MarketPrice.close).filter(
-        MarketPrice.symbol == symbol, MarketPrice.price_date < today,
-        MarketPrice.price_date >= today - timedelta(days=7), MarketPrice.close > 0,
-    ).order_by(MarketPrice.price_date.desc(), MarketPrice.id.desc()).first()
-    if average is not None:
-        usual = max(average, close[0] if close else average)
-        split = price < usual * (1 - LARGEST_CREDIBLE_FALL)
+    usual = None if average is None else split_like_fall(db, symbol, price, average, now)
+    split = usual is not None
     read_at = _utc(read_at or now)
     bars = recent_minute_closes(db, symbol, now)
     bar = bars[0].close if bars else None
@@ -537,6 +561,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     trading_enabled = not halted and not kill_switch
     strategies = {row.id: row for row in db.query(Strategy).all()}
     results: list[dict] = []
+    unsold: dict[str, str] = {}
     halted_now = False
     positions = db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0,
@@ -668,6 +693,8 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                 continue
             doubt = unconfirmed_breach(db, account, symbol, price, stop_price, now, average=average) if breached else None
             if doubt:
+                if split_like_fall(db, symbol, price, average, now):
+                    unsold[symbol] = doubt
                 lots.append(lot | {"status": "skipped", "stop_price": str(stop_price), "unconfirmed": True,
                                    "reason": doubt})
                 continue
@@ -708,6 +735,8 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                 break
             account = active_paper_account(db, for_update=True)
         results.append(entry | {"status": "evaluated", "lots": lots})
+    if _session_open(now):
+        _alert_left_unsold(db, account, unsold)
     db.commit()  # keeps the readings that were not enough yet
     submitted = sum(1 for item in results for lot in item.get("lots", []) if lot.get("status") == "submitted")
     return base | {
