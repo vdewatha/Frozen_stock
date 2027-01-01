@@ -25,7 +25,7 @@ COPIES, SEED, OUT, KILL = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], "kill
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from app.db.session import OneRowScalarSession
-from app.services.market_simulator import crisis, engine as sim_engine
+from app.services.market_simulator import crisis, engine as sim_engine, evidence
 from app.services.market_simulator.crisis_market import make_market
 from app.services.market_simulator.clock import SimClock
 from app.tasks import jobs
@@ -116,6 +116,8 @@ class Run(crisis.CrisisRun):
             try: moment, settle = pickle.loads(command.recv())
             except EOFError: traceback.print_exc(); sys.stderr.flush(); return
             self.clock._now = moment; self.clock.__dict__["since"] = time.perf_counter(); said = []
+            if before is None or before.date() != moment.date(): self.daily_memo.forget()  # the parent loaded a new day
+            evidence.pin_session_inputs(self.store, moment)
             watched = before is not None and (moment - before).total_seconds() <= 300; before = moment
             def lane(index):
                 mine.pipe = calls[index]; order = list(WORK[index])
