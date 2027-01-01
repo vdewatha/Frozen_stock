@@ -934,6 +934,50 @@ class ExitRearmTests(unittest.TestCase):
                 self.assertEqual(later.calls, 0)
 
 
+    def test_an_entry_the_broker_will_not_cancel_does_not_keep_the_stops_of_other_stocks_away(self):
+        def run(db, error):
+            self.reset(db)
+            for symbol in ("IWM", "QQQ"):  # half filled for ten minutes
+                db.add(StockPaperOrder(account_id=1, client_order_id=f"entry-{symbol}", broker_order_id=f"b-{symbol}", symbol=symbol,
+                                       side="buy", status="partially_filled", order_class="bracket", quantity=Decimal("2"),
+                                       source=EXPLORATION_SOURCE, submitted_at=self.now - timedelta(minutes=10)))
+            db.commit()
+            gateway = RearmGateway(positions=[_position("10")])
+            accept = gateway.cancel_order
+
+            def cancel(broker_order_id):
+                if broker_order_id == "b-IWM":
+                    raise error
+                return accept(broker_order_id)
+
+            gateway.cancel_order = cancel
+            return gateway, lambda: self.rearm(db, gateway)
+
+        with Session(self.engine) as db:
+            self.legacy(db)
+            gateway, go = run(db, StockPaperUnavailable("order is not cancelable", status_code=422))
+            result = go()
+            self.assertEqual(gateway.cancelled_order_ids, ["b-QQQ"])
+            self.assertEqual((result["submitted_count"], [row["symbol"] for row in gateway.payloads]), (1, ["SPY"]))
+            statuses = dict(db.query(StockPaperOrder.symbol, StockPaperOrder.status).filter_by(side="buy").all())
+            self.assertEqual(statuses, {"IWM": "partially_filled", "QQQ": "pending_cancel"})
+            for error in (StockPaperUnavailable("no answer"), StockPaperUnavailable("down", status_code=503),
+                          StockPaperUnavailable("too many requests", status_code=429)):
+                gateway, go = run(db, error)
+                with self.subTest(str(error)), self.assertRaises(StockPaperUnavailable):
+                    go()
+                self.assertEqual(gateway.payloads, [])  # a stop sent to a silent broker could be lost
+
+    def test_the_account_is_locked_again_after_a_refused_stop(self):
+        from app.services import stock_exit_rearm
+
+        with Session(self.engine) as db:
+            self.legacy(db)
+            with patch.object(stock_exit_rearm, "active_paper_account", wraps=stock_exit_rearm.active_paper_account) as locked:
+                result = self.rearm(db, RearmGateway(positions=[_position("10")], reject_status=422))
+            self.assertEqual(result["results"][0]["lots"][0]["status"], "rejected")
+            self.assertEqual(locked.call_count, 2)
+
     # ------------------------------------------------ several lots, one symbol
     def lot(self, db, name, quantity, *, stop=0.03, side="buy", status="filled", **order):
         """A strategy's filled order: its share of the position, with its own stop distance and no broker stop."""
