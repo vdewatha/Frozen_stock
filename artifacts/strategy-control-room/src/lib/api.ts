@@ -1864,6 +1864,13 @@ async function responseDetail(response: Response): Promise<string | null> {
       for (const key of ["detail", "reason", "message", "error"]) {
         if (typeof record[key] === "string") return record[key] as string;
       }
+      // Some refusals carry their reason one level down, beside the evidence.
+      const inner = record.detail as Record<string, unknown> | null | undefined;
+      if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+        for (const key of ["message", "reason"]) {
+          if (typeof inner[key] === "string") return inner[key] as string;
+        }
+      }
     }
   } catch {
     // Non-JSON error bodies are intentionally not surfaced.

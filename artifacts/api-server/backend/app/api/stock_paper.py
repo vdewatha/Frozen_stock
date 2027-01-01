@@ -643,10 +643,12 @@ def dispatch_signal_cycle(request: Request, db: Session = Depends(get_db)) -> di
 
     readiness = readiness_snapshot(db)
     if not readiness["paper_trading_allowed"]:
+        stopped_by = [check["name"] for check in readiness["checks"] if check["status"] == "blocked"]
+        stopped_by += readiness["paper_trading_unexpected_warnings"]
         raise HTTPException(
             status_code=409,
             detail={
-                "message": "Paper signal cycle is blocked by readiness gates",
+                "message": "No trading cycle now. Not ready: " + ", ".join(stopped_by) + ".",
                 "paper_only": True,
                 "live_trading": False,
                 "readiness": readiness,
