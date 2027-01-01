@@ -52,8 +52,8 @@ before a live transition or a live order can be authorized:
 
 Missing, stale, conflicting, or malformed evidence is `unknown` or `fail`,
 never `pass`. The decision is blocked unless all gates pass and the durable
-mode is `approved-live`. The current broker-account gate intentionally remains
-unknown because this task does not add a live broker.
+mode is `approved-live`. The broker-account gate stays unknown until the
+separate live-broker reconciler has recorded a verified `alpaca_live` account.
 
 ## Trust boundaries and threats
 
