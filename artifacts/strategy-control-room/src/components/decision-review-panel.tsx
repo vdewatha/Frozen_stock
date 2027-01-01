@@ -12,7 +12,7 @@ export type DecisionReview = {
   replays_truncated?: number;
   window?: { sessions: number; first_session: string; last_session: string } | null;
   selection: {
-    sessions_with_a_taken_trade: number; sessions_compared: number; taken_mean_bps: number | null; withheld_mean_bps: number | null;
+    sessions_with_a_taken_trade: number; sessions_compared: number; first_session?: string | null; taken_mean_bps: number | null; withheld_mean_bps: number | null;
     sessions_taken_did_better: number; sessions_withheld_did_better: number; sessions_best_withheld_beat_taken: number;
     test: Test; answer: string;
     recent: { session: string; taken: number; withheld: number; taken_net_bps: number; withheld_mean_bps: number; difference_bps: number; best_withheld_bps: number }[];
@@ -62,7 +62,7 @@ export function DecisionReviewView({ report }: { report: DecisionReview }) {
       <div className="section-heading"><h2>Did we buy the right stock?</h2>
         <span className="section-meta">trades taken against the average of the buy signals passed over the same day, both replayed the same way</span></div>
       <p><b>{sentence(selection.answer)}.</b> {selection.sessions_compared > 0
-        ? `Taken minus passed over: ${pct(selection.test.mean_bps)} a session over ${evidence(selection.test)}.`
+        ? `Taken minus passed over: ${pct(selection.test.mean_bps)} a session over ${evidence(selection.test)}${selection.first_session ? `, counted since ${selection.first_session}` : ""}.`
         : "No session yet has a replay of both a trade taken and a signal passed over."}</p>
       <dl className="short-monitor-metrics">
         <div><dt>Trades taken</dt><dd>{pct(selection.taken_mean_bps)}<small>average of their replays</small></dd></div>

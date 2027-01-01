@@ -29,25 +29,25 @@ market move, so every comparison is first reduced to one number per session,
 and the session series is then read with ``decision_evidence
 .sequential_verdict``: valid however often it is read, with the session count
 shrunk when results run in streaks, and no verdict below 30 effective
-sessions.
+sessions.  Sessions keep counting after they leave the gate-cost report's window:
+few have a taken trade, so one window could never hold 30 of them.
 """
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from statistics import fmean
 from typing import Iterable, Mapping, Optional
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.services.decision_evidence import sequential_verdict
-from app.services.gate_cost import OVERLAP_DAYS, compared_with, latest_gate_costs, merged_days, trade_value
+from app.services.gate_cost import OVERLAP_DAYS, compared_with, latest_gate_costs, merged_days, taken_against_withheld, trade_value
 
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
-VERSION = "decision-review-v3"
+VERSION = "decision-review-v4"
 MAX_SESSIONS = 60
 SCOPE = ("Diagnostic only. Taken and withheld trades are both replays, not fills. One figure per session, so trades that "
          "share a day's market move are not counted as separate evidence. Nothing here changes a strategy, "
@@ -93,28 +93,21 @@ def _say(test: Mapping, above: str, below: str) -> str:
     return text
 
 
-def _selection(replays: Iterable[Mapping], by_session: Mapping[str, list[dict]]) -> dict:
-    taken: dict[str, list] = defaultdict(list)
-    for trade in replays:
-        if trade_value(trade) is not None:
-            taken[str(trade["session"])].append(trade)
+def _selection(choices: Iterable[Mapping]) -> dict:
+    choices = list(choices)
     sessions = []
-    for session in sorted(taken):
-        symbols = {trade["symbol"] for trade in taken[session]}
-        # A signal two gates stopped is one signal.
-        others = list({(trade["symbol"], trade["strategy"]): value for trade in by_session.get(session, [])
-                       if trade.get("symbol") not in symbols and (value := trade_value(trade)) is not None}.values())
-        if not others:
+    for row in choices:
+        if row["withheld_mean"] is None:
             continue
-        ours = fmean(trade_value(trade) for trade in taken[session])
-        sessions.append({"session": session, "taken": len(taken[session]), "withheld": len(others),
-                         "taken_net_bps": _bps(ours), "withheld_mean_bps": _bps(fmean(others)),
-                         "difference_bps": _bps(ours - fmean(others)),
-                         "best_withheld_bps": _bps(max(others)), "_difference": ours - fmean(others),
-                         "_best_beat": max(others) > ours})
+        difference = row["taken_net"] - row["withheld_mean"]
+        sessions.append({"session": row["session"], "taken": row["taken"], "withheld": row["withheld"],
+                         "taken_net_bps": _bps(row["taken_net"]), "withheld_mean_bps": _bps(row["withheld_mean"]),
+                         "difference_bps": _bps(difference), "best_withheld_bps": _bps(row["best_withheld"]),
+                         "_difference": difference, "_best_beat": row["best_withheld"] > row["taken_net"]})
     test = _test([item["_difference"] for item in sessions])
     summary = {
-        "sessions_with_a_taken_trade": len(taken), "sessions_compared": len(sessions),
+        "sessions_with_a_taken_trade": len(choices), "sessions_compared": len(sessions),
+        "first_session": sessions[0]["session"] if sessions else None,
         "taken_mean_bps": _bps(_mean([item["taken_net_bps"] / 10_000 for item in sessions])),
         "withheld_mean_bps": _bps(_mean([item["withheld_mean_bps"] / 10_000 for item in sessions])),
         "sessions_taken_did_better": sum(1 for item in sessions if item["difference_bps"] > 0),
@@ -149,6 +142,7 @@ def _timing(rows: list) -> dict:
     series = [fmean(after[day]) for day in sorted(after)]
     test = _test(series, overlap=OVERLAP_DAYS)     # the moves after neighbouring exits share market days
     return {
+        "first_session": min(after, default=None),
         "exits_followed_to_horizon": sum(len(values) for values in after.values()),
         "mean_move_after_exit_bps": _bps(_mean([value for values in after.values() for value in values])),
         "by_exit_cause": sorted(({"exit_cause": cause, "exits": len(values), "mean_move_after_exit_bps": _bps(fmean(values)),
@@ -202,15 +196,14 @@ def build_decision_review(rows: Iterable, gate_report: Optional[Mapping], signal
     if not gate_report:
         return base | {"status": "waiting", "window": None, "selection": None, "filters": [],
                        "reason": "No replay of withheld trades yet; the first runs after the next session's close."}
-    by_session: dict[str, list[dict]] = defaultdict(list)
-    for trade in gate_report.get("trades") or []:
-        if trade.get("session"):
-            by_session[str(trade["session"])].append(trade)
+    choices = gate_report.get("choices")
+    if choices is None:  # a report from before they were kept
+        choices = taken_against_withheld(gate_report.get("taken") or [], gate_report.get("trades") or [])
     return base | {
         "status": "ok", "reason": None, "window": gate_report.get("window"),
         "replays_as_of": gate_report.get("as_of"),
         "replays_truncated": int(gate_report.get("trades_truncated") or 0),
-        "selection": _selection(gate_report.get("taken") or [], by_session),
+        "selection": _selection(choices),
         "filters": _filters(gate_report),
     }
 
@@ -221,6 +214,5 @@ def decision_review_view(db: Session, *, now: Optional[datetime] = None) -> dict
     from app.services.trade_attribution import current_attributions
 
     now = _utc(now or datetime.now(UTC))
-    since = now - timedelta(days=int(settings.gate_cost_lookback_sessions) * 2 + 30)
-    return build_decision_review(current_attributions(db, since=since), latest_gate_costs(db),
+    return build_decision_review(current_attributions(db), latest_gate_costs(db),
                                  latest_autopsies(db), now=now)

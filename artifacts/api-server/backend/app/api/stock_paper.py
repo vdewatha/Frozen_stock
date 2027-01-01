@@ -165,6 +165,15 @@ def learning_scoreboard(db: Session = Depends(get_db)) -> dict:
     return build_learning_scoreboard(db)
 
 
+@router.get("/learning-outlook")
+def learning_outlook_view(db: Session = Depends(get_db)) -> dict:
+    """Per learning question: the evidence so far, what it needs and the month it has that much at this pace (read-only)."""
+    from app.core.response_cache import cached_read
+    from app.services.learning_outlook import learning_outlook
+
+    return cached_read("stock-paper/learning-outlook", 900, lambda: learning_outlook(db))
+
+
 @router.get("/learning-experiments")
 def learning_experiments(db: Session = Depends(get_db)) -> dict:
     """What the bot tested, what it changed, and whether each change is working (read-only)."""
