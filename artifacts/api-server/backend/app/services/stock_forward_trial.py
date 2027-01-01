@@ -1199,6 +1199,8 @@ def start_trial(
             row.blocked_reason.startswith("Active paper broker ledger")
             or row.blocked_reason.startswith("fresh_complete_feed_required")
             or row.blocked_reason.startswith("Regular-session")
+            # Written by the worker while the account was being checked; the account itself is checked again below.
+            or row.blocked_reason.startswith(ACCOUNTING_PAUSES)
         )
     )
     try:
@@ -1287,7 +1289,10 @@ def pause_trial(
 ) -> StockPaperTrial:
     row = db.get(StockPaperTrial, trial_id)
     if not row: raise StockTrainingError("Trial not found")
-    if row.status == "running": row.status, row.pause_reason = "paused", reason
+    if row.status == "running":
+        row.status = "paused"
+    if row.status in {"paused", "blocked"}:  # also over a cause that would have passed by itself
+        row.pause_reason = reason
     write_audit_log(
         db,
         event_type="stock_forward_trial",
@@ -1302,7 +1307,9 @@ def pause_trial(
 # Causes of a pause that pass by themselves; the hand-off may start the trial
 # again after them.  Every other pause, a person's or a loss limit's, waits
 # for a person to press Resume.
-PASSING_PAUSES = ("fresh_complete_feed_required", "account_uncertainty", "accounting_review_required", "exit_dispatch_uncertain")
+# An approved session that ran out is among them: the hand-off then closes the trial.
+ACCOUNTING_PAUSES = ("account_uncertainty", "accounting_review_required")
+PASSING_PAUSES = ("fresh_complete_feed_required", "exit_dispatch_uncertain", "paper_session_expired", *ACCOUNTING_PAUSES)
 
 
 def pause_waits_for_a_person(trial: StockPaperTrial) -> bool:

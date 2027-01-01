@@ -1999,6 +1999,7 @@ def test_scheduled_handoff_defers_unqualified_broker_without_starting_paper_acti
     ("fresh_complete_feed_required:SPY:stale", True),
     ("account_uncertainty", True),
     ("exit_dispatch_uncertain", True),
+    ("paper_session_expired", True),
 ])
 def test_the_handoff_restarts_only_a_pause_that_passes_by_itself(reason, starts):
     """It runs every five minutes and undid a person's Pause and a loss limit's."""
@@ -2042,4 +2043,17 @@ def test_a_passing_cause_does_not_hide_why_a_trial_waits_for_a_person():
         assert _halt_trial_for_accounting(db, trial, None) == "account_uncertainty"
         assert trial.pause_reason == (reason if kept else "account_uncertainty")
         assert pause_waits_for_a_person(trial) is kept
+    db.close()
+
+
+@pytest.mark.parametrize("status", ["paused", "blocked"])
+def test_a_person_can_pause_a_trial_that_waits_for_prices(status):
+    from app.services.stock_forward_trial import pause_trial, pause_waits_for_a_person
+
+    db = _db()
+    _, trial = _awaiting_handoff(db)
+    trial.status, trial.pause_reason = status, "fresh_complete_feed_required:SPY"
+    pause_trial(db, trial.id, "I want this stopped", actor="admin")
+    assert (trial.status, trial.pause_reason) == (status, "I want this stopped")
+    assert pause_waits_for_a_person(trial)
     db.close()
