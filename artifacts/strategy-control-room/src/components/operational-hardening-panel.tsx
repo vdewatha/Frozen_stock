@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Fingerprint, RefreshCw, ShieldAlert } from "lucide-react";
 
 import { RoleGate } from "@/components/access-control";
+import { asOf, statusLine } from "@/lib/snapshot-state";
 import { getOperationalHardening, runOperationalHardening, type OperationalHardeningReport } from "@/lib/api";
 import { pollWhileVisible } from "@/lib/poll-while-visible";
 
@@ -21,7 +22,7 @@ export function OperationalHardeningPanel() {
     try {
       const next = run ? await runOperationalHardening() : await getOperationalHardening();
       setReport(next);
-      setMessage(`Updated ${new Date(next.generated_at).toLocaleTimeString()}`);
+      setMessage(`Updated ${asOf(next.generated_at)}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Operational hardening is unavailable");
     } finally {
@@ -45,7 +46,7 @@ export function OperationalHardeningPanel() {
             <span className={`rounded border px-2 py-1 text-xs font-semibold ${statusClasses(report?.status ?? "unknown")}`}>{report?.status ?? "unknown"}</span>
           </div>
           <p className="mt-1 text-sm text-slate-500">Concurrency, worker leases, scheduler ownership, audit integrity, backup tooling, and live-trading guard.</p>
-          <p className="mt-1 text-xs text-slate-500">{message}</p>
+          <p className="mt-1 text-xs text-slate-500">{statusLine(message, report?.generated_at)}</p>
         </div>
         <div className="flex gap-2">
           <RoleGate requires="operator">

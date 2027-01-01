@@ -1,13 +1,13 @@
 """Loss diagnosis: why each paper trade lost, and which failures repeat."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pandas as pd
 import pytest
 
-from app.models import IntradayBar
+from app.models import IntradayBar, MarketPrice
 from app.services import loss_diagnosis as ld
 from app.services import trade_attribution
 from app.services.strategies.base import ExitPolicy
@@ -199,3 +199,69 @@ def test_the_market_move_bar_grows_with_the_sessions_held():
     slide = ld.diagnose(gross_return=-0.05, is_loss=True, benchmark_return=-0.04, earnings_in_hold=False,
                         held_sessions=9)
     assert slide["cause"] == "missed_market_move"
+
+
+@pytest.mark.parametrize("reaction, cause", [
+    (-0.025, "missed_earnings"),  # the report made most of the 3% loss
+    (-0.015, "missed_earnings"),  # exactly half of it
+    (-0.01, "missed_market_move"), (0.04, "missed_market_move"),  # the market did it, the report did not
+    (None, "missed_earnings"),  # what the report did is not known
+])
+def test_a_report_is_blamed_only_when_its_session_made_the_loss(reaction, cause):
+    result = _loss(benchmark_return=-0.03, earnings_in_hold=True, earnings_reaction=reaction)
+    assert result["cause"] == cause
+    assert result["earnings_in_hold"] is True and result["earnings_reaction"] == reaction
+
+
+def _report(*moments):
+    events = pd.DataFrame({"reported_at": [pd.Timestamp(moment, tz="America/New_York") for moment in moments],
+                           "surprise_pct": [1.0] * len(moments)})
+    return lambda symbol: events
+
+
+def test_the_reaction_runs_from_the_last_close_before_the_report_to_the_next_close():
+    start, end = datetime(2026, 10, 26, 15, tzinfo=UTC), datetime(2026, 10, 30, 15, tzinfo=UTC)  # Monday to Friday
+    bars = [{"price_date": date(2026, 10, 26 + i), "close": close} for i, close in enumerate([100, 102, 96, 97, 50])]
+
+    def reaction(*moments):
+        return ld.earnings_reaction("AAPL", start, end, _report(*moments), bars, entry_price=99, exit_price=95)
+
+    assert reaction("2026-10-27 16:05") == pytest.approx(96 / 102 - 1)  # after Tuesday's close
+    assert reaction("2026-10-28 08:00") == pytest.approx(96 / 102 - 1)  # before Wednesday's open
+    assert reaction("2026-10-29 16:05") == pytest.approx(95 / 97 - 1)  # sold on Friday, before its close (50)
+    assert reaction("2026-10-26 12:00") == pytest.approx(100 / 99 - 1)  # entry day: no close before it
+    assert reaction("2026-10-27 16:05", "2026-10-28 16:05") == pytest.approx(96 / 102 - 1)  # the worse of two
+    assert reaction("2026-11-02 16:05") is None
+    assert ld.earnings_reaction("AAPL", start, end, None, bars, entry_price=99, exit_price=95) is None
+    assert ld.earnings_reaction("AAPL", start, end, _report("2026-10-27 16:05"), [], entry_price=99, exit_price=95) is None
+
+
+def test_the_reaction_is_measured_from_the_stored_prices(db):  # noqa: F811
+    account, *_ = _book(db)  # AAPL bought 10:01 New York, stopped 14:00 at -3.7%
+    for symbol, start, end in [("SPY", 700, 679), ("XLK", 300, 297)]:
+        _bar(db, symbol, at(14, 1), start)
+        _bar(db, symbol, at(18), end)
+    db.add(MarketPrice(symbol="AAPL", price_date=at(14).date(), open=100, high=101, low=96, close=97,
+                       adjusted_close=97, volume=1, source="test"))
+    db.flush()
+    # A report at noon, and the price fell after it.
+    found = trade_attribution.attribute_round_trips(
+        db, account_id=account.id, earnings_lookup=_report("2026-10-29 12:00"))[0].detail["diagnosis"]
+    assert found["cause"] == "missed_earnings" and found["earnings_reaction"] == pytest.approx(96.8 / 100.5 - 1, abs=1e-5)
+
+
+def test_a_split_of_the_fund_is_not_a_fall_of_the_sector(db):  # noqa: F811
+    account, *_ = _book(db)
+    for symbol, start, end in [("SPY", 700, 701), ("XLK", 300, 150)]:  # XLK split 2-for-1
+        _bar(db, symbol, at(14, 1), start)
+        _bar(db, symbol, at(18), end)
+    db.flush()
+    diagnosis = trade_attribution.attribute_round_trips(db, account_id=account.id, earnings_lookup=None)[0].detail["diagnosis"]
+    assert diagnosis["cause"] == "signal_wrong" and diagnosis["sector_return"] is None
+    prices = ld.PriceLookup(db)
+    assert prices.window_return("XLK", at(14, 1), at(18)) is None
+    assert prices.window_return("SPY", at(14, 1), at(18)) == pytest.approx(1 / 700)
+
+
+def test_the_text_does_not_claim_more_than_one_trade_can_show():
+    assert "chance" in ld.LESSONS["signal_wrong"]

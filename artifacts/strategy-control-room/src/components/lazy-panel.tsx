@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
+import { Children, lazy, Suspense, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
 import { ErrorBoundary, type ErrorFallbackProps } from "./error-boundary";
 
 /** A panel whose code is downloaded the first time it is shown. */
@@ -24,4 +24,10 @@ export function PanelLoader({ children }: { children: ReactNode }) {
   return <ErrorBoundary FallbackComponent={PanelError}>
     <Suspense fallback={<div className="loading-grid" aria-label="Loading section"><div className="loading-block" /></div>}>{children}</Suspense>
   </ErrorBoundary>;
+}
+
+/** Panels sharing a page: one that fails, or is still downloading, leaves the others on screen. */
+export function Panels({ children, className }: { children: ReactNode; className?: string }) {
+  const panels = Children.map(children, panel => <PanelLoader>{panel}</PanelLoader>);
+  return className ? <div className={className}>{panels}</div> : <>{panels}</>;
 }

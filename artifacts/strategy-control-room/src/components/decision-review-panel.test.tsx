@@ -20,7 +20,7 @@ const report: DecisionReview = {
     test: { ...collecting, sessions: 9, effective_sessions: 9, mean_bps: 50 }, answer: "too few sessions to judge (9 of 30)",
   },
   filters: [{ gate: "market_trend", replays: 44, mean_net_bps: -60, blocked_winners: 15, blocked_losers: 29,
-    test: { ...collecting, sessions: 40, effective_sessions: 40, verdict: "loses_value" }, answer: "it blocked trades that lost money, beyond chance" }],
+    test: { ...collecting, sessions: 40, effective_sessions: 40, verdict: "loses_value" }, answer: "it blocked trades that did worse than other stocks the same day, beyond chance" }],
   signals: [{ strategy: "rsi_mean_reversion", trades: 41, candidates: [] }],
 };
 
@@ -34,7 +34,7 @@ test("the review answers each question with its evidence and keeps hindsight apa
   assert.match(html, /After our exits the price moved \+0\.50% on average over 9 exits, 9 sessions, range/);
   assert.match(html, /3 losses had been at least 1% ahead · 2 wins had been at least 1% behind/);
   assert.match(html, /catastrophe stop<\/th><td>6<\/td><td>\+0\.80%<\/td><td>4 of 6/);
-  assert.match(html, /market trend<\/th><td>44<\/td><td>-0\.60%<\/td><td>15 \/ 29<\/td><td>It blocked trades that lost money, beyond chance/);
+  assert.match(html, /market trend<\/th><td>44<\/td><td>-0\.60%<\/td><td>15 \/ 29<\/td><td>It blocked trades that did worse than other stocks the same day, beyond chance/);
   assert.match(html, /No signal has separated wins from losses beyond chance yet \(1 strategies checked\)/);
 });
 

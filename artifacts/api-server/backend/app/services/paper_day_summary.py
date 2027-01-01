@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.models import AuditLog, StockPaperFill, StockPaperOrder
 from app.services.exchange_sessions import session_bounds
 from app.services.reason_codes import OTHER, reason_code
+from app.services.stock_paper_ledger import PROBE_SOURCE
 
 ET = ZoneInfo("America/New_York")
 UTC = timezone.utc
@@ -178,7 +179,8 @@ def _trades(db: Session, account, strategies: dict, start: datetime, end: dateti
         trades.append({
             "symbol": symbol, "side": side, "quantity": format(quantity.normalize(), "f"),
             "price": str((value / quantity).quantize(Decimal("0.0001"))),
-            "strategy": strategy.name if strategy else None,
+            "strategy": (strategy.name if strategy
+                         else "Cost probe" if order is not None and order.source == PROBE_SOURCE else None),
             "exit": order.leg_role if order is not None else None,
             "at": _utc(parts[-1].filled_at).isoformat(),
         })

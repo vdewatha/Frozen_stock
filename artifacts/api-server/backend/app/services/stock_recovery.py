@@ -6,7 +6,8 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import logging
-from typing import Any
+import time
+from typing import Any, Callable
 from uuid import uuid4
 
 from sqlalchemy import and_, or_, select
@@ -35,7 +36,7 @@ from app.models.stock_paper import (
 )
 from app.services.audit import lock_audit_chain, write_audit_log
 from app.services.intraday_data import feed_status
-from app.services.notifications import create_notification
+from app.services.notifications import close_earlier_notices, create_notification
 from app.services.risk_settings import lock_active_risk_rule
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
@@ -56,6 +57,7 @@ from app.services.stock_paper_ledger import (
     exit_cancel_targets,
     reconcile_stock_paper_account,
     regular_session_open,
+    time_to_the_close,
     release_unsubmitted_reservation,
 )
 from app.services.stock_training_jobs import (
@@ -168,6 +170,28 @@ class RecoveryAccountBusy(StockPaperError):
 
 ACCOUNT_BUSY_REASON = ("Broker reconciliation holds the account; the automatic resume check "
                        "will run again on its next tick")
+
+
+ACCOUNT_BUSY_WAIT_SECONDS = 50
+ACCOUNT_BUSY_RETRY_SECONDS = 2
+
+
+def retry_while_account_busy(db: Session, attempt: Callable[[], dict], *, seconds: float = ACCOUNT_BUSY_WAIT_SECONDS) -> dict:
+    """Run one automatic resume check again until the account is free, for at most ``seconds``.
+
+    "The next tick decides" was not enough: the minutely reconciliation of
+    in-flight orders (a resting stop-loss is one) starts on the same beat tick
+    as every automatic resume check, so each check met the lock and the bot
+    stayed paused for hours. Every attempt starts afresh and checks every
+    gate; between attempts no lock and no transaction is held.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        result = attempt()
+        if result.get("status") != "busy" or time.monotonic() >= deadline:
+            return result
+        db.rollback()
+        time.sleep(ACCOUNT_BUSY_RETRY_SECONDS)
 
 
 def _account_after_state(db: Session, *, wait: bool = True) -> StockPaperAccount | None:
@@ -562,6 +586,14 @@ TRANSIENT_PROVIDER_HALT_REASON = "Alpaca paper broker is unavailable or returned
 HALTED_RECOVERY_STATUSES = frozenset({"cooldown", "paused", "revalidation_required"})
 
 
+def _cooldown_text(state: StockPaperRecoveryState) -> str:
+    """For a person: the UTC timestamp shown here read as hours later than it was. Rounded up to the minute."""
+    from app.services.intraday_data import NY
+
+    until = (_utc(state.cooldown_until) + timedelta(seconds=59)).astimezone(NY)
+    return f"Recovery cooldown remains active until {until:%H:%M} ET on {until:%-d %B}"
+
+
 def _ny_date(value: datetime):
     from app.services.intraday_data import NY
 
@@ -779,6 +811,9 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
     now = now or _now()
     if not settings.paper_auto_resume_enabled:
         return {"status": "disabled"}
+    if db.scalar(select(StockPaperRecoveryState.status).where(StockPaperRecoveryState.id == 1)) not in HALTED_RECOVERY_STATUSES:
+        # Before any lock: on a normal day there is nothing to resume and nothing to wait for.
+        return {"status": "not_halted"}
     state = _state(db)
     try:
         account = _account_after_state(db, wait=False)
@@ -801,7 +836,7 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
     if classification.get("waiting"):
         return wait(classification["reason"])
     if state.cooldown_until and _utc(state.cooldown_until) > now:
-        return wait(f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}")
+        return wait(_cooldown_text(state))
     if account is None:
         return wait("Stock paper account is not initialized")
     pause_at = _utc(datetime.fromisoformat(classification["paused_at"])) if classification.get("paused_at") else None
@@ -866,6 +901,7 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
         notification.status = "resolved"
         notification.resolved_at = now.replace(tzinfo=None)
         notification.updated_at = now.replace(tzinfo=None)
+    close_earlier_notices(db, "stock_explained_halt_resume")
     create_notification(
         db, category="stock_recovery", severity="info", source="stock_explained_halt_resume",
         title="Paper trading auto-resumed", message=reason, entity_type="stock_paper", payload=evidence,
@@ -969,6 +1005,11 @@ def _recovery_order(
     db.flush()
     ledger_event(db, account, "recovery_flatten_reservation", "reserved", "Recovery flatten reservation", {"order_id": order.id, "symbol": order.symbol, "quantity": str(order.quantity)})
     return order
+
+
+def _flatten_needs(positions: int) -> timedelta:
+    """How long a flatten may take. Measured: about 20 seconds for one holding and 80 for fourteen, at 0.1 s per query."""
+    return timedelta(seconds=30 + 6 * positions)
 
 
 def _flatten_account_blocker(account: StockPaperAccount) -> str | None:
@@ -1452,9 +1493,9 @@ def _cancel_open_stock_orders(
     one open, "Cancel orders" cancels the app's own orders and names it; a
     flatten stops after the pause, before it cancels a stop, because nothing
     can be sold until the outside order ends. The same goes for an account that
-    cannot be read or has an unexplained difference, and for a closed market:
-    nothing can be sold, so only the buys are cancelled and every stop and open
-    sell stays.
+    cannot be read or has an unexplained difference, and for a closed market or
+    one that closes before the sells could be sent: nothing can be sold, so only
+    the buys are cancelled and every stop and open sell stays.
     """
     flatten = flatten_policy == "positions"
     state = enter_operator_pause(
@@ -1489,7 +1530,10 @@ def _cancel_open_stock_orders(
         StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
     ).with_for_update().all() if order.source != "broker_import"]
     kept = []
-    if flatten and (_flatten_account_blocker(account) or not regular_session_open(_now())):
+    held = db.query(StockPaperPosition).filter(
+        StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0).count()
+    too_late = flatten and time_to_the_close(_now()) < _flatten_needs(held)  # also when it is closed
+    if flatten and (_flatten_account_blocker(account) or too_late):
         ending = {order.id for order in orders if order.side == "buy"} | {
             order.parent_order_id or order.id for order in orders if order.status == "pending_cancel"}
         kept = [order for order in orders if order.side == "sell" and order.broker_order_id
@@ -1559,6 +1603,10 @@ def _cancel_open_stock_orders(
         unanswered_before = [row.id for row in _unanswered_buys(db, account_id, _now())]
         db.commit()  # the first position must read its orders again under the lock
         positions = _flatten_positions(db, account_id, gateway)
+        if too_late and regular_session_open(_now()):
+            for row in positions:
+                if not row["sent"] and row["symbol"] in {order.symbol for order in kept}:
+                    row["reason"] = "the market closes too soon to replace its stop with a sale; press again after the next open"
         db.expire_all()
     # What is left is read after the sells, because a buy can be answered or
     # fill while they run. A buy goes from unanswered to open to held, so
@@ -1607,7 +1655,17 @@ def _cancel_open_stock_orders(
                       and (order.leg_role == "stop_loss" or order.order_type in {"stop", "stop_limit"})}
         kept_sells = {order.symbol for order in kept if order.id in still_open} - kept_stops
         if kept_stops:
-            result["summary"] += f" Stop-losses left in place: {', '.join(sorted(kept_stops))}."
+            ending = {row.parent_order_id or row.id for row in open_orders if row.status == "pending_cancel"}
+
+            def how_much(symbol: str) -> str:
+                """A stop over part of the shares must not read as if it covered all of them."""
+                total = sum((row.quantity for row in db.query(StockPaperPosition).filter_by(
+                    account_id=account_id, symbol=symbol)), Decimal("0"))
+                covered = broker_stop_coverage(db, account_id, symbol, without_groups=ending)
+                return symbol if total - covered < 1 else (
+                    f"{symbol} (for {_number(covered)} of {_number(total)} shares; NO stop-loss protects the rest)")
+
+            result["summary"] += f" Stop-losses left in place: {', '.join(how_much(symbol) for symbol in sorted(kept_stops))}."
         if kept_sells:
             result["summary"] += f" Open sells left in place: {', '.join(sorted(kept_sells))}."
         if (unread or holdings_error) and not positions:
@@ -1879,7 +1937,7 @@ def resume_stock_paper_after_revalidation(
             f"Recovery state {state.status} is not waiting for revalidation"
             + (f" ({state.pause_reason}). {UNFINISHED_CANCEL_HINT}" if state.status == "paused" else ""))
     if state.cooldown_until and _utc(state.cooldown_until) > now:
-        raise StockPaperError(f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}")
+        raise StockPaperError(_cooldown_text(state))
     account = _account_after_state(db, wait=wait_for_account)
     reconciliation_issue = _heartbeat_issue(
         account.last_reconciled_at if account else None,
@@ -2155,7 +2213,7 @@ def attempt_automatic_stock_recovery(
 
     now = _now()
     if state.cooldown_until and _utc(state.cooldown_until) > now:
-        return {"status": "waiting", "reason": f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}"}
+        return {"status": "waiting", "reason": _cooldown_text(state)}
     in_flight = in_flight_orders(db, account, now)
     if in_flight:
         reason = "In-flight orders must be terminal before recovery can resume: " + describe_orders(in_flight)
@@ -2279,6 +2337,7 @@ def rollback_to_last_known_good(db: Session, *, actor: str, reason: str) -> dict
     else:
         binding_state = StockPaperBindingState(id=1, active_binding_id=target.id, changed_by=actor, reason=reason)
         db.add(binding_state)
+    db.flush()  # the lifecycle check below reads the active binding back from the database
     champions = db.scalars(select(StockModelLifecycleState).where(StockModelLifecycleState.lifecycle_state == "champion").with_for_update()).all()
     for champion in champions:
         if champion.model_run_id != target.model_run_id:

@@ -11,10 +11,11 @@ from unittest.mock import patch
 
 import pytest
 
-from app.models import (StockLearningCycle, StockModelLifecycleState, StockModelRegistry, StockPaperBindingState,
+from app.models import (Notification, StockLearningCycle, StockModelLifecycleState, StockModelRegistry, StockPaperBindingState,
                         StockPaperPromotionDecision, StockPaperTrial)
 from app.models.stock_paper import StockPaperAccount
 from app.services import stock_learning_cycle as cycles
+from app.services.stock_training_jobs import StockTrainingError
 from tests.test_model_comparison_gate import _manifest
 from tests.test_promotion_readiness_gates import _trial, db  # noqa: F401  shared passing trial
 
@@ -140,3 +141,17 @@ def test_a_person_can_promote_and_demote_only_after_a_review(db, cycle):  # noqa
             db.commit()
             assert db.query(StockModelLifecycleState).one().lifecycle_state == state and row.status == status
     assert db.query(StockPaperBindingState).count() == 0 and row.active_binding_id is None
+
+
+def test_a_check_that_crashes_raises_one_alert_and_the_next_verdict_closes_it(db, cycle):  # noqa: F811
+    for error, shown in ((NameError("name 'secret' is not defined"), "NameError"),
+                         (StockTrainingError("Learning cycle not found"), "Learning cycle not found")):
+        for _ in range(2):
+            with patch.object(cycles, "automate_paper_promotion", side_effect=error), \
+                    patch.object(cycles, "run_scheduled_paper_trial_handoff_job", return_value={"results": []}):
+                (result,) = cycles.run_automatic_paper_promotion_job(db)["results"]
+            assert result["decision"] == "deferred" and result["reason"].endswith(shown)
+        alert, = db.query(Notification).filter_by(source="automatic_paper_promotion", status="open")
+        assert alert.severity == "warning" and "secret" not in alert.message
+        _run(db, broker_ready=False)
+        assert alert.status == "resolved"

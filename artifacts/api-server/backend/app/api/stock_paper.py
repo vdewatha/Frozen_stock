@@ -119,8 +119,13 @@ def _attribute(db: Session, request: Request) -> None:
 
 
 @router.get("/status")
-def status(db: Session = Depends(get_db)) -> dict:
-    return stock_paper_status(db)
+def status(request: Request, db: Session = Depends(get_db)) -> dict:
+    result = stock_paper_status(db)
+    account = result.get("account")
+    if account and getattr(request.state, "auth_role", "viewer") not in {"operator", "admin"}:
+        # Every new sign-up is a viewer; only the people who run the account need its number.
+        account["account_id"] = "••••" + str(account.get("account_id") or "")[-4:]
+    return result
 
 
 @router.get("/overview")
@@ -643,10 +648,12 @@ def dispatch_signal_cycle(request: Request, db: Session = Depends(get_db)) -> di
 
     readiness = readiness_snapshot(db)
     if not readiness["paper_trading_allowed"]:
+        stopped_by = [check["name"] for check in readiness["checks"] if check["status"] == "blocked"]
+        stopped_by += readiness["paper_trading_unexpected_warnings"]
         raise HTTPException(
             status_code=409,
             detail={
-                "message": "Paper signal cycle is blocked by readiness gates",
+                "message": "No trading cycle now. Not ready: " + ", ".join(stopped_by) + ".",
                 "paper_only": True,
                 "live_trading": False,
                 "readiness": readiness,

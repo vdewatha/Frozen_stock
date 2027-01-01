@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
+import logging
 from typing import Any, Iterable
 
 from fastapi.encoders import jsonable_encoder
@@ -45,6 +46,7 @@ from app.services.intraday_data import NY, feed_status, session_bounds
 from app.services.readiness import _scheduler_health
 from app.services.stock_forward_trial import trial_feed_preflight
 from app.services.stock_paper_ledger import (
+    StockPaperError,
     TRADIER_PAPER_EVIDENCE,
     active_paper_account,
 )
@@ -208,6 +210,9 @@ def _safe(value: Any) -> Any:
     return value
 
 
+LOSS_UNIT = "fraction_of_baseline_equity"
+
+
 def paper_run_runtime_bounds(
     cycle: StockLearningCycle,
     trial: StockPaperTrial | None = None,
@@ -238,7 +243,7 @@ def paper_run_runtime_bounds(
     }
     loss_limits = {
         "max_loss": str(policy.get("max_loss", policy.get("auto_pause_drawdown", "0.02"))),
-        "unit": str(policy.get("loss_unit", "fraction_of_baseline_equity")),
+        "unit": str(policy.get("loss_unit", LOSS_UNIT)),
         "currency": "USD",
     }
     return {
@@ -252,7 +257,7 @@ def paper_run_runtime_bounds(
         },
         "loss_limits": loss_limits if one_session else {
             "max_loss": str(policy.get("auto_pause_drawdown", "0.02")),
-            "unit": "fraction_of_baseline_equity",
+            "unit": LOSS_UNIT,
             "currency": "USD",
         },
         "duration_sessions": regular_sessions,
@@ -541,6 +546,9 @@ def create_paper_run_approval(
     for name, values in (("exposure", requested["exposure_limits"]), ("loss", requested["loss_limits"])):
         if not isinstance(values, dict):
             raise StockTrainingError(f"Paper approval {name} limits must be explicit")
+    if requested["loss_limits"].get("unit", LOSS_UNIT) != LOSS_UNIT:
+        # The trial reads max_loss as this fraction: "200 USD" would be no limit at all.
+        raise StockTrainingError(f"Paper approval loss limit must use the unit {LOSS_UNIT}")
     if one_session_required:
         required_exposure = ("max_order_notional", "max_symbol_notional", "max_aggregate_notional")
         if any(key not in requested["exposure_limits"] for key in required_exposure):
@@ -1664,6 +1672,46 @@ def _active_scheduled_binding_is_resolved(
     return trial_status in RESOLVED_PAPER_TRIAL_STATUSES
 
 
+def _why(exc: Exception) -> str:
+    """A refusal in its own words; an unexpected error by name, with its details in the log only."""
+    if isinstance(exc, (StockTrainingError, StockPaperError)):
+        return str(exc) or exc.__class__.__name__
+    logger.error("Learning cycle step failed", exc_info=exc)
+    return exc.__class__.__name__
+
+
+def _promotion_check_alert(db: Session, cycle: StockLearningCycle, problem: str | None) -> None:
+    """One open alert while the automatic promotion check of a cycle cannot finish; closed once it does."""
+    open_alerts = [row for row in db.scalars(select(Notification).where(
+        Notification.source == "automatic_paper_promotion", Notification.status.in_(("open", "acknowledged")),
+    )) if (row.payload or {}).get("cycle_id") == cycle.cycle_id]
+    if problem is None:
+        for row in open_alerts:
+            row.status, row.resolved_at = "resolved", datetime.utcnow()
+    elif not open_alerts:
+        create_notification(
+            db, category="stock_learning_cycle", severity="warning", source="automatic_paper_promotion",
+            title="Automatic promotion check cannot finish",
+            message=f"Cycle {cycle.cycle_id[:12]} gets no verdict until this is solved. {problem}",
+            entity_type="stock_learning_cycle", payload={"cycle_id": cycle.cycle_id, "paper_only": True})
+
+
+def _handoff_alert_is_open(db: Session, cycle: StockLearningCycle, key: str | None) -> bool:
+    """Close this cycle's handoff alerts about anything but ``key``; say whether one about ``key`` is still open."""
+    found = False
+    for row in db.scalars(select(Notification).where(
+        Notification.source == "scheduled_paper_handoff", Notification.status.in_(("open", "acknowledged")),
+    )):
+        payload = row.payload or {}
+        if payload.get("cycle_id") != cycle.cycle_id:
+            continue
+        if key is not None and payload.get("dedupe_key") == key:
+            found = True
+        else:
+            row.status, row.resolved_at = "resolved", datetime.utcnow()
+    return found
+
+
 def _handoff_failure(
     db: Session,
     cycle: StockLearningCycle,
@@ -1677,16 +1725,14 @@ def _handoff_failure(
         **(evidence or {}),
         "attempted_at": _now().isoformat(),
     }
-    changed = (
-        cycle.stage != stage or cycle.status != status
-        or (cycle.last_reason or "") != reason.strip()
-    )
     cycle.stage = stage
     cycle.status = status
     cycle.last_reason = reason.strip()
-    if changed:
-        # Only a new handoff blocker raises an operator alert; unchanged
-        # retries every few minutes stay in the audit trail only.
+    dedupe_key = f"handoff:{cycle.cycle_id}:{stage}:{status}:{_digest(cycle.last_reason)[:16]}"
+    # Only a new handoff blocker raises an operator alert; unchanged retries
+    # every few minutes stay in the audit trail only. The open alert is asked,
+    # not the cycle: each retry first moves the cycle back to an earlier stage.
+    if not _handoff_alert_is_open(db, cycle, dedupe_key):
         create_notification(
             db,
             category="stock_learning_cycle",
@@ -1699,7 +1745,7 @@ def _handoff_failure(
                 "cycle_id": cycle.cycle_id,
                 "stage": stage,
                 "status": status,
-                "dedupe_key": f"handoff:{cycle.cycle_id}:{stage}:{status}:{_digest(cycle.last_reason)[:16]}",
+                "dedupe_key": dedupe_key,
                 "paper_only": True,
                 "live_authorized": False,
             },
@@ -1978,6 +2024,7 @@ def start_scheduled_learning_trial(
     if trial.status == "running":
         cycle.stage, cycle.status = "forward_trial", "running_forward_trial"
         cycle.last_reason = "Forward paper trial is running"
+        _handoff_alert_is_open(db, cycle, None)
         return cycle
     if trial.status == "completed":
         cycle.stage, cycle.status = "promotion", "awaiting_forward_evidence"
@@ -2056,6 +2103,7 @@ def start_scheduled_learning_trial(
     if started.status == "running":
         cycle.stage, cycle.status = "forward_trial", "running_forward_trial"
         cycle.last_reason = "Authenticated paper preflight passed; forward trial started"
+        _handoff_alert_is_open(db, cycle, None)
         _event(
             db, cycle=cycle, stage="preflight", decision="pass", actor=actor,
             reason=cycle.last_reason,
@@ -2086,6 +2134,7 @@ def sync_cycle_from_trial(
     if trial.status == "running":
         cycle.stage, cycle.status = "forward_trial", "running_forward_trial"
         cycle.last_reason = "Forward paper trial is running"
+        _handoff_alert_is_open(db, cycle, None)
     elif trial.status == "completed":
         cycle.stage, cycle.status = "promotion", "awaiting_forward_evidence"
         cycle.last_reason = "Forward paper trial completed; awaiting immutable readiness evidence"
@@ -2223,6 +2272,7 @@ def cycle_action(
 
 
 AUTOMATIC_PROMOTION_ACTOR = "paper_learning_automation"
+logger = logging.getLogger(__name__)
 AUTOMATIC_PROMOTION_JOB = "scheduled_stock_paper_promotion_job"
 
 
@@ -2804,7 +2854,7 @@ def run_scheduled_paper_trial_handoff_job(
                     cycle,
                     stage="admission",
                     status="deferred",
-                    reason=f"Scheduled paper handoff retry unavailable: {exc.__class__.__name__}",
+                    reason=f"Scheduled paper handoff retry unavailable: {_why(exc)}",
                     evidence={"error_type": exc.__class__.__name__},
                 )
                 db.commit()
@@ -2856,6 +2906,7 @@ def run_automatic_paper_promotion_job(
     for cycle in rows:
         try:
             result = automate_paper_promotion(db, cycle.cycle_id, source_job=source_job)
+            _promotion_check_alert(db, cycle, None)
             db.commit()
             results.append({
                 "cycle_id": cycle.cycle_id,
@@ -2867,8 +2918,9 @@ def run_automatic_paper_promotion_job(
             db.rollback()
             cycle = db.get(StockLearningCycle, cycle.cycle_id)
             if cycle is not None:
-                reason = f"Automatic promotion evaluation unavailable: {exc.__class__.__name__}"
+                reason = f"Automatic promotion evaluation unavailable: {_why(exc)}"
                 cycle.status, cycle.stage, cycle.last_reason = "deferred", "promotion", reason
+                _promotion_check_alert(db, cycle, reason)
                 _event(
                     db,
                     cycle=cycle,

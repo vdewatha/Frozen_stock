@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 ET = ZoneInfo("America/New_York")
 UTC = timezone.utc
 SURPRISE_COLUMN = "earn_surprise"
+REPORT_DAY_COLUMN = "earn_report_day"  # 1 on the session a report came out in, for the entry blackout
 MARKET_OPEN = time(9, 30)
 # yfinance reports a few absurd surprises when the estimate was near zero.
 MAX_ABS_SURPRISE_PCT = 500.0
@@ -85,16 +86,23 @@ def reaction_positions(dates: pd.Series, events: pd.DataFrame) -> np.ndarray:
 
 
 def attach_surprises(frame: pd.DataFrame, events: Optional[pd.DataFrame]) -> pd.DataFrame:
-    """``frame`` with ``earn_surprise`` set on reaction bars (NaN elsewhere, all NaN when unknown)."""
+    """``frame`` with ``earn_surprise`` set on reaction bars (NaN elsewhere, all NaN when unknown).
+
+    ``earn_report_day`` marks the report's own session.  After a report in the
+    evening that is the bar before the one that reacts to it.
+    """
     out = frame.reset_index(drop=True).copy()
-    values = np.full(len(out), np.nan)
+    values, report_day = np.full(len(out), np.nan), np.zeros(len(out))
     if events is not None and not events.empty:
         positions = reaction_positions(out["date"], events)
         # Two reports traded on one bar cannot be told apart: leave that bar empty.
         bars, counts = np.unique(positions[positions >= 0], return_counts=True)
         hit = np.isin(positions, bars[counts == 1])
         values[positions[hit]] = events["surprise_pct"].to_numpy(float)[hit]
-    out[SURPRISE_COLUMN] = values
+        bar_days = out["date"].astype(str).str[:10].to_numpy()
+        days = pd.to_datetime(events["reported_at"], utc=True).dt.tz_convert(ET).dt.strftime("%Y-%m-%d").to_numpy()
+        report_day[np.isin(bar_days, days)] = 1.0
+    out[SURPRISE_COLUMN], out[REPORT_DAY_COLUMN] = values, report_day
     return out
 
 

@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
-from app.models import AuditLog, Notification, Strategy
+from app.models import AuditLog, Notification, StockMonitoringSnapshot, Strategy
 from app.services import weekly_report as weekly
 from app.services.audit import write_audit_log
 from app.services.gate_cost import RULE
@@ -268,3 +268,17 @@ def test_report_carries_the_weeks_changes_from_the_audit_log(db):
     assert changes["items"][0]["sentence"] == "On Nov 5, the bot paused RSI(2) Pullback: losing expectancy."
     assert changes["items"][1]["sentence"].startswith("On Nov 6 at ")
     assert "language model" in changes["method"]
+
+
+def test_a_week_the_app_was_off_is_not_reported_as_a_week_without_trades(db):
+    assert weekly.build_weekly_report(db, now=NOW)["missed_sessions"] is None  # the monitor never wrote: unknown
+    for day in (2, 3, 4):  # Monday to Wednesday; on Thursday only after the close, on Friday not at all
+        db.add(StockMonitoringSnapshot(monitor_key="m", status="clear", checks=[], actions=[], source="test",
+                                       generated_at=datetime(2026, 11, day, 15, 0, tzinfo=timezone.utc)))
+    db.add(StockMonitoringSnapshot(monitor_key="m", status="clear", checks=[], actions=[], source="test",
+                                   generated_at=datetime(2026, 11, 5, 23, 0, tzinfo=timezone.utc)))
+    db.commit()
+    assert weekly.build_weekly_report(db, now=NOW)["missed_sessions"] == ["2026-11-05", "2026-11-06"]
+    weekly.record_weekly_report(db, now=NOW)
+    message = db.query(Notification).one().message
+    assert message.endswith("The app was off on 2 trading days: 2026-11-05, 2026-11-06.")

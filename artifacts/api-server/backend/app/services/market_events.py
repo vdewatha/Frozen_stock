@@ -10,8 +10,9 @@ Three events move the whole market on a known date:
 
 Blackout, for BUYs only (exits are never blocked):
 
-* strategies that hold overnight skip the whole session before each event,
-  and the FOMC day until 14:30 ET (half an hour after the statement);
+* strategies that hold overnight skip the whole session before each event
+  (the last one before it when the exchange is closed that day), and the
+  FOMC day until 14:30 ET (half an hour after the statement);
 * intraday strategies close the same day, so only the FOMC morning applies.
 
 The calendar is refreshed daily into the audit log (no table, no migration).
@@ -45,6 +46,7 @@ RELEASE_TIME = {"fomc": dtime(14, 0), "cpi": dtime(8, 30), "jobs": dtime(8, 30)}
 EVENT_NAMES = {"fomc": "Fed rate decision", "cpi": "CPI inflation report", "jobs": "jobs report"}
 FOMC_SETTLE = timedelta(minutes=30)
 HISTORY_DAYS = 400
+DATES_KNOWN_AHEAD_DAYS = 45  # CPI and the jobs report come out every month
 # FRED release ids: 10 = Consumer Price Index, 50 = Employment Situation.
 FRED_RELEASES = {"cpi": 10, "jobs": 50}
 # Statement days (second day of each meeting), from federalreserve.gov,
@@ -160,19 +162,50 @@ def build_calendar(today: date, *, fomc: Optional[Callable] = None, fred: Option
 
 def refresh_market_events(db: Session, now: Optional[datetime] = None, **fetchers) -> dict:
     now = now or datetime.now(UTC)
-    calendar = build_calendar(now.astimezone(ET).date(), **fetchers)
+    today = now.astimezone(ET).date()
+    calendar = build_calendar(today, **fetchers)
     missing = [kind for kind in RELEASE_TIME if kind not in calendar["sources"]]
+    # A source that failed today does not take back the dates it gave before.
+    since, listed = (today - timedelta(days=HISTORY_DAYS)).isoformat(), {(e["kind"], e["date"]) for e in calendar["events"]}
+    kept = [event for event in latest_calendar(db).get("events") or []
+            if event["kind"] in calendar["errors"] and event["date"] >= since
+            and (event["kind"], event["date"]) not in listed]
+    if kept:
+        calendar["events"] = sorted(calendar["events"] + kept, key=lambda item: (item["date"], item["time_et"], item["kind"]))
+        calendar["kept_from_earlier"] = sorted({event["kind"] for event in kept})
     status = "complete" if not missing else "partial"
     payload = calendar | {"observed_at": now.astimezone(UTC).isoformat(), "status": status, "missing": missing}
     write_audit_log(
         db, event_type=EVENT_TYPE, entity_type="market_event_calendar", action="refresh", status=status,
         message=f"{len(calendar['events'])} scheduled events"
-                + (f"; no dates for {', '.join(missing)}" if missing else "."),
+                + (f"; no new dates for {', '.join(missing)}" if missing else "."),
         payload=payload,
     )
     db.commit()
     clear_cache()
+    _tell_about_unknown_dates(db, calendar, now.astimezone(ET).date())
     return payload
+
+
+def _tell_about_unknown_dates(db: Session, calendar: dict, today: date) -> None:
+    """A warning while no CPI or jobs date is known ahead: without one, BUYs are not held back before the report.
+
+    Both come out every month. FRED can also answer without an error and list no
+    coming date, for example before the new year's schedule is filled in.
+    """
+    from app.services.notifications import keep_one_warning
+
+    until = (today + timedelta(days=DATES_KNOWN_AHEAD_DAYS)).isoformat()
+    unknown = [kind for kind in FRED_RELEASES if not any(
+        event["kind"] == kind and today.isoformat() <= event["date"] <= until for event in calendar["events"])]
+    message = None
+    if unknown and settings.market_event_blackout_enabled:
+        names = " and the ".join(EVENT_NAMES[kind] for kind in unknown)
+        why = ", ".join(sorted({calendar["errors"][kind] for kind in unknown if kind in calendar["errors"]}))
+        message = (f"The date of the next {names} is not known" + (f" ({why})" if why else "") + ". Until it is, new BUYs are "
+                   "not held back on the day before. Everything else works as usual. The dates are looked up every day, and "
+                   "this warning closes once they are there.")
+    keep_one_warning(db, "market_event_dates_missing", "Report dates are missing", message)
 
 
 def latest_calendar(db: Session) -> dict:
@@ -231,7 +264,9 @@ def event_blackout(events: Optional[list[dict]], now: datetime, *, holds_overnig
             return {"status": "skipped", "event_blackout": event,
                     "reason": f"{name} at {moment.strftime('%H:%M')} ET today; no new BUYs until "
                               f"{(moment + FOMC_SETTLE).strftime('%H:%M')} ET"}
-        if holds_overnight and day > today and _next_session(today) == day:
+        # Up to and including the next session: a report on a day the exchange is
+        # closed (jobs on Good Friday 2026-04-03) comes out while the position is held.
+        if holds_overnight and today < day <= _next_session(today):
             return {"status": "skipped", "event_blackout": event,
                     "reason": f"{name} on {day.isoformat()} at {moment.strftime('%H:%M')} ET; an overnight "
                               "position would be held through it"}

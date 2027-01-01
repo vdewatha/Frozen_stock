@@ -98,7 +98,7 @@ export function DecisionReviewView({ report }: { report: DecisionReview }) {
 
     {report.status === "ok" && <section>
       <div className="section-heading"><h2>Did a filter prevent a loss or block a profit?</h2>
-        <span className="section-meta">every buy signal a filter held back, replayed with costs · one figure per session</span></div>
+        <span className="section-meta">every buy signal a filter held back, replayed with costs · judged against other stocks bought the same day, or against cash when a filter stops the whole day</span></div>
       {report.filters.length ? <div className="short-monitor-table"><table>
         <thead><tr><th>Filter</th><th>Replayed</th><th>Average result</th><th>Would have won / lost</th><th>Reading</th></tr></thead>
         <tbody>{report.filters.map(item => <tr key={item.gate}>

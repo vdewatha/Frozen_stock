@@ -107,10 +107,31 @@ _PREVIOUS_BOOT_SESSIONS = text(
     "AND state_change < now() - make_interval(secs => :idle_seconds)"
 )
 
+# A machine that disappears without closing its connections also leaves the
+# scheduled jobs' advisory locks behind. They sit on plain "idle" sessions, so
+# the rule above misses them, and the server only finds out after its own
+# keepalive (two hours by default); until then the new deploy skips that job as
+# "duplicate worker lease is active". A live deploy's watchdog and monitor talk
+# to the database every 30-60 seconds under the same name, so a boot with no
+# sign of life on any session for this long is gone.
+PREVIOUS_BOOT_SILENT_SECONDS = 180
+_SILENT_BOOT_SESSIONS = text(
+    "SELECT old.pid, old.application_name FROM pg_stat_activity old "
+    "WHERE old.datname = current_database() AND old.pid <> pg_backend_pid() "
+    "AND old.application_name LIKE :prefix AND old.application_name <> :current "
+    "AND NOT EXISTS (SELECT 1 FROM pg_stat_activity live "
+    "WHERE live.datname = old.datname AND live.application_name = old.application_name "
+    "AND (live.state = 'active' "
+    "OR coalesce(live.state_change, live.backend_start) >= now() - make_interval(secs => :silent_seconds)))"
+)
+
 
 def release_previous_boot_transactions(bind: Engine | None = None, environ: Mapping[str, str] | None = None,
-                                       idle_seconds: int = PREVIOUS_BOOT_IDLE_SECONDS) -> list[int]:
-    """End another boot's idle transactions; returns the terminated backend pids.
+                                       idle_seconds: int = PREVIOUS_BOOT_IDLE_SECONDS,
+                                       silent_seconds: int = PREVIOUS_BOOT_SILENT_SECONDS) -> list[int]:
+    """End another boot's idle transactions, and every session of a boot that has gone silent.
+
+    Returns the terminated backend pids.
 
     A no-op without ``PAPER_BOOT_ID`` or off PostgreSQL. Sessions of this boot
     and untagged clients are never touched.
@@ -122,13 +143,15 @@ def release_previous_boot_transactions(bind: Engine | None = None, environ: Mapp
     released: list[int] = []
     with bind.connect() as connection:
         connection = connection.execution_options(isolation_level="AUTOCOMMIT")
-        rows = connection.execute(_PREVIOUS_BOOT_SESSIONS, {
-            "prefix": APPLICATION_NAME_PREFIX + "%", "current": application_name(env), "idle_seconds": idle_seconds,
-        }).all()
-        for pid, name in rows:
-            if connection.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid}).scalar():
-                released.append(int(pid))
-                logger.warning("Ended an idle transaction left by a previous deploy: pid=%s application=%s", pid, name)
+        names = {"prefix": APPLICATION_NAME_PREFIX + "%", "current": application_name(env)}
+        for what, statement, limit in (
+            ("an idle transaction", _PREVIOUS_BOOT_SESSIONS, {"idle_seconds": idle_seconds}),
+            ("a session with no live owner", _SILENT_BOOT_SESSIONS, {"silent_seconds": silent_seconds}),
+        ):
+            for pid, name in connection.execute(statement, names | limit).all():
+                if connection.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid}).scalar():
+                    released.append(int(pid))
+                    logger.warning("Ended %s left by a previous deploy: pid=%s application=%s", what, pid, name)
     return released
 
 

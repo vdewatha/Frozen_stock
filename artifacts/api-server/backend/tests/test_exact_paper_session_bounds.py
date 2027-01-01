@@ -1,5 +1,7 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -76,3 +78,31 @@ def test_pre_session_window_does_not_allow_entries():
 
     assert allowed is False
     assert reason == "Paper run session has not started"
+
+@pytest.mark.parametrize("approved,equity,stopped", [
+    ("0.01", "98900", "approved_loss_limit_exceeded"),  # past the approved 1%, short of the fixed 2%
+    ("0.01", "99100", None),
+    ("0.05", "97900", "drawdown_limit_2_percent"),      # a wider approval never loosens the fixed 2%
+])
+def test_the_approved_loss_limit_holds_during_the_session_not_only_after_the_close(approved, equity, stopped):
+    from app.models.stock_paper import StockPaperAccount
+    from app.services import paper_mandate, stock_forward_trial as trials
+    from app.services.stock_paper_ledger import active_paper_broker_name
+    from tests.test_unattended_paper import _db, _one_session_cycle, _one_session_mandate
+
+    db = _db()
+    cycle, trial = _one_session_cycle(db)
+    _one_session_mandate(db)
+    approval, reason = paper_mandate.mint_paper_run_approval(db, cycle, trial)
+    assert reason is None
+    approval.loss_limits = approval.loss_limits | {"max_loss": approved}
+    opens, closes = trials._trial_approved_bounds(db, trial)
+    trial.status, trial.baseline_equity, trial.peak_equity = "running", Decimal("100000"), Decimal("100000")
+    db.add(StockPaperAccount(broker=active_paper_broker_name(), broker_account_id="a", cash=Decimal(equity),
+                             buying_power=Decimal(equity), equity=Decimal(equity), status="reconciled",
+                             accounting_verified=True, costs_known=True, reconciliation_required=False,
+                             unexplained_residual=False, raw_payload={}))
+    db.flush()
+    with patch.object(trials, "_now", return_value=opens + timedelta(hours=1)):
+        result = trials.execute_pending_decisions(db, trial.id)
+    assert (trial.status, trial.pause_reason) == (("paused", stopped) if stopped else ("running", None)), result

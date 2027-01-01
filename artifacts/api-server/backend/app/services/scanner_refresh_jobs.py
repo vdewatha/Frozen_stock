@@ -33,6 +33,13 @@ def latest_scanner_refresh_job(db: Session) -> Optional[dict]:
     return jsonable_encoder(_serialize_job(job))
 
 
+def active_scanner_refresh_job(db: Session) -> Optional[dict]:
+    """A rescan that is already waiting or running, if any."""
+    job = db.query(ScannerRefreshJob).filter(ScannerRefreshJob.status.in_(["queued", "running"])).order_by(
+        ScannerRefreshJob.created_at.desc()).first()
+    return jsonable_encoder(_serialize_job(job)) if job else None
+
+
 def create_scanner_refresh_job(db: Session, trigger: str = "manual", limit: int = 50, context: Optional[dict] = None) -> dict:
     job = ScannerRefreshJob(
         trigger=trigger,
@@ -57,11 +64,12 @@ def create_scanner_refresh_job(db: Session, trigger: str = "manual", limit: int 
     return jsonable_encoder(_serialize_job(job))
 
 
-# The refresh runs as a FastAPI background task inside the API process; an API
-# restart mid-run leaves the row "running" for good (one was stuck from
-# 2026-10-08), and the scanner panel then polled it indefinitely.
-STALE_QUEUED_AFTER = timedelta(minutes=30)
-STALE_RUNNING_AFTER = timedelta(hours=2)
+# The refresh runs in the research worker; a restart mid-run leaves the row
+# "running" for good (one was stuck from 2026-10-08), and the scanner panel
+# then polled it indefinitely. A long learning job can be ahead of it there.
+STALE_QUEUED_AFTER = timedelta(hours=6)
+# A scan took about 2.6 hours in production; two hours called a running one dead.
+STALE_RUNNING_AFTER = timedelta(hours=6)
 
 
 def expire_stale_scanner_refresh_jobs(db: Session, *, now: Optional[datetime] = None) -> dict:
@@ -80,7 +88,7 @@ def expire_stale_scanner_refresh_jobs(db: Session, *, now: Optional[datetime] = 
         job.status = "failed"
         job.completed_at = now
         job.message = (
-            "Scanner refresh never finished: the process running it stopped (for example an API restart)."
+            "Scanner refresh never finished: the process running it stopped (for example a restart of the app)."
             if was_running else
             "Scanner refresh was queued but never started."
         )
@@ -90,12 +98,19 @@ def expire_stale_scanner_refresh_jobs(db: Session, *, now: Optional[datetime] = 
     return {"status": "complete", "expired_job_ids": expired}
 
 
+def fail_scanner_refresh_job(db: Session, job_id: int, message: str) -> None:
+    job = db.get(ScannerRefreshJob, job_id)
+    job.status, job.completed_at, job.message = "failed", datetime.utcnow(), message
+    job.payload = {**(job.payload or {}), "error": message}
+    db.commit()
+
+
 def run_scanner_refresh_job(job_id: int) -> None:
     db = SessionLocal()
     try:
         job = db.query(ScannerRefreshJob).filter(ScannerRefreshJob.id == job_id).one_or_none()
-        if not job:
-            return
+        if not job or job.status != "queued":
+            return  # given up while it waited, or delivered twice
         job.status = "running"
         job.started_at = datetime.utcnow()
         job.message = "Trade candidate scanner refresh running."
@@ -136,6 +151,7 @@ def run_scanner_refresh_job(job_id: int) -> None:
         )
         db.commit()
     except Exception as exc:
+        db.rollback()  # after a database error nothing else can be saved before this
         job = db.query(ScannerRefreshJob).filter(ScannerRefreshJob.id == job_id).one_or_none()
         if job:
             job.status = "failed"

@@ -18,6 +18,7 @@ from sqlalchemy.pool import StaticPool
 import app.models  # noqa: F401  register all tables
 from app.db.base import Base
 from app.models import (
+    Notification,
     Asset, AuditLog, ModelPrediction, ModelValidationFold, StockLearningWorkerDispatch as Dispatch, Strategy,
     StrategyBacktest, StrategyExperiment,
 )
@@ -116,8 +117,9 @@ def test_scopes_the_queue_refused_are_failed_and_recovered(db):
     assert _recover(db) == {row.id for row in failed}
 
 
-def _recover(db):
+def _recover(db, queue_started=None):
     with patch.object(jobs, "_run_job", lambda _name, work: work(db)), \
+            patch.object(jobs, "_queue_started_at", return_value=queue_started), \
             patch.object(jobs.strategy_learning_scope_job, "apply_async",
                          side_effect=lambda **kwargs: SimpleNamespace(id=f"again-{kwargs['args'][3]}")):
         return {item["dispatch_id"] for item in jobs.recover_unpublished_strategy_learning_scopes_job.run()["queued"]}
@@ -134,6 +136,87 @@ def test_recovery_leaves_a_plan_that_is_still_being_published(db):
     db.commit()
     names = {row.id: row.symbol for row in db.query(Dispatch)}
     assert {names[item] for item in _recover(db)} == {"LOST", "FAILED", "EXPIRED"}
+
+
+def test_scopes_lost_with_the_queue_are_sent_again_once(db):
+    """The queue keeps nothing over a restart: a scope it held stayed "published" for good."""
+    now = datetime.utcnow()
+    for name, created, sent in (("LOST", 3, 3), ("RESENT", 3, 0.5), ("AFTER", 0.5, 0.5), ("OLD", 30, 30)):
+        db.add(Dispatch(batch_id="b", symbol=name, strategy_slug="ensemble", status="published",
+                        created_at=now - timedelta(hours=created), updated_at=now - timedelta(hours=sent)))
+    db.commit()
+    names = {row.id: row.symbol for row in db.query(Dispatch)}
+    assert _recover(db, None) == set()  # the queue does not say when it started
+    assert {names[item] for item in _recover(db, now - timedelta(hours=1))} == {"LOST"}
+    assert db.query(Dispatch).filter_by(symbol="LOST").one().task_id.startswith("again-")
+    assert _recover(db, now - timedelta(hours=1)) == set()
+
+
+@pytest.mark.parametrize("info,expected", [({"uptime_in_seconds": "3600"}, 3600), ({}, None), (ConnectionError, None)])
+def test_the_queue_start_time_comes_from_the_queue_server(info, expected):
+    client = SimpleNamespace(close=lambda: None, info=lambda _section: info)
+    if info is ConnectionError:
+        def refuse(_section):
+            raise jobs.redis.ConnectionError("down")
+        client.info = refuse
+    with patch.object(jobs.redis.Redis, "from_url", return_value=client):
+        started = jobs._queue_started_at()
+    if expected is None:
+        assert started is None
+    else:
+        assert abs((datetime.utcnow() - started).total_seconds() - expected) < 5
+
+
+def test_a_recent_listing_is_skipped_instead_of_retried_every_minute(db):
+    from app.models import Notification
+    from app.services.trusted_data import TooFewObservations, UntrustedMarketData, validate_history
+
+    source = "strategy_learning_scope_job:NEWCO:macd_momentum"
+    db.add(Asset(symbol="NEWCO", name="x", asset_type="stock", is_active=True))
+    row = Dispatch(batch_id="b", symbol="NEWCO", strategy_slug="macd_momentum", status="published")
+    db.add_all([row, Notification(category="scheduled_job", severity="critical", source=source, title="t",
+                                  message="m", status="open")])
+    db.commit()
+
+    def run(error):
+        with patch.object(jobs, "_run_job", lambda _name, work: work(db)), \
+                patch.object(jobs, "run_strategy_experiments", side_effect=error):
+            return jobs.strategy_learning_scope_job.run("NEWCO", "macd_momentum", 3, row.id)
+
+    # Any other fault in the data still fails, is reported and is tried again.
+    with pytest.raises(UntrustedMarketData):
+        run(UntrustedMarketData("Market prices are stale or future dated."))
+    assert row.status == "failed" and _recover(db) == {row.id}
+
+    import pandas as pd
+    with pytest.raises(TooFewObservations) as short:
+        validate_history(pd.DataFrame({"date": []}), minimum=100)
+    result = run(short.value)
+    assert (result["status"], result["resolved_alerts"]) == ("skipped", 1)
+    assert (row.status, row.error_type) == ("succeeded", "skipped")
+    assert db.query(Notification).filter_by(source=source).one().status == "resolved"
+    assert _recover(db) == set()
+
+
+def test_a_waiting_job_is_not_handed_out_twice_within_the_hour():
+    timeout = celery_app.conf.broker_transport_options["visibility_timeout"]
+    assert timedelta(hours=2) <= timedelta(seconds=timeout) <= timedelta(hours=6)
+
+def test_tests_that_keep_failing_do_not_shut_out_newer_ones(db):
+    then = datetime.utcnow() - timedelta(hours=1)
+    for n in range(40):
+        db.add(Notification(category="scheduled_job", severity="critical", status="open", title="t",
+                            source=f"strategy_learning_scope_job:S{n:02}:ensemble", payload={},
+                            created_at=then + timedelta(seconds=n), updated_at=then + timedelta(seconds=n)))
+    db.commit()
+    sent = []
+    with patch.object(jobs, "_run_job", lambda _name, work: work(db)), \
+            patch.object(jobs.strategy_learning_scope_job, "apply_async",
+                         side_effect=lambda **kwargs: sent.append(kwargs["args"][0]) or SimpleNamespace(id="again")):
+        jobs.retry_failed_strategy_learning_scopes_job.run()
+        assert sent == [f"S{n:02}" for n in range(32)]
+        jobs.retry_failed_strategy_learning_scopes_job.run()
+        assert sent[32:] == [f"S{n}" for n in range(32, 40)]
 
 
 def test_minutely_housekeeping_stays_off_the_research_process_and_does_not_pile_up():

@@ -62,6 +62,10 @@ RESTORE_TARGET_DISPOSABLE=true \
 
 The script does not print either database URL. The restore target must be
 disposable because `pg_restore --clean` replaces objects in that database.
+It refuses to restore over the source or to write over an existing backup file,
+and says so when it made a backup but restored nothing. `--from-backup FILE`
+checks a backup that already exists. What to do when the database is really
+lost: `database-recovery.md`.
 
 ## Chaos scenarios
 

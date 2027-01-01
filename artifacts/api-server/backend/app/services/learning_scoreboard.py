@@ -119,7 +119,9 @@ def _progress(rows: list, now: datetime) -> dict:
         by_week[_week(row.closed_at)].append(row)
     weeks = []
     for offset in range(WEEKS - 1, -1, -1):
-        key = _week(now - timedelta(weeks=offset))
+        # Counted back on the New York clock: in UTC a clock change moved an
+        # early Monday into the week before and one week fell out of the list.
+        key = _week(_utc(now).astimezone(ET) - timedelta(weeks=offset))
         weeks.append({"week": key, **totals(by_week.get(key, []))})
     by_strategy: dict[str, list] = defaultdict(list)
     for row in rows:
@@ -378,7 +380,9 @@ def _market_data_checks(db: Session, *, now: datetime, outcomes: list[dict]) -> 
         if now - observed > timedelta(hours=36):
             problems.append(f"last refreshed {observed.astimezone(ET):%b %d %H:%M} ET")
         if calendar.get("missing"):
-            problems.append("no dates for " + ", ".join(EVENT_NAMES.get(k, k) for k in calendar["missing"])
+            kept = set(calendar.get("kept_from_earlier") or [])
+            problems.append("no new dates for " + ", ".join(EVENT_NAMES.get(k, k) + (" (earlier ones kept)" if k in kept else "")
+                                                            for k in calendar["missing"])
                             + (" (needs FRED_API_KEY)" if not fred_configured() else ""))
         if not fomc_ahead or datetime.fromisoformat(fomc_ahead[0]["date"]).date() - now.date() > timedelta(days=75):
             problems.append("no Fed meeting known in the next 75 days")

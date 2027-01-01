@@ -369,3 +369,53 @@ def test_backup_restore_requires_explicit_disposable_target():
             assert exc.code == "RESTORE_TARGET_DISPOSABLE=true is required for a restore target"
         else:
             raise AssertionError("restore guard did not reject an unmarked target")
+
+
+def _backup_script(env: dict, *arguments: str, tools=lambda command, **_: MagicMock(returncode=0, stdout="")):
+    """Run the backup script with stand-in PostgreSQL tools; returns (commands, exit)."""
+    spec = importlib.util.spec_from_file_location("backup_restore", ROOT / "scripts" / "verify_postgres_backup_restore.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    commands: list[list[str]] = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        return tools(command, **kwargs)
+
+    with patch.dict("os.environ", env, clear=True), patch.object(sys, "argv", ["backup", *arguments]), \
+            patch.object(module.subprocess, "run", run):
+        try:
+            return commands, module.main()
+        except (SystemExit, RuntimeError) as exc:
+            return commands, str(exc)
+
+
+SOURCE = "postgresql+psycopg://app:secret@db.example/stock"
+OTHER = {"RESTORE_DATABASE_URL": "postgresql://app@spare.example/stock", "RESTORE_TARGET_DISPOSABLE": "true"}
+
+
+def test_backup_script_never_replaces_the_source_or_an_older_backup(tmp_path):
+    kept = tmp_path / "older.dump"
+    kept.write_bytes(b"the only copy")
+    same = {"DATABASE_URL": SOURCE, "RESTORE_DATABASE_URL": "postgresql://other@db.example:5432/stock", "RESTORE_TARGET_DISPOSABLE": "true"}
+    commands, outcome = _backup_script(same)
+    assert commands == [] and "is the source database" in outcome
+    commands, outcome = _backup_script({"DATABASE_URL": SOURCE}, "--backup", str(kept))
+    assert commands == [] and "already exists" in outcome
+
+
+def test_backup_script_says_whether_it_restored_and_can_start_from_a_kept_file(tmp_path, capsys):
+    kept = tmp_path / "older.dump"
+    kept.write_bytes(b"backup")
+    commands, outcome = _backup_script({"DATABASE_URL": SOURCE})
+    assert outcome == 0 and commands[0][0] == "pg_dump" and commands[0][-1] == SOURCE.replace("+psycopg", "")
+    assert "NOT restored" in capsys.readouterr().out
+    commands, outcome = _backup_script(OTHER, "--from-backup", str(kept))
+    assert outcome == 0 and [command[0] for command in commands] == ["pg_restore", "pg_restore", "psql"]
+    assert commands[1][-1] == str(kept) and "restored into the disposable database" in capsys.readouterr().out
+
+
+def test_backup_script_failure_hides_the_address():
+    address = SOURCE.replace("+psycopg", "")
+    _, outcome = _backup_script({"DATABASE_URL": SOURCE}, tools=lambda *_a, **_k: MagicMock(returncode=1, stdout=f"cannot reach {address}"))
+    assert outcome == "pg_dump failed with exit code 1: cannot reach [database]"

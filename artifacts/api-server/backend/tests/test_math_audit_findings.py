@@ -440,7 +440,7 @@ def allocation(db, monkeypatch, *, candidates, positions=(), gate=None):
             "open_positions": len(positions), "alerts": []}
     monkeypatch.setattr(pa, "portfolio_risk_snapshot", lambda _: risk)
     monkeypatch.setattr(pa, "memory_replay_evaluation", lambda *a, **k: {"replay_gate": gate or {"allowed": True}})
-    monkeypatch.setattr(pa, "get_trade_candidate_snapshot", lambda *a, **k: {"candidates": candidates})
+    monkeypatch.setattr(pa, "read_trade_candidate_snapshot", lambda *a, **k: {"candidates": candidates})
     return pa.allocation_plan(db)
 
 

@@ -13,14 +13,31 @@ def _unavailable(reason):
             "scope": "observed_since_initialization", "net_change": None}
 
 
+def _explained_by_reconciliation(replay, reconciled):
+    """Whether the ledger explained exactly this cash difference: part-share cent rounding, or a fee not yet charged.
+
+    Every part-share buy leaves a fraction of a cent, so without this the
+    figure was withheld from the first one on, on an account in good order.
+    """
+    return bool(
+        reconciled and reconciled.get("status") == "matched"
+        and replay["inventory_equation_matches"] is True
+        and reconciled.get("journal_sha256") == replay["journal_sha256"]
+        and reconciled.get("unrounded_cash_residual") is not None
+        and activity.amount(reconciled["unrounded_cash_residual"]) == activity.amount(replay["cash_residual"])
+    )
+
+
 def calculate_observed_change(baseline, activities, *, opening_equity, closing_equity,
                               closing_cash, closing_positions, cash_policy=EXACT,
-                              orders=None, broker="alpaca_paper", currency="USD"):
+                              orders=None, broker="alpaca_paper", currency="USD", reconciled=None):
     """Subtract external funding from equity change; do not deduct fees twice.
 
     This is a dollar change between observed snapshots, not a time-weighted
     return, account-inception P/L, or proof that the broker reported every fee.
     Date-only activities are compared by the frozen journal, not invented times.
+    ``reconciled`` is the ledger's own report on the same observation: a cash
+    difference it has already explained is not a mismatch here either.
     """
     try:
         before = baseline["activities"]
@@ -31,7 +48,7 @@ def calculate_observed_change(baseline, activities, *, opening_equity, closing_e
         diagnostic = diagnose(baseline, activities, orders, closing_cash, closing_positions,
                               currency=currency, broker=broker) if cash_policy != EXACT else None
         replay = apply_policy(replay, diagnostic, cash_policy, broker=broker, currency=currency)
-        if replay["status"] != "matched":
+        if replay["status"] != "matched" and not _explained_by_reconciliation(replay, reconciled):
             return _unavailable("Cash or inventory does not match the observed baseline")
         old = {row["id"]: activity.normalize(row) for row in before}
         new = {row["id"]: activity.normalize(row) for row in activities}
@@ -118,16 +135,17 @@ def observed_paper_performance(db, account):
     # Read the full account journal, not the UI's limited fills/snapshot lists.
     rows = db.query(StockPaperBrokerActivity).filter_by(account_id=account.id).all()
     positions = db.query(StockPaperPosition).filter_by(account_id=account.id).all()
+    evidence = db.query(StockPaperLedgerEvent).filter_by(
+        account_id=account.id, event_type="activity_reconciliation",
+    ).order_by(StockPaperLedgerEvent.id.desc()).first()
     result = calculate_observed_change(
         baseline, [row.raw_payload for row in rows], opening_equity=first.equity,
         closing_equity=last.equity, closing_cash=account.cash,
         closing_positions={row.symbol: row.quantity for row in positions},
         cash_policy=account.cash_policy, broker=account.broker, currency=account.currency,
         orders=[row.raw_payload for row in db.query(StockPaperOrder).filter_by(account_id=account.id).all()],
+        reconciled=evidence.payload if evidence else None,
     )
-    evidence = db.query(StockPaperLedgerEvent).filter_by(
-        account_id=account.id, event_type="activity_reconciliation",
-    ).order_by(StockPaperLedgerEvent.id.desc()).first()
     expected_digest = (evidence.payload or {}).get("journal_sha256") if evidence else baseline["journal_sha256"]
     if reviewed_halt and (not evidence or (evidence.payload or {}).get("status") != "matched"):
         return _unavailable("Reviewed monetary halt requires a matching reconciliation report")

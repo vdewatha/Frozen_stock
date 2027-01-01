@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.models import Asset
 from app.services.news_sentiment import import_company_news, summarize_news_context
 from app.services.trusted_data import trusted_history, UntrustedMarketData
-from app.services.trade_candidates import get_trade_candidate_snapshot
+from app.services.trade_candidates import read_trade_candidate_snapshot
 
 
 def _price_features(prices) -> dict:
@@ -66,7 +66,7 @@ def _opportunity_score(best_candidate: dict | None, news: dict, features: dict) 
 
 def company_opportunity_radar(db: Session, limit: int = 8, refresh_news: bool = False, news_provider: str = "auto") -> dict:
     assets = db.query(Asset).filter(Asset.is_active.is_(True)).order_by(Asset.symbol).limit(max(1, min(limit, 20))).all()
-    scanner = get_trade_candidate_snapshot(db, limit=50, refresh=False, max_age_minutes=24 * 60)
+    scanner = read_trade_candidate_snapshot(db, limit=50)
     candidates = scanner.get("candidates") or []
     news_imports = []
     rows = []

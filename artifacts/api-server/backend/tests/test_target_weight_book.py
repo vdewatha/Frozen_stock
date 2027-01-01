@@ -1057,6 +1057,25 @@ def test_daily_pnl_replay_differs_only_by_execution_against_the_decision_price(d
     assert pnl["book"]["return"] < pnl["replay"]["return"]
 
 
+def test_every_session_of_a_three_week_absence_is_booked(db):
+    account = _account(db)
+    arm = _arm(db)
+    _rebalance_row(db, cycle="2026-11", tranche=1, executed_on="2026-11-03",
+                   sleeves={str(arm.id): {"VOO": "10"}}, prices={"VOO": "500"})
+    _fill(db, account, "VOO", "buy", "10", "500", datetime(2026, 11, 3, 15, 35, tzinfo=UTC), strategy_id=arm.id)
+    day, sessions = date(2026, 11, 2), []
+    while day <= date(2026, 11, 24):
+        if twb.session_bounds(day):
+            db.add(MarketPrice(symbol="VOO", price_date=day, close=D(500 + day.day), source="yfinance"))
+            sessions.append(day.isoformat())
+        day += timedelta(days=1)
+    db.commit()
+    result = twb.record_daily_pnl(db, account, date(2026, 11, 24))
+    assert len(sessions) > twb.BACKFILL_SESSIONS + 1
+    assert result == {"recorded": sessions[1:], "missing_closes": []}
+    assert twb.record_daily_pnl(db, account, date(2026, 11, 24))["recorded"] == []
+
+
 def test_daily_job_benchmarks_fills_against_delayed_sip_and_checks_the_tranche(db):
     account = _account(db)
     arm = _arm(db)

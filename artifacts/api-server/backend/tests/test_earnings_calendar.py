@@ -62,6 +62,22 @@ def test_unavailable_calendar_does_not_block_and_is_retried_later():
     assert earnings.earnings_blackout("AAPL", later, sessions=10, fetch=reports_on(date(2026, 11, 5)))
 
 
+def test_an_empty_answer_for_a_company_is_a_failed_lookup():
+    """yfinance hides an HTTP error and answers with an empty calendar; it was kept as "no earnings" for 12 hours."""
+    assert earnings.earnings_blackout("AAPL", NOW, sessions=5, fetch=reports_on()) is None
+    assert not earnings.earnings_known("AAPL")
+    later = NOW.replace(hour=16)
+    assert earnings.earnings_blackout("AAPL", later, sessions=5, fetch=reports_on(date(2026, 11, 5)))
+
+
+def test_a_failed_refresh_keeps_the_dates_already_known_until_they_pass():
+    assert earnings.upcoming_earnings("AAPL", NOW, fetch=reports_on(date(2026, 11, 5))) == [date(2026, 11, 5)]
+    next_day = datetime(2026, 11, 3, 15, 0, tzinfo=timezone.utc)
+    assert earnings.earnings_blackout("AAPL", next_day, sessions=5, fetch=reports_on())
+    after = datetime(2026, 11, 6, 15, 0, tzinfo=timezone.utc)
+    assert earnings.upcoming_earnings("AAPL", after, fetch=reports_on()) is None
+
+
 def test_zero_sessions_disables_without_fetching():
     def never(symbol):
         raise AssertionError("must not fetch")

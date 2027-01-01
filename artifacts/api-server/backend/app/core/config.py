@@ -4,6 +4,7 @@ import json
 import hmac
 import re
 from decimal import Decimal
+import os
 from functools import lru_cache
 from typing import Literal, Optional
 
@@ -138,7 +139,6 @@ class Settings(BaseSettings):
     tradier_sandbox_url: str = "https://sandbox.tradier.com/v1"
     active_market_data_provider: str = "tradier"
     active_paper_broker: str = "tradier_sandbox"
-    intraday_enabled: bool = True
     intraday_backfill_chunks_per_cycle: int = Field(default=1, ge=1, le=8)
     # Longest run of consecutive bar-less minutes, bracketed by real bars, that a
     # partial-venue feed (Alpaca IEX) may resolve as provider-verified no-trade
@@ -648,6 +648,9 @@ class Settings(BaseSettings):
     paper_allocation_regime_enabled: bool = False
     # Warn this long before a standing paper mandate expires.
     paper_mandate_expiry_warning_hours: int = Field(default=48, ge=1, le=24 * 30)
+    # Warn from this database size. The app cannot see Replit's limit; its billing
+    # page gives 100 GiB for a production database on a paid plan.
+    database_size_warn_gib: float = Field(default=80.0, gt=0)
     # External alert delivery.  Channels are enabled only when configured.
     alert_min_severity: str = "warning"
     alert_dedupe_window_minutes: int = Field(default=60, ge=1, le=24 * 60)
@@ -903,6 +906,21 @@ class Settings(BaseSettings):
         return (
             self.paper_alpaca_api_key.get_secret_value(),
             self.paper_alpaca_api_secret.get_secret_value(),
+        )
+
+    @property
+    def paper_account_belongs_to_published_app(self) -> bool:
+        """True in the Replit workspace when it has no paper account of its own.
+
+        Workspace and published app share their secrets, so without the
+        DEV_PAPER_* values the workspace would hold the published app's broker
+        keys with a different database. ``REPL_ID`` is set by Replit only, so a
+        copy on someone's own machine is not affected.
+        """
+        return (
+            self.environment == "local"
+            and self.paper_binding_source != "development"
+            and bool(os.environ.get("REPL_ID", "").strip())
         )
 
     def short_paper_hosted(self) -> bool:

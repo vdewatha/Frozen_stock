@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.db.base import Base
 from app.models import StockArtifactBlob
+from app.db.session import SessionLocal
 from app.services import artifact_store
+from app.services import stock_training_jobs as jobs
 
 
 @pytest.fixture
@@ -53,6 +55,20 @@ def test_a_missing_directory_is_rebuilt_and_an_existing_one_is_left_alone(db, tm
     assert artifact_store.restore_model_files(db, model) is False
 
 
+def test_a_model_and_its_snapshot_share_their_dataset_file(tmp_path):
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    snapshot = tmp_path / "snapshots" / "s1"
+    snapshot.mkdir(parents=True)
+    (snapshot / "dataset.csv").write_bytes(FILES["dataset.csv"])
+    (snapshot / "snapshot.json").write_bytes(b"[]")
+    metadata = {"artifact_path": str(snapshot), "artifact_sha256": hashlib.sha256(FILES["dataset.csv"]).hexdigest(),
+                "snapshot_manifest_sha256": hashlib.sha256(b"[]").hexdigest()}
+    with Session(engine, autoflush=SessionLocal.kw["autoflush"]) as db:  # as in production: no flush before a query
+        assert jobs._keep_trial_files(db, _model(tmp_path, FILES), metadata) is True
+        assert db.query(StockArtifactBlob).count() == 4
+
+
 def test_nothing_is_kept_or_rebuilt_from_an_incomplete_or_mismatched_set(db, tmp_path):
     model = _model(tmp_path, FILES)
     location = tmp_path / "models" / "run-1"
@@ -75,7 +91,6 @@ def test_nothing_is_kept_or_rebuilt_from_an_incomplete_or_mismatched_set(db, tmp
 
 def test_a_failed_copy_is_logged_and_never_stops_the_caller(db, tmp_path, caplog):
     """Registration and binding call this best effort: a missing directory must not raise."""
-    from app.services import stock_training_jobs as jobs
 
     model = SimpleNamespace(run_id="run-9", artifact_path=str(tmp_path / "gone"), manifest_sha256="0" * 64,
                             training_metadata={"files": {}})

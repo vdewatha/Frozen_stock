@@ -89,7 +89,7 @@ def _assert_same_on_prefixes(strategy: BaseStrategy, symbol: str, frame: pd.Data
 
 def _without_prepared(monkeypatch, *args, **kwargs) -> dict:
     with monkeypatch.context() as patch:
-        patch.setattr(backtester, "prepared_signals", lambda *_args: None)
+        patch.setattr(backtester, "prepared_buys", lambda *_args: None)
         return run_backtest(*args, **kwargs)
 
 
@@ -167,7 +167,7 @@ def test_backtest_does_not_call_generate_signal_when_prepared():
         return lambda rows: decisions.append(rows) or prepared(rows)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(backtester, "prepared_signals", spy)
+        patch.setattr(backtester, "prepared_buys", spy)
         assert run_backtest("TEST", "moving_average_crossover", frame)["trades"]
     assert decisions and min(decisions) == 61 and max(decisions) < len(frame)
 

@@ -96,10 +96,12 @@ def make_market(spec: dict, seed: int, rules: dict) -> Dataset:
                 wiggle = np.abs(rng.normal(0, 0.0004, (2, BARS)))
                 high = np.maximum(edges[:-1], edges[1:]) * (1 + wiggle[0])
                 low = np.minimum(edges[:-1], edges[1:]) * (1 - wiggle[1])
-                opened = session_bounds(day)[0]
+                opened, closed = session_bounds(day)
+                count = int((closed - opened) / timedelta(minutes=5))  # 78, or 42 on a half day
+                edges, high, low = edges[:count + 1], high[:count], low[:count]
                 bars.append(pd.DataFrame(
                     {"open": edges[:-1], "high": high, "low": low, "close": edges[1:], "volume": 5e6 / BARS},
-                    index=pd.DatetimeIndex([opened + timedelta(minutes=5 * step) for step in range(BARS)])))
+                    index=pd.DatetimeIndex([opened + timedelta(minutes=5 * step) for step in range(count)])))
                 rows.append((edges[0], high.max(), low.min(), edges[-1]))
             else:
                 end = previous * np.exp(moves[index])
@@ -115,6 +117,35 @@ def make_market(spec: dict, seed: int, rules: dict) -> Dataset:
     elif spec.get("size", 0) < 0:
         vix.iloc[shock:] = 24.0 + 200 * abs(float(spec["size"]))
     return Dataset("crisis scenario (invented prices)", daily, vix, intraday=intraday, synthetic=True)
+
+
+def after_event(dataset: Dataset, spec: dict, symbols: tuple[str, ...], day: date) -> Dataset:
+    """The same market with a trading halt or a corporate action in ``symbols`` on ``day``."""
+    halt, action = spec.get("stock_halt"), spec.get("corporate")
+    daily, intraday = dict(dataset.daily), dict(dataset.intraday)
+    for symbol in symbols:
+        frame, bars = daily[symbol].copy(), intraday[symbol].copy()
+        prices, since = ["open", "high", "low", "close"], np.array([row >= day for row in frame.index])
+        opened = session_bounds(day)[0]
+        if halt:
+            start, end = at(day, halt["from"]), at(day, halt["to"]) if halt["to"] else bars.index[-1] + timedelta(days=1)
+            bars = bars[(bars.index < start) | (bars.index >= end)]
+            bars.loc[bars.index >= end, prices] *= 1 + halt.get("reopens", 0)
+            today = bars[(bars.index >= opened) & (bars.index < opened + timedelta(hours=7))]
+            later = np.array([row > day for row in frame.index])
+            frame.loc[later, prices] *= 1 + halt.get("reopens", 0)
+            frame.loc[day, prices] = (today["open"].iloc[0], today["high"].max(), today["low"].min(), today["close"].iloc[-1])
+            if not halt["to"]:
+                frame = frame[~later]
+        elif action["kind"] == "split_not_applied":  # vendors restate all of history on the day
+            frame.loc[since, prices] /= 2
+            bars.loc[bars.index >= opened, prices] /= 2
+        else:
+            frame.loc[since, prices] *= 1 - action["size"]
+            frame.loc[~since, "factor"] *= 1 - action["size"]
+            bars.loc[bars.index >= opened, prices] *= 1 - action["size"]
+        daily[symbol], intraday[symbol] = frame, bars
+    return Dataset(dataset.name, daily, dataset.vix, intraday=intraday, synthetic=True)
 
 
 class FaultyView:
@@ -158,6 +189,10 @@ class FaultyView:
         if self._fault["kind"] == "missing_daily":
             earlier = [day for day in frame.index if day < self._day]
             return frame.drop(index=earlier[-2:])
+        if self._fault["kind"] == "restated_split":
+            earlier = np.array([day < self._day for day in frame.index])
+            columns = ["open", "high", "low", "close", "adjusted_close"]
+            frame.loc[earlier, columns] = frame.loc[earlier, columns] / 2
         if self._fault["kind"] == "split":
             since = np.array([day >= self._day for day in frame.index])
             columns = ["open", "high", "low", "close", "adjusted_close"]
@@ -171,7 +206,7 @@ class CrisisFeed(MarketFeed):
     def __init__(self, store, symbols, fault, faulty_symbols, day: date):
         super().__init__(store, symbols)
         self.store = FaultyView(store, fault, faulty_symbols, day)
-        self._reload = fault is not None and fault["kind"] == "missing_daily"
+        self._reload = fault is not None and fault["kind"] in {"missing_daily", "restated_split"}
 
     def load_daily(self, db, now: datetime) -> None:
         if self._reload:

@@ -20,7 +20,7 @@ def test_orphaned_scanner_refresh_jobs_are_failed_with_a_reason():
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         stuck = ScannerRefreshJob(status="running", created_at=datetime(2026, 10, 8, 19, 58), started_at=datetime(2026, 10, 8, 19, 58))
-        never_started = ScannerRefreshJob(status="queued", created_at=NOW - timedelta(hours=1))
+        never_started = ScannerRefreshJob(status="queued", created_at=NOW - timedelta(hours=7))
         active = ScannerRefreshJob(status="running", created_at=NOW - timedelta(minutes=20), started_at=NOW - timedelta(minutes=20))
         db.add_all([stuck, never_started, active])
         db.commit()

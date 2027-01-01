@@ -71,6 +71,12 @@ still matter. A 24/7 host/process supervisor is required for 24/7 operation.
 Nothing here deploys the worker, establishes profitability, or makes the fixed
 strategy self-modifying. Live and production gates are unchanged.
 
+`short_pilot_watch_job` runs every five minutes in another process. If an open
+short had no working exit check for ten minutes of the session (the worker is
+blocked, refused or gone), it raises the critical alert "An open short has no
+working stop". The alert closes by itself once the exit check works again or the
+short is covered, and it never stops the main account from trading.
+
 ## Hosted Deployment
 
 The published app runs the same worker as a supervised `short-pilot` lane when

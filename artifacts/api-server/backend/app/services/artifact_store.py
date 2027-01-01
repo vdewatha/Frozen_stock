@@ -59,6 +59,10 @@ def _keep(db, directory: Path, files: dict[str, str]) -> int:
         db.add(StockArtifactBlob(sha256=digest, byte_count=len(raw), content_gzip=gzip.compress(raw, 6, mtime=0)))
         known.add(digest)
         added += 1
+    # Sent now: a model folder holds its own copy of its snapshot's dataset.csv,
+    # and the app's sessions do not send rows before a query. The next call then
+    # added the same file again and the database refused the whole lot.
+    db.flush()
     return added
 
 

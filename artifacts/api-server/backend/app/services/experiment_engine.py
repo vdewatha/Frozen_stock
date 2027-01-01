@@ -1599,17 +1599,6 @@ def _spy_frame(db: Session):
         return None
 
 
-def _shadow_decisions(db: Session, change: Mapping, since: datetime) -> list[dict]:
-    """Scored setup-shadow decisions of the change's strategy from the session after the change."""
-    from app.services import gate_cost
-    from app.services.setup_shadow import latest_scores
-
-    latest = latest_scores(db) or {}
-    first = gate_cost.last_completed_session(since).isoformat()
-    return [d for d in latest.get("decisions") or [] if d.get("strategy") == change["strategy_type"]
-            and str(d.get("session")) > first]
-
-
 def e_process_judgement(db: Session, change: Mapping, *, after_rows: list, now: datetime, state: dict,
                         inputs: Mapping, spy=None) -> dict:
     """The always-valid judge's verdict for one change (``verdict_stats.e_process_verdict``); updates ``state``.
@@ -1623,6 +1612,7 @@ def e_process_judgement(db: Session, change: Mapping, *, after_rows: list, now: 
     """
     from app.services import verdict_stats as vs
     from app.services.engine_audit import _before_label
+    from app.services.setup_shadow import decisions_since
     from app.services.trade_attribution import current_attributions
 
     cid = change["change_id"]
@@ -1640,8 +1630,8 @@ def e_process_judgement(db: Session, change: Mapping, *, after_rows: list, now: 
     if template.kind == "gate":
         before_label = _before_label(change)
         if before_label:
-            observations = vs.paired_observations(_shadow_decisions(db, change, adopted_at), template.name,
-                                                  before_label, spy=spy, adjust=adjust)
+            observations = vs.paired_observations(decisions_since(db, change["strategy_type"], adopted_at, now=now),
+                                                  template.name, before_label, spy=spy, adjust=adjust)
             source = "shadow_paired" if observations else None
     if not observations:
         scope = None if change["strategy_type"] == BOOK else [change["strategy_type"]]

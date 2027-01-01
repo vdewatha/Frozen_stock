@@ -1328,10 +1328,9 @@ def record_daily_pnl(db: Session, account: Any, through: date) -> dict:
     if not rows:
         return {"recorded": 0, "reason": "the book has not traded yet"}
     first = min(date.fromisoformat((row.payload or {})["executed_on"]) for row in rows)
+    # Back to the book's first day: after three weeks off, the oldest sessions would never be booked.
     sessions, day = [], through
-    for _ in range(BACKFILL_SESSIONS):
-        if day < first:
-            break
+    while day >= first:
         if day.isoformat() not in done:
             sessions.append(day)
         day = previous_session(day)

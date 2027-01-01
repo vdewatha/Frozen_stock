@@ -5,7 +5,7 @@ from typing import Optional
 
 import pandas as pd
 
-from app.services.probabilistic_model import predict_probabilities
+from app.services.probabilistic_model import HistoryModel, predict_probabilities
 from app.services.strategies.base import (
     BaseStrategy,
     ExitPolicy,
@@ -309,6 +309,34 @@ class ModelPredictiveLongStrategy(BaseStrategy):
         if model_after is None:
             return None
         return lambda rows: self._decide(min_probability, min_expected_return, model_after(rows))
+
+    @prepares(generate_signal)
+    def prepare_entries(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        if predict_probabilities is not _PREDICT_PROBABILITIES:
+            return None
+        min_probability, min_expected_return = self._thresholds()
+        model = HistoryModel.of(prices, self.forest_estimators)
+        if model is None:
+            return None
+
+        # One fit per cache entry. The sign and the last two digits keep them
+        # apart from the whole predictions, which are stored under ``rows``.
+        def fit(field: int) -> dict:
+            rows, horizon = divmod(-field, 100)
+            return {"predictions": [{"probability_up": model.probability_up(rows, horizon)}], "warnings": []}
+
+        stored = cached_predictions(prices, self.forest_estimators, fit)
+        if stored is None:
+            return None
+
+        def probability(rows: int, horizon: int) -> float:
+            return float(stored(-(rows * 100 + horizon))["predictions"][0]["probability_up"])
+
+        def entry(rows: int) -> StrategySignalResult:
+            best = model.best_entry(rows, min_probability, min_expected_return, probability)
+            return self._decide(min_probability, min_expected_return, {"predictions": [best] if best else []})
+
+        return entry
 
     def _decide(self, min_probability: float, min_expected_return: float, model: dict) -> StrategySignalResult:
         predictions = model.get("predictions", [])

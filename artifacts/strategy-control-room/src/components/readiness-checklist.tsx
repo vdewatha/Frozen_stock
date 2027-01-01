@@ -5,6 +5,7 @@ import { Activity, CheckCircle2, Database, RefreshCw, ShieldAlert, TriangleAlert
 
 import { IntradayImportResponse, MarketImportResponse, ReadinessSnapshot, getReadiness, importIntradayMarketData, importMarketData } from "@/lib/api";
 import { RoleGate } from "@/components/access-control";
+import { asOf, statusLine } from "@/lib/snapshot-state";
 
 function statusClasses(status: string): string {
   if (status === "blocked") {
@@ -76,7 +77,7 @@ export function ReadinessChecklist() {
     try {
       const data = await getReadiness();
       setSnapshot(data);
-      setStatus(`Updated ${new Date(data.generated_at).toLocaleTimeString()}`);
+      setStatus(`Updated ${asOf(data.generated_at)}`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Readiness check failed");
     } finally {
@@ -139,7 +140,7 @@ export function ReadinessChecklist() {
     getReadiness().then((data) => {
       if (!active) return;
       setSnapshot(data);
-      setStatus(`Updated ${new Date(data.generated_at).toLocaleTimeString()}`);
+      setStatus(`Updated ${asOf(data.generated_at)}`);
     }).catch(error => { if (active) setStatus(error instanceof Error ? error.message : "Readiness check failed"); })
       .finally(() => { if (active) setIsBusy(false); });
     return () => { active = false; };
@@ -157,7 +158,7 @@ export function ReadinessChecklist() {
             <ShieldAlert size={19} className={overall === "blocked" ? "text-coral" : overall === "warning" ? "text-amber-600" : "text-mint"} />
             <h2 className="text-base font-semibold">System Readiness</h2>
           </div>
-          <div className="mt-1 text-sm text-slate-500">{status}</div>
+          <div className="mt-1 text-sm text-slate-500">{statusLine(status, snapshot?.generated_at)}</div>
         </div>
         <div className="flex flex-wrap gap-2">
           <RoleGate requires="researcher"><button className="focus-ring inline-flex h-10 items-center gap-2 rounded-md border border-line px-3 text-sm font-medium" disabled={isBusy || !repairSymbols.length} onClick={refreshMarketData} type="button">
@@ -177,13 +178,13 @@ export function ReadinessChecklist() {
 
       <div className="grid gap-4 p-4 xl:grid-cols-[220px_1fr]">
         <div className={`rounded-md border p-3 text-sm ${statusClasses(overall)}`}>
-          <div className="font-semibold">Overall {overall}</div>
+          <div className="font-semibold">Overall {snapshot ? overall : "unknown"}</div>
           <div className="mt-2 grid gap-1">
-            <span>Ready {snapshot?.summary.ready ?? 0}</span>
-            <span>Warnings {snapshot?.summary.warning ?? 0}</span>
-            <span>Blocked {snapshot?.summary.blocked ?? 0}</span>
+            <span>Ready {snapshot?.summary.ready ?? "unknown"}</span>
+            <span>Warnings {snapshot?.summary.warning ?? "unknown"}</span>
+            <span>Blocked {snapshot?.summary.blocked ?? "unknown"}</span>
           </div>
-          <div className="mt-2 font-semibold">{snapshot?.paper_trading_allowed ? "Paper runs allowed" : "Paper runs gated"}</div>
+          <div className="mt-2 font-semibold">{!snapshot ? "Paper runs unknown" : snapshot.paper_trading_allowed ? "Paper runs allowed" : "Paper runs gated"}</div>
         </div>
 
         <div className="grid gap-2 md:grid-cols-2">
@@ -202,7 +203,7 @@ export function ReadinessChecklist() {
                <div className="mt-2 text-xs text-slate-500">{detailText(check.details, check.name)}</div>
                {check.name.toLowerCase().includes("market") ? <MarketFeedDetails details={check.details} /> : null}
             </div>
-          )) ?? <div className="text-sm text-slate-600">Loading checks</div>}
+          )) ?? <div className="text-sm text-slate-600">{isBusy ? "Loading checks" : "Checks not loaded"}</div>}
         </div>
       </div>
     </section>

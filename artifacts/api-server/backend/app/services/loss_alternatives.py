@@ -10,7 +10,8 @@ the trades the app passed over would have made money.
 
 Hindsight is the trap.  Among any handful of alternatives one will nearly
 always have won, and "we should have bought that one" teaches nothing, because
-nothing known at the time picked it out.  So the report keeps two numbers
+nothing known at the time picked it out (``BY_LUCK`` says how often that
+happens with stocks picked blindly).  So the report keeps two numbers
 apart:
 
 * ``best``: the single best alternative of the day.  Shown for the record and
@@ -46,15 +47,21 @@ from app.services.gate_cost import COSTLY, TOO_EARLY, compared_with, latest_gate
 
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
-VERSION = "loss-alternatives-v3"
+VERSION = "loss-alternatives-v4"
 MAX_LOSSES = 200
-ALTERNATIVE_KEYS = ("symbol", "strategy", "gate", "reason", "status", "entry_date", "exit_date", "barrier",
+ALTERNATIVE_KEYS = ("symbol", "strategy", "gate", "gates", "reason", "status", "entry_date", "exit_date", "barrier",
                     "net_return", "win")
+# How often at least one of N stocks picked blindly wins on a day another blind pick lost: the 29 single
+# stocks of the fixed list, 2021 to September 2026, 3% stop / 6% target / 20 sessions, after costs.
+BY_LUCK = {3: 0.65, 5: 0.80, 10: 0.92}
 METHOD = ("Each losing trade is matched to the BUY signals the app saw and withheld on the session the losing "
           "trade was opened, leaving out the losing trade's own symbol. Each withheld BUY is replayed from the "
-          "open of that session under its strategy's tested exits, with costs (the gate-cost report); one still "
+          "open of that session (from the price of the minute it was first seen, if that was later in the day) "
+          "under its strategy's tested exits, with costs (the gate-cost report); one still "
           "open counts at the latest price. The best "
-          "alternative of a day is hindsight; the average of all of them is the honest comparison.")
+          "alternative of a day is hindsight; the average of all of them is the honest comparison. Stocks picked "
+          f"blindly on the day of a loss include a winner {BY_LUCK[3]:.0%} of the time with 3 to choose from, "
+          f"{BY_LUCK[5]:.0%} with 5 and {BY_LUCK[10]:.0%} with 10.")
 
 
 def _utc(value: datetime) -> datetime:
@@ -73,11 +80,22 @@ def _compact(trade: Mapping) -> dict:
     return {key: trade.get(key) for key in ALTERNATIVE_KEYS if trade.get(key) is not None}
 
 
+def _signals(trades: Iterable[Mapping]) -> list[dict]:
+    """One entry per BUY signal: a signal two gates stopped is one trade that could have been made, not two."""
+    out: dict[tuple, dict] = {}
+    for trade in trades:
+        known = out.setdefault((trade.get("symbol"), trade.get("strategy"), trade.get("session")),
+                               {**trade, "gates": []})
+        if trade.get("gate") not in known["gates"]:
+            known["gates"].append(trade.get("gate"))
+    return list(out.values())
+
+
 def alternatives_for(row, by_session: Mapping[str, list[dict]]) -> dict:
     """One losing trade next to the BUYs withheld on its entry session."""
     session = _utc(row.opened_at).astimezone(ET).date().isoformat()
     symbol = str(row.symbol).upper()
-    candidates = [trade for trade in by_session.get(session, []) if trade.get("symbol") != symbol]
+    candidates = _signals(trade for trade in by_session.get(session, []) if trade.get("symbol") != symbol)
     scored = [trade for trade in candidates if trade.get("status") == "scored"]
     valued = [{**trade, "net_return": value} for trade in candidates if (value := trade_value(trade)) is not None]
     returns = [trade["net_return"] for trade in valued]
@@ -89,8 +107,10 @@ def alternatives_for(row, by_session: Mapping[str, list[dict]]) -> dict:
         "closed_at": _utc(row.closed_at).isoformat(), "exit_cause": row.exit_cause,
         "loss_net_bps": _bps(loss), "costs_known": bool(row.costs_known),
         "cause": ((row.detail or {}).get("diagnosis") or {}).get("cause"),
-        "alternatives": len(candidates), "scored": len(scored), "valued": len(valued),
+        "alternatives": len(candidates), "stocks": len({trade.get("symbol") for trade in candidates}),
+        "scored": len(scored), "valued": len(valued),
         "open": sum(trade.get("status") == "open" for trade in candidates),
+        "no_price": sum(trade.get("status") == "unscorable" for trade in candidates),
         "profitable": len(winners),
         "mean_net_bps": _bps(mean),
         # What picking among the day's alternatives with no foresight would have changed.
@@ -110,7 +130,8 @@ def _verdict(losses: list[dict], pooled: Mapping) -> str:
                 "so there is nothing to compare.")
     with_winner = sum(1 for loss in judged if loss["profitable"])
     text = (f"{len(judged)} of {len(losses)} losing trades had other BUY signals that session with a "
-            f"replay; on {with_winner} of those days at least one would have made money (hindsight). "
+            f"replay; on {with_winner} of those days at least one would have made money (hindsight, and mostly luck: "
+            f"blind picks manage that on most days too). "
             f"Taken together the {pooled['valued']} alternatives averaged {pooled['mean_net_bps'] / 100:+.2f}% after costs")
     if pooled["verdict"] == TOO_EARLY:
         return text + f". Too early to judge: {pooled['evidence']}."
@@ -145,7 +166,7 @@ def build_loss_alternatives(rows: Iterable, gate_report: Optional[Mapping], *, n
         for trade in by_session.get(session, []):
             if symbols - {trade.get("symbol")}:  # an alternative to at least one of the day's losses
                 pool[(trade.get("symbol"), trade.get("strategy"), session, trade.get("gate"))] = trade
-    pooled = summarise(pool.values())
+    pooled = summarise(_signals(pool.values()))
     groups: dict[str, list[dict]] = defaultdict(list)
     for trade in pool.values():
         groups[str(trade.get("gate"))].append(trade)

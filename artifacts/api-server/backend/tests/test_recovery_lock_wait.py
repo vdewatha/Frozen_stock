@@ -60,6 +60,7 @@ def test_the_waiting_form_is_unchanged_for_operator_paths():
 
 
 def test_explained_halt_auto_resume_gives_way_to_a_running_reconciliation(db):
+    _pause(db)
     with patch.object(stock_recovery, "_account_after_state",
                       side_effect=stock_recovery.RecoveryAccountBusy(stock_recovery.ACCOUNT_BUSY_REASON)):
         result = stock_recovery.attempt_explained_halt_auto_resume(db, now=NOW)
@@ -137,3 +138,25 @@ def test_the_watchdog_does_not_retry_other_errors(monkeypatch):
     monkeypatch.setattr(watchdog, "run_stock_watchdog", evaluate)
     assert watchdog.run_once()["status"] == "unknown"
     assert calls == [1]
+
+
+def test_a_busy_check_is_repeated_until_the_account_is_free():
+    db, answers = MagicMock(), iter([{"status": "busy"}, {"status": "busy"}, {"status": "resumed"}])
+    with patch.object(stock_recovery.time, "sleep") as sleep:
+        assert stock_recovery.retry_while_account_busy(db, lambda: next(answers)) == {"status": "resumed"}
+    assert db.rollback.call_count == sleep.call_count == 2  # nothing is held while waiting
+
+
+def test_a_check_that_stays_busy_ends_and_says_so():
+    db = MagicMock()
+    clock = iter(range(0, 1000, 20))
+    with patch.object(stock_recovery.time, "sleep"), patch.object(stock_recovery.time, "monotonic", lambda: next(clock)):
+        assert stock_recovery.retry_while_account_busy(db, lambda: {"status": "busy", "reason": "x"})["status"] == "busy"
+    assert next(clock) <= 100
+
+
+def test_on_a_normal_day_the_explained_resume_does_not_ask_for_the_account(db):
+    """It used to answer "busy" during every reconciliation, and now that is waited for, in a worker that signals need too."""
+    with patch.object(stock_recovery, "_account_after_state", side_effect=stock_recovery.RecoveryAccountBusy("held")) as asked:
+        assert stock_recovery.attempt_explained_halt_auto_resume(db, now=NOW) == {"status": "not_halted"}
+    assert not asked.called

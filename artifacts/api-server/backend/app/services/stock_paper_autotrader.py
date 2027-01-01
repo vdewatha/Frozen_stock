@@ -815,14 +815,12 @@ class _EntryLimits:
 
 
 def _entry_limit_state(db: Session, account, rules: dict, lane_book: set[str] | None = None) -> _EntryLimits:
-    from app.services.stock_paper_ledger import _open_exploration_lots
+    from app.services.stock_paper_ledger import _open_exploration_lots, _symbols_held_or_being_bought
 
     lane_book = set(lane_book or ())
     try:
         target_book = _target_book_symbols(db)  # outside the slot caps, as in the ledger
-        held = {row.symbol for row in db.query(StockPaperPosition).filter(
-            StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0).all()
-            if row.symbol not in target_book}
+        held = _symbols_held_or_being_bought(db, account.id) - target_book
         lots = _open_exploration_lots(db, account, exclude_symbols=lane_book) \
             if settings.paper_exploration_enabled else None
         lane_lots = _open_exploration_lots(db, account, only_symbols=lane_book) \
@@ -1113,12 +1111,15 @@ def _record_buy_outcomes(db: Session, results: list[dict], now: datetime) -> Non
 
     State signals repeat every minute; recording each repeat would flood the
     audit log, so a row is written only when the set of outcomes differs from
-    the previous one. This is the evidence for why signals did not trade.
+    the previous one, and once every session: a BUY held back for the same
+    reason two days running is two withheld BUYs (``gate_cost`` counts days).
+    This is the evidence for why signals did not trade.
     A BUY a strategy's own gate turned into a HOLD (``gated_action``) counts
     as a withheld BUY, so ``gate_cost`` can score what the gate stopped.
     """
     from app.models import AuditLog
     from app.services.audit import write_audit_log
+    from app.services.gate_cost import _observed, _session_date
 
     outcomes = sorted(
         (
@@ -1135,7 +1136,8 @@ def _record_buy_outcomes(db: Session, results: list[dict], now: datetime) -> Non
     previous = db.query(AuditLog).filter(
         AuditLog.event_type == "stock_paper", AuditLog.action == BUY_OUTCOME_ACTION,
     ).order_by(AuditLog.id.desc()).first()
-    if previous is not None and (previous.payload or {}).get("outcomes") == outcomes:
+    if (previous is not None and (previous.payload or {}).get("outcomes") == outcomes
+            and _session_date(_observed(previous)) == _session_date(now)):
         return
     counts: dict[str, int] = {}
     for row in outcomes:
@@ -1596,6 +1598,8 @@ def _run_signal_cycle(db: Session) -> dict:
                     results.append(result)
                     continue
                 exploring = _explores(strategy, symbol, lane_admitted)
+                if signal.get("entry_window_missed") and closed_reason is None and (exploring or not research_only):
+                    result["entry_window_missed"] = True  # a BUY it could have sent, but its time for today is over
                 if exploring and signal["signal_action"] in {"BUY", "SELL"}:
                     # Small tagged learning order; never promotion evidence.
                     result["mode"] = "explore"

@@ -219,6 +219,13 @@ def _inventory(db, gateway, pilot, now):
             if submitted >= _utc(pilot.authorized_at):
                 raise StockPaperError("Foreign broker order after pilot authorization")
     for row in rows:
+        # An intent closed without a broker id was never sent ("blocked") or was
+        # refused outright ("rejected"): the broker has nothing under it, and the
+        # complete history above would show it if it had. Looking each one up
+        # every minute made the preflight pass its five-second limit after about
+        # thirty of them, and from then on refused every cover for good.
+        if row.broker_order_id is None and row.status in {"blocked", "rejected"}:
+            continue
         if row.broker_order_id not in seen:
             # A missing lookup never proves a timed-out POST was not accepted.
             raw = gateway.order_by_client_id(row.client_order_id)

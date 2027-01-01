@@ -15,12 +15,13 @@ from unittest.mock import patch
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
 from app.models import RiskRule, StockPaperRecoveryEvent, StockPaperRecoveryState
 from app.models.stock_paper import StockPaperAccount, StockPaperLedgerEvent, StockPaperOrder
-from app.services import auto_revalidation
+from app.services import auto_revalidation, stock_recovery
 from app.services.stock_paper_ledger import (
     RECOVERY_ROW_DEFERRED_REASON,
     StockPaperError,
@@ -39,6 +40,7 @@ from app.services.stock_recovery import (
     enter_stock_recovery,
     run_stock_watchdog,
 )
+from app.tasks import jobs
 from tests.postgres_support import (
     WAIT_SECONDS,
     backend_pid,
@@ -188,6 +190,43 @@ def test_resume_checks_give_way_while_reconciliation_holds_the_account(ledger):
         assert result_or_fail(reconciliation, "Broker reconciliation") == "reconciled"
     with Session(engine) as db:
         # The fresh reconciliation undid the heartbeat-only pause, as it does unopposed.
+        assert db.query(StockPaperRecoveryState).one().status == "resumable"
+        assert db.query(StockPaperAccount).one().status == "reconciled"
+
+
+def _soon_free(engine) -> bool:
+    """One look can meet the instant of a try, which takes the row to read it. Twenty in a row cannot."""
+    for _ in range(20):
+        try:
+            return _recovery_row_is_free(engine)
+        except OperationalError:
+            time.sleep(0.03)
+    return False
+
+
+@pytest.mark.parametrize("job", ["paper_auto_revalidation_job", "explained_halt_auto_resume_job"])
+def test_a_scheduled_resume_check_gets_its_turn_after_the_reconciliation(ledger, job):
+    """Both start on the same beat tick, every time: giving up at once meant never resuming."""
+    engine = ledger.engine
+    _watchdog_pause(engine)
+    gateway, pids = HeldSync(), {}
+    with patch.object(jobs, "SessionLocal", sessionmaker(bind=engine, autoflush=False)), \
+         patch.object(auto_revalidation, "_fresh_monitoring_is_clear", return_value=(True, "test monitoring")), \
+         patch.object(stock_recovery, "ACCOUNT_BUSY_RETRY_SECONDS", 0.05), ThreadPoolExecutor(max_workers=2) as pool:
+        reconciliation = pool.submit(_reconcile, engine, gateway, pids)
+        try:
+            assert gateway.holding.wait(WAIT_SECONDS), "Reconciliation never reached the broker sync"
+            check = pool.submit(getattr(jobs, job))
+            time.sleep(0.5)
+            assert not check.done()
+            assert _soon_free(engine)  # waiting, but holding nothing between its tries
+        finally:
+            gateway.release.set()
+        assert result_or_fail(reconciliation, "Broker reconciliation") == "reconciled"
+        # It got its turn: never "busy". Between the reconciliation's two saves it still finds the pause, and then
+        # this ledger's unknown costs block it; after them there is nothing left to resume.
+        assert result_or_fail(check, job)["status"] in {"not_paused", "not_halted", "resumed", "blocked"}
+    with Session(engine) as db:
         assert db.query(StockPaperRecoveryState).one().status == "resumable"
         assert db.query(StockPaperAccount).one().status == "reconciled"
 

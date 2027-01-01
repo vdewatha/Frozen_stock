@@ -15,11 +15,11 @@ from app.services.probabilistic_model import predict_probabilities
 from app.services.readiness import readiness_snapshot
 from app.services.trusted_data import trusted_history
 from app.services.strategies.registry import get_strategy
-from app.services.trade_candidates import get_trade_candidate_snapshot
+from app.services.trade_candidates import read_trade_candidate_snapshot
 
 
 def _find_cached_candidate(db: Session, symbol: str, strategy: str) -> dict:
-    snapshot = get_trade_candidate_snapshot(db, limit=50, refresh=False, max_age_minutes=24 * 60)
+    snapshot = read_trade_candidate_snapshot(db, limit=50, max_age_minutes=24 * 60)
     for candidate in snapshot.get("candidates") or []:
         if candidate.get("symbol") == symbol and candidate.get("strategy") == strategy:
             return {**candidate, "scanner_cache_status": snapshot.get("cache_status"), "scanner_generated_at": snapshot.get("generated_at")}
