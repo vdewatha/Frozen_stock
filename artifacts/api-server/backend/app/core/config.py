@@ -478,7 +478,7 @@ class Settings(BaseSettings):
     # Drift-triggered retraining (app/services/drift_retraining.py): a
     # persistent model.* monitoring breach starts one governed challenger
     # cycle (trigger "drift"; every gate intact) instead of waiting for the
-    # 18:30 calendar retrain.  One open drift cycle at a time, a cooldown after
+    # calendar retrain (weekdays 11:15 and 13:15).  One open drift cycle at a time, a cooldown after
     # a cycle ends, exponential back-off on repeated failures, a daily cap.
     drift_retrain_enabled: bool = True
     drift_retrain_cooldown_hours: int = Field(default=48, ge=1, le=24 * 90)
