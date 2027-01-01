@@ -126,12 +126,13 @@ def _snapshot(db, age=timedelta(0), **extra):  # noqa: F811
     ({"status": "warning", "checks": [{"key": "resources.memory", "status": "warning", "action_scope": "stock"}]}, "resources.memory=warning"),
     ({"status": "warning", "checks": [{"key": "risk.drawdown", "status": "warning", "action_scope": "none"}]}, "risk.drawdown=warning"),
 ])
-def test_resume_needs_a_fresh_look_by_the_monitor(db, monkeypatch, snapshot, why):  # noqa: F811
+def test_resume_needs_a_fresh_look_by_the_monitor(db, snapshot, why):  # noqa: F811
     _paused_and_checked(db)
     if snapshot:
         _snapshot(db, **snapshot)
-    monkeypatch.setattr(recovery, "_fresh_monitoring_is_clear", REAL_MONITORING_CHECK)
-    _refused(db, why)
+    # Not monkeypatch: it is undone after the fixture and would leave the fixture's stand-in behind.
+    with patch.object(recovery, "_fresh_monitoring_is_clear", REAL_MONITORING_CHECK):
+        _refused(db, why)
 
 
 # ---------------------------------------------------------------- what a stop must not change
