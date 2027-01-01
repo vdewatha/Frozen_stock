@@ -318,10 +318,9 @@ def test_a_sell_within_the_holding_passes_the_launch_checks_and_the_kill_switch(
          patch.object(stock_paper_ledger, "feed_status", return_value=READY | {"exchange_timestamp": now}):
         try:
             stock_paper_ledger.dispatch_reserved_order(db, order.id, gateway=gateway)
-        except stock_paper_ledger.StockPaperError as exc:
-            assert "kill switch" not in str(exc)
-        except RuntimeError:
-            pass
+        except RuntimeError as exc:
+            assert str(exc) == "stop here"
+    assert [(payload["symbol"], payload["side"]) for (payload, *_rest) in sent] == [("PEP", "sell")]
     db.refresh(order)
     assert order.status != "reserved"  # the kill switch did not stop it before the broker call
 

@@ -80,11 +80,12 @@ def test_generate_cycle_signals_reports_a_load_timing(file_db, monkeypatch):
     from types import SimpleNamespace
 
     monkeypatch.setattr(settings, "paper_signal_load_workers", 4)
-    strategy = SimpleNamespace(strategy_type="rsi2_pullback", current_status="paper_trading_candidate")
+    strategy = SimpleNamespace(strategy_type="moving_average_crossover", current_status="paper_trading_candidate")
     with patch.object(batch.ledger, "_load_signal_inputs", side_effect=fake_load), \
          patch.object(batch.ledger, "_resolve_signal_strategies", side_effect=StockPaperError("no strategy row")):
         outcomes, stats = batch.generate_cycle_signals(file_db, ["AAPL", "BAD"], [strategy])
     assert "load" in stats["timing_ms"]
+    assert {symbol for symbol, _strategy in outcomes} == {"AAPL", "BAD"}
     assert all(isinstance(value, StockPaperError) for value in outcomes.values())
 
 
