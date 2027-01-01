@@ -38,6 +38,7 @@ from app.services.stock_paper_ledger import (
     exit_mark_refusal,
     live_exit_orders,
     release_unsubmitted_reservation,
+    reread_together,
     reserve_stock_paper_order,
 )
 from app.services.earnings_calendar import earnings_blackout, earnings_known, strategy_blackout_sessions
@@ -1469,7 +1470,7 @@ def _run_signal_cycle(db: Session) -> dict:
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
     rules = rule.value if rule else {}
     session_key = now.astimezone(ET).date().isoformat()
-    strategy_rows = db.query(Strategy).order_by(Strategy.id).all()
+    strategy_rows = stored_strategies = db.query(Strategy).order_by(Strategy.id).all()
     # Paper loss feedback loop: governed parameter overlays (never in-place
     # edits), per-strategy meta-label enforce and session allocation weights.
     feedback = _loss_feedback_context(db, strategies, now)
@@ -1578,6 +1579,7 @@ def _run_signal_cycle(db: Session) -> dict:
     base["entry_protections"] = protections.summary()
     results: list[dict] = []
     for symbol in symbols:
+        reread_together(db, stored_strategies)  # every order commits, and that expires all of them
         # Phase 1: observe every strategy for this symbol before acting, so
         # opposing signals from different strategies are resolved
         # deterministically instead of by strategy id order.
@@ -1972,8 +1974,9 @@ def _run_signal_cycle(db: Session) -> dict:
                         )
                 finally:
                     order_ms["reserve"] += (time.perf_counter() - reserve_started) * 1000
+                order_id = order.id
                 if side == "buy":
-                    unsent_buy_id = order.id
+                    unsent_buy_id = order_id
                 if side == "sell" and exit_orders:
                     cancel = cancel_broker_exit_orders(db, exit_orders)
                     result["cancelled_exit_order_ids"] = cancel["cancelled_order_ids"]
@@ -1994,7 +1997,7 @@ def _run_signal_cycle(db: Session) -> dict:
                         continue
                 dispatch_started = time.perf_counter()
                 try:
-                    submitted = dispatch_reserved_order(db, order.id)
+                    submitted = dispatch_reserved_order(db, order_id)
                 finally:
                     order_ms["dispatch"] += (time.perf_counter() - dispatch_started) * 1000
                 order_status = str(submitted.status)
