@@ -32,7 +32,7 @@ from app.services.stock_training import FEATURES, _calibrated_probability
 from app.services.stock_training_jobs import StockTrainingError, _dataset_from_record, validate_registered_stock_model
 from app.services.stock_paper_ledger import (
     reserve_stock_paper_order, dispatch_reserved_order, StockPaperError,
-    active_paper_account, NONTERMINAL_ORDER_STATUSES,
+    active_paper_account, NONTERMINAL_ORDER_STATUSES, _book_symbols_or_empty,
 )
 from app.services.audit import write_audit_log
 from app.services.safety_controls import strategies_paused
@@ -1860,7 +1860,9 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
             # Fixed policy: trial remaining, global symbol/equity cap, and
             # 0.25% equity risk at the declared 2% stop.
             positions = db.query(StockPaperPosition).filter_by(account_id=account.id).all()
-            total_exposure = sum((p.market_value or Decimal("0") for p in positions), Decimal("0"))
+            slow_book = _book_symbols_or_empty(db)
+            # The slow book parks idle cash in its own funds; counted here it would leave a trial no room.
+            total_exposure = sum((p.market_value or Decimal("0") for p in positions if p.symbol not in slow_book), Decimal("0"))
             symbol_exposure = sum((p.market_value or Decimal("0") for p in positions if p.symbol == symbol), Decimal("0"))
             trial_exposure = _trial_allocated_notional(db, trial)
             limits = _trial_approved_limits(db, trial)
