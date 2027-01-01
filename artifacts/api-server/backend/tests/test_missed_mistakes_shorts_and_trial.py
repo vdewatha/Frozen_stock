@@ -400,3 +400,86 @@ def test_the_evidence_that_allows_a_buy_is_renewed_each_day(db):
             kept = db.query(StockPaperStrategyEvidence).one()
             assert (kept.observed_at, kept.expires_at) == (now, now + timedelta(days=1))
             assert (kept.provenance["trial_id"], kept.provenance["evidence_count"]) == ("trial", 4)
+
+
+# --- starting a trial again: the same model, and the loss still measured from the highest value so far
+
+def resume(db, trial, equity="99000", now=None):
+    """Resume with a healthy account and feed; the model's own files are not read."""
+    trial.account.equity, trial.trial.status, trial.account.reconciliation_required = D(equity), "paused", False
+    db.commit()
+    with patch.object(trials, "validate_trial_artifact", lambda *a: {}), \
+            patch.object(trials, "trial_feed_preflight", lambda *a, **k: {"ready": True}), \
+            patch.object(trials, "active_paper_account", return_value=trial.account):
+        return trials.start_trial(db, "trial")
+
+
+@pytest.mark.parametrize("before,equity,after", [("100000", "99000", "100000"), ("100000", "101000", "101000"), (None, "99000", "99000")])
+def test_a_resumed_trial_keeps_its_highest_value(db, before, equity, after):
+    trial = Trial(db)
+    trial.trial.peak_equity, trial.trial.pause_reason = before and D(before), "operator"
+    started = trial.trial.started_at
+    row = resume(db, trial, equity)
+    assert (row.status, row.peak_equity, row.baseline_equity, row.pause_reason) == ("running", D(after), D(100000), None)
+    assert row.started_at == started  # the window does not begin anew
+
+
+@pytest.mark.parametrize("policy", [{"paper_only": False}, {"live_authorized": True}])
+def test_a_trial_that_is_not_paper_only_never_starts(db, policy):
+    row = resume(db, Trial(db, policy=policy))
+    assert (row.status, row.blocked_reason) == ("blocked", "Trial policy is not paper-only")
+
+
+@pytest.mark.parametrize("change,reason", [
+    (None, None), ({"binding_sha256": "x"}, "binding hash"),
+    ({"snapshot": "other"}, "unavailable"), ({"model_hash": "x"}, "lineage has changed"), ({"snapshot_id": "x"}, "lineage has changed")])
+def test_a_trial_runs_only_the_model_it_was_approved_with(db, change, reason):
+    trial = Trial(db)
+    binding, change = db.get(trials.StockPaperModelBinding, 1), change or {}
+    binding.binding_sha256 = change.get("binding_sha256", "bind")
+    if "snapshot" in change:
+        db.get(trials.StockModelRegistry, "run").snapshot_id = change["snapshot"]
+    lineage = {**trial.trial.lineage, "policy_sha256": trials._hash(trial.trial.policy)}
+    trial.trial.lineage = {**lineage, **{k: change[k] for k in ("model_hash", "snapshot_id") if k in change}}
+    db.flush()
+    with patch.object(trials, "validate_registered_stock_model", lambda *a: {"ok": 1}), patch.object(trials, "_dataset_from_record", lambda row: row):
+        if reason is None:
+            assert trials.validate_trial_artifact(db, trial.trial) == {"ok": 1}
+        else:
+            with pytest.raises(trials.StockTrainingError, match=reason):
+                trials.validate_trial_artifact(db, trial.trial)
+
+
+@pytest.mark.parametrize("now,status", [(CLOSE - timedelta(seconds=1), "running"), (CLOSE, "stopped")])
+def test_a_trial_cannot_be_resumed_once_its_approved_hours_are_over(db, now, status):
+    trial = Trial(db)
+    with patch.object(trials, "_trial_approved_bounds", lambda *a: (at(MON, 14), CLOSE)), patch.object(trials, "_now", lambda: now):
+        row = resume(db, trial)
+    assert (row.status, row.stopped_at) == (status, now if status == "stopped" else None)
+
+
+@pytest.mark.parametrize("policy", ["reduce", "flatten"])
+@pytest.mark.parametrize("held,finished", [(None, True), ("ZZZ", True), ("AAA", False)])
+def test_a_stopped_trial_is_finished_only_when_the_account_holds_none_of_its_stocks(db, policy, held, finished):
+    trial = Trial(db, status="stopped", policy={"remaining_position_policy": policy}, aaa_exits=())
+    for lot in (trial.aaa, trial.bbb):  # no trade of its own left to go by
+        db.delete(lot)
+    if held:
+        db.add(trials.StockPaperPosition(account_id=1, symbol=held, quantity=D(1), average_entry_price=D(1), observed_at=CLOSE, raw_payload={}))
+    trial.account.reconciliation_required = False
+    db.flush()
+    with patch.object(trials, "active_paper_account", return_value=trial.account):
+        told = trials.trial_position_handling_projection(db, trial.trial)["handling_status"]
+    assert told == {"reduce": ("reduction_pending", "reduced"), "flatten": ("flatten_pending", "flattened")}[policy][finished]
+
+
+@pytest.mark.parametrize("strategy,status,exposed", [(1, "new", True), (2, "new", False), (1, "canceled", False)])
+def test_only_a_trials_own_waiting_order_counts_as_exposure(db, strategy, status, exposed):
+    trial = Trial(db)
+    trial.trial.strategy_id = 1
+    db.flush()
+    assert trials._trial_has_managed_exposure(db, trial.trial) is False
+    order = trial.order("AAA", "buy", [])
+    order.strategy_id, order.status = strategy, status
+    db.flush()
+    assert trials._trial_has_managed_exposure(db, trial.trial) is exposed
