@@ -1,9 +1,11 @@
 """Continuous, fail-closed monitoring for the active paper stock path."""
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from statistics import mean, pstdev
+from typing import Sequence
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -67,6 +69,10 @@ MONITOR_KEY = "stock_continuous_monitor"
 OFFHOURS_DEFERRABLE_KEYS = frozenset({"health.broker", "health.reconciliation", "data.freshness_provenance"})
 PERSISTENCE_WINDOW = timedelta(minutes=20)
 MIN_PREDICTIONS = 10
+# Sessions the distribution checks compare: the newest ones against those before them.
+DRIFT_RECENT_SESSIONS = 3
+DRIFT_BASELINE_SESSIONS = 10
+DRIFT_MIN_BASELINE_SESSIONS = 5
 
 
 def _now() -> datetime:
@@ -124,15 +130,40 @@ def _check(
     }
 
 
+def _drift_windows(rows: Sequence, days: Sequence, value) -> tuple[list, list]:
+    """``value`` of the same stocks in the newest sessions (``days`` is newest first) and in those before them.
+
+    A stock counts when both windows hold it on at least half of their
+    sessions, so a stock that joined or left cannot look like a shift.
+    """
+    recent_days, seen = set(days[:DRIFT_RECENT_SESSIONS]), defaultdict(lambda: ([], []))
+    for row in rows:
+        found = value(row)
+        if found is not None:
+            seen[(row.symbol, row.horizon_days, row.source)][0 if row.prediction_date in recent_days else 1].append(found)
+    needed = (len(recent_days) / 2, (len(days) - len(recent_days)) / 2)
+    kept = [pair for pair in seen.values() if len(pair[0]) >= needed[0] and len(pair[1]) >= needed[1]]
+    return [item for pair in kept for item in pair[0]], [item for pair in kept for item in pair[1]]
+
+
 def _distribution_drift(db: Session) -> list[dict]:
-    rows = db.query(ModelPrediction).order_by(ModelPrediction.created_at.desc()).limit(180).all()
-    recent = rows[:30]
-    baseline = rows[30:120]
+    """Do the forecasts, and what they are made from, differ from those of earlier sessions?
+
+    The newest 30 rows used to be compared with the 90 before them. One run
+    writes three rows a stock in ticker order, so that compared the last ten
+    tickers of a session with the others on the same day.
+    """
+    days = [day for (day,) in db.query(ModelPrediction.prediction_date).distinct().order_by(
+        ModelPrediction.prediction_date.desc()).limit(DRIFT_RECENT_SESSIONS + DRIFT_BASELINE_SESSIONS).all()]
+    comparable = len(days) >= DRIFT_RECENT_SESSIONS + DRIFT_MIN_BASELINE_SESSIONS
+    identity = (ModelPrediction.symbol, ModelPrediction.horizon_days, ModelPrediction.source, ModelPrediction.prediction_date)
+    rows = db.query(*identity, ModelPrediction.probability_up).filter(
+        ModelPrediction.prediction_date.in_(days)).all() if comparable else []
+    recent, baseline = _drift_windows(rows, days, lambda row: float(row.probability_up))
     results: list[dict] = []
     # The evidence is the newest session of predictions: a breach is counted
     # again only when a later session still shows it (_persist_breach).
-    dates = [value for value in (getattr(row, "prediction_date", None) for row in rows) if value is not None]
-    evidence = {"key": max(dates).isoformat() if dates else None}
+    evidence = {"key": days[0].isoformat() if days else None}
     if len(recent) < MIN_PREDICTIONS or len(baseline) < MIN_PREDICTIONS:
         results.append(_check(
             "model.prediction_distribution", "model", "prediction_distribution_drift", "unknown",
@@ -143,8 +174,7 @@ def _distribution_drift(db: Session) -> list[dict]:
             action_scope="model",
         ))
     else:
-        recent_mean = mean(float(row.probability_up) for row in recent)
-        baseline_mean = mean(float(row.probability_up) for row in baseline)
+        recent_mean, baseline_mean = mean(recent), mean(baseline)
         shift = abs(recent_mean - baseline_mean)
         status = "breach" if shift >= 0.20 else "warning" if shift >= 0.10 else "clear"
         results.append(_check(
@@ -156,9 +186,12 @@ def _distribution_drift(db: Session) -> list[dict]:
             details={"recent_count": len(recent), "baseline_count": len(baseline), "evidence": evidence},
             action_scope="model",
         ))
-    feature_rows = [row for row in rows if row.features]
-    recent_features = [_flatten_numeric(row.features or {}) for row in feature_rows[:30]]
-    baseline_features = [_flatten_numeric(row.features or {}) for row in feature_rows[30:120]]
+    # The features of a stock are the same for every horizon of a run: read them once.
+    horizon = min((row.horizon_days for row in rows), default=None)
+    feature_rows = db.query(*identity, ModelPrediction.features).filter(
+        ModelPrediction.prediction_date.in_(days), ModelPrediction.horizon_days == horizon).all() if rows else []
+    recent_features, baseline_features = _drift_windows(
+        feature_rows, days, lambda row: _flatten_numeric(row.features) if row.features else None)
     feature_names = sorted(set().union(*(row.keys() for row in recent_features), *(row.keys() for row in baseline_features)))
     if len(recent_features) < MIN_PREDICTIONS or len(baseline_features) < MIN_PREDICTIONS or not feature_names:
         results.append(_check(
