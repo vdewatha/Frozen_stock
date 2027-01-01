@@ -2230,6 +2230,7 @@ def rollback_to_last_known_good(db: Session, *, actor: str, reason: str) -> dict
     else:
         binding_state = StockPaperBindingState(id=1, active_binding_id=target.id, changed_by=actor, reason=reason)
         db.add(binding_state)
+    db.flush()  # the lifecycle check below reads the active binding back from the database
     champions = db.scalars(select(StockModelLifecycleState).where(StockModelLifecycleState.lifecycle_state == "champion").with_for_update()).all()
     for champion in champions:
         if champion.model_run_id != target.model_run_id:
