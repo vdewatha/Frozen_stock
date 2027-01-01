@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
-from app.models import AuditLog
+from app.models import AuditLog, Strategy
 from app.services import operational_hardening as hardening
 from app.services.audit import write_audit_log
+from app.services.safety_controls import pause_all_strategies, resume_candidate_strategies
 
 
 class FakeRedis:
@@ -211,3 +212,15 @@ def test_operator_runs_use_checkpoint_but_drills_and_full_rescan_do_not(db):
         {"checkpoint": False},
         {"recent": hardening.AUDIT_CHAIN_RECENT_WINDOW},
     ]
+
+
+def test_pausing_and_resuming_the_strategies_keeps_the_chain_whole(db):
+    """Both buttons list the strategies by number. Ten or more sorted one way when written and another way when read,
+    so after a Resume the launch check refused every automatic buy until 500 newer rows had been written."""
+    db.add_all([Strategy(name=f"Strategy {n}", strategy_type="test", parameters={}, current_status="paper_trading_candidate") for n in range(1, 13)])
+    db.commit()
+    for press in (pause_all_strategies, resume_candidate_strategies):
+        press(db, actor="owner")
+        db.expire_all()
+        assert hardening._audit_chain_check(db, recent=hardening.AUDIT_CHAIN_RECENT_WINDOW)["status"] == "clear"
+    assert {row.current_status for row in db.query(Strategy)} == {"paper_trading_candidate"}
