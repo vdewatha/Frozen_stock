@@ -38,6 +38,29 @@ const evidenceTemplate = JSON.stringify({
   provider_contract: { name: "alpaca-paper-api", read_paths: ["account", "orders", "activities"] },
 }, null, 2);
 
+/** The newest package is the one in force, passing or not: one press with the empty form stopped paper trading. */
+export function QualificationSubmit({ untouched, inForce, replace, onReplace, onSubmit, disabled }: {
+  untouched: boolean;
+  inForce: boolean;
+  replace: boolean;
+  onReplace: (value: boolean) => void;
+  onSubmit: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <>
+      {inForce ? (
+        <label className="flex items-start gap-2 text-xs text-amber-900">
+          <input type="checkbox" checked={replace} onChange={event => onReplace(event.target.checked)} />
+          <span>Replace the qualification in force. Paper trading stops until the new package passes and is activated again.</span>
+        </label>
+      ) : null}
+      {untouched ? <p className="text-xs text-slate-500">Fill in the evidence above first. Sent as it is, it cannot pass.</p> : null}
+      <button className="primary-action w-fit" type="button" onClick={onSubmit} disabled={disabled || untouched || (inForce && !replace)}>Submit qualification</button>
+    </>
+  );
+}
+
 export function PaperVenueGovernancePanel() {
   const [paper, setPaper] = useState<StockPaperStatus | null>(null);
   const [qualification, setQualification] = useState<PaperVenueQualificationStatus | null>(null);
@@ -46,6 +69,7 @@ export function PaperVenueGovernancePanel() {
   const [activationReason, setActivationReason] = useState("");
   const [message, setMessage] = useState("Loading venue evidence");
   const [busy, setBusy] = useState(false);
+  const [replace, setReplace] = useState(false);
 
   async function refresh() {
     const [paperStatus, venueStatus, researchVenueStatus] = await Promise.all([
@@ -74,6 +98,7 @@ export function PaperVenueGovernancePanel() {
         account_id: paper?.account?.account_id ?? "",
         evidence: parsed,
       });
+      setReplace(false);
       setMessage(`Qualification recorded as ${result.status}.`);
       await refresh();
     } catch (error) {
@@ -151,7 +176,14 @@ export function PaperVenueGovernancePanel() {
           <div className="grid gap-2">
             <label className="text-sm font-semibold" htmlFor="paper-venue-evidence">Redacted qualification evidence JSON</label>
             <textarea id="paper-venue-evidence" className="min-h-64 rounded-md border border-line bg-slate-50 p-3 font-mono text-xs" value={evidence} onChange={event => setEvidence(event.target.value)} spellCheck={false} />
-            <button className="primary-action w-fit" type="button" onClick={() => void submitQualification()} disabled={busy || !paper?.account?.account_id}>Submit qualification</button>
+            <QualificationSubmit
+              untouched={evidence.trim() === evidenceTemplate}
+              inForce={qualification?.activation_authorized === true}
+              replace={replace}
+              onReplace={setReplace}
+              onSubmit={() => void submitQualification()}
+              disabled={busy || !qualification || !paper?.account?.account_id}
+            />
           </div>
         </RoleGate>
         <RoleGate requires="admin">
