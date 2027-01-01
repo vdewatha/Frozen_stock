@@ -442,3 +442,23 @@ def test_a_lasting_model_breach_demotes_the_model_in_use_and_never_pauses(run):
         found[StockPaperBindingState] = None
         assert run.go(5)["actions"] == [] and demote.call_count == 2
     assert not _paused(run)
+
+
+def test_a_pause_remembers_whether_trading_was_on_before(run):
+    """Automatic resume restores what was on before the pause, so the pause has to write it down correctly."""
+    with patch.object(monitor, "enter_stock_recovery") as enter:
+        run.db.add(RiskRule(name="old", is_active=False, value={"kill_switch_enabled": True}))
+        run.go()
+        run.go(5)
+        assert enter.call_args.kwargs["context"] == {"prior_status": "armed", "prior_kill_switch": False, "monitor_breach_keys": ["risk.daily_loss"]}
+        run.db.query(RiskRule).filter_by(name="now").one().value = {"kill_switch_enabled": True}
+        run.go(5)
+        assert enter.call_args.kwargs["context"]["prior_kill_switch"] is True
+
+
+def test_the_last_reading_is_shown(run):
+    empty = monitor.latest_stock_monitoring(run.db)
+    assert (empty["status"], empty["breaches"]) == ("unknown", [])
+    run.go()
+    shown = monitor.latest_stock_monitoring(run.db)
+    assert shown["status"] == "breach" and [(row["key"], row["consecutive_count"]) for row in shown["breaches"] if row["status"] != "cleared"] == [("risk.daily_loss", 1)]
