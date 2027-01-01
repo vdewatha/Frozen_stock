@@ -59,13 +59,15 @@ def test_only_aged_autonomous_app_side_sells_are_cancelled(db):
     leg = _order(db, "leg", status="held", leg_role="stop_loss")
     manual = _order(db, "manual", source="manual_close")
     buy = _order(db, "buy", side="buy")
+    # Its rest has no stop-loss while it waits, and refuses every Resume.
     partial = _order(db, "partial", status="partially_filled")
+    young_partial = _order(db, "young-partial", status="partially_filled", minutes_ago=3)
     gateway = _Gateway()
     with patch("app.services.stock_paper_ledger.session_bounds", return_value=OPEN):
         cancelled = cancel_aged_open_exits(db, db.get(StockPaperAccount, 1), NOW, gateway)
-    assert cancelled == [stale.id] and gateway.cancelled == ["b-stale"]
-    assert db.get(StockPaperOrder, stale.id).status == "pending_cancel"
-    for keep in (young, leg, manual, buy, partial):
+    assert cancelled == [stale.id, partial.id] and gateway.cancelled == ["b-stale", "b-partial"]
+    assert db.get(StockPaperOrder, stale.id).status == db.get(StockPaperOrder, partial.id).status == "pending_cancel"
+    for keep in (young, young_partial, leg, manual, buy):
         assert db.get(StockPaperOrder, keep.id).status == keep.status
 
 
@@ -142,3 +144,50 @@ def test_rejected_and_cancelled_exits_share_the_retry_limit(db):
 ])
 def test_limit_prices_round_toward_the_marketable_side(side, price, sent):
     assert str(broker_limit_price(side, Decimal(price))) == sent
+
+
+def test_the_rest_of_a_part_filled_exit_is_sold_the_same_morning(monkeypatch):
+    """One share of each due sale trades, then the price stays below the limit.
+
+    Until 2026-12-31 such an order rested until the close: no stop-loss on the
+    rest for six hours, and no Resume, by hand or automatic, in that time.
+    """
+    import copy
+
+    from app.services.market_simulator import crisis
+    from app.services.market_simulator.crisis_broker import CrisisBroker
+    from app.services.market_simulator.crisis_market import make_market
+
+    rules = copy.deepcopy(crisis.load_rules())
+    rules["scenarios"] = {"calm": {"text": "a quiet week", "shape": "none", "size": 0}}
+    first_sells: set[str] = set()
+
+    class Broker(CrisisBroker):
+        def _first_sell(self, order):
+            return order.side == "sell" and order.type == "limit" and not order.parent and (
+                order.id in first_sells or order.symbol not in {self.order_book[i].symbol for i in first_sells})
+
+        def _attempt(self, order, moment):
+            if self._first_sell(order):
+                first_sells.add(order.id)
+                order.attempted = True
+                price = Decimal(str(self.store.price(order.symbol, moment)))
+                self._fill(order, Decimal("1"), price, moment)
+            else:
+                super()._attempt(order, moment)
+
+        def _on_bar(self, order, bar):
+            if order.id not in first_sells:
+                super()._on_bar(order, bar)
+
+    monkeypatch.setattr(crisis, "CrisisBroker", Broker)
+    run = crisis._one(rules, "calm", 1, make_market(rules["scenarios"]["calm"], 1, rules))
+    assert first_sells, [(o.submitted_at, o.side, o.symbol, o.type, o.status) for o in run.broker.order_book.values()]
+    for order_id in first_sells:
+        part = run.broker.order_book[order_id]
+        again = [o for o in run.broker.order_book.values() if o.side == "sell" and o.symbol == part.symbol
+                 and o.type == "limit" and o.id != order_id and o.submitted_at > part.submitted_at]
+        assert part.status == "canceled" and part.filled == 1
+        assert again and sum(o.filled for o in again) == part.qty - 1
+        assert again[-1].submitted_at - part.submitted_at <= timedelta(minutes=45)
+    assert not [v for v in crisis.judge(run)["violations"]]
