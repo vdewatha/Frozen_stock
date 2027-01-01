@@ -491,7 +491,10 @@ class Settings(BaseSettings):
     loss_agenda_max_symbols: int = Field(default=4, ge=1, le=25)
     # Passing experiments become versioned parameter sets that must clear a
     # governed cycle (fresh holdout, challenger, forward trial, promotion).
-    paper_parameter_application_enabled: bool = True
+    # Off: that cycle trains the stock model and never reads the parameters, so
+    # its promotion says nothing about them, and each try uses up fresh dates.
+    # Turn on only once a cycle tests the parameters themselves.
+    paper_parameter_application_enabled: bool = False
     # Meta-label auto-enforce bar (only when paper_meta_label_mode="shadow").
     meta_label_auto_enforce_enabled: bool = True
     meta_label_enforce_min_samples: int = Field(default=30, ge=5, le=10000)
