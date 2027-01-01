@@ -458,6 +458,11 @@ def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
         else f"Deployment monitor blocked: {blocker_text}. Readiness blockers: {readiness_text}."
         + (f" Readiness warnings holding paper runs: {', '.join(held_by)}." if held_by else "")
     )
+    # The whole report is in this run's audit row. A copy in the alert made each
+    # one 125-500 KB, and the alerts page downloads forty at a time.
+    alert_payload = {"source": source, "snapshot_in": "audit_logs", **{
+        key: snapshot_payload.get(key) for key in (
+            "generated_at", "status", "blockers", "readiness_status", "readiness_blockers", "readiness_warnings")}}
     notification = (
         db.query(Notification)
         .filter(
@@ -485,7 +490,7 @@ def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
         notification.severity = severity
         notification.title = title
         notification.message = message
-        notification.payload = {"source": source, "snapshot": snapshot_payload}
+        notification.payload = alert_payload
         notification.updated_at = datetime.utcnow()
         notification_action = "updated"
         notification_id = notification.id
@@ -498,7 +503,7 @@ def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
             title=title,
             message=message,
             entity_type="deployment",
-            payload={"source": source, "snapshot": snapshot_payload},
+            payload=alert_payload,
         )
         notification_action = "created"
         db.flush()
