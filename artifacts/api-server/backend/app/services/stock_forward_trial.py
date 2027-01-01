@@ -586,6 +586,10 @@ def _trial_approved_limits(db: Session, trial: StockPaperTrial) -> dict:
     }
 
 
+# Trading in a session stops at this account loss from the peak, whatever was approved.
+SESSION_LOSS_LIMIT = Decimal("0.02")
+
+
 def _trial_approved_loss_limit(db: Session, trial: StockPaperTrial) -> Decimal:
     approval = _trial_approval(db, trial)
     if approval and approval.loss_limits:
@@ -1751,14 +1755,21 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
         previous_day -= timedelta(days=1)
     if trial.peak_equity is None or account.equity > trial.peak_equity:
         trial.peak_equity = account.equity
+    # A tighter approved limit applies here too: observe_trial checks it only
+    # after the close, when a one-session approval is already over.
+    approved_loss = _trial_approved_loss_limit(db, trial)
+    loss_limit = min(SESSION_LOSS_LIMIT, approved_loss)
     drawdown_blocked = bool(
-        trial.peak_equity > 0 and account.equity <= trial.peak_equity * Decimal("0.98")
+        trial.peak_equity > 0 and account.equity <= trial.peak_equity * (Decimal("1") - loss_limit)
     )
     if drawdown_blocked:
         if trial.status != "stopped":
             trial.status = "paused"
-        trial.pause_reason = "drawdown_limit_2_percent"
-        _apply_remaining_position_policy(db, trial, "drawdown_limit_2_percent", now)
+        loss_reason = (
+            "approved_loss_limit_exceeded" if approved_loss < SESSION_LOSS_LIMIT else "drawdown_limit_2_percent"
+        )
+        trial.pause_reason = loss_reason
+        _apply_remaining_position_policy(db, trial, loss_reason, now)
     # Dispatch durable post-close exit intents first.  Only completed current
     # session references are accepted by the shared ledger.
     for lot in db.scalars(select(StockPaperTrialLot).where(

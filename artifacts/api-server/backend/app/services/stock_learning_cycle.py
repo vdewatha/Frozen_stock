@@ -208,6 +208,9 @@ def _safe(value: Any) -> Any:
     return value
 
 
+LOSS_UNIT = "fraction_of_baseline_equity"
+
+
 def paper_run_runtime_bounds(
     cycle: StockLearningCycle,
     trial: StockPaperTrial | None = None,
@@ -238,7 +241,7 @@ def paper_run_runtime_bounds(
     }
     loss_limits = {
         "max_loss": str(policy.get("max_loss", policy.get("auto_pause_drawdown", "0.02"))),
-        "unit": str(policy.get("loss_unit", "fraction_of_baseline_equity")),
+        "unit": str(policy.get("loss_unit", LOSS_UNIT)),
         "currency": "USD",
     }
     return {
@@ -252,7 +255,7 @@ def paper_run_runtime_bounds(
         },
         "loss_limits": loss_limits if one_session else {
             "max_loss": str(policy.get("auto_pause_drawdown", "0.02")),
-            "unit": "fraction_of_baseline_equity",
+            "unit": LOSS_UNIT,
             "currency": "USD",
         },
         "duration_sessions": regular_sessions,
@@ -541,6 +544,9 @@ def create_paper_run_approval(
     for name, values in (("exposure", requested["exposure_limits"]), ("loss", requested["loss_limits"])):
         if not isinstance(values, dict):
             raise StockTrainingError(f"Paper approval {name} limits must be explicit")
+    if requested["loss_limits"].get("unit", LOSS_UNIT) != LOSS_UNIT:
+        # The trial reads max_loss as this fraction: "200 USD" would be no limit at all.
+        raise StockTrainingError(f"Paper approval loss limit must use the unit {LOSS_UNIT}")
     if one_session_required:
         required_exposure = ("max_order_notional", "max_symbol_notional", "max_aggregate_notional")
         if any(key not in requested["exposure_limits"] for key in required_exposure):
