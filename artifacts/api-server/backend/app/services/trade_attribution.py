@@ -78,6 +78,10 @@ _STOP_REASONS = {"stop", "stop_loss_leg", "protective_stop", "catastrophe_stop"}
 _PROTECTION_MARKERS = ("loss", "drawdown", "kill", "protect", "halt", "recovery", "lock", "pause")
 
 
+# A fill lies inside its own day's range; the smallest usual split (5 for 4) puts it far outside.
+SHARE_CHANGE_ROOM = 1.1
+
+
 def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
@@ -376,6 +380,38 @@ def _regime(db: Session, symbol: str, opened_at: datetime, cache: dict) -> dict:
     return cache[key]
 
 
+def share_change(db: Session, symbol: str, *, entry_session: date, exit_session: date,
+                 entry_price: float, exit_price: float) -> dict:
+    """``{"share_change": ...}`` when one share at the exit was not one share at the entry, else ``{}``.
+
+    Paper accounts do not process stock splits: the price halves, the share
+    count stays and the stop sells at a loss of half that no strategy made.
+    Vendors restate their history after a split, so the entry fill no longer
+    fits the stored prices of its own day while the exit fill still does.
+    After a split that came later than the exit neither fits.
+    """
+    stored: dict[str, dict] = defaultdict(dict)
+    for row in db.query(MarketPrice).filter(
+            MarketPrice.symbol == symbol, MarketPrice.price_date.in_([entry_session, exit_session]),
+            MarketPrice.low > 0, MarketPrice.high > 0, MarketPrice.close > 0):
+        stored[row.source][row.price_date] = row
+    both = [days for days in stored.values() if len(days) == 2]
+    if not both or not entry_price or not exit_price:
+        return {}
+    newest = max(both, key=lambda days: days[exit_session].imported_at)
+    entry_day, exit_day = newest[entry_session], newest[exit_session]
+
+    def fits(price: float, day) -> bool:
+        return float(day.low) / SHARE_CHANGE_ROOM <= price <= float(day.high) * SHARE_CHANGE_ROOM
+
+    if fits(entry_price, entry_day) or not fits(exit_price, exit_day):
+        return {}
+    ratio = entry_price / float(entry_day.close)
+    return {"share_change": {"ratio": _round(ratio, 4), "lesson": (
+        f"The stock split while it was held (about {ratio:.2f} for 1) and the paper account kept the old share count. "
+        "The result is not the strategy's and is not learned from.")}}
+
+
 def _persist(db: Session, *, source: str, source_key: str, record: dict) -> Optional[StockTradeAttribution]:
     """Insert a new revision only when the attribution content changed."""
     sha = digest(record)
@@ -482,6 +518,8 @@ def attribute_trial(db: Session, trial: StockPaperTrial, *, regime_cache: Option
             net_return=(net_pnl / cost) if net_pnl is not None and cost > 0 else None,
             net_pnl=net_pnl, costs_known=fees is not None,
         )
+        record |= share_change(db, trade["symbol"], entry_session=session_date(opened_at),
+                               exit_session=session_date(closed_at), entry_price=entry_price, exit_price=exit_price)
         row = _persist(db, source="trial_lot", source_key=f"trial_lot:{trade['lot_id']}", record=record)
         if row is not None:
             created.append(row)
@@ -681,6 +719,8 @@ def attribute_round_trips(db: Session, *, account_id: Optional[int] = None,
             net_return=trade["net_return"] if costs_known else None,
             net_pnl=trade["net_pnl"] if costs_known else None, costs_known=costs_known,
         )
+        record |= share_change(db, lot.symbol, entry_session=entry_session, exit_session=exit_session,
+                               entry_price=trade["entry_price"], exit_price=trade["exit_price"])
         row = _persist(db, source=f"{lot.source}_round_trip", source_key=f"round_trip:{lot.entry_order.id}",
                        record=record)
         if row is not None:
@@ -721,8 +761,13 @@ def attribution_coverage(db: Session, *, account_id: Optional[int] = None,
 def current_attributions(db: Session, *, since: Optional[datetime] = None,
                          sources: Optional[Iterable[str]] = None,
                          strategy_types: Optional[Iterable[str]] = None,
-                         trial_ids: Optional[Iterable[str]] = None) -> list[StockTradeAttribution]:
-    """Latest revision per trade, newest close first."""
+                         trial_ids: Optional[Iterable[str]] = None,
+                         share_changes: bool = False) -> list[StockTradeAttribution]:
+    """Latest revision per trade, newest close first.
+
+    Every learner reads its trades here.  Trades a stock split distorted
+    (``share_change``) are left out; ``share_changes=True`` returns only those.
+    """
     latest = (select(StockTradeAttribution.source_key, func.max(StockTradeAttribution.revision).label("revision"))
               .group_by(StockTradeAttribution.source_key).subquery())
     statement = select(StockTradeAttribution).join(
@@ -736,7 +781,8 @@ def current_attributions(db: Session, *, since: Optional[datetime] = None,
         statement = statement.where(StockTradeAttribution.strategy_type.in_(list(strategy_types)))
     if trial_ids is not None:
         statement = statement.where(StockTradeAttribution.trial_id.in_(list(trial_ids)))
-    return list(db.scalars(statement.order_by(StockTradeAttribution.closed_at.desc(), StockTradeAttribution.id.desc())).all())
+    rows = db.scalars(statement.order_by(StockTradeAttribution.closed_at.desc(), StockTradeAttribution.id.desc())).all()
+    return [row for row in rows if ("share_change" in (row.detail or {})) is share_changes]
 
 
 def _effective_return(row: StockTradeAttribution) -> float:
@@ -776,7 +822,7 @@ def attribution_row_out(row: StockTradeAttribution) -> dict:
         "holding": detail.get("holding"), "regime": detail.get("regime"), "exit": detail.get("exit"),
         "meta_label": detail.get("meta_label"), "mistakes": detail.get("mistakes"),
         "diagnosis": detail.get("diagnosis"), "post_exit": detail.get("post_exit"),
-        "excursion": detail.get("excursion"),
+        "excursion": detail.get("excursion"), "share_change": detail.get("share_change"),
         "attribution_sha256": row.attribution_sha256,
     }
 
@@ -825,18 +871,21 @@ def attribution_projection(db: Session, *, days: int = 30, now: Optional[datetim
                            strategy_type: Optional[str] = None, symbol: Optional[str] = None,
                            exit_cause_filter: Optional[str] = None, limit: int = 100) -> dict:
     now = now or datetime.now(UTC)
-    rows = current_attributions(db, since=now - timedelta(days=max(1, days)),
-                                strategy_types=[strategy_type] if strategy_type else None)
-    if symbol:
-        rows = [row for row in rows if row.symbol == symbol.strip().upper()]
-    if exit_cause_filter:
-        rows = [row for row in rows if row.exit_cause == exit_cause_filter]
+
+    def trades(share_changes: bool) -> list[StockTradeAttribution]:
+        found = current_attributions(db, since=now - timedelta(days=max(1, days)), share_changes=share_changes,
+                                     strategy_types=[strategy_type] if strategy_type else None)
+        return [row for row in found if (not symbol or row.symbol == symbol.strip().upper())
+                and (not exit_cause_filter or row.exit_cause == exit_cause_filter)]
+
+    rows = trades(False)
     summary = attribution_summary(rows)
     summary.pop("attribution_ids", None)
     return {
         "as_of": now.isoformat(), "window_days": days,
         "summary": summary,
         "recent_losses": [attribution_row_out(row) for row in rows if row.is_loss][: max(1, min(limit, 500))],
+        "set_aside_share_changes": [attribution_row_out(row) for row in trades(True)],
         "exit_causes": list(EXIT_CAUSES),
         "paper_only": True, "live_authorized": False, "hindsight_only": True,
     }
