@@ -375,9 +375,11 @@ def run_cycle(db: Session, *, now: Optional[datetime] = None, requested_by: Opti
     since = previous.finished_at if previous is not None and previous.finished_at else now - timedelta(days=1)
     since = since if since.tzinfo else since.replace(tzinfo=UTC)
     guard, failures, detail, status, stage = Guard(), [], {}, "completed", "start"
+    # Finished days of signals, kept so that the next cycle reads only the days after them. A retry keeps the first try's.
+    signal_days: list = list(((existing.detail or {}).get("signal_days") if existing is not None else None) or [])
     steps: list[tuple[str, Callable[[], dict]]] = [
         ("evidence", lambda: _evidence(db)), ("account", lambda: _account(db)),
-        ("strategies", lambda: strategy_diversification.build_windows(db, now=now)),
+        ("strategies", lambda: strategy_diversification.build_windows(db, now=now, keep=signal_days)),
         ("positions", lambda: trade_lifecycle.build(db, now=now)),
         ("market", lambda: market_similarity.build(db, now=now)),
         ("accounts", lambda: accounting_reconstruction.build(db, now=now)),
@@ -406,11 +408,11 @@ def run_cycle(db: Session, *, now: Optional[datetime] = None, requested_by: Opti
                             "by": requested_by or "schedule"}]
     kept = {"failures": failures, "suspended": detail.get("suspended"), "resources": guard.resources(),
             "steps": {name: ("ok" if detail.get(name) is not None else "missing") for name, _ in steps}, "views": views,
-            "attempts": attempts}
+            "attempts": attempts, "signal_days": signal_days}
     row = existing or ResearchLabReport(session=session, started_at=now)
     if briefing is None and existing is not None and existing.briefing:
         # A retry stopped by a limit must not cost the briefing an earlier attempt wrote: only the attempt is added.
-        row.detail = {**(existing.detail or {}), "attempts": attempts}
+        row.detail = {**(existing.detail or {}), "attempts": attempts, "signal_days": signal_days}
     else:
         row.started_at, row.finished_at, row.status, row.stage, row.briefing, row.detail = now, datetime.now(UTC), status, stage, briefing, kept
     db.add(row)

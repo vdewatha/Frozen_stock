@@ -307,6 +307,31 @@ def test_a_report_written_before_partial_existed_is_tried_again_and_a_stopped_re
     assert db.execute(select(ResearchLabReport)).scalar_one().detail["failures"] == []
 
 
+def test_finished_days_of_signals_are_kept_with_the_report_and_survive_a_second_try(db, monkeypatch):
+    """Reading them again every night took 40 GB a night after a year."""
+    from app.models import Strategy, StrategySignal
+    from app.services import market_similarity
+
+    strategy = Strategy(name="Breakout", strategy_type="breakout", parameters={}, current_status="shadow")
+    db.add(strategy)
+    db.flush()
+    for day in (8, 9, 10):
+        db.add(StrategySignal(strategy_id=strategy.id, symbol="AAPL", action="BUY", signal_time=datetime(2026, 12, day, 15), features={}))
+    db.commit()
+    real = market_similarity.build
+    monkeypatch.setattr(market_similarity, "build", lambda *args, **kwargs: 1 / 0)
+    assert lab.run_cycle(db, now=NOW)["status"] == "partial"
+    first = db.execute(select(ResearchLabReport)).scalar_one().detail["signal_days"]
+    assert [sorted(part["days"]) for part in first] == [["2026-12-08", "2026-12-09"]]       # today is not finished
+    monkeypatch.setattr(market_similarity, "build", real)
+    assert lab.run_cycle(db, now=NOW + timedelta(hours=2))["status"] == "completed"
+    again = db.execute(select(ResearchLabReport)).scalar_one().detail["signal_days"]
+    assert again[0] == first[0] and sorted({day for part in again for day in part["days"]})[:2] == ["2026-12-08", "2026-12-09"]
+    lab.run_cycle(db, now=NOW + timedelta(days=1))
+    latest = db.execute(select(ResearchLabReport).order_by(ResearchLabReport.session.desc()).limit(1)).scalar_one()
+    assert all("2026-12-08" not in part["days"] for part in latest.detail["signal_days"])   # only the new day
+
+
 def test_readiness_follows_the_trading_cycles_own_rule(db):
     """Reconciled is not enough: a required reconciliation or an open cash difference holds trading too."""
     account = StockPaperAccount(broker="alpaca_paper", broker_account_id="acct", currency="USD", cash=Decimal("50000"),
