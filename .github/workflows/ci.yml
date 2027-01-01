@@ -8,14 +8,16 @@ permissions:
   contents: read
 jobs:
   soak:
-    name: soak ${{ matrix.version }} from ${{ matrix.start }}
+    name: slow ${{ matrix.version }} ${{ matrix.kind }}
     runs-on: ubuntu-24.04
     timeout-minutes: 356
     strategy:
       fail-fast: false
       matrix:
-        version: [after]
-        start: ["09:00", "14:45"]
+        include:
+          - {version: monday, ref: release/monday, kind: slow, slow: "10:30,12:30,6,10"}
+          - {version: monday, ref: release/monday, kind: timeouts, slow: "10:30,12:30,12,28"}
+          - {version: large, ref: release/2027-01-01, kind: timeouts, slow: "10:30,12:30,12,28"}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: app
-          ref: tmp/after-app
+          ref: ${{ matrix.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -31,13 +33,14 @@ jobs:
           cache-dependency-path: app/artifacts/api-server/backend/requirements.txt
       - run: pip install -q -r app/artifacts/api-server/backend/requirements.txt && sudo apt-get update -q && sudo apt-get install -yq redis-server postgresql postgresql-contrib | tail -1
       - env:
-          START: ${{ matrix.start }}
-          SECONDS_: "19200"
+          START: "09:20"
+          SLOW: ${{ matrix.slow }}
+          SECONDS_: "15600"
         run: |
           git -C app log -1 --format="testing %h"
           export SOAK=$PWD/rig/.soak APP=$PWD/app; bash $SOAK/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: soak-${{ matrix.version }}-${{ startsWith(matrix.start, '09') && 'morning' || 'afternoon' }}
+          name: slow-${{ matrix.version }}-${{ matrix.kind }}
           path: rig/.soak/run

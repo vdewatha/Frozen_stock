@@ -155,6 +155,9 @@ def trade(m,path,q,body):
         b=M.bounds(now().astimezone(NY).date()); return 200,{"timestamp":iso(now()),"is_open":bool(b and b[0]<=now()<b[1])}
     if path.startswith("/v2/assets/"): s=path.split("/")[-1]; return 200,{"id":s,"symbol":s,"class":"us_equity","exchange":"NASDAQ","status":"active","name":s+" Inc. Common Stock","tradable":True,"fractionable":True,"shortable":True,"easy_to_borrow":True,"marginable":True}
     return 404,{"message":"unknown"}
+SLOW=[x for x in os.environ.get("SLOW","").split(",") if x]  # from, until, least and most seconds per answer
+def late():
+    if SLOW and SLOW[0]<=now().astimezone(NY).strftime("%H:%M")<SLOW[1]: B.stats["late"]=B.stats.get("late",0)+1; time.sleep(random.uniform(float(SLOW[2]),float(SLOW[3])))
 CTL={"fail":0.004,"down_until":0.0}
 class H(BaseHTTPRequestHandler):
     protocol_version="HTTP/1.1"
@@ -180,7 +183,9 @@ class H(BaseHTTPRequestHandler):
                 with L: ev_=b"".join(b"data: "+json.dumps({"ref_id":a["id"].split("::")[-1],"event_id":a["id"],"at":a.get("transaction_time") or a["date"]+"T00:00:00Z","activity_type":"TRD" if a["activity_type"]=="FILL" else a["activity_type"],"details":{},"net_amount":a.get("net_amount")}).encode()+b"\n\n" for a in B.acts)
                 return self.out(200,ev_,"text/event-stream")
             with L: tick(); r=trade(self.command,path,q,body)
+            late()  # the order has arrived; only the answer is slow
             return self.out(*r)
+        if host=="data.alpaca.markets": late()
         if host=="data.alpaca.markets": return self.out(200,bars(q) if path=="/v2/stocks/bars" else news(q) if path=="/v1beta1/news" else {})
         return self.out(503,{"message":"offline"})
     do_GET=do_POST=do_DELETE=do_PATCH=go
