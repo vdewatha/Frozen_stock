@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import MAX_PAPER_EXECUTION_SYMBOLS, settings
 from app.models import Asset, AuditLog, NewsArticle
-from app.models.stock_paper import StockPaperPosition
+from app.models.stock_paper import StockPaperOrder, StockPaperPosition
 from app.services.audit import write_audit_log
 from app.services.news_sentiment import score_headline_sentiment
 
@@ -377,10 +377,17 @@ def _max_price(db: Session) -> float:
 
 
 def _held_symbols(db: Session, symbols: set[str]) -> set[str]:
+    """Which of these are held or being bought: they stay active, so that their daily prices keep coming."""
     if not symbols:
         return set()
+    from app.services.stock_paper_ledger import NONTERMINAL_ORDER_STATUSES
+
     rows = db.query(StockPaperPosition.symbol).filter(
         StockPaperPosition.symbol.in_(symbols), StockPaperPosition.quantity > 0).all()
+    # A purchase still waiting at the broker may fill a minute from now.
+    rows += db.query(StockPaperOrder.symbol).filter(
+        StockPaperOrder.symbol.in_(symbols), StockPaperOrder.side == "buy",
+        StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES)).all()
     return {str(symbol).upper() for (symbol,) in rows}
 
 
