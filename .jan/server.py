@@ -13,11 +13,14 @@ class B:
 def ev(o,s): o["status"]=s; o["updated_at"]=iso(now())
 def fill(o,q,p,t):
     p=D(str(round(p,2))); s=o["symbol"]
-    if o["side"]=="buy": B.cash-=q*p; B.pos[s]=B.pos.get(s,D(0))+q; B.cost[s]=B.cost.get(s,D(0))+q*p
+    # Alpaca books each order's total in whole cents
+    def book(amount):
+        old=D(o.get("x_raw","0")); new=old+amount; o["x_raw"]=str(new); c=lambda v:v.quantize(D("0.01"),rounding="ROUND_HALF_UP"); B.cash+=c(new)-c(old)
+    if o["side"]=="buy": book(-q*p); B.pos[s]=B.pos.get(s,D(0))+q; B.cost[s]=B.cost.get(s,D(0))+q*p
     else:
         h=B.pos.get(s,D(0)); q=min(q,h)
         if q<=0: ev(o,"canceled"); return
-        B.cash+=q*p; B.cost[s]-=B.cost[s]*q/h; B.pos[s]=h-q
+        book(q*p); B.cost[s]-=B.cost[s]*q/h; B.pos[s]=h-q
         if not B.pos[s]: del B.pos[s],B.cost[s]
     f=D(o["filled_qty"]); a=D(o["filled_avg_price"] or 0); o["filled_avg_price"]=str(((a*f+q*p)/(f+q)).quantize(D("0.0001"))); o["filled_qty"]=str(f+q)
     full=f+q>=D(o["qty"]); ev(o,"filled" if full else "partially_filled")
