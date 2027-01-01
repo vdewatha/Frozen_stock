@@ -56,7 +56,7 @@ LESSONS = {
     "oversized": "Loss exceeded the per-trade risk budget; review sizing against the declared stop before entry.",
     "cost_dominated": "Fees/slippage consumed the gross edge; require expected return to clear round-trip cost by a margin.",
     "regime_mismatch": "Entry regime differed from the regime the strategy was validated in; add or tighten a regime filter.",
-    "bad_entry": "Price moved against the entry almost immediately; review entry timing/confirmation features.",
+    "bad_entry": "The trade never rose by even a quarter of its stop distance; review entry timing/confirmation features.",
     "stop_slippage": "Exit filled well beyond the declared stop; stops evaluated on completed bars may need gap protection.",
     "premature_stop": "Stopped out, then price recovered within the planned horizon; the stop may be too tight for volatility.",
     "gave_back_gains": "Trade showed a meaningful open gain that was given back; consider a profit-protection exit.",

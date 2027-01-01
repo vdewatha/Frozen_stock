@@ -6,13 +6,15 @@ This module answers the question the learning loop needs: what was wrong.
 Every closed trade gets one primary cause in one of four families:
 
 * ``missed`` - something the strategy did not account for:
-  ``missed_earnings`` (a report landed inside the hold),
+  ``missed_earnings`` (a report landed inside the hold, and the session that
+  reacted to it made at least half of the loss),
   ``missed_market_move`` (SPY fell over the hold and the stock fell with it),
   ``missed_sector_move`` (its sector ETF fell and the stock fell with it).
 * ``news`` - ``news_wrong``: the entry used a positive news read and the stock
   then fell on its own.
 * ``strategy`` - ``signal_wrong``: the stock fell on its own, well beyond the
-  market and its sector; the entry signal itself was wrong.
+  market and its sector.  A wrong entry signal and plain chance look the same
+  here; only many trades can tell them apart.
 * ``noise`` - a loss smaller than ``NOISE_RETURN``.
 
 ``unknown_context`` means the benchmark prices were missing, so the cause
@@ -45,11 +47,14 @@ from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional
+from zoneinfo import ZoneInfo
 
 UTC = timezone.utc
-DIAGNOSIS_VERSION = "loss-diagnosis-v3"
+ET = ZoneInfo("America/New_York")
+MARKET_CLOSE = time(16, 0)
+DIAGNOSIS_VERSION = "loss-diagnosis-v4"
 # A benchmark that moved this much over the hold, with the stock within this
 # much of it, explains the trade.
 MOVE_RETURN = 0.01
@@ -67,6 +72,11 @@ def move_threshold(held_sessions: Optional[int] = None) -> float:
     sessions = max(int(held_sessions or 1), 1)
     return MOVE_RETURN * math.sqrt(sessions)
 NOISE_RETURN = 0.005
+# Stored prices are not adjusted for splits.  No market or sector fund moves
+# this much within a hold, and every split (3-for-2 is -33%) moves it more.
+SPLIT_RETURN = 0.30
+# A report is to blame when the session that reacted to it made this share of the loss.
+EARNINGS_SHARE = 0.5
 CLUSTERED_STOPS = 3
 EXIT_TOLERANCE = 0.005
 FAMILIES = {
@@ -79,7 +89,8 @@ LESSONS = {
     "missed_market_move": "The whole market fell and took the position with it; the entry ignored market direction.",
     "missed_sector_move": "The sector fell and took the position with it; the entry ignored sector direction.",
     "news_wrong": "The news read at entry was positive but the stock fell on its own; the news signal misled.",
-    "signal_wrong": "The stock fell on its own, beyond the market and its sector; the entry signal was wrong.",
+    "signal_wrong": "The stock fell on its own, beyond the market and its sector: a wrong entry signal or plain chance. "
+                    "One trade cannot tell which.",
     "noise": "A small loss inside normal day-to-day movement.",
     "unknown_context": "Benchmark prices were missing; the cause cannot be separated from the market.",
 }
@@ -138,7 +149,8 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
              macro_events_in_hold: Optional[list[str]] = None, entry_vix: Optional[float] = None,
              entry_breadth: Optional[float] = None, exit_cause: Optional[str] = None,
              post_exit: Optional[dict] = None, hold_mfe: Optional[float] = None,
-             take_profit_pct: Optional[float] = None, held_sessions: Optional[int] = None) -> dict:
+             take_profit_pct: Optional[float] = None, held_sessions: Optional[int] = None,
+             earnings_reaction: Optional[float] = None) -> dict:
     """One trade's cause and contributing flags.  Pure and deterministic.
 
     ``held_sessions`` scales the market and sector move bar (``move_threshold``).
@@ -146,7 +158,9 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
     ``exit_cause`` is the attribution vocabulary (``catastrophe_stop``,
     ``time_stop``, ...); ``post_exit`` the attribution's exit-to-horizon path
     (``mfe`` from the exit price); ``hold_mfe`` the hold's best excursion from
-    the entry price; ``take_profit_pct`` the strategy's declared target.
+    the entry price; ``take_profit_pct`` the strategy's declared target;
+    ``earnings_reaction`` the price move of the session that reacted to a
+    report inside the hold (None when it is not known: the report is then blamed).
     """
     r = float(gross_return)
     move = move_threshold(held_sessions)
@@ -174,7 +188,7 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
     if not is_loss:
         cause = "market_tailwind" if (benchmark_return is not None and benchmark_return >= move
                                       and excess_market is not None and excess_market <= 0) else "edge"
-    elif earnings_in_hold:
+    elif earnings_in_hold and (earnings_reaction is None or earnings_reaction <= EARNINGS_SHARE * r):
         cause = "missed_earnings"
     elif r > -NOISE_RETURN:
         cause = "noise"
@@ -194,7 +208,7 @@ def diagnose(*, gross_return: float, is_loss: bool, benchmark_return: Optional[f
         "gross_return": _ret(r), "benchmark": "SPY", "benchmark_return": _ret(benchmark_return),
         "excess_vs_market": _ret(excess_market), "sector_symbol": sector_symbol if sector_differs else None,
         "sector_return": _ret(sector_return) if sector_differs else None, "excess_vs_sector": _ret(excess_sector),
-        "earnings_in_hold": earnings_in_hold, "news_used": news_used, "news_sentiment": news_sentiment,
+        "earnings_in_hold": earnings_in_hold, "earnings_reaction": _ret(earnings_reaction), "news_used": news_used, "news_sentiment": news_sentiment,
         "concurrent_same_symbol": concurrent_same_symbol, "same_session_stops": same_session_stops,
         "exit_tested": exit_tested, "macro_events_in_hold": macro_events_in_hold,
         "entry_vix": entry_vix, "entry_breadth": entry_breadth, "exit_cause": exit_cause,
@@ -282,6 +296,33 @@ def earnings_between(symbol: str, start: datetime, end: datetime,
     return bool(((stamps > pd.Timestamp(start)) & (stamps <= pd.Timestamp(end))).any())
 
 
+def earnings_reaction(symbol: str, start: datetime, end: datetime, lookup: Optional[Callable[[str], Any]],
+                      bars: list[dict], *, entry_price: float, exit_price: float) -> Optional[float]:
+    """The worst move of a session that reacted to a report inside ``(start, end]``; None when not known.
+
+    ``bars`` are the daily bars of the hold, ascending (``price_date``, ``close``).
+    The move runs from the last close before the report to the next close; the
+    entry and exit prices stand in for a close outside the hold.
+    """
+    import pandas as pd
+
+    events = lookup(symbol) if lookup is not None else None
+    if events is None or getattr(events, "empty", True) or not bars:
+        return None
+    first, last = start.astimezone(ET).date(), end.astimezone(ET).date()
+    closes = [(bar["price_date"], float(bar["close"])) for bar in bars if first <= bar["price_date"] < last]
+    moves = []
+    for stamp in pd.to_datetime(events["reported_at"], utc=True):
+        if not pd.Timestamp(start) < stamp <= pd.Timestamp(end):
+            continue
+        local = stamp.tz_convert(ET)
+        known = local.date() if local.time() >= MARKET_CLOSE else local.date() - timedelta(days=1)
+        before = [close for day, close in closes if day <= known]
+        after = [close for day, close in closes if day > known]
+        moves.append((after[0] if after else exit_price) / (before[-1] if before else entry_price) - 1)
+    return min(moves, default=None)
+
+
 class PriceLookup:
     """Close at or just before a moment: 1-minute bars first, then daily closes."""
 
@@ -315,7 +356,8 @@ class PriceLookup:
 
     def window_return(self, symbol: str, start: datetime, end: datetime) -> Optional[float]:
         first, last = self.at(symbol, start), self.at(symbol, end)
-        return last / first - 1 if first and last else None
+        move = last / first - 1 if first and last else None
+        return None if move is not None and abs(move) >= SPLIT_RETURN else move
 
 
 def _detail(row) -> dict:

@@ -36,7 +36,7 @@ test("the scoreboard answers 'is it working' and 'are we improving'", () => {
   assert.match(html, /Session 2026-11-06/);
   assert.match(html, /2026-W44/);
   assert.match(html, /-0\.42%/);
-  assert.match(html, /The strategy&#x27;s signal was wrong/);
+  assert.match(html, /Fell on its own \(signal or chance\)/);
   assert.match(html, /also: clustered stops/);
   assert.match(html, /Test a market gate/);
   assert.match(html, /BofA Upgrades Trex to Buy/);
