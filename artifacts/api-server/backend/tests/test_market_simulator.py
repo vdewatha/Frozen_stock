@@ -277,7 +277,12 @@ def test_a_bar_that_touches_stop_and_target_takes_the_stop():
     clock.advance_to(session_bounds(next_day)[0] + timedelta(minutes=30))
     close_day(broker, clock)
     assert broker.holdings == {} and broker.fills()[-1]["price"] == "95.00"
-    assert [leg["status"] for leg in broker.orders()[0]["legs"]] == ["canceled", "filled"]
+    entry_row, *legs = broker.orders()
+    assert [leg["status"] for leg in legs] == ["canceled", "filled"]
+    # Like Alpaca with nested=false: the list never says which stop belongs to which order; one order asked by name does.
+    assert all(row["legs"] is None for row in (entry_row, *legs))
+    asked = broker.order_by_client_id(entry_row["client_order_id"])
+    assert [leg["id"] for leg in asked["legs"]] == [leg["id"] for leg in legs]
     check_accounting(broker, Decimal("100000"))
 
 

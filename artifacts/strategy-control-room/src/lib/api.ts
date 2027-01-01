@@ -413,6 +413,8 @@ export type StockRecoveryActionResult = {
   flattened_order_ids: number[];
   /** Cancel and flatten: what was and was not sold. Cancel orders: what was left without a stop-loss. */
   summary?: string;
+  /** When the summary was true. */
+  at?: string | null;
   /** Cancel orders only; missing when it could not be read. */
   positions_without_stop?: string[];
   positions?: Array<{
@@ -1814,6 +1816,10 @@ export type PaperScorecardTrade = {
 
 export type PaperScorecardRolling = { window: number; trades: number; complete: boolean; win_rate: number | null; expectancy: number | null; total_pnl: number; profit_factor: number | null };
 
+export type PaperScorecardSameDays = { symbol: string; trades: number; trades_without_a_price: number; bot_pnl: number | null; benchmark_pnl: number | null };
+export type PaperBookTotal = { sessions: number; pnl: number | null; return: number | null; distributions: number | null };
+export type PaperScorecardSlowBook = { status: string; reason?: string; value?: number | null; first_session?: string; last_session?: string; window?: PaperBookTotal; since_start?: PaperBookTotal };
+
 export type PaperScorecard = {
   version: string;
   status: "available" | "unavailable";
@@ -1840,8 +1846,9 @@ export type PaperScorecard = {
   by_exit_reason?: PaperScorecardGroup[];
   by_time_bucket?: PaperScorecardGroup[];
   mistakes?: { losing_trades: number; primary_counts: Record<string, number>; primary_net_pnl: Record<string, number | null> };
-  open_mark_to_market?: { positions: number; unrealized_pnl: number; unmarked_positions: number; note: string };
-  benchmark?: { symbol: string; status: string; reason?: string; benchmark_return?: number | null; bot_return_on_equity?: number | null; excess_return?: number | null; start_date?: string; end_date?: string };
+  open_mark_to_market?: { positions: number; unrealized_pnl: number; unmarked_positions: number; note: string; strategy_trades?: { positions: number; unrealized_pnl: number; unmarked_positions: number } };
+  benchmark?: { symbol: string; status: string; reason?: string; benchmark_return?: number | null; bot_return_on_equity?: number | null; excess_return?: number | null; start_date?: string; end_date?: string; same_days?: PaperScorecardSameDays };
+  books?: { slow_book?: PaperScorecardSlowBook };
   trades: PaperScorecardTrade[];
   history?: { as_of_date: string | null; trades: number | null; win_rate: number | null; expectancy: number | null; total_pnl: number | null }[];
   exploration_note?: string;
@@ -2631,6 +2638,7 @@ export async function revokePaperMandate(mandateId: number, reason: string): Pro
 
 export type AlertDeliveryStatus = {
   channels: string[];
+  missing?: string[];
   min_severity: string;
   dedupe_window_minutes: number;
   max_attempts: number;
@@ -2653,6 +2661,15 @@ export type AlertDeliveryStatus = {
 export async function getAlertDeliveryStatus(): Promise<AlertDeliveryStatus> {
   const response = await authenticatedFetch(`${API_BASE_URL}/notifications/delivery-status`, { cache: "no-store" });
   return handleResponse<AlertDeliveryStatus>(response);
+}
+
+export type AlertTestResult = {
+  results: Array<{ channel: string; sent: boolean; problem: string | null }>;
+  missing: string[];
+};
+
+export async function sendTestAlert(): Promise<AlertTestResult> {
+  return postJson<AlertTestResult>("/notifications/test-delivery", {});
 }
 
 export type LearningWorkerLaunchResponse = {
@@ -4362,4 +4379,18 @@ export async function getTradeAttributions(days = 30): Promise<TradeAttributionP
 export async function getLossFeedbackState(): Promise<LossFeedbackState> {
   const response = await authenticatedFetch(`${API_BASE_URL}/stock/forward-trials/learning/loss-feedback`, { cache: "no-store" });
   return handleResponse<LossFeedbackState>(response);
+}
+
+export type SlowBook = {
+  engine: { enabled: boolean; paused: boolean; reason: string | null; since: string | null; held_back?: string | null };
+  holdings: Record<string, { weight: number | null; target_weight: number | null }>;
+  schedule?: { next?: { tranche: number; date: string } | null } | null;
+};
+
+export async function getSlowBook(): Promise<SlowBook> {
+  return handleResponse<SlowBook>(await authenticatedFetch(`${API_BASE_URL}/stock-paper/target-weight-book`, { cache: "no-store" }));
+}
+
+export async function resumeSlowBook(reason: string): Promise<{ status: string }> {
+  return postJson<{ status: string }>("/stock-paper/target-weight-book/resume", { reason });
 }

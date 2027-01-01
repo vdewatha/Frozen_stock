@@ -491,7 +491,7 @@ WEEK = timedelta(days=7)
 
 
 def spent_today(db: Session, account, now: datetime) -> Decimal:
-    """Notional of this session's exploration BUYs that were not cancelled or rejected."""
+    """Notional of this session's exploration BUYs; of a cancelled or rejected one, only what it bought first."""
     start, end, _label = session_window(now)
     return _spent_between(db, account, start, end)
 
@@ -502,6 +502,24 @@ def spent_this_week(db: Session, account, now: datetime) -> Decimal:
     return _spent_between(db, account, end - WEEK, end)
 
 
+def bought_before_it_ended(db: Session, orders: Iterable) -> dict[int, Decimal]:
+    """What the cancelled, rejected and expired BUYs among ``orders`` bought first, in dollars by order id.
+
+    A limit buy can fill in part before its rest is cancelled: those shares are
+    held, so the order counts in the budgets and the entry caps.
+    """
+    from app.models.stock_paper import StockPaperFill
+
+    ids = [row.id for row in orders if str(row.status) in DEAD_ORDER_STATUSES]
+    bought: dict[int, Decimal] = {}
+    for start in range(0, len(ids), 500):
+        for order_id, quantity, price in db.query(
+                StockPaperFill.order_id, StockPaperFill.quantity, StockPaperFill.price).filter(
+                StockPaperFill.order_id.in_(ids[start:start + 500]), StockPaperFill.side == "buy"):
+            bought[order_id] = bought.get(order_id, Decimal("0")) + Decimal(str(quantity)) * Decimal(str(price))
+    return bought
+
+
 def _spent_between(db: Session, account, start: datetime, end: datetime) -> Decimal:
     from app.models.stock_paper import StockPaperOrder
 
@@ -509,9 +527,11 @@ def _spent_between(db: Session, account, start: datetime, end: datetime) -> Deci
         StockPaperOrder.account_id == account.id, StockPaperOrder.source == EXPLORATION_SOURCE,
         StockPaperOrder.side == "buy", StockPaperOrder.created_at >= start, StockPaperOrder.created_at < end,
     ).all()
+    bought = bought_before_it_ended(db, rows)
     total = Decimal("0")
     for row in rows:
         if str(row.status) in DEAD_ORDER_STATUSES:
+            total += bought.get(row.id, Decimal("0"))
             continue
         notional = Decimal(str(row.reserved_cash or 0))
         if notional <= 0 and row.limit_price is not None:
@@ -531,7 +551,9 @@ def in_flight_by_strategy(db: Session, account, now: datetime) -> dict[str, int]
         StockPaperOrder.account_id == account.id, StockPaperOrder.source == EXPLORATION_SOURCE,
         StockPaperOrder.side == "buy", StockPaperOrder.created_at >= since,
     ).all()
-    live = [row for row in rows if str(row.status) not in DEAD_ORDER_STATUSES and row.strategy_id is not None]
+    bought_first = bought_before_it_ended(db, rows)
+    live = [row for row in rows if row.strategy_id is not None
+            and (str(row.status) not in DEAD_ORDER_STATUSES or row.id in bought_first)]
     if not live:
         return {}
     ids = {row.strategy_id for row in live}

@@ -102,7 +102,7 @@ def pause_all_strategies(db: Session, reason: str = "Manual pause from control r
 OWN_PAUSE_EVENTS = ("strategy_governance", "strategy_reactivation", "strategy_edge_decay")
 
 
-def _statuses_before_pause(db: Session) -> dict[int, str]:
+def statuses_before_pause(db: Session) -> dict[int, str]:
     """What each strategy was when "Pause Strategies" stopped it, from the audit rows since the last Resume.
 
     Only the rows a Pause changed itself count: a second Pause finds them
@@ -151,7 +151,7 @@ def resume_candidate_strategies(db: Session, reason: str = "Manual resume from c
     """
     db.flush()
     lock_audit_chain(db)
-    before = _statuses_before_pause(db)
+    before = statuses_before_pause(db)
     affected_ids: list[int] = []
     left_paused: list[int] = []
     for strategy in db.query(Strategy).filter(Strategy.current_status == "paused").order_by(Strategy.name).populate_existing().all():

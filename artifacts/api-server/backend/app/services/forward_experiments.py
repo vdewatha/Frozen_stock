@@ -589,7 +589,7 @@ def close_candidate(db: Session, registration: Mapping, *, reason_kind: str, rea
     strategy_id = payload["strategy_id"]
     row = db.get(Strategy, int(strategy_id)) if strategy_id is not None else None
     payload["review_audit_id"] = review_audit_id
-    payload["row_status_at_closure"] = row.current_status if row is not None else None
+    payload["row_status_at_closure"] = _status_unless_paused(db, row) if row is not None else None
     payload["open_at_closure"] = _open_lots_or_unknown(db, row) if payload["entries_blocked"] else None
     audit = write_audit_log(
         db, event_type=EVENT, entity_type="strategy", entity_id=int(strategy_id) if strategy_id is not None else None,
@@ -823,6 +823,11 @@ def shadow_signal_trades(db: Session, row: Strategy, *, since: datetime, now: da
     both sides (``gate_cost.score_trade``).  A decision whose horizon has not
     passed is ``open`` and not a trade yet.  A BUY the row's own gate turned
     into a HOLD is not a decision.
+
+    One position per symbol, as the frozen terms say and the paper path
+    trades: a shadow row records its BUY again on every day the signal lasts,
+    and a decision whose entry falls while the earlier trade is still held is
+    not a second trade (``_while_held``).
     """
     from app.services import meta_label_primary as primary
     from app.services.gate_cost import last_completed_session, score_trade
@@ -854,7 +859,8 @@ def shadow_signal_trades(db: Session, row: Strategy, *, since: datetime, now: da
     rule = (row.parameters or {}).get("rule") if row.strategy_type.startswith(RULE_PREFIX) else None
     frames = _frame_cache(db, loader)
     exits: dict[str, Optional[np.ndarray]] = {}
-    out, open_, unscorable = [], 0, 0
+    out, open_, unscorable, while_held = [], 0, 0, 0
+    held_until: dict[str, date] = {}  # the exit day of the symbol's latest trade
     for (symbol, bar), signal in sorted(decisions.items(), key=lambda item: (item[0][1], item[0][0])):
         frame = frames(symbol)
         if frame is not None and symbol not in exits:
@@ -869,12 +875,22 @@ def shadow_signal_trades(db: Session, row: Strategy, *, since: datetime, now: da
                 exits[symbol] = None
         scored = score_trade({"symbol": symbol, "strategy": row.strategy_type, "decision_bar": bar}, frame, policy,
                              exit_signals=exits.get(symbol))
+        if scored.get("status") == "unscorable":
+            unscorable += 1
+            continue
+        if "entry_date" not in scored:  # its first daily bar is not stored yet
+            open_ += 1
+            continue
+        entry = date.fromisoformat(scored["entry_date"])
+        if symbol in held_until and entry <= held_until[symbol]:
+            while_held += 1
+            continue
         if scored.get("status") != "scored":
-            open_ += scored.get("status") == "open"
-            unscorable += scored.get("status") == "unscorable"
+            held_until[symbol] = date.max
+            open_ += 1
             continue
         reading = readings_of(signal.features) or {}
-        entry, exit_ = date.fromisoformat(scored["entry_date"]), date.fromisoformat(scored["exit_date"])
+        exit_ = held_until[symbol] = date.fromisoformat(scored["exit_date"])
         if exit_ > now.astimezone(UTC).date():
             open_ += 1
             continue
@@ -887,16 +903,17 @@ def shadow_signal_trades(db: Session, row: Strategy, *, since: datetime, now: da
             "vix_above_20": reading.get("vix_above_20"), "spy_sma50": reading.get("spy_sma50"),
             "readings_recorded": bool(reading),
         })
-    out.append({"_decisions": len(decisions), "_open": open_, "_unscorable": unscorable})
+    out.append({"_decisions": len(decisions), "_open": open_, "_unscorable": unscorable, "_while_held": while_held})
     return out
 
 
 def _split_meta(trades: list[dict]) -> tuple[list[dict], dict]:
-    meta = {"decisions": None, "open": 0, "unscorable": 0}
+    meta = {"decisions": None, "open": 0, "unscorable": 0, "while_held": 0}
     clean = []
     for trade in trades:
         if "_decisions" in trade:
-            meta = {"decisions": trade["_decisions"], "open": trade["_open"], "unscorable": trade["_unscorable"]}
+            meta = {"decisions": trade["_decisions"], "open": trade["_open"], "unscorable": trade["_unscorable"],
+                    "while_held": trade["_while_held"]}
         else:
             clean.append(trade)
     return clean, meta
@@ -913,6 +930,27 @@ def history_vix_tag(decision_date: str) -> Optional[bool]:
         return None
 
 
+def _status_unless_paused(db: Session, row: Strategy) -> str:
+    """The row's status, or the one it had before it was paused.
+
+    Where a candidate's sample comes from depends on it: read as ``paused``, a
+    shadow row was asked for closed round trips, has none, and its review said
+    0 trades for as long as the pause lasted.
+    """
+    from app.services.safety_controls import statuses_before_pause
+
+    if row.current_status != "paused":
+        return row.current_status
+    before = statuses_before_pause(db).get(row.id)
+    if before:
+        return before
+    payload = db.scalar(select(AuditLog.payload).where(  # paused on its own
+        AuditLog.entity_type == "strategy", AuditLog.entity_id == row.id,
+        AuditLog.payload["new_status"].as_string() == "paused",
+        AuditLog.payload["old_status"].as_string() != "paused").order_by(AuditLog.id.desc()).limit(1))
+    return (payload or {}).get("old_status") or row.current_status
+
+
 def candidate_trades(db: Session, registration: Mapping, *, now: datetime,
                      loader: Optional[Callable] = None, closure: Optional[Mapping] = None) -> dict:
     """The candidate's forward sample: ``{"trades", "excluded", "sample_source", "coverage"}``."""
@@ -922,13 +960,13 @@ def candidate_trades(db: Session, registration: Mapping, *, now: datetime,
     if row is None:
         return {"trades": [], "excluded": [], "sample_source": "missing_row", "coverage": {}, "row_status": None}
     # A closed row is retired once it is flat; its sample stays the one it was judged on.
-    judged_as = (closure or {}).get("row_status_at_closure") or row.current_status
+    judged_as = (closure or {}).get("row_status_at_closure") or _status_unless_paused(db, row)
     if judged_as == SHADOW_STATUS:
         trades, meta = _split_meta(shadow_signal_trades(db, row, since=since, now=now, loader=loader, until=until))
         source = "shadow_signals_scored"
     else:
         trades, meta = (round_trip_trades(db, row.strategy_type, since=since, until=until),
-                        {"decisions": None, "open": 0, "unscorable": 0})
+                        {"decisions": None, "open": 0, "unscorable": 0, "while_held": 0})
         source = "closed_round_trips"
     tag = registration.get("tag_reading")
     excluded: list[dict] = []

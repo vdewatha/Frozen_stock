@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Notification, StockPaperRecoveryEvent, StockPaperRecoveryState
 from app.models.stock_paper import StockPaperOrder, StockPaperPosition
-from app.services.notifications import create_notification, resolve_successful_job_notifications
+from app.services.notifications import create_notification, rewrite_alert, resolve_successful_job_notifications
 from app.services.stock_exit_rearm import REARM_RECOVERY_STATES
 from app.services.stock_paper_ledger import NONTERMINAL_ORDER_STATUSES, active_paper_account, broker_stop_coverage
 
@@ -88,5 +88,6 @@ def tell_shares_without_stop(db: Session, *, now: datetime | None = None) -> lis
         create_notification(db, category="scheduled_job", severity="critical", source=SOURCE, title=TITLE, message=message,
                             entity_type="stock_paper_account", entity_id=account.id, payload={"holdings": names})
     elif alert.message != message:
-        alert.message, alert.payload, alert.updated_at = message, {"holdings": names}, now.replace(tzinfo=None)
+        rewrite_alert(db, alert, message=message)
+        alert.payload, alert.updated_at = {"holdings": names}, now.replace(tzinfo=None)
     return names

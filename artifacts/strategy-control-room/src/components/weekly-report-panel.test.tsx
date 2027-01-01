@@ -35,6 +35,22 @@ test("an empty account shows no invented trades", () => {
   const html = renderToStaticMarkup(<WeeklyReportView report={{ ...report, strategies: [], blocked_buys: { submitted_buys: 0, blocked_buys: 0, top_reasons: [] }, short_pilot: null }} stored={false} />);
   assert.match(html, /No closed trades yet/);
   assert.match(html, /No blocked buy signals recorded this week/);
-  assert.match(html, /Live preview/);
+  assert.match(html, /Live preview of the last 7 days/);
+  assert.match(html, /^<div class="short-monitor /); // the class that gives its tables their columns
   assert.doesNotMatch(html, /Short automation/);
+});
+
+test("the week of the whole account and of the slow book stand beside the strategies' trades", () => {
+  const html = renderToStaticMarkup(<WeeklyReportView stored report={{ ...report, open_trades_unrealized_pnl: 3.25,
+    account: { change: -210.4, equity: 99630.31, unpaid_dividends: 247.09 },
+    slow_book: { value: 93660.39, first_session: "2026-11-10", this_week: { sessions: 5, pnl: 40.1, return: 0.0004, distributions: 247.09 },
+      since_start: { sessions: 32, pnl: 566.97, return: 0.0047, distributions: 474.62 } } }} />).replace(/<[^>]+>/g, "");
+  assert.match(html, /Whole account, this week-\$210\.40now \$99,630\.31 · plus \$247\.09 of dividends the paper broker did not pay/);
+  assert.match(html, /Slow book, this week\$40\.10dividends included · \$566\.97 since 2026-11-10/);
+  assert.match(html, /Open trades\$3\.25/);
+  assert.doesNotMatch(html, /\$14\.50/);
+});
+
+test("a report stored before says that its open positions include the slow book", () => {
+  assert.match(renderToStaticMarkup(<WeeklyReportView stored report={report} />), /slow book included, not in totals/);
 });

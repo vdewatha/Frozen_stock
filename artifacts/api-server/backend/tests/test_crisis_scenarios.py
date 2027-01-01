@@ -158,6 +158,44 @@ def test_cancelling_a_part_filled_entry_drops_its_held_stop_and_an_oco_replaces_
     assert broker.drop_stops() == 0
 
 
+def test_a_cancelled_order_can_still_fill_until_the_cancellation_ends(slide):
+    """Alpaca answers a cancel with "pending_cancel" first; the order is still working then."""
+    broker = _broker(slide, cancel_delay=timedelta(minutes=6))
+    stopped = _entry(broker)
+    _move(broker, "10:20")
+    stop = broker.order_by_client_id(stopped["client_order_id"])["legs"][0]
+    _move(broker, "10:55")
+    broker.cancel_order(stop["id"])
+    assert broker.order_book[stop["id"]].status == "pending_cancel" and broker.protected("AAPL") == 10
+    with pytest.raises(StockPaperUnavailable, match="not cancelable"):
+        broker.cancel_order(stop["id"])
+    low = broker.store.price("AAPL", broker.clock.now)
+    broker.order_book[stop["id"]].stop_price = f"{low * 1.01:.2f}"  # the price is through it before the cancel ends
+    _move(broker, "11:00")
+    assert broker.filled_while_ending == 1 and not broker.holdings
+    assert broker.order_book[stop["id"]].status == "filled"
+
+    broker = _broker(slide, cancel_delay=timedelta(minutes=6))
+    _entry(broker)
+    _move(broker, "10:20")
+    broker.cancel_order(stop["id"])
+    _move(broker, "10:25")
+    assert broker.protected("AAPL") == 10
+    _move(broker, "10:27")
+    assert broker.protected("AAPL") == 0 and broker.holdings == {"AAPL": Decimal("10")}
+
+
+def test_an_order_against_an_open_one_is_refused(slide):
+    """Alpaca: "potential wash trade detected". A purchase beside a resting stop never reaches the market."""
+    broker = _broker(slide)
+    _entry(broker)
+    _move(broker, "10:20")
+    with pytest.raises(StockPaperUnavailable, match="opposite side order exists"):
+        broker.submit_order({"client_order_id": "more", "symbol": "AAPL", "side": "buy", "qty": "1", "type": "limit",
+                             "limit_price": "1", "time_in_force": "day"})
+    assert broker.holdings == {"AAPL": Decimal("10")} and broker.protected("AAPL") == 10
+
+
 def test_fills_post_late_cash_is_in_cents_and_stream_labels_vanish_with_the_stream(slide, monkeypatch):
     monkeypatch.setattr(settings, "alpaca_activity_sse_enabled", True)  # as in production
     broker = _broker(slide, activity_delay=timedelta(minutes=20), stream_down=((at(SHOCK, "10:30"), at(SHOCK, "10:35")),))

@@ -304,6 +304,35 @@ def test_repeated_withheld_buys_show_as_one_activity_row(book):
     assert all(row["repeats"] == 12 and row["detail"].endswith("· 12 times") for row in rows)
 
 
+def test_an_open_overview_searches_only_signals_it_has_not_seen(book):
+    """A page left open read the details of up to 200,000 signals every 30 seconds to find withheld buys."""
+    db, account, strategy = book
+
+    def add(signal_id, symbol, buy=True):
+        db.add(StrategySignal(id=signal_id, strategy_id=strategy.id, symbol=symbol, signal_time=NOW, action="HOLD", reason="x",
+                              features={"entry_timing": {"withheld_action": "BUY"}} if buy else {}))
+        db.commit()
+
+    def shown():
+        return [row["symbol"] for row in paper_overview(db, now=NOW)["activity"] if row["kind"] == "withheld"]
+
+    asked = []
+    event.listen(db.get_bind(), "before_cursor_execute", lambda c, cur, sql, values, ctx, many:
+                 asked.append(values[0]) if "features" in sql and "strategy_signals.id >" in sql and "signal_time" not in sql else None)
+    add(1, "SPY"), add(50_000, "QQQ")
+    assert sorted(shown()) == ["QQQ", "SPY"]
+    add(50_001, "IWM", buy=False), add(50_002, "DIA")
+    add(49_999, "GLD")  # written by a slower job: a lower number, saved later
+    assert sorted(shown()) == ["DIA", "GLD", "QQQ", "SPY"]
+    assert asked[0] <= 0 and asked[1] == 45_000
+    # Too old to be recent, and a table that starts again after a restore.
+    add(200_500, "XLE")
+    assert sorted(shown()) == ["DIA", "GLD", "QQQ", "XLE"]
+    db.query(StrategySignal).delete()
+    add(1, "TLT")
+    assert shown() == ["TLT"]
+
+
 def _later(minutes):
     return NOW + timedelta(minutes=minutes)
 
@@ -586,3 +615,81 @@ def test_equity_curve_spans_the_whole_history_not_the_newest_365_snapshots(book)
     days = {p[0].date() for p in points if p[0] < NOW - timedelta(days=2)}
     assert len(days) >= 38  # one end-of-day point per older day
     assert len(points) < 300  # 15-minute buckets for the last two days, not every snapshot
+
+
+def test_a_holding_says_how_many_shares_have_no_stop_loss(book):
+    """A holding whose stop was gone showed only its planned exit ("Horizon exit")."""
+    db, account, strategy = book
+    _, entry = add_holding(db, account, strategy)
+
+    def warning():
+        db.commit()
+        return paper_overview(db, now=NOW)["positions"][0]["stop_warning"]
+
+    def leg(shares, **values):
+        values = {"order_type": "stop", "leg_role": "stop_loss", "status": "new", "side": "sell", "source": "test",
+                  "strategy_id": strategy.id} | values
+        row = StockPaperOrder(account_id=account.id, symbol="SPY", quantity=Decimal(shares),
+                              client_order_id=f"leg-{db.query(StockPaperOrder).count()}", **values)
+        db.add(row)
+        return row
+
+    assert warning() == "No stop-loss"
+    target = leg(10, order_type="limit", leg_role="take_profit", parent_order_id=entry.id)
+    assert warning() == "No stop-loss", "a take-profit does not stop a loss"
+    stop = leg(4, parent_order_id=entry.id)
+    assert warning() == "Stop-loss on 4 of 10 shares"
+    stop.quantity = Decimal(10)
+    assert warning() is None
+    stop.status = target.status = "cancelled"
+    assert warning() == "No stop-loss"
+    for gone in ("replaced", "done_for_day"):  # the stop repair does not count these either
+        stop.status = gone
+        assert warning() == "No stop-loss"
+        assert paper_overview(db, now=NOW)["positions"][0]["stop_price"] is None
+    stop.status = "held"  # waits at the broker beside the take-profit
+    assert warning() is None
+    stop.status = "cancelled"
+    sale = leg(4, order_type="limit", leg_role=None)
+    assert warning() is None, "the app is selling it"
+    sale.status = "cancelled"
+    by_hand = leg(10, leg_role=None)
+    assert warning() is None, "a stop placed by hand at the broker counts too"
+    by_hand.quantity = Decimal(7)
+    assert warning() == "Stop-loss on 7 of 10 shares"
+    # One more share was bought and sold by the cost test: it protects nothing and is not missing one.
+    for side in ("buy", "sell"):
+        leg(1, side=side, source="cost_probe", strategy_id=None, order_type="limit", leg_role=None, status="filled")
+    assert warning() == "Stop-loss on 7 of 10 shares"
+
+
+def test_a_test_share_sold_by_another_order_hides_no_missing_stop(book):
+    """It counted as the cost test's own share for ever, so a later holding of one share showed no warning."""
+    from app.services import cost_probes
+
+    db, account, strategy = book
+    _, entry = add_holding(db, account, strategy)
+    probe = StockPaperOrder(account_id=account.id, symbol="SPY", quantity=Decimal(1), client_order_id=cost_probes.probe_client_order_id("b"),
+                            side="buy", source="cost_probe", order_type="limit", status="filled")
+    db.add(probe)
+    db.query(StockPaperPosition).one().quantity = entry.quantity = Decimal(1)
+    db.query(StockPaperFill).one().quantity = Decimal(1)
+    db.flush()
+    cost_probes._audit(db, cost_probes.ACTION_BUY, {"buy_key": "b", "sell_key": "s", "buy_order_id": probe.id, "symbol": "SPY"}, "bought")
+    db.commit()
+    assert paper_overview(db, now=NOW)["positions"][0]["stop_warning"] is None  # the one share held is the test's
+    cost_probes._audit(db, cost_probes.ACTION_CLOSED_ELSEWHERE, {"buy_key": "b"}, "sold")
+    db.commit()
+    assert paper_overview(db, now=NOW)["positions"][0]["stop_warning"] == "No stop-loss"
+
+
+def test_holdings_that_never_carry_a_stop_get_no_warning(book):
+    db, account, strategy = book
+    strategy.strategy_type, strategy.current_status = PASSIVE_ARM_TYPE, "target_weight_active"
+    _, order = add_holding(db, account, strategy)
+    with patch("app.services.target_weight_book.book_symbols", return_value=frozenset({"SPY"})):
+        db.commit()
+        assert paper_overview(db, now=NOW)["positions"][0]["stop_warning"] is None
+    order.source, order.strategy_id = "cost_probe", None
+    db.commit()
+    assert paper_overview(db, now=NOW)["positions"][0]["stop_warning"] is None

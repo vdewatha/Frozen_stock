@@ -163,6 +163,9 @@ PYTHONPATH=. python scripts/run_crisis_scenarios.py breaks --out /tmp/breaks.jso
   automatic resume and automatic revalidation, in that order, every five minutes around the shock.
 - **The broker misbehaves as scripted** (`crisis_broker.py`): unreachable, lost replies, part fills, late activity, a
   failed event stream, dropped stops, a wrong price for a holding. It never rejects an order at random.
+- **Where the app could lean on a kind answer, the broker is as strict as Alpaca.** Its order list does not say which
+  stop belongs to which order (the app asks with `nested=false`), and it refuses an order while an opposite one for the
+  same symbol is open. In `slow_cancellations` a cancelled order can still fill for six minutes.
 - **`breaks`** switches off one protection at a time. Every pass mark must catch its break, or the command fails.
 - **"Met trouble"** in the table counts the runs in which the scripted fault touched something. A run that met nothing
   is not a pass.

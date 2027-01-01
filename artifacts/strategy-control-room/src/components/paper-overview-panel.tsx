@@ -200,7 +200,7 @@ function PositionsPanel({ overview }: { overview: PaperOverview }) {
               <td className="numeric ov-number">{money(position.current_price)}</td>
               <td className="numeric"><strong className={pnl.value === null ? "ov-unknown" : pnl.value >= 0 ? "ov-positive" : "ov-negative"}>{pnl.text}</strong><small className={`ov-sub ${pnl.value === null ? "ov-unknown" : pnl.value >= 0 ? "ov-positive" : "ov-negative"}`}>{pnl.detail}</small></td>
               <td><strong className="ov-horizon">{horizonLabel(position)}</strong>{progress !== null && <div className="ov-progress"><i style={{ width: `${progress}%` }} /></div>}</td>
-              <td><span className={`ov-intent ${position.exit_intent ? "" : "unknown"}`}>{position.exit_intent || "Unknown"}</span></td>
+              <td><span className={`ov-intent ${position.exit_intent ? "" : "unknown"}`}>{position.exit_intent || "Unknown"}</span>{position.stop_warning && <small className="ov-sub ov-negative">{position.stop_warning}</small>}</td>
               <td><button className="ov-row-toggle" aria-label={`${isExpanded ? "Hide" : "Show"} ${position.symbol} details`} aria-expanded={isExpanded} onClick={() => setExpanded(isExpanded ? null : position.symbol)}><ChevronRight size={16} /></button></td>
             </tr>
             {isExpanded && <tr className="ov-detail-row"><td colSpan={8}><PositionExtraDetails position={position} overview={overview} /></td></tr>}
@@ -220,7 +220,7 @@ function PositionsPanel({ overview }: { overview: PaperOverview }) {
               <div><small>ENTRY</small><strong>{money(position.entry_price)}</strong><em>{position.entry_at ? dateOnly(position.entry_at) : "Unknown"}</em></div>
               <div><small>MARK</small><strong>{money(position.current_price)}</strong><em>Current paper price</em></div>
               <div><small>HORIZON</small><strong>{horizonLabel(position, true)}</strong>{progress !== null && <div className="ov-progress"><i style={{ width: `${progress}%` }} /></div>}</div>
-              <div><small>EXIT INTENT</small><strong className="ov-card-intent">{position.exit_intent || "Unknown"}</strong></div>
+              <div><small>EXIT INTENT</small><strong className="ov-card-intent">{position.exit_intent || "Unknown"}</strong>{position.stop_warning && <em className="ov-negative">{position.stop_warning}</em>}</div>
             </div>
             {isExpanded && <div className="ov-detail"><span>Latest strategy signal <b>{overview.strategies.filter(strategy => position.strategy_ids.includes(strategy.id) && strategy.last_signal).map(strategy => `${strategy.last_signal?.action} ${strategy.last_signal?.symbol}`).join(", ") || "Unknown"}</b></span><span>Risk / stop <b>{money(position.stop_price)}</b></span><span>Observed <b>{dateTime(position.observed_at)}</b></span><AttributionEvidenceBlock position={position} overview={overview} /></div>}
           </article>;
@@ -306,7 +306,7 @@ function HeadlinePanel({ overview }: { overview: PaperOverview }) {
       <div><small>SAME MONEY IN {symbol}</small><strong className={held.tone}>{benchmark ? held.text : "Unknown"}</strong><em>{benchmark ? `${percentage(benchmark.return_pct ?? null)} · ${benchmark.includes_dividends ? "dividends included" : "price only"}` : headline.benchmark?.reason || "No index prices"}</em></div>
       <div><small>DIFFERENCE</small><strong className={gap.tone}>{gap.text}</strong><em>{verdict ?? "No comparison"}{headline.versus_benchmark ? ` · ${percentage(headline.versus_benchmark.return_pct_points).replace("%", " pts")}` : ""}{unpaid ? ` · counts ${money(unpaid.amount)} of unpaid dividends` : ""}</em></div>
     </div>
-    <p className="ov-headline-basis">{headline.basis}{benchmark?.basis ? ` ${benchmark.basis}` : ""}{unpaid ? ` ${unpaid.note} (${unpaid.symbols.join(", ")}).` : ""}</p>
+    <p className="ov-headline-basis">{headline.basis}{benchmark?.basis ? ` ${benchmark.basis}` : ""}{unpaid ? ` ${unpaid.note} (${unpaid.symbols.join(", ")}).` : ""}{headline.invested?.note ? ` ${headline.invested.note}` : ""}</p>
   </section>;
 }
 
@@ -405,7 +405,7 @@ function LearningPanel({ learning }: { learning: PaperOverview["learning"] }) {
   if (!learning) return null;
   const { comparison, ledger, trained_days_ago, bound_days_old } = learning;
   const age = (days: number) => days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
-  return <section className="ov-headline" aria-label="Model learning">
+  return <section className="ov-headline ov-learning" aria-label="Model learning">
     <h2>Model learning</h2>
     <p>{trained_days_ago === null ? "No successful training" : `Last trained ${age(trained_days_ago)} · Data cutoff ${learning.cutoff ?? "unknown"}`}
       {" · "}{bound_days_old === null ? "No model bound to paper trading" : `Bound model created ${age(bound_days_old)}`}</p>
@@ -444,9 +444,11 @@ export function DayPanel({ day }: { day?: OverviewDay | null }) {
   const { orders, trades, buys } = day;
   const when = day.is_today ? "Today" : `Last session, ${dateOnly(`${day.session}T12:00:00Z`)}`;
   const placed = orders.buy + orders.sell;
+  const change = day.account ? signedMoney(String(day.account.change)) : null;
   return <section className="ov-headline" aria-label="The day so far">
     <div className="ov-section-head compact"><h2>{when}</h2><Link href="/portfolio/ledger" className="text-link">Orders and fills</Link></div>
     <div className="px-4 py-3 text-sm">
+      {day.account && <p className="mb-2">Whole account <strong className={change?.tone}>{change?.text}</strong> since {dateTime(day.account.from)}{day.account.unpaid_dividends ? `, and ${money(String(day.account.unpaid_dividends))} of dividends the paper broker did not pay` : ""}</p>}
       <p>{placed === 0 ? "No orders" : `${orders.buy} buy and ${orders.sell} sell order${placed === 1 ? "" : "s"}`}{orders.not_filled ? ` (${orders.not_filled} cancelled or refused)` : ""} · {trades.length} filled · {buys.skipped} BUY signal{buys.skipped === 1 ? "" : "s"} not taken</p>
       {trades.length > 0 && <ul className="mt-2 divide-y divide-slate-100" aria-label="Trades of the session">
         {trades.map((trade, index) => <li className="py-2 break-words" key={`${trade.symbol}-${trade.at}-${index}`}>

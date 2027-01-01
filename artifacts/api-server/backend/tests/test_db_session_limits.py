@@ -1,5 +1,8 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
+from sqlalchemy import text
+
 from app.core.config import settings
 from app.db import session
 
@@ -29,3 +32,19 @@ def test_a_silent_network_loss_ends_within_about_a_minute():
     assert limits["tcp_user_timeout"] <= 60_000
     # They end a dead connection, never a long query on a live one.
     assert not {"options", "statement_timeout"} & set(limits)
+
+
+@pytest.mark.postgres
+def test_times_written_by_the_database_are_utc_on_a_server_set_to_new_york(monkeypatch):
+    from app.tasks.research_worker import _one_off_session
+
+    monkeypatch.setenv("PGTZ", "America/New_York")  # the client's wish for the server's setting
+    session.engine.dispose()
+    try:
+        with session.SessionLocal() as pooled, _one_off_session() as own:
+            for db in (pooled, own):
+                assert db.scalar(text("SELECT CAST(now() AS timestamp) = now() AT TIME ZONE 'UTC'"))
+                db.rollback()
+                assert db.scalar(text("SHOW timezone")) == "UTC"
+    finally:
+        session.engine.dispose()

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 import app.models  # noqa: F401  register all tables
 from app.core.config import settings
 from app.db.base import Base
-from app.models import AuditLog, IntradayBar, MarketPrice, RiskRule, Strategy, StrategySignal
+from app.models import AuditLog, IntradayBar, MarketPrice, Notification, RiskRule, Strategy, StrategySignal
 from app.models.stock_paper import (
     StockPaperAccount, StockPaperFill, StockPaperOrder, StockPaperPosition, StockPaperStrategyEvidence,
 )
@@ -1004,6 +1004,8 @@ def test_pass_rule_met_after_three_complete_cycles(db):
         _pnl_row(db, last.isoformat(), 0.001, 0.001)
         db.commit()
         verdicts = twb.evaluate_cycles(db, account, last, now=datetime.combine(last, datetime.min.time(), tzinfo=UTC))
+        told = db.query(Notification).filter_by(title="Slow book passed its test").count()
+        assert told == (1 if cycle == "2027-01" else 0)   # only a failed month used to be told
     assert verdicts[-1]["clock_cycles_passed"] == 3 and verdicts[-1]["pass_rule_met"]
 
 
@@ -1138,3 +1140,62 @@ def test_an_automatic_pause_of_every_strategy_leaves_the_sleeve_to_the_kill_swit
     assert arm.current_status == twb.SLEEVE_ACTIVE
     audit = db.query(AuditLog).filter_by(action="pause_all_strategies").one()
     assert audit.payload["sleeves_left_to_the_kill_switch"] == [arm.id]
+
+
+def test_the_view_says_what_keeps_a_running_book_from_trading(db):
+    """It said "running, next date ..." while the kill switch, a halt or Pause Strategies held every order back."""
+    from app.services.safety_controls import pause_all_strategies, resume_candidate_strategies
+
+    assert "no paper account" in twb.held_back_by(db, None, None)
+    account, arm = _account(db), _arm(db)
+    db.commit()
+
+    def held_back():
+        db.commit()
+        said = twb.book_view(db, now=REBALANCE_NOW)["engine"]["held_back"]
+        job = twb.run_rebalance(db, now=REBALANCE_NOW, executor=Recorder(), gateway=Gateway())
+        # The panel and the job that trades never tell two stories.
+        assert (said is not None) is any(part in str(job.get("reason")) for part in ("reconciled", "kill switch", "not active"))
+        return said
+
+    _bar(db, "VOO", "500")
+    _bar(db, "SGOV", "100")
+    account.status = "halted"
+    assert "halted" in held_back()
+    account.status = "reconciled"
+    rule = db.query(RiskRule).one()
+    rule.value = {"kill_switch_enabled": True}
+    assert "Kill Switch" in held_back()
+    rule.value = {"kill_switch_enabled": False}
+    db.commit()
+    pause_all_strategies(db)
+    assert "Pause Strategies" in held_back()
+    resume_candidate_strategies(db)
+    arm.current_status = "target_weight_shadow"
+    assert "not switched on" in held_back()
+    arm.current_status = twb.SLEEVE_ACTIVE
+    assert held_back() is None
+
+
+def test_resuming_the_slow_book_does_not_end_pause_strategies(db):
+    from fastapi import HTTPException
+
+    from app.api.stock_paper import StockPaperRevalidationRequest, resume_target_weight_book
+    from app.services.safety_controls import pause_all_strategies, resume_candidate_strategies
+
+    _account(db)
+    arm = _arm(db)
+    twb.pause_engine(db, reasons=["weights"])
+    db.commit()
+    request = SimpleNamespace(state=SimpleNamespace(actor="admin"))
+    payload = StockPaperRevalidationRequest(reason="checked the month")
+    pause_all_strategies(db)
+    with pytest.raises(HTTPException) as refused:
+        resume_target_weight_book(payload, request, db)
+    db.refresh(arm)
+    assert refused.value.status_code == 409 and "Pause Strategies" in refused.value.detail
+    assert arm.current_status == "paused" and twb.engine_state(db)["paused"]
+    resume_candidate_strategies(db)
+    assert resume_target_weight_book(payload, request, db)["status"] == "running"
+    db.refresh(arm)
+    assert arm.current_status == twb.SLEEVE_ACTIVE and not twb.engine_state(db)["paused"]

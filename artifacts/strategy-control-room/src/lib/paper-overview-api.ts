@@ -49,6 +49,8 @@ export type OverviewPosition = {
   horizon_source?: "lot" | "lots" | "strategy_time_stop" | "target_weight" | "cost_probe" | null;
   exit_intent: string | null;
   stop_price: string | null;
+  /** Shares without a working stop-loss ("No stop-loss"); empty when all are covered or none is due. */
+  stop_warning?: string | null;
 };
 export type OverviewStrategy = {
   id: number; name: string; status: string;
@@ -74,6 +76,7 @@ export type OverviewHeadline = {
     includes_dividends?: boolean; basis?: string;
   } | null;
   versus_benchmark?: { profit: string; return_pct_points: number; ahead: boolean } | null;
+  invested?: { stocks_pct: number; bills_pct: number; note: string | null };
   unpaid_distributions?: { amount: string; entries: number; symbols: string[]; profit_with_distributions: string; note: string };
 };
 export type DecisionSummary = {
@@ -118,6 +121,7 @@ export type DecisionEvidence = {
 export type OverviewDay = {
   session: string;
   is_today: boolean;
+  account?: { change: number; equity: number; from: string; to: string; unpaid_dividends: number } | null;
   orders: { buy: number; sell: number; not_filled: number };
   trades: { symbol: string; side: "buy" | "sell"; quantity: string; price: string; strategy: string | null; exit: string | null; at: string }[];
   buys: {

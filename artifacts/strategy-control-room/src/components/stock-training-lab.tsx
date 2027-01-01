@@ -306,6 +306,12 @@ function ValidationCard({ title, summary }: { title: string; summary: StockValid
   );
 }
 
+/** The server calls a run with a past cutoff research-only, and the dates it scores can never test another model. */
+export function CutoffWarning({ cutoff, now = new Date() }: { cutoff: string; now?: Date }) {
+  if (!cutoff || cutoff >= now.toISOString().slice(0, 10)) return null;
+  return <span className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" role="note">This date is in the past. The result can never be used for trading, and the run uses up test dates that the next usable model needs. Choose today unless you want exactly that.</span>;
+}
+
 export function StockTrainingLab() {
   const role = useAccessRole();
   const [universe, setUniverse] = useState("SPY");
@@ -359,6 +365,11 @@ export function StockTrainingLab() {
     let disposed = false;
     let timer: number | undefined;
     async function refresh() {
+      // A tab nobody looks at asked twice every eight seconds, all day.
+      if (document.visibilityState === "hidden") {
+        timer = window.setTimeout(refresh, 8000);
+        return;
+      }
       try {
         const page = await getStockTrainingJobs();
         const currentBinding = await getActiveStockModelBinding();
@@ -507,7 +518,7 @@ export function StockTrainingLab() {
             <div className="mb-3 flex items-center gap-2 font-semibold"><Play size={16} className="text-mint" /> Queue verified training</div>
             <div className="grid gap-3 text-sm">
               <label className="grid gap-1"><span className="font-medium">Stock universe</span><input className="focus-ring h-9 rounded border border-line bg-white px-2 uppercase" value={universe} onChange={event => setUniverse(event.target.value)} placeholder="SPY, QQQ, IWM" /><span className="text-xs text-slate-500">Tickers only. Crypto and experimental symbols are rejected.</span></label>
-              <label className="grid gap-1"><span className="font-medium">Dataset cutoff</span><input className="focus-ring h-9 rounded border border-line bg-white px-2" type="date" value={cutoff} onChange={event => setCutoff(event.target.value)} /></label>
+              <label className="grid gap-1"><span className="font-medium">Dataset cutoff</span><input className="focus-ring h-9 rounded border border-line bg-white px-2" type="date" value={cutoff} onChange={event => setCutoff(event.target.value)} /><CutoffWarning cutoff={cutoff} /></label>
               <label className="grid gap-1"><span className="font-medium">Verified data provider</span><select className="focus-ring h-9 rounded border border-line bg-white px-2" value={provider} onChange={event => setProvider(event.target.value as typeof provider)}><option value="yfinance">Yahoo Finance</option><option value="yahoo_chart">Yahoo Chart</option><option value="alpaca_iex_daily">Alpaca IEX daily</option></select><span className="text-xs text-slate-500">The snapshot must contain complete rows from this single verified provider. Alpaca IEX daily is research data, not an intraday execution feed.</span></label>
               <label className="grid gap-1"><span className="font-medium">Prediction horizon (bars)</span><select className="focus-ring h-9 rounded border border-line bg-white px-2" value={horizon} onChange={event => setHorizon(event.target.value)}><option value="1">1 bar</option><option value="5">5 bars</option><option value="20">20 bars</option></select><span className="text-xs text-slate-500">The server owns purge, embargo and cost assumptions.</span></label>
               <label className="grid gap-1"><span className="font-medium">Run trigger</span><select className="focus-ring h-9 rounded border border-line bg-white px-2" value={trigger} onChange={event => setTrigger(event.target.value as "manual" | "scheduled")}><option value="manual">Manual verified run</option><option value="scheduled">Scheduled challenger</option></select></label>

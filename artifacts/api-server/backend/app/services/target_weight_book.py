@@ -343,6 +343,28 @@ def engine_state(db: Session) -> dict:
     }
 
 
+def stopped_with_all_strategies(db: Session, arm: Optional[Strategy]) -> bool:
+    """Whether the book stands still because somebody pressed "Pause Strategies"."""
+    from app.services.safety_controls import statuses_before_pause
+
+    return arm is not None and arm.current_status == "paused" and arm.id in statuses_before_pause(db)
+
+
+def held_back_by(db: Session, account: Any, arm: Optional[Strategy]) -> Optional[str]:
+    """What keeps a book that is not paused itself from sending orders, in the order ``run_rebalance`` asks."""
+    if account is None:
+        return "there is no paper account yet."
+    if account.status != "reconciled" or account.reconciliation_required or account.unexplained_residual:
+        return "the account is halted or being checked."
+    if bool(_active_rules(db).get("kill_switch_enabled")):
+        return "the Kill Switch is on."
+    if stopped_with_all_strategies(db, arm):
+        return "Pause Strategies is on."
+    if arm is None or not arm.is_active or arm.current_status != SLEEVE_ACTIVE:
+        return "the book is not switched on as a strategy."
+    return None
+
+
 def pause_engine(db: Session, *, reasons: list[str], cycle: Optional[str] = None) -> dict:
     state = engine_state(db)
     if state["paused"]:
@@ -1554,6 +1576,14 @@ def evaluate_cycle(db: Session, account: Any, cycle: str, *, now: datetime) -> d
                     payload=result)
     if not passed:
         result["pause"] = pause_engine(db, reasons=reasons, cycle=cycle)
+    elif result["pass_rule_met"] and clock < settings.target_weight_pass_cycles:
+        from app.services.notifications import create_notification
+
+        create_notification(db, category="target_weight_book", severity="info", source="target_weight_book",
+                            title="Slow book passed its test",
+                            message=f"{result['clock_cycles_passed']} complete months in a row met every rule, the last "
+                                    f"one {cycle}. The book goes on as before; nothing changes by itself.",
+                            entity_type="audit_log", entity_id=None, payload={"cycle": cycle})
     db.flush()
     return result
 
@@ -1658,7 +1688,7 @@ def book_view(db: Session, *, now: Optional[datetime] = None) -> dict:
     clock = [v for v in verdicts if v["audit_id"] > state["clock_start_audit_id"]]
     return {
         "paper_only": True,
-        "engine": state | {"exemption_active": exemption_active(db)},
+        "engine": state | {"exemption_active": exemption_active(db), "held_back": held_back_by(db, account, arm)},
         "settings": {
             "target_weight_book_enabled": settings.target_weight_book_enabled,
             "passive_arm_equity_weight": settings.passive_arm_equity_weight,

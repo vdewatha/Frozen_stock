@@ -15,8 +15,11 @@ The pre-registered rule (``RULE``, fixed here before any sleeve exists):
 * ``active_t`` is the date-clustered t of the mean daily active return
   (sleeve return minus passive-arm return, one observation per session;
   ``verdict_stats.paired_stats``, CR0 by session date).  After at least
-  ``MIN_SESSIONS`` (60) sessions, ``active_t <= T_HARM`` (-2) is harm: a
-  one-sided test at roughly the 2.3% level that the sleeve loses to the arm.
+  ``MIN_SESSIONS`` (60) sessions, ``active_t <= T_HARM`` (-2) is harm.  One
+  look is a one-sided test at roughly the 2.3% level, but this looks every
+  session: a sleeve that neither gains nor loses is called harmful in about
+  8% of cases within 126 sessions and 11% within 252 (40,000 simulated
+  sleeves with independent daily returns).  Harm only ever pauses.
 * At any time, a drawdown of the active wealth ratio
   ``prod(1 + sleeve) / prod(1 + passive)`` from its running peak of more than
   ``DRAWDOWN_LIMIT`` (15%) is harm.

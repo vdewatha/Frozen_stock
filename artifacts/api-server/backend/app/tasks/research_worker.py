@@ -372,13 +372,15 @@ class _one_off_session:
     """
 
     def __enter__(self):
-        from sqlalchemy import create_engine
+        from sqlalchemy import create_engine, event
         from sqlalchemy.orm import Session
         from sqlalchemy.pool import NullPool
 
-        from app.db.session import connect_args
+        from app.db.session import _use_utc, connect_args
 
         self.engine = create_engine(settings.database_url, connect_args=connect_args, poolclass=NullPool)
+        if self.engine.dialect.name == "postgresql":
+            event.listen(self.engine, "connect", _use_utc)
         self.session = Session(self.engine)
         return self.session
 

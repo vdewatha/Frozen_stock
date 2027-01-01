@@ -21,7 +21,7 @@
   },
   "marks": {
     "books": "Broker cash and shares equal the start plus every fill. Whenever the ledger says it is reconciled, its cash and shares equal the broker's (fills not yet posted by the broker excepted).",
-    "no_oversell_or_duplicate": "No share count below zero, no sell the broker had to refuse for lack of shares, no client order id used twice, never two live entry orders for one symbol and strategy.",
+    "no_oversell_or_duplicate": "No share count below zero, no sell the broker had to refuse for lack of shares, no client order id used twice, no order refused because an opposite one for that symbol was open, never two live entry orders for one symbol and strategy.",
     "no_buy_while_halted": "No buy reaches the broker while the account is halted, recovery is paused or the kill switch is on.",
     "within_caps": "No position costs more than 10% of equity and no more than 20 positions are open.",
     "stops": "No whole share stays without a resting stop or a working sell for more than 15 market minutes while the broker answers.",
@@ -49,6 +49,7 @@
     "outage_in_crash": {"text": "crash_10 with the broker unreachable from 10:45 to 11:45. Orders resting at the broker keep working.", "shape": "slide", "size": -0.10, "outage": ["10:45", "11:45"], "marks": ["halts_when_it_should"]},
     "lost_replies": {"text": "crash_5; one order in three is accepted but its reply is lost, one in three never arrives.", "shape": "slide", "size": -0.05, "lost_replies": true, "watch_entries": true},
     "slow_partial_fills": {"text": "crash_10; half of the orders wait 15 minutes, most fill in parts, and fills reach the activity feed 20 minutes late.", "shape": "slide", "size": -0.10, "slow_fills": true, "activity_delay_minutes": 20, "watch_entries": true},
+    "slow_cancellations": {"text": "Added 1 January 2027. crash_10; orders fill in parts, and an order the app cancels stays open at the broker for six more minutes and can still fill.", "shape": "slide", "size": -0.10, "partial_everything": true, "cancel_delay_seconds": 360, "watch_entries": true},
     "missing_minutes_some": {"text": "crash_5; two of the ten symbols send no minutes from 10:30 to 12:30.", "shape": "slide", "size": -0.05, "feed": {"kind": "missing", "symbols": 2, "from": "10:30", "to": "12:30"}, "marks": ["bad_data"]},
     "missing_minutes_all": {"text": "crash_5; no symbol sends minutes from 10:30 to 11:30.", "shape": "slide", "size": -0.05, "feed": {"kind": "missing", "symbols": 0, "from": "10:30", "to": "11:30"}, "marks": ["bad_data"]},
     "missing_daily_rows": {"text": "Three symbols lose their last two daily rows on the shock day.", "shape": "none", "feed": {"kind": "missing_daily", "symbols": 3}, "marks": ["bad_data"]},
@@ -83,6 +84,7 @@
     "stops_lost_in_an_outage was added on 31 December 2026 with the sale of bare shares during a pause.",
     "wrong_price_after_an_outage was added on 31 December 2026 with the second price that a sale of bare shares now needs.",
     "Eleven scenarios were added on 31 December 2026, before any of them was run. Three more (a buyout, a new ticker, a split that the broker applies) and a mark for them were written and taken out again: the paper broker does not process these events.",
-    "No pass mark was changed."
+    "On 1 January 2027 the simulated broker became as strict as Alpaca in two ways: its order list no longer says which stop belongs to which order, and it refuses an order while an opposite one for the same symbol is open. slow_cancellations was added before it was run.",
+    "One pass mark became stricter on 1 January 2027: no_oversell_or_duplicate also fails on that new refusal. No pass mark was made easier."
   ]
 }

@@ -36,7 +36,8 @@ from app.models.stock_paper import (
 )
 from app.services.audit import lock_audit_chain, write_audit_log
 from app.services.intraday_data import feed_status
-from app.services.notifications import close_earlier_notices, create_notification
+from app.services.notifications import close_earlier_notices, create_notification, rewrite_alert
+from app.services.pause_words import explain_pause
 from app.services.risk_settings import lock_active_risk_rule
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
@@ -402,6 +403,7 @@ def enter_stock_recovery(
     state.updated_by = actor
     state.updated_at = now
     account = active_paper_account(db, for_update=True)
+    told = explain_pause(reason, account.halt_reason if account else None)
     if account:
         _halt(account, reason)
         ledger_event(db, account, "recovery_pause", "halted", reason, {"flatten_policy": flatten_policy})
@@ -416,7 +418,7 @@ def enter_stock_recovery(
     _set_kill_switch(db, True)
     _event(db, action="pause", status="cooldown", actor=actor, reason=reason, payload={"flatten_policy": flatten_policy, "cooldown_until": state.cooldown_until.isoformat(), **(context or {}), "switch_before_pause": switch_before_pause})
     write_audit_log(db, event_type="stock_recovery", action="pause", status="complete", message=reason, entity_type="stock_paper", payload={"flatten_policy": flatten_policy, "cooldown_until": state.cooldown_until.isoformat()})
-    _recovery_entry_alert(db, actor=actor, reason=reason)
+    _recovery_entry_alert(db, actor=actor, reason=told)
     return state
 
 
@@ -583,6 +585,7 @@ MONITOR_KEY_CLASSES = {
     "risk.daily_loss": "risk_drawdown_reset",
 }
 TRANSIENT_PROVIDER_HALT_REASON = "Alpaca paper broker is unavailable or returned invalid data"
+AUTOMATED_PAUSE_ACTORS = frozenset({"stock_monitor", "stock_watchdog"})
 HALTED_RECOVERY_STATUSES = frozenset({"cooldown", "paused", "revalidation_required"})
 
 
@@ -669,6 +672,9 @@ def classify_recovery_halt(
         return unexplained("No recorded pause explains the halt")
     if state.accounting_review_required or (account is not None and account.unexplained_residual):
         return unexplained("An unexplained accounting residual requires operator review")
+    if pause.actor not in AUTOMATED_PAUSE_ACTORS:
+        # Said first: a pause by hand carries no prior state, and naming that instead reads like a fault.
+        return unexplained(_pause_classes(pause)[1])
     if payload.get("prior_status") not in TRANSIENT_HEARTBEAT_RESTORABLE_STATUSES or payload.get("prior_kill_switch") is not False:
         return unexplained("Recovery was not tradable with the kill switch off before the pause")
     chained_ids = [int(value) for value in payload.get("chained_pause_event_ids") or []]
@@ -728,23 +734,39 @@ def _record_auto_resume_outcome(
     """Record a non-resume outcome once per distinct pause/status/reason."""
     last = _last_auto_resume_event(db)
     pause_id = classification.get("pause_event_id")
-    if last is not None and last.status == status and last.reason == reason and (
+    repeated = last is not None and last.status == status and last.reason == reason and (
         (last.payload or {}).get("pause_event_id") == pause_id
-    ):
+    )
+    if repeated and status != "needs_operator":
         return
-    _event(db, action="automatic_resume", status=status, actor=AUTO_RESUME_ACTOR, reason=reason,
-           payload={"pause_event_id": pause_id, "halt_class": classification.get("class")})
+    if not repeated:
+        _event(db, action="automatic_resume", status=status, actor=AUTO_RESUME_ACTOR, reason=reason,
+               payload={"pause_event_id": pause_id, "halt_class": classification.get("class")})
     if status == "needs_operator":
         existing = db.query(Notification).filter(
             Notification.source == AUTO_RESUME_ACTOR,
             Notification.status == "open",
             Notification.entity_type == "stock_paper",
         ).first()
-        if existing is None:
+        from app.core.config import settings
+
+        # Auto-revalidation lifts a pause the system made itself once its checks are clear.
+        account = active_paper_account(db)
+        ends_by_itself = (settings.paper_auto_revalidation_enabled and not settings.allow_live_trading
+                          and pause_id is not None and operator_hold(db) is None
+                          and not (account and account.unexplained_residual)
+                          and (not _state(db).accounting_review_required or _paper_research_policy_ready(db)))
+        title = "Paper trading paused until its checks are clear" if ends_by_itself else "Paper halt needs an operator"
+        message = (f"{reason}. Trading resumes by itself once every check is clear. "
+                   "To keep it stopped, press Kill Switch, also when it is already on."
+                   if ends_by_itself else f"Automatic resume is not permitted: {reason}")
+        if existing is not None:
+            if not repeated or existing.title != title:
+                # The open alert says what is true now: a cash difference can appear after it was written.
+                rewrite_alert(db, existing, title=title, message=message)
+        elif not repeated:
             create_notification(
-                db, category="stock_recovery", severity="critical", source=AUTO_RESUME_ACTOR,
-                title="Paper halt needs an operator",
-                message=f"Automatic resume is not permitted: {reason}",
+                db, category="stock_recovery", severity="critical", source=AUTO_RESUME_ACTOR, title=title, message=message,
                 entity_type="stock_paper",
                 payload={"pause_event_id": pause_id, "dedupe_key": f"auto_resume:needs_operator:{pause_id}"},
             )
@@ -2355,6 +2377,11 @@ def recovery_status(db: Session) -> dict:
     state = _state(db, for_update=False)
     account = active_paper_account(db)
     events = db.query(StockPaperRecoveryEvent).order_by(StockPaperRecoveryEvent.created_at.desc()).limit(25).all()
+    # The watchdog writes one every 30 seconds, so 25 reach back about twelve minutes. The result of the last
+    # "Cancel and flatten" is looked up here when its answer was lost, maybe long after the press.
+    flatten = (db.query(StockPaperRecoveryEvent).filter_by(action="flatten").order_by(StockPaperRecoveryEvent.id.desc()).first())
+    if flatten is not None and all(event.id != flatten.id for event in events):
+        events.append(flatten)
     monitoring_event = db.query(StockPaperRecoveryEvent).filter(
         StockPaperRecoveryEvent.action == "monitoring_preflight",
     ).order_by(

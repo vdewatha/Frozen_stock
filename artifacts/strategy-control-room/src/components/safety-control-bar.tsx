@@ -14,6 +14,7 @@ type SafetyActionSpec = {
   defaultReason: string;
   className: string;
   icon: ReactNode;
+  note?: string;
 };
 
 export const SAFETY_ACTIONS: Record<SafetyActionId, SafetyActionSpec> = {
@@ -29,7 +30,8 @@ export const SAFETY_ACTIONS: Record<SafetyActionId, SafetyActionSpec> = {
     requires: "admin",
     defaultReason: "Admin resumed strategies from the control room after review.",
     className: "border border-emerald-200 bg-emerald-50 font-semibold text-mint",
-    icon: <ShieldCheck size={17} />
+    icon: <ShieldCheck size={17} />,
+    note: "Ends Pause Strategies only. A halt stays until Resume paper recovery."
   },
   kill: {
     label: "Kill Switch",
@@ -178,6 +180,7 @@ export function SafetyControlBar({
                 value={flow.reason}
               />
             </label>
+            {pendingSpec.note ? <p className="basis-full text-xs text-slate-600" data-testid="safety-action-note">{pendingSpec.note}</p> : null}
             <button
               className="focus-ring inline-flex h-9 items-center rounded-md bg-ink px-3 text-sm font-semibold text-white disabled:opacity-60"
               data-testid="safety-reason-confirm"

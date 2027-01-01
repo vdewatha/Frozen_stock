@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi.encoders import jsonable_encoder
@@ -10,6 +10,7 @@ from app.db.session import SessionLocal
 from app.models import ScannerRefreshJob
 from app.services.audit import write_audit_log
 from app.services.notifications import create_notification
+from app.services.stock_restart_grace import boot_identity
 from app.services.trade_candidates import get_trade_candidate_snapshot
 
 
@@ -76,13 +77,17 @@ def expire_stale_scanner_refresh_jobs(db: Session, *, now: Optional[datetime] = 
     """Mark orphaned queued/running refresh jobs failed, with the reason."""
     now = now or datetime.utcnow()
     rows = db.query(ScannerRefreshJob).filter(ScannerRefreshJob.status.in_(["queued", "running"])).all()
+    identity = boot_identity()
+    boot = identity["anchor"].astimezone(timezone.utc).replace(tzinfo=None) if identity else None
     expired = []
     for job in rows:
         started = job.started_at or job.created_at
         if started is None:
             continue
         limit = STALE_RUNNING_AFTER if job.status == "running" else STALE_QUEUED_AFTER
-        if now - started.replace(tzinfo=None) < limit:
+        # A scan an earlier start of the app was running ended with it.
+        ended_with_it = job.status == "running" and boot is not None and started.replace(tzinfo=None) < boot
+        if now - started.replace(tzinfo=None) < limit and not ended_with_it:
             continue
         was_running = job.status == "running"
         job.status = "failed"

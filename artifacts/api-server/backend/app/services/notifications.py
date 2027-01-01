@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -88,6 +90,23 @@ def create_notification(
         db.commit()
         db.refresh(notification)
     return notification
+
+
+def rewrite_alert(db: Session, row: Notification, *, message: str, title: Optional[str] = None) -> None:
+    """Make an open alert say what is true now, also on the phone: that still shows what was sent first.
+
+    Sent again only when the words changed, and the same words at most once in
+    the window for repeats. Another number in them is no news. The caller commits.
+    """
+    changed = (title or row.title, message) != (row.title, row.message)
+    row.title, row.message = title or row.title, message
+    if changed:
+        from app.services.alert_delivery import notification_dedupe_key, queue_external_alert
+
+        words = re.sub(r"[0-9]+(?:[.,][0-9]+)*", "#", f"{row.title} {message}")
+        digest = hashlib.sha256(words.encode()).hexdigest()[:16]
+        queue_external_alert(db, severity=row.severity, title=row.title, message=message, notification_id=row.id,
+                             dedupe_key=f"{notification_dedupe_key(row)[:230]}:{digest}")
 
 
 def list_notifications(

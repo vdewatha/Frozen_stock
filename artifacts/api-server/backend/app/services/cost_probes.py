@@ -53,6 +53,8 @@ ACTION_SELL = "sell"
 ACTION_ROUND_TRIP = "round_trip"
 ACTION_CLOSED_ELSEWHERE = "closed_elsewhere"
 START_WINDOW = (time(10, 30), time(14, 0))
+# A half day closes at 13:00: a share bought at 12:45 would be held overnight, or over Christmas.
+LAST_START_BEFORE_CLOSE = timedelta(hours=2)
 SELL_BY = time(15, 30)
 FREE_SLOTS = 2
 LOOKBACK_DAYS = 14
@@ -185,6 +187,22 @@ def probes(db: Session, *, since: Optional[datetime] = None) -> list[dict]:
                     "recorded": payload.get("buy_key") in recorded,
                     "closed_elsewhere": payload.get("buy_key") in closed})
     return out
+
+
+def buys_sold_elsewhere(db: Session) -> set[str]:
+    """The client order ids of probe buys whose share another order sold.  One query."""
+    return {probe_client_order_id(row.payload["buy_key"]) for row in _rows(db, ACTION_CLOSED_ELSEWHERE)
+            if row.payload and row.payload.get("buy_key")}
+
+
+def _still_to_settle(db: Session, probe: Mapping) -> bool:
+    """The probe bought its share and no sale of it is recorded: due however old it is.
+
+    After a halt or an outage longer than LOOKBACK_DAYS the share was never
+    sold, and its symbol stayed out of the protective-exit re-arm for good.
+    """
+    return (not probe["recorded"] and not probe["closed_elsewhere"] and probe["buy"] is not None
+            and int(probe.get("sell_attempts") or 0) < MAX_ATTEMPTS and _fills(db, probe["buy"].id)["quantity"] > 0)
 
 
 def open_probe_symbols(db: Session) -> set[str]:
@@ -411,6 +429,7 @@ def _record(db: Session, probe: dict) -> Optional[dict]:
 
 
 def _open_probe(db: Session, account, now: datetime, history: list[dict]) -> dict:
+    from app.services.intraday_data import session_bounds
     from app.services.safety_controls import strategies_paused
     from app.services.stock_paper_ledger import (PROBE_SOURCE, StockPaperError, dispatch_reserved_order,
                                                  reserve_stock_paper_order)
@@ -418,6 +437,9 @@ def _open_probe(db: Session, account, now: datetime, history: list[dict]) -> dic
     local = now.astimezone(ET)
     if not (START_WINDOW[0] <= local.time() < START_WINDOW[1]):
         return {"status": "skipped", "reason": "outside the probe start window (10:30-14:00 ET)"}
+    bounds = session_bounds(local.date())
+    if bounds is not None and now >= bounds[1] - LAST_START_BEFORE_CLOSE:
+        return {"status": "skipped", "reason": "the market closes early today; no time left to sell the share again"}
     if strategies_paused(db):  # "Pause Strategies" stops buying; a probe already bought is still sold
         return {"status": "skipped", "reason": "strategies are paused"}
     week = [p for p in history if p.get("started_at") and datetime.fromisoformat(p["started_at"]) >= _week_start(now)]
@@ -503,7 +525,9 @@ def run_probe_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
     if account is None or account.status != "reconciled":
         return base | {"status": "skipped", "reason": "paper account is not reconciled"}
     _release_abandoned_buys(db, account, now)
-    history = probes(db, since=now - timedelta(days=LOOKBACK_DAYS))
+    oldest = now - timedelta(days=LOOKBACK_DAYS)
+    history = [p for p in probes(db) if not p.get("started_at") or datetime.fromisoformat(p["started_at"]) >= oldest
+               or _still_to_settle(db, p)]
     recorded = [r for r in (_record(db, p) for p in history if not p["recorded"] and not p["closed_elsewhere"]) if r]
     open_probes = [p for p in history if (p["sell"] is None or _sell_awaits_dispatch(p) or _sell_ended_unfilled(db, p)) and not p["closed_elsewhere"]
                    and p["buy"] is not None and p["buy"].status not in ENDED_WITHOUT_A_FILL]

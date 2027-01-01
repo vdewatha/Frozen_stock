@@ -28,7 +28,7 @@ from app.services.intraday_data import ingest_corporate_actions, collect_schedul
 from app.services.market_regime import detect_and_store_market_regime
 from app.services.memory_replay import run_memory_replay_gate_monitor
 from app.services.model_tracking import run_and_persist_model_predictions, score_realized_predictions
-from app.services.notifications import create_notification, resolve_successful_job_notifications
+from app.services.notifications import create_notification, resolve_successful_job_notifications, rewrite_alert
 from app.services.paper_trading import reconcile_open_paper_trades, run_paper_signal, update_all_strategy_memory
 from app.services.risk_actions import evaluate_portfolio_risk_actions
 from app.services.trade_candidates import get_trade_candidate_snapshot
@@ -1235,17 +1235,21 @@ def _tell_stop_repair(db, rearm: dict) -> None:
     try:
         if rearm.get("status") in ("complete", "halted"):  # a skipped run put nothing back
             resolve_successful_job_notifications(db, STOP_REPAIR_SOURCE)
-        elif rearm.get("status") == "failed" and not db.query(Notification.id).filter(
-            # By category too: an alert about one holding far below its stop has the same source.
-            Notification.category == "scheduled_job", Notification.source == STOP_REPAIR_SOURCE,
-            Notification.status.in_(("open", "acknowledged")),
-        ).first():
-            create_notification(
-                db, category="scheduled_job", severity="critical", source=STOP_REPAIR_SOURCE,
-                title="Missing stops are not being put back",
-                message=("The check that puts a missing stop-loss back at Alpaca failed, so a holding may be without one. "
-                         f"It tries again every five minutes. Error: {rearm.get('reason')}"),
-                entity_type="job", payload={"job": "stock_paper_broker_reconciliation_job", "error": rearm.get("reason")})
+        elif rearm.get("status") == "failed":
+            message = ("The check that puts a missing stop-loss back at Alpaca failed, so a holding may be without one. "
+                       f"The check runs every five minutes. Reason: {rearm.get('reason')}")
+            alert = db.query(Notification).filter(
+                # By category too: an alert about one holding far below its stop has the same source.
+                Notification.category == "scheduled_job", Notification.source == STOP_REPAIR_SOURCE,
+                Notification.status.in_(("open", "acknowledged")),
+            ).first()
+            if alert is None:
+                create_notification(
+                    db, category="scheduled_job", severity="critical", source=STOP_REPAIR_SOURCE,
+                    title="Missing stops are not being put back", message=message,
+                    entity_type="job", payload={"job": "stock_paper_broker_reconciliation_job", "error": rearm.get("reason")})
+            else:  # other holdings may be without a stop now
+                rewrite_alert(db, alert, message=message)
         db.commit()
     except Exception as exc:  # telling must never break reconciliation either
         db.rollback()
@@ -2008,11 +2012,14 @@ def exploration_universe_job() -> dict:
 def market_events_job() -> dict:
     """Refresh the Fed, CPI and jobs-report calendar for the BUY blackout."""
     def work(db):
+        from app.services.earnings_calendar import tell_about_unknown_earnings
         from app.services.market_events import refresh_market_events
+        from app.services.trading_universe import execution_symbols
 
         result = refresh_market_events(db)
         return {"job": "market_events_job", "status": result["status"], "events": len(result["events"]),
-                "missing": result["missing"], "errors": result["errors"]}
+                "missing": result["missing"], "errors": result["errors"],
+                "earnings": tell_about_unknown_earnings(db, execution_symbols(), datetime.now(timezone.utc))}
 
     return _run_job("market_events_job", work)
 
