@@ -304,6 +304,35 @@ def test_repeated_withheld_buys_show_as_one_activity_row(book):
     assert all(row["repeats"] == 12 and row["detail"].endswith("· 12 times") for row in rows)
 
 
+def test_an_open_overview_searches_only_signals_it_has_not_seen(book):
+    """A page left open read the details of up to 200,000 signals every 30 seconds to find withheld buys."""
+    db, account, strategy = book
+
+    def add(signal_id, symbol, buy=True):
+        db.add(StrategySignal(id=signal_id, strategy_id=strategy.id, symbol=symbol, signal_time=NOW, action="HOLD", reason="x",
+                              features={"entry_timing": {"withheld_action": "BUY"}} if buy else {}))
+        db.commit()
+
+    def shown():
+        return [row["symbol"] for row in paper_overview(db, now=NOW)["activity"] if row["kind"] == "withheld"]
+
+    asked = []
+    event.listen(db.get_bind(), "before_cursor_execute", lambda c, cur, sql, values, ctx, many:
+                 asked.append(values[0]) if "features" in sql and "strategy_signals.id >" in sql and "signal_time" not in sql else None)
+    add(1, "SPY"), add(50_000, "QQQ")
+    assert sorted(shown()) == ["QQQ", "SPY"]
+    add(50_001, "IWM", buy=False), add(50_002, "DIA")
+    add(49_999, "GLD")  # written by a slower job: a lower number, saved later
+    assert sorted(shown()) == ["DIA", "GLD", "QQQ", "SPY"]
+    assert asked[0] <= 0 and asked[1] == 45_000
+    # Too old to be recent, and a table that starts again after a restore.
+    add(200_500, "XLE")
+    assert sorted(shown()) == ["DIA", "GLD", "QQQ", "XLE"]
+    db.query(StrategySignal).delete()
+    add(1, "TLT")
+    assert shown() == ["TLT"]
+
+
 def _later(minutes):
     return NOW + timedelta(minutes=minutes)
 

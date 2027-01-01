@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal
+from weakref import WeakKeyDictionary
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -214,6 +215,32 @@ def _fallback_horizon(owner_lots, owners, strategies):
         if policy is not None and policy.max_holding_sessions:
             return int(policy.max_holding_sessions), "strategy_time_stop"
     return None, None
+
+
+# Per database: the newest signal already searched, and the withheld BUYs found.
+_searched_signals: WeakKeyDictionary = WeakKeyDictionary()
+# A writer that commits late can add ids below the newest; search these again.
+LATE_SIGNAL_ROWS = 5_000
+
+
+def _withheld_buys(db: Session, newest: int) -> list[StrategySignal]:
+    """The newest withheld BUYs among the recent signals, newest first.
+
+    The mark sits inside each signal's stored details. An open Overview asked
+    for it every 30 seconds and read up to 200,000 signals each time, so only
+    the signals added since the last look are read.
+    """
+    engine, floor = db.get_bind().engine, newest - RECENT_SIGNAL_ROWS
+    searched, known = _searched_signals.get(engine, (0, ()))
+    if newest < searched:  # the table was emptied or restored
+        searched, known = 0, ()
+    found = db.scalars(select(StrategySignal.id).where(
+        StrategySignal.id > max(floor, searched - LATE_SIGNAL_ROWS),
+        StrategySignal.features["entry_timing"]["withheld_action"].as_string() == "BUY",
+    ).order_by(StrategySignal.id.desc()).limit(WITHHELD_SCAN_ROWS)).all()
+    ids = sorted({*found, *(i for i in known if i > floor)}, reverse=True)[:WITHHELD_SCAN_ROWS]
+    _searched_signals[engine] = (newest, tuple(ids))
+    return db.scalars(select(StrategySignal).where(StrategySignal.id.in_(ids)).order_by(StrategySignal.id.desc())).all() if ids else []
 
 
 def _working_stop(pending_exits):
@@ -532,10 +559,7 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
             "strategy": owner, "at": _iso(fill.filled_at),
             "detail": f"{fill.quantity} @ ${fill.price}",
         })
-    withheld = db.scalars(select(StrategySignal).where(
-        recent_signals,
-        StrategySignal.features["entry_timing"]["withheld_action"].as_string() == "BUY",
-    ).order_by(StrategySignal.id.desc()).limit(WITHHELD_SCAN_ROWS)).all()
+    withheld = _withheld_buys(db, newest_signal_id)
     # The cycle records the same withheld BUY every minute while it lasts, so
     # the eight newest rows were one symbol eight times. One row per symbol
     # and strategy: the newest, with how often it repeated in the scan.
