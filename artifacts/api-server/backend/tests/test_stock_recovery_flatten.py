@@ -189,6 +189,36 @@ class RecoveryFlattenTests(unittest.TestCase):
         return self.db.query(StockPaperOrder).filter_by(symbol=symbol, source="recovery_flatten").order_by(
             StockPaperOrder.id).all()
 
+    def test_a_stop_in_a_rare_but_live_state_is_cancelled_before_the_sale(self):
+        """Alpaca: an order may be cancelled until it is filled, cancelled or expired. These states read as ended."""
+        for state in ("suspended", "accepted_for_bidding", "done_for_day"):
+            with self.subTest(state=state):
+                self.tearDown()
+                self.setUp()
+                broker = self.account_v2({"SPY": ("2", "100")})
+                stop = self.protect(broker, "SPY", "2")
+                broker.book[stop]["status"] = state
+                reconcile_stock_paper_account(self.db, gateway=broker)
+                sell = broker.submit_order
+
+                def refuse_committed_shares(payload):
+                    if broker.book[stop]["status"] != "canceled":
+                        raise StockPaperUnavailable("insufficient qty available for order", status_code=403)
+                    return sell(payload)
+
+                broker.submit_order = refuse_committed_shares
+                result = self.flatten(broker)
+                self.assertEqual(broker.cancelled, [stop])
+                self.assertEqual(self.outcomes(result), {"SPY": "sold"}, result)
+
+    def test_an_order_for_one_day_that_is_done_for_the_day_has_ended(self):
+        broker = self.account_v2({"SPY": ("2", "100")})
+        row = broker.add_order("sell-1", "by-app", "SPY", "1")
+        row["status"] = "done_for_day"
+        reconcile_stock_paper_account(self.db, gateway=broker)
+        order = self.db.query(StockPaperOrder).filter_by(broker_order_id="sell-1").one()
+        self.assertNotIn(order.status, NONTERMINAL_ORDER_STATUSES)
+
     # --- Cancel orders alone: which positions it left without a stop -------
     def cancel(self, broker):
         return cancel_open_stock_orders(self.db, actor="operator-test", gateway=broker)
@@ -531,36 +561,6 @@ class RecoveryFlattenTests(unittest.TestCase):
                 self.assertIn("an earlier stop or sell filled first: SPY 2", result["summary"])
                 self.assertNotIn("No stop at the broker protects", result["summary"])
                 self.assertEqual((result["status"], result["failures"]), ("revalidation_required", []))
-
-    def test_a_stop_in_a_rare_but_live_state_is_cancelled_before_the_sale(self):
-        """Alpaca: an order may be cancelled until it is filled, cancelled or expired. These states read as ended."""
-        for state in ("suspended", "accepted_for_bidding", "done_for_day"):
-            with self.subTest(state=state):
-                self.tearDown()
-                self.setUp()
-                broker = self.account_v2({"SPY": ("2", "100")})
-                stop = self.protect(broker, "SPY", "2")
-                broker.book[stop]["status"] = state
-                reconcile_stock_paper_account(self.db, gateway=broker)
-                sell = broker.submit_order
-
-                def refuse_committed_shares(payload):
-                    if broker.book[stop]["status"] != "canceled":
-                        raise StockPaperUnavailable("insufficient qty available for order", status_code=403)
-                    return sell(payload)
-
-                broker.submit_order = refuse_committed_shares
-                result = self.flatten(broker)
-                self.assertEqual(broker.cancelled, [stop])
-                self.assertEqual(self.outcomes(result), {"SPY": "sold"}, result)
-
-    def test_an_order_for_one_day_that_is_done_for_the_day_has_ended(self):
-        broker = self.account_v2({"SPY": ("2", "100")})
-        row = broker.add_order("sell-1", "by-app", "SPY", "1")
-        row["status"] = "done_for_day"
-        reconcile_stock_paper_account(self.db, gateway=broker)
-        order = self.db.query(StockPaperOrder).filter_by(broker_order_id="sell-1").one()
-        self.assertNotIn(order.status, NONTERMINAL_ORDER_STATUSES)
 
     def test_only_what_a_partly_filled_stop_left_is_sold(self):
         broker = self.account_v2({"SPY": ("5", "100")})
