@@ -90,6 +90,8 @@ def queue_external_alert(
             NotificationDelivery.channel == channel,
             NotificationDelivery.dedupe_key == dedupe_key,
             NotificationDelivery.status != "failed",
+            # A repeat that is worse than what was sent is news, not a duplicate.
+            NotificationDelivery.severity.in_([name for name, rank in SEVERITY_RANK.items() if rank >= _rank(severity)]),
         )
         if not dedupe_forever:
             query = query.where(
@@ -177,7 +179,8 @@ def _send_telegram(row: NotificationDelivery) -> None:
 
 def _send_email(row: NotificationDelivery) -> None:
     message = EmailMessage()
-    message["Subject"] = f"[{row.severity.upper()}] {row.title}"
+    # A mail header may not hold a line break, and the library refuses the whole mail.
+    message["Subject"] = " ".join(f"[{row.severity.upper()}] {row.title}".split())
     message["From"] = settings.alert_email_from
     message["To"] = ", ".join(settings.alert_email_to)
     message.set_content(_text(row))
@@ -265,7 +268,8 @@ def queue_daily_digest(db: Session, *, now: datetime | None = None) -> dict:
     counts = dict(db.execute(select(Notification.severity, func.count()).where(
         Notification.created_at >= since).group_by(Notification.severity)).all())
     open_critical = db.scalars(select(Notification).where(
-        Notification.severity == "critical", Notification.status == "open",
+        # Acknowledged is not resolved: it still counts, and may still hold orders back.
+        Notification.severity == "critical", Notification.status != "resolved",
     ).order_by(Notification.created_at.desc()).limit(10)).all()
     since_utc = now - timedelta(hours=24)
     suppressed = db.scalar(select(func.coalesce(func.sum(NotificationDelivery.suppressed_count), 0)).where(
