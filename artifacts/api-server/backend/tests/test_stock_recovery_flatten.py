@@ -407,6 +407,8 @@ class RecoveryFlattenTests(unittest.TestCase):
         broker.cancel_refused.add("own-buy")
         result = self.flatten(broker)
         self.assertIn("Waiting buys the broker did not cancel: #", result["summary"])
+        buy = self.db.query(StockPaperOrder).filter_by(client_order_id="sp-own-buy").one()
+        self.assertEqual((buy.status, result["cancelled_order_ids"]), ("accepted", []))  # still waiting, and said so
         self.assertEqual(len(result["failures"]), 2)
         self.assert_paused_by_the_operator()
 
@@ -660,6 +662,20 @@ class RecoveryFlattenTests(unittest.TestCase):
                     self.assertIn("Stop-losses left in place: AAPL, SPY.", result["summary"])
                     self.assertNotIn("No stop at the broker protects", result["summary"])
 
+    def test_the_more_is_held_the_earlier_a_flatten_is_too_late(self):
+        """30 seconds and 6 more for each holding: one minute is enough for two, not for ten."""
+        for holdings, sold in ((2, True), (10, False)):
+            with self.subTest(holdings=holdings):
+                self.tearDown()
+                self.setUp()
+                symbols = [f"S{n}" for n in range(holdings)]
+                broker = self.account_v2(dict.fromkeys(symbols, ("2", "100")))
+                stops = [self.protect(broker, symbol, "2") for symbol in symbols]
+                now = datetime.now(timezone.utc)
+                self.session.return_value = (now - timedelta(hours=6), now + timedelta(minutes=1))
+                self.flatten(broker)
+                self.assertEqual(broker.cancelled, stops if sold else [])
+
     def test_just_before_the_close_a_holding_without_a_stop_is_still_sold(self):
         broker = self.account_v2({"AAPL": ("2", "100"), "SPY": ("2", "100")})
         self.protect(broker, "SPY", "2")
@@ -708,6 +724,26 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertEqual(self.outcomes(second), {"SPY": "sold"})
         self.assertEqual(broker.sent("SPY"), [Decimal("5"), Decimal("3")])
         self.assertEqual(broker.sold("SPY"), Decimal("5"))
+
+    def test_a_sell_that_ended_after_a_part_is_a_failure_and_one_still_open_is_not(self):
+        for ended in (False, True):
+            with self.subTest(ended=ended):
+                self.tearDown()
+                self.setUp()
+                broker = self.account({"SPY": ("3", "100")})
+                broker.on_submit["SPY"] = "1"
+                send = broker.submit_order
+
+                def submit(payload):
+                    answer = send(payload)
+                    if ended:
+                        broker.book[answer["id"]]["status"] = "canceled"
+                    return answer
+
+                broker.submit_order = submit
+                result = self.flatten(broker)
+                self.assertEqual(self.outcomes(result), {"SPY": "partly_sold"})
+                self.assertEqual([row["symbol"] for row in result["failures"]], ["SPY"] if ended else [])
 
     def test_position_reduced_between_clicks_sells_the_new_size(self):
         broker = self.account({"SPY": ("5", "100")})
