@@ -347,6 +347,14 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertNotIn("Stop-losses left in place", summary)
         self.assertIn("Open sells left in place: QQQ.", summary)
 
+    def test_a_stop_over_part_of_the_shares_is_not_called_left_in_place_for_all_of_them(self):
+        broker = self.account({"SPY": ("10", "100"), "QQQ": ("3", "100")})
+        self.protect(broker, "SPY", "2")
+        self.protect(broker, "QQQ", "3")
+        self.session.return_value = None  # the market is closed
+        self.assertIn("Stop-losses left in place: QQQ, SPY (for 2 of 10 shares; NO stop-loss protects the rest).",
+                      self.flatten(broker)["summary"])
+
     def test_a_waiting_buy_the_broker_will_not_cancel_is_named_beside_the_outside_order(self):
         broker = self.with_outside_order()
         broker.cancel_refused.add("own-buy")

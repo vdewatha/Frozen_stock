@@ -1565,7 +1565,17 @@ def _cancel_open_stock_orders(
                       and (order.leg_role == "stop_loss" or order.order_type in {"stop", "stop_limit"})}
         kept_sells = {order.symbol for order in kept if order.id in still_open} - kept_stops
         if kept_stops:
-            result["summary"] += f" Stop-losses left in place: {', '.join(sorted(kept_stops))}."
+            ending = {row.parent_order_id or row.id for row in open_orders if row.status == "pending_cancel"}
+
+            def how_much(symbol: str) -> str:
+                """A stop over part of the shares must not read as if it covered all of them."""
+                total = sum((row.quantity for row in db.query(StockPaperPosition).filter_by(
+                    account_id=account_id, symbol=symbol)), Decimal("0"))
+                covered = broker_stop_coverage(db, account_id, symbol, without_groups=ending)
+                return symbol if total - covered < 1 else (
+                    f"{symbol} (for {_number(covered)} of {_number(total)} shares; NO stop-loss protects the rest)")
+
+            result["summary"] += f" Stop-losses left in place: {', '.join(how_much(symbol) for symbol in sorted(kept_stops))}."
         if kept_sells:
             result["summary"] += f" Open sells left in place: {', '.join(sorted(kept_sells))}."
         if (unread or holdings_error) and not positions:
