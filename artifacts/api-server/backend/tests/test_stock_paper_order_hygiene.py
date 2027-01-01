@@ -128,6 +128,33 @@ def test_one_refused_cancel_does_not_keep_other_old_entries_open(sqlite_db):
         1: "pending_cancel", 2: "accepted", 3: "pending_cancel", 4: "pending_cancel"}
 
 
+def test_a_broker_that_does_not_answer_is_asked_once_not_once_per_order(sqlite_db):
+    """Each unanswered request waits 20 seconds, and the cycle's sells wait behind it."""
+    from app.services.stock_paper_ledger import StockPaperUnavailable
+
+    class Silent(_Gateway):
+        def cancel_order(self, order_id):
+            if order_id != "b1":
+                self.asked = getattr(self, "asked", 0) + 1
+                raise StockPaperUnavailable("Alpaca paper broker is unavailable or returned invalid data")
+            return super().cancel_order(order_id)
+
+    db = sqlite_db
+    account = _seed_account(db)
+    for number in (1, 2, 3):
+        _order(db, account, number, minutes_ago=60 * 24, order_class="bracket")
+    _order(db, account, 4, minutes_ago=45)
+    db.commit()
+    gateway = Silent()
+    with patch("app.services.stock_paper_ledger.session_bounds", return_value=BOUNDS), \
+         patch.object(settings, "paper_stale_entry_cancel_minutes", 30):
+        assert cancel_stale_exit_entries(db, account, NOW, gateway) == [1]
+    assert gateway.asked == 1
+    db.rollback()
+    assert {row.id: row.status for row in db.query(StockPaperOrder).all()} == {
+        1: "pending_cancel", 2: "accepted", 3: "accepted", 4: "accepted"}
+
+
 def test_repeated_rejects_raise_one_warning_notification(sqlite_db):
     db = sqlite_db
     account = _seed_account(db)
