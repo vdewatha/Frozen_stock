@@ -13,7 +13,6 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 from urllib.parse import unquote, urlsplit
 
