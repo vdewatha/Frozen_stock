@@ -120,6 +120,34 @@ def test_a_passive_arm_that_is_switched_off_holds(db, change):  # noqa: F811
     assert (result["status"], recorder.calls) == ("skipped", []) and "holding" in result["reason"]
 
 
+@pytest.mark.parametrize("status, after", [("paused", twb.SLEEVE_ACTIVE), ("paper_trading_candidate", twb.SLEEVE_ACTIVE),
+                                           ("retired", "retired")])
+def test_resume_switches_a_paused_book_back_on_but_not_a_retired_one(db, status, after):  # noqa: F811
+    _account(db)
+    arm = _arm(db, status=status)
+    twb.pause_engine(db, reasons=["weights"])
+    twb.resume_engine(db, reason="checked")
+    db.commit()
+    assert (arm.current_status, twb.engine_state(db)["paused"]) == (after, False)
+
+
+def test_a_buy_that_did_not_go_out_leaves_its_cash_to_the_next_one(db):  # noqa: F811
+    _account(db, cash="6000", equity="100000")
+    _arm(db)
+    _bar(db, "VOO", "500")
+    _bar(db, "SGOV", "100")
+    sent = []
+
+    def first_one_is_refused(**order):
+        sent.append(order)
+        return {"order_id": len(sent), "order_status": "rejected" if len(sent) == 1 else "accepted"}
+
+    result = twb.run_rebalance(db, now=REBALANCE_NOW, executor=first_one_is_refused, gateway=Gateway())
+    assert [row["status"] for row in result["orders"]] == ["blocked", "submitted"]
+    first, second = (row["quantity"] * row["limit"] for row in sent)
+    assert first > D("5900") and second > D("4000"), sent
+
+
 def test_a_price_of_zero_is_no_price(db):  # noqa: F811
     _bar(db, "VOO", "0")
     assert twb.latest_price(db, "VOO", now=REBALANCE_NOW) is None
