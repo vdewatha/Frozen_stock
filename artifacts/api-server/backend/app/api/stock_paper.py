@@ -630,7 +630,7 @@ def initialize(request: Request, payload: StockPaperInitializeRequest | None = N
 def account_transition(payload: StockPaperAccountTransitionRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     _attribute(db, request)
     try:
-        return transition_stock_paper_account(db, reason=payload.reason)
+        return transition_stock_paper_account(db, reason=payload.reason, abandon_holdings=payload.abandon_holdings)
     except StockPaperError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc

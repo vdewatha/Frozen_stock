@@ -413,6 +413,8 @@ class StockPaperInitializeRequest(BaseModel):
 
 class StockPaperAccountTransitionRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
+    # Leave behind what the old account holds: only for one that no longer exists at the broker.
+    abandon_holdings: bool = False
 
 
 class StockPaperHaltRequest(BaseModel):

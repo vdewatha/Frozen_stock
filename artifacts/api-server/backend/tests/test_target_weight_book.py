@@ -1076,6 +1076,22 @@ def test_every_session_of_a_three_week_absence_is_booked(db):
     assert twb.record_daily_pnl(db, account, date(2026, 11, 24))["recorded"] == []
 
 
+def test_the_plans_of_an_earlier_paper_account_do_not_count_for_the_new_one(db):
+    old = _account(db)
+    arm = _arm(db)
+    _rebalance_row(db, cycle="2026-10", tranche=2, executed_on="2026-10-13",
+                   sleeves={str(arm.id): {"VOO": "10"}}, prices={"VOO": "500"})
+    assert twb.tranche_states(twb.tranche_rows(db)).keys() == {2}
+    for row in db.query(AuditLog).filter_by(event_type=twb.EVENT):
+        row.created_at = datetime(2026, 10, 13, 15, 30)
+    old.archived_at = datetime(2026, 11, 2, 14, 0, tzinfo=UTC)
+    db.commit()
+    assert twb.tranche_rows(db) == []
+    _rebalance_row(db, cycle="2026-11", tranche=1, executed_on="2026-11-03",
+                   sleeves={str(arm.id): {"VOO": "3"}}, prices={"VOO": "500"})
+    assert twb.tranche_states(twb.tranche_rows(db)).keys() == {1}
+
+
 def test_daily_job_benchmarks_fills_against_delayed_sip_and_checks_the_tranche(db):
     account = _account(db)
     arm = _arm(db)

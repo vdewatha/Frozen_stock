@@ -129,7 +129,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import AuditLog, IntradayBar, MarketPrice, RiskRule, Strategy
-from app.models.stock_paper import StockPaperEquitySnapshot, StockPaperFill, StockPaperOrder, StockPaperPosition
+from app.models.stock_paper import (
+    StockPaperAccount, StockPaperEquitySnapshot, StockPaperFill, StockPaperOrder, StockPaperPosition,
+)
 from app.services.audit import write_audit_log
 from app.services.exchange_sessions import session_bounds
 
@@ -418,8 +420,17 @@ def schedule_view(today: date) -> dict:
 # ------------------------------------------------------------ tranche state
 
 def _rows(db: Session, action: str) -> list[AuditLog]:
-    return db.query(AuditLog).filter(AuditLog.event_type == EVENT, AuditLog.action == action) \
-        .order_by(AuditLog.id).all()
+    """The book's records of one kind, since the move to the present paper account.
+
+    A plan says what the book holds.  Read on a new account, the plans of the
+    account before it made the first tranche buy all four at once, for more
+    than a smaller account owns, and its good months counted for the new one.
+    """
+    query = db.query(AuditLog).filter(AuditLog.event_type == EVENT, AuditLog.action == action)
+    moved = db.query(func.max(StockPaperAccount.archived_at)).scalar()
+    if moved is not None:
+        query = query.filter(AuditLog.created_at >= _utc(moved).replace(tzinfo=None))
+    return query.order_by(AuditLog.id).all()
 
 
 def tranche_rows(db: Session) -> list[AuditLog]:
