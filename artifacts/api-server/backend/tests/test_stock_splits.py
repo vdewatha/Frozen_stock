@@ -393,7 +393,7 @@ def test_lots_profit_and_stops_use_the_new_shares_after_the_acceptance(desk):
     accept(db, broker)
     types = {row.id: row.strategy_type for row in db.query(Strategy).all()}
     assert _strategy_lots(db, account(db).id, "SPY", types)["holdings"] == {"breakout": 20}
-    _rearm(db, broker, NOW)
+    _rearm(db, broker, stock_splits.session_bounds(_next_day())[0] + timedelta(minutes=30))  # trading at the new price
     assert broker.sent[-1]["qty"] == "20" and broker.sent[-1]["stop_loss"]["stop_price"] == "48.50"
     broker.trade("sell", "20", "51", NOW, "exit")
     for row in broker.order_rows.values():
