@@ -1,7 +1,6 @@
 """Comparing the account with Alpaca: what must stop trading, and what must not (12-31 deliberate-mistake run)."""
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -9,11 +8,14 @@ from unittest.mock import patch
 import pytest
 
 from app.core.config import settings
-from app.models.stock_paper import StockPaperAccount, StockPaperLedgerEvent, StockPaperOrder
+from app.models.stock_paper import (
+    StockPaperAccount,
+    StockPaperLedgerEvent,
+)
 from app.services import stock_paper_ledger as ledger_service
 from app.services.stock_paper_ledger import reconcile_stock_paper_account
 from tests.test_alpaca_activity_ledger import initialize, ledger  # noqa: F401
-from tests.test_false_halts import _own, fill, holding, order
+from tests.test_false_halts import _own, order
 
 D = Decimal
 
