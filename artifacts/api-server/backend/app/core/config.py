@@ -4,6 +4,7 @@ import json
 import hmac
 import re
 from decimal import Decimal
+import os
 from functools import lru_cache
 from typing import Literal, Optional
 
@@ -903,6 +904,21 @@ class Settings(BaseSettings):
         return (
             self.paper_alpaca_api_key.get_secret_value(),
             self.paper_alpaca_api_secret.get_secret_value(),
+        )
+
+    @property
+    def paper_account_belongs_to_published_app(self) -> bool:
+        """True in the Replit workspace when it has no paper account of its own.
+
+        Workspace and published app share their secrets, so without the
+        DEV_PAPER_* values the workspace would hold the published app's broker
+        keys with a different database. ``REPL_ID`` is set by Replit only, so a
+        copy on someone's own machine is not affected.
+        """
+        return (
+            self.environment == "local"
+            and self.paper_binding_source != "development"
+            and bool(os.environ.get("REPL_ID", "").strip())
         )
 
     def short_paper_hosted(self) -> bool:
