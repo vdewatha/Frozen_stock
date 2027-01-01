@@ -45,7 +45,10 @@ Safety contract:
   definite rejection: the row becomes ``rejected`` and the symbol backs off. An
   order that never reached the broker is not one, so it does not back off. Any
   other failure marks the row ``unknown`` and halts the account for
-  reconciliation, which recovers the order by client-id lookup.
+  reconciliation, which recovers the order by client-id lookup. Until then only
+  that symbol waits: an order in one stock says nothing about the shares of
+  another. Everything waiting for one answer once left six stocks without a stop
+  for up to 50 minutes while replies were lost.
 """
 from __future__ import annotations
 
@@ -53,6 +56,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 import hashlib
 import logging
+import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -96,6 +100,8 @@ REARM_CLIENT_PREFIX = "rearm-"
 REARM_SOURCE = "exit_rearm"
 # Recovery states in which resting protective orders are welcome.
 REARM_RECOVERY_STATES = frozenset({"armed", "resumable"})
+# A broker that lets every order time out would keep this run going for minutes; the next run carries on.
+NO_NEW_ORDER_AFTER = timedelta(seconds=60)
 # A definite broker rejection is not retried for this long per symbol.
 REJECTION_BACKOFF = timedelta(minutes=60)
 # A fresh app-side sell reservation is about to replace exits; give it this long.
@@ -282,6 +288,8 @@ def _symbol_block(db: Session, account_id: int, symbol: str, now: datetime, *, t
     ).all()
     if any(row.source == "broker_import" for row in rows):
         return "externally submitted order is open for this symbol; manual review first"
+    if any(row.status in UNCERTAIN_STATUSES for row in rows):
+        return "the outcome of an order is uncertain for this symbol; reconcile first"
     if any(row.status == "pending_cancel" for row in rows):
         return "a cancellation is pending for this symbol; re-arm after it is confirmed"
     if any(row.side == "buy" for row in rows):
@@ -439,12 +447,6 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
         return base | {"status": "skipped", "reason": "account is halted or the kill switch is on"}
     if not account.source_timestamp or _utc(account.source_timestamp) < now - MAX_BROKER_SNAPSHOT_AGE:
         return base | {"status": "skipped", "reason": "broker snapshot is stale; reconcile first"}
-    uncertain = db.query(StockPaperOrder).filter(
-        StockPaperOrder.account_id == account.id,
-        StockPaperOrder.status.in_(UNCERTAIN_STATUSES),
-    ).count()
-    if uncertain:
-        return base | {"status": "skipped", "reason": "an order submission outcome is uncertain; reconcile first"}
     try:
         broker_rows = gateway.positions()
     except (StockPaperError, StockPaperUnavailable) as exc:
@@ -456,6 +458,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     strategies = {row.id: row for row in db.query(Strategy).all()}
     results: list[dict] = []
     halted_now = False
+    started = time.monotonic()
     positions = db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0,
     ).order_by(StockPaperPosition.symbol).all()
@@ -466,7 +469,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
 
     probe_held = open_probe_symbols(db)
     for position in positions:
-        if halted_now:
+        if halted_now and time.monotonic() - started > NO_NEW_ORDER_AFTER.total_seconds():
             break
         symbol = position.symbol
         entry = {"symbol": symbol, "position_quantity": _fmt(position.quantity)}
@@ -616,6 +619,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                                "take_profit_price": str(take_price) if take_price is not None else None})
             if outcome == "unknown":
                 halted_now = True
+                account = active_paper_account(db, for_update=True)
                 break
             if outcome == "rejected":
                 break
