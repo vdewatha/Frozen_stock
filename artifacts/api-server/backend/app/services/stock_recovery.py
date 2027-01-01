@@ -583,6 +583,7 @@ MONITOR_KEY_CLASSES = {
     "risk.daily_loss": "risk_drawdown_reset",
 }
 TRANSIENT_PROVIDER_HALT_REASON = "Alpaca paper broker is unavailable or returned invalid data"
+AUTOMATED_PAUSE_ACTORS = frozenset({"stock_monitor", "stock_watchdog"})
 HALTED_RECOVERY_STATUSES = frozenset({"cooldown", "paused", "revalidation_required"})
 
 
@@ -669,6 +670,9 @@ def classify_recovery_halt(
         return unexplained("No recorded pause explains the halt")
     if state.accounting_review_required or (account is not None and account.unexplained_residual):
         return unexplained("An unexplained accounting residual requires operator review")
+    if pause.actor not in AUTOMATED_PAUSE_ACTORS:
+        # Said first: a pause by hand carries no prior state, and naming that instead reads like a fault.
+        return unexplained(_pause_classes(pause)[1])
     if payload.get("prior_status") not in TRANSIENT_HEARTBEAT_RESTORABLE_STATUSES or payload.get("prior_kill_switch") is not False:
         return unexplained("Recovery was not tradable with the kill switch off before the pause")
     chained_ids = [int(value) for value in payload.get("chained_pause_event_ids") or []]

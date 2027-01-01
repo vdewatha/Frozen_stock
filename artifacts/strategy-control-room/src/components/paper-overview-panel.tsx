@@ -405,7 +405,7 @@ function LearningPanel({ learning }: { learning: PaperOverview["learning"] }) {
   if (!learning) return null;
   const { comparison, ledger, trained_days_ago, bound_days_old } = learning;
   const age = (days: number) => days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
-  return <section className="ov-headline" aria-label="Model learning">
+  return <section className="ov-headline ov-learning" aria-label="Model learning">
     <h2>Model learning</h2>
     <p>{trained_days_ago === null ? "No successful training" : `Last trained ${age(trained_days_ago)} · Data cutoff ${learning.cutoff ?? "unknown"}`}
       {" · "}{bound_days_old === null ? "No model bound to paper trading" : `Bound model created ${age(bound_days_old)}`}</p>
