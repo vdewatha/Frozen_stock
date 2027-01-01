@@ -23,6 +23,7 @@ _RULES: tuple[tuple[str, Any], ...] = (
     ("vix_gate", lambda t, low: t.startswith("VIX gate")),
     ("regime_gate", lambda t, low: t.startswith("Regime gate")),
     ("stale_signal_bar", lambda t, low: t.startswith("BUY withheld:") and "signal bar" in t),
+    ("price_check", lambda t, low: t.startswith("BUY withheld: price check failed")),
     ("entry_window", lambda t, low: "daily-bar entry window" in t),
     ("earnings_blackout", lambda t, low: "earnings on" in t and "hold window" in t),
     ("announcement_blackout", lambda t, low: "no new BUYs until" in t or "position would be held through it" in t),

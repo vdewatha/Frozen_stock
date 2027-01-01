@@ -186,6 +186,45 @@ def gate_daily_bar_entry(generated: Any, now: datetime, prices: Any = None) -> A
     return generated
 
 
+# What a BUY believes. A wrong daily row, or a split that only half of the data
+# shows, looks exactly like the dip that the mean-reversion rules wait for. Of
+# 79,170 real stock-days of 29 traded stocks (2016-2026), 8 opened further from
+# the close before than this gap, and no close was further from it than this day.
+LARGEST_BELIEVED_GAP = 0.20
+LARGEST_BELIEVED_DAY = 0.40
+BELIEVED_ROWS = 20
+
+
+def unbelievable_prices(prices: Any, live_price: Any) -> str | None:
+    """Why the daily closes behind a signal do not fit each other or the live price, or None.
+
+    ``live_price`` may be up to 20% under or 25% over the newest daily close,
+    and each of the last 20 closes up to 40% under or 67% over the one before.
+    """
+    if not isinstance(prices, pd.DataFrame) or prices.empty or "close" not in prices:
+        return None
+    closes = [float(value) for value in prices["close"].tail(BELIEVED_ROWS + 1)]
+    steps = [(before, after, LARGEST_BELIEVED_DAY, "the next one") for before, after in zip(closes, closes[1:])]
+    if live_price is not None:
+        steps.append((closes[-1], float(live_price), LARGEST_BELIEVED_GAP, "the live price"))
+    for before, after, limit, what in reversed(steps):
+        if not before > 0 or not after > 0 or not 1 - limit <= after / before <= 1 / (1 - limit):
+            return f"a daily close of {before:.2f} does not fit {what}, {after:.2f}"
+    return None
+
+
+def refuse_unbelievable_prices(generated: Any, prices: Any, live_price: Any) -> Any:
+    """A BUY computed on prices that cannot all be right becomes a HOLD; every other signal passes."""
+    if getattr(generated, "action", None) != "BUY":
+        return generated
+    problem = unbelievable_prices(prices, live_price)
+    if problem is None:
+        return generated
+    features = dict(getattr(generated, "features", None) or {})
+    return neutral_signal(f"BUY withheld: price check failed, {problem}. {getattr(generated, 'reason', '')}".strip(),
+                          {**features, "price_check": {"withheld_action": "BUY", "problem": problem}})
+
+
 def in_symbol_scope(strategy: Any, symbol: str) -> bool:
     scope = symbol_scope_for(strategy)
     return scope is None or str(symbol).strip().upper() in scope
