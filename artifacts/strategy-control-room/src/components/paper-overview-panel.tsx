@@ -200,7 +200,7 @@ function PositionsPanel({ overview }: { overview: PaperOverview }) {
               <td className="numeric ov-number">{money(position.current_price)}</td>
               <td className="numeric"><strong className={pnl.value === null ? "ov-unknown" : pnl.value >= 0 ? "ov-positive" : "ov-negative"}>{pnl.text}</strong><small className={`ov-sub ${pnl.value === null ? "ov-unknown" : pnl.value >= 0 ? "ov-positive" : "ov-negative"}`}>{pnl.detail}</small></td>
               <td><strong className="ov-horizon">{horizonLabel(position)}</strong>{progress !== null && <div className="ov-progress"><i style={{ width: `${progress}%` }} /></div>}</td>
-              <td><span className={`ov-intent ${position.exit_intent ? "" : "unknown"}`}>{position.exit_intent || "Unknown"}</span></td>
+              <td><span className={`ov-intent ${position.exit_intent ? "" : "unknown"}`}>{position.exit_intent || "Unknown"}</span>{position.stop_warning && <small className="ov-sub ov-negative">{position.stop_warning}</small>}</td>
               <td><button className="ov-row-toggle" aria-label={`${isExpanded ? "Hide" : "Show"} ${position.symbol} details`} aria-expanded={isExpanded} onClick={() => setExpanded(isExpanded ? null : position.symbol)}><ChevronRight size={16} /></button></td>
             </tr>
             {isExpanded && <tr className="ov-detail-row"><td colSpan={8}><PositionExtraDetails position={position} overview={overview} /></td></tr>}
@@ -220,7 +220,7 @@ function PositionsPanel({ overview }: { overview: PaperOverview }) {
               <div><small>ENTRY</small><strong>{money(position.entry_price)}</strong><em>{position.entry_at ? dateOnly(position.entry_at) : "Unknown"}</em></div>
               <div><small>MARK</small><strong>{money(position.current_price)}</strong><em>Current paper price</em></div>
               <div><small>HORIZON</small><strong>{horizonLabel(position, true)}</strong>{progress !== null && <div className="ov-progress"><i style={{ width: `${progress}%` }} /></div>}</div>
-              <div><small>EXIT INTENT</small><strong className="ov-card-intent">{position.exit_intent || "Unknown"}</strong></div>
+              <div><small>EXIT INTENT</small><strong className="ov-card-intent">{position.exit_intent || "Unknown"}</strong>{position.stop_warning && <em className="ov-negative">{position.stop_warning}</em>}</div>
             </div>
             {isExpanded && <div className="ov-detail"><span>Latest strategy signal <b>{overview.strategies.filter(strategy => position.strategy_ids.includes(strategy.id) && strategy.last_signal).map(strategy => `${strategy.last_signal?.action} ${strategy.last_signal?.symbol}`).join(", ") || "Unknown"}</b></span><span>Risk / stop <b>{money(position.stop_price)}</b></span><span>Observed <b>{dateTime(position.observed_at)}</b></span><AttributionEvidenceBlock position={position} overview={overview} /></div>}
           </article>;

@@ -22,7 +22,13 @@ from app.services.exchange_sessions import session_bounds
 from app.services.learning_evidence import learning_status
 from app.services.paper_day_summary import day_summary
 from app.services.paper_mandate import current_mandate, mandate_state
-from app.services.stock_paper_ledger import PROBE_SOURCE, active_paper_account
+from app.services.stock_paper_ledger import (
+    PROBE_SOURCE,
+    _book_symbols_or_empty,
+    _exit_group_exposure,
+    _exit_group_key,
+    active_paper_account,
+)
 from app.services.strategy_execution_policy import daily_bar_entry_window, exit_policy_for, sessions_held
 
 ET = ZoneInfo("America/New_York")
@@ -39,6 +45,7 @@ WITHHELD_ACTIVITY_ROWS = 8    # rows shown: one per symbol and strategy
 # Orders reconciliation imported from the broker because no app order claimed them.
 EXTERNAL_ORDER_SOURCE = "broker_import"
 # Slow-book (passive arm) rows hold to a target weight, with no time stop.
+TERMINAL_STATUSES = frozenset({"filled", "cancelled", "canceled", "rejected", "expired", "failed"})
 TARGET_WEIGHT_STATUSES = frozenset({"target_weight_active", "target_weight_shadow"})
 # Nothing in this module assigns an owner. Each diagnostic names the evidence
 # that is missing and the explicit, reviewed step that could supply it.
@@ -225,7 +232,36 @@ def _working_stop(pending_exits):
     return max(prices) if prices else None
 
 
-def _position(row, fills, orders, strategies, lots, now, verified):
+def _stop_warning(db: Session, row, orders: dict, slow_book: set[str]) -> str | None:
+    """What a holding's exit plan does not say: shares without a working stop-loss.
+
+    Counted as the stop repair counts them. Silent for the slow book and the
+    cost probe's own share, which never have a stop, and while the app sells.
+    """
+    if row.symbol in slow_book:
+        return None
+    groups, covered, probe = defaultdict(list), ZERO, ZERO
+    for order in orders.values():
+        if order.symbol != row.symbol:
+            continue
+        if _is_probe(order, row.symbol):
+            filled = order.quantity if order.status == "filled" else ZERO
+            probe += filled if order.side == "buy" else -filled
+        elif order.side == "sell" and order.status not in TERMINAL_STATUSES:
+            if order.leg_role == "stop_loss":
+                groups[_exit_group_key(order)].append(order)
+            elif order.leg_role is None and order.order_type in {"stop", "stop_limit", "trailing_stop"}:
+                covered += order.quantity  # placed by hand at the broker
+            elif order.leg_role is None and order.order_class != "oco":
+                return None
+    covered += sum((_exit_group_exposure(db, key, legs) for key, legs in groups.items()), ZERO)
+    needed = row.quantity - max(probe, ZERO)
+    if covered >= needed:
+        return None
+    return f"Stop-loss on {covered.normalize():f} of {needed.normalize():f} shares" if covered else "No stop-loss"
+
+
+def _position(row, fills, orders, strategies, lots, now, verified, stop_warning=None):
     # Same fail-closed attribution rule as execution's position-count gate
     # (stock_paper_autotrader._strategy_lots): within the current holding
     # episode, any unowned fill or mismatched aggregate leaves the symbol
@@ -279,7 +315,7 @@ def _position(row, fills, orders, strategies, lots, now, verified):
     pending_exits = [
         o for o in orders.values()
         if o.symbol == row.symbol and o.side == "sell"
-        and o.status not in {"filled", "cancelled", "canceled", "rejected", "expired", "failed"}
+        and o.status not in TERMINAL_STATUSES
     ]
     intent = None
     if pending_exits:
@@ -347,7 +383,7 @@ def _position(row, fills, orders, strategies, lots, now, verified):
         "attribution_evidence": evidence,
         "entry_at": _iso(entry_at), "sessions_held": held,
         "horizon_sessions": horizon, "horizon_source": horizon_source,
-        "exit_intent": intent, "stop_price": _money(stop),
+        "exit_intent": intent, "stop_price": _money(stop), "stop_warning": stop_warning,
     }
 
 
@@ -424,7 +460,9 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
         StockPaperTrialLot.entry_order_id.in_(list(orders)),
     )).all() if orders else []
     verified = bool(account and account.accounting_verified and account.costs_known)
-    positions = [_position(r, [f for f in fills if f.symbol == r.symbol], orders, strategies, lots, now, verified) for r in rows]
+    slow_book = _book_symbols_or_empty(db) if rows else set()
+    positions = [_position(r, [f for f in fills if f.symbol == r.symbol], orders, strategies, lots, now, verified,
+                           _stop_warning(db, r, orders, slow_book)) for r in rows]
 
     # Latest persisted signal per strategy. The table gains rows every cycle
     # and is never trimmed, so neither signal read on this page looks past the
