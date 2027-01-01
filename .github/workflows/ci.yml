@@ -10,11 +10,11 @@ jobs:
   fuzz:
     name: sequences ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        part: [0]
+        part: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: artifacts/api-server/backend
@@ -33,7 +33,7 @@ jobs:
           mkdir -p out
           for p in 1 2 3 4; do
             first=$(( ${{ matrix.part }} * 4000 + p * 1000 ))
-            (FUZZ_LAST=0 timeout 1200 python -W ignore scripts/fuzz_sequences.py run out/$p.jsonl $first $((first + 2)) > out/$p.txt 2>&1 || true) &
+            (FUZZ_LAST=0 timeout 3600 python -W ignore scripts/fuzz_sequences.py run out/$p.jsonl $first $((first + 999)) > out/$p.txt 2>&1 || true) &
           done
           wait
           tail -n 40 out/*.txt

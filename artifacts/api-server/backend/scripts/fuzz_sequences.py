@@ -190,6 +190,7 @@ class FuzzRun(CrisisRun):
         if kill is not None:
             self.statements_left, self.down_at = kill["after"], moment
         super()._work(db, moment)
+        self._person(db, moment)
 
     def _check(self, db, moment, watch):
         self.statements_left = None
