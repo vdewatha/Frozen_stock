@@ -89,14 +89,19 @@ def check_short_watch(db: Session, *, now: datetime | None = None) -> dict:
         latest = recent[0]
         reason = str(latest.get("reason") or next(
             (row["reason"] for row in latest.get("decisions") or [] if row.get("reason")), latest.get("action")))
-    if alert is None:
+    told = set((alert.payload or {}).get("symbols") or []) if alert is not None else set()
+    if not told.issuperset(unwatched):
+        if alert is not None:  # another short has joined: say so with an alert that names them all
+            stamp = now.astimezone(UTC).replace(tzinfo=None)
+            alert.status, alert.resolved_at, alert.updated_at = "resolved", stamp, stamp
         shares = ", ".join(f"{symbol} ({at_risk[symbol].normalize():f} shares)" for symbol in unwatched)
         create_notification(
             db, category=SHORT_PILOT_CATEGORY, severity="critical", source=SOURCE,
             title="An open short has no working stop",
             message=(f"The short pilot could not check its exit for {shares} in the last ten minutes. It has no stop at "
                      f"the broker. Last reason: {reason} If this alert stays open, buy the shares back in Alpaca's "
-                     "dashboard for the short paper account."),
-            entity_type="paper_short_pilot", payload={"symbols": unwatched, "reason": reason},
+                     "dashboard for the short paper account. Buy them once only: the pilot does not count a purchase "
+                     "it did not make, so this alert then stays open."),
+            entity_type="paper_short_pilot", payload={"symbols": unwatched, "reason": reason, "dedupe_key": f"{SOURCE}:{','.join(unwatched)}"},
         )
     return {"status": "unwatched", "short_symbols": unwatched, "reason": reason}
