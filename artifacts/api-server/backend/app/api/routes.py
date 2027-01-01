@@ -824,7 +824,10 @@ def latest_regime(db: Session = Depends(get_db)) -> dict:
 def detect_regime(payload: MarketRegimeDetectionRequest, db: Session = Depends(get_db)) -> dict:
     from app.services.market_regime import detect_and_store_market_regime
 
-    return detect_and_store_market_regime(db, payload.symbol)
+    try:
+        return detect_and_store_market_regime(db, payload.symbol)
+    except UntrustedMarketData as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/news/import", response_model=NewsImportResponse)

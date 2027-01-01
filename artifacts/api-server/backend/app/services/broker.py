@@ -5,6 +5,7 @@ from typing import Optional
 from uuid import uuid4
 from math import isfinite
 
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -145,7 +146,8 @@ def submit_paper_order(
 
 
 def block_live_order(db: Session, payload: dict, *, safety: dict | None = None) -> dict:
-    safety = safety or {"status": "blocked", "live_orders_allowed": False}
+    # Its dates must become text, or the attempt cannot be recorded.
+    safety = jsonable_encoder(safety or {"status": "blocked", "live_orders_allowed": False})
     result = {
         "broker": "live_broker",
         "status": "blocked",
