@@ -598,11 +598,13 @@ def build_scores(db: Session, *, now: Optional[datetime] = None, sessions: Optio
     decisions = recorded_decisions(_decision_rows(db, start, now))
     scored = score_decisions(db, decisions, **kwargs)
     # The test holds however often it is read only while its evidence grows, so the days that leave the window stay.
-    # A decision of the window is entered after ``first``.
+    # A BUY made during the session of ``first`` is entered that day, so that day is measured now too: each day once,
+    # as it was measured while the window still held all of it.
     evidence = {key: kept for key, found in _evidence(latest_scores(db)).items()
                 if (kept := [day for day in found if day[0] <= first.isoformat()])}
     for key, found in differing_days(scored).items():
-        evidence[key] = evidence.get(key, []) + found
+        known = {day[0] for day in evidence.get(key, [])}
+        evidence[key] = evidence.get(key, []) + [day for day in found if day[0] not in known]
     records = track_records(scored, min_trades=min_trades, days=evidence)
     stored = scored[-MAX_STORED_DECISIONS:]
     return {
