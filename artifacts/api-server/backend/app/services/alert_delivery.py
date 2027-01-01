@@ -104,6 +104,10 @@ def queue_external_alert(
         existing = db.scalar(query.order_by(NotificationDelivery.id.desc()))
         if existing is not None:
             existing.suppressed_count = int(existing.suppressed_count or 0) + 1
+            if existing.status == "pending" and notification_id is not None:
+                # The waiting message now stands for this alert. It is retried while
+                # its alert is open, and the earlier one may be resolved already.
+                existing.notification_id, existing.message = notification_id, message
             continue
         row = NotificationDelivery(
             notification_id=notification_id,
@@ -234,10 +238,14 @@ def deliver_pending_alerts(
     """
     now = now or _now()
     senders = senders or SENDERS
-    rows = db.scalars(select(NotificationDelivery).where(
-        NotificationDelivery.status == "pending",
-        NotificationDelivery.next_attempt_at <= now,
-    ).order_by(NotificationDelivery.id).limit(limit)).all()
+    due = (NotificationDelivery.status == "pending", NotificationDelivery.next_attempt_at <= now)
+    channels = db.scalars(select(NotificationDelivery.channel).where(*due).distinct()).all()
+    # Each channel has its own share, and what was never tried goes first: the
+    # unsent messages of a channel that is away kept new alerts off a working one.
+    rows = sorted((row for channel in channels for row in db.scalars(
+        select(NotificationDelivery).where(*due, NotificationDelivery.channel == channel)
+        .order_by(NotificationDelivery.attempts, NotificationDelivery.id).limit(max(1, limit // len(channels)))
+    )), key=lambda row: (int(row.attempts or 0), row.id))
     sent = failed = retried = 0
     away: set[str] = set()
     for row in rows:
