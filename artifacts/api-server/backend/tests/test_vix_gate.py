@@ -114,6 +114,7 @@ def test_a_later_vix_reading_changes_the_signal_the_cycle_uses(monkeypatch, firs
     """The daily frame stays the same all day, so a BUY made without a VIX reading was served until the next one."""
     from app.services import stock_paper_signal_batch as batch
 
+    batch.clear_signal_cache()  # a stand-in of an earlier test can have had this one's address
     computed = []
 
     def factory(_slug, parameters):
