@@ -185,3 +185,21 @@ def test_the_answer_to_an_uncertain_order_settles_it(book):
     with patch.object(book.broker, "order_by_client_id", return_value=row):
         assert book.compare() == "reconciled"
     assert (mine.broker_order_id, mine.status, mine.uncertain_submission) == ("sent", "accepted", False)
+
+
+def test_a_stop_listed_inside_its_buy_belongs_to_it(protected):
+    rows = protected.take(protected.row | {"legs": [_leg("inside"), {}, None, {"symbol": "SPY"}]}, _leg("inside"))
+    assert (rows["inside"].parent_order_id, rows["inside"].leg_role) == (protected.entry.id, "stop_loss")
+
+
+@pytest.mark.parametrize("known_as,ours", [(None, True), ("another-order", False)])
+def test_a_buy_learns_its_number_together_with_its_stop(protected, known_as, ours):
+    """The buy was sent without an answer; the history now names it by our own name for it."""
+    sent = StockPaperOrder(account_id=protected.entry.account_id, client_order_id="client-sent", broker_order_id=known_as, symbol="SPY", side="buy",
+                           quantity=D("5"), order_type="limit", limit_price=D("100"), time_in_force="gtc", status="unknown", source="scheduled_paper_signal",
+                           order_class="oto", uncertain_submission=True)
+    protected.db.add(sent)
+    protected.db.commit()
+    parents = ledger_service._exit_leg_parents(protected.db, protected.account(),
+                                               [protected.row | {"id": "sent", "client_order_id": "client-sent"}, {"id": "nameless"}], {"sent-stop": "sent", "x": "unheard-of"})
+    assert parents == ({"sent-stop": sent} if ours else {})
