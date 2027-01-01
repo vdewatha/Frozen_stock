@@ -4,6 +4,7 @@ import { RotateCcw, ShieldAlert, ShieldCheck, Square, Waves } from "lucide-react
 import { RoleGate } from "@/components/access-control";
 import { SafetyControlBar } from "@/components/safety-control-bar";
 import {
+  ApiError,
   acknowledgeStockPaperAccountingReview,
   cancelStockPaperRecovery,
   getErrorMessage,
@@ -130,12 +131,40 @@ export function FlattenResult({ result }: { result: StockRecoveryActionResult | 
   );
 }
 
+/** No answer came back, which says nothing about the work: Safari stops waiting after a minute, a flatten can take two. */
+export function answerWasLost(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 502 || error.status === 504;
+}
+
+/** The result of a "Cancel and flatten" whose answer was lost, read from the record the server keeps of it. */
+export function recordedFlatten(recovery: StockPaperRecoveryStatus | null, afterEventId: number): StockRecoveryActionResult | null {
+  const event = (recovery?.events ?? []).filter((row) => row.action === "flatten" && row.id > afterEventId)
+    .sort((a, b) => b.id - a.id)[0];
+  if (!event) return null;
+  return {
+    status: event.status === "complete" ? "revalidation_required" : "failed",
+    cancelled_order_ids: [], failures: [], flattened_order_ids: [], summary: event.reason,
+    positions: (event.payload?.positions ?? []) as StockRecoveryActionResult["positions"],
+  };
+}
+
+export function LostAnswerNotice() {
+  return (
+    <div className="border-t border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950" data-testid="recovery-answer-lost" role="status">
+      <strong>No answer came back. That does not mean it failed:</strong> once the press has arrived, the server finishes it, and
+      selling everything can take two minutes. The result of Cancel and flatten then appears here by itself. If nothing appears
+      within five minutes, press again: no share is sold twice.
+    </div>
+  );
+}
+
 export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?: () => void } = {}) {
   const [recovery, setRecovery] = useState<StockPaperRecoveryStatus | null>(null);
   const [killSwitchEnabled, setKillSwitchEnabled] = useState<boolean | null>(null);
   const [message, setMessage] = useState("Loading recovery state");
   const [busy, setBusy] = useState(false);
   const [actionResult, setActionResult] = useState<StockRecoveryActionResult | null>(null);
+  const [lostAfter, setLostAfter] = useState<number | null>(null);
 
   const refreshKillSwitch = useCallback(async () => {
     try {
@@ -161,17 +190,31 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
     return pollWhileVisible(() => void refresh(), 30_000);
   }, [refresh]);
 
+  useEffect(() => {
+    if (lostAfter === null) return;
+    const recorded = recordedFlatten(recovery, lostAfter);
+    if (!recorded) return;
+    setActionResult(recorded);
+    setLostAfter(null);
+  }, [recovery, lostAfter]);
+
   async function run(action: () => Promise<StockPaperRecoveryStatus>, pending: string) {
     setBusy(true);
     setMessage(pending);
     setActionResult(null);
+    setLostAfter(null);
     try {
       const updated = await action();
       setRecovery(updated);
       setActionResult(updated.action_result ?? null);
       setMessage("Recovery action recorded. Reconciliation and cooldown gates still apply.");
     } catch (error) {
-      setMessage(getErrorMessage(error, "Recovery action failed."));
+      if (answerWasLost(error)) {
+        setLostAfter(recovery ? Math.max(0, ...recovery.events.map((row) => row.id)) : Number.MAX_SAFE_INTEGER);
+        setMessage("No answer yet");
+      } else {
+        setMessage(getErrorMessage(error, "Recovery action failed."));
+      }
     } finally {
       setBusy(false);
     }
@@ -219,6 +262,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         </button>
       </div>
       <FlattenResult result={actionResult} />
+      {lostAfter !== null ? <LostAnswerNotice /> : null}
       <div className="grid gap-3 p-4 md:grid-cols-3">
         <div className="rounded-md border border-line p-3 text-xs">
           <div className="font-semibold">Cooldown</div>

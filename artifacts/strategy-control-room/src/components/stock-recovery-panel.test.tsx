@@ -3,8 +3,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { StockAutoResumeStatus, StockRecoveryActionResult } from "@/lib/api";
-import { AutoResumeSection, CancelOrdersWarning, FlattenResult } from "./stock-recovery-panel";
+import { ApiError, type StockPaperRecoveryStatus, type StockAutoResumeStatus, type StockRecoveryActionResult } from "@/lib/api";
+import {
+  answerWasLost, recordedFlatten, AutoResumeSection, CancelOrdersWarning, FlattenResult,
+} from "./stock-recovery-panel";
 
 function result(status: string, outcome: string, summary?: string): StockRecoveryActionResult {
   return {
@@ -64,4 +66,24 @@ test("a halted account is named even though no recovery pause is waiting", () =>
   assert.match(halted, /bg-red-50/);
   assert.doesNotMatch(halted, /No halt is waiting/);
   assert.match(renderToStaticMarkup(<AutoResumeSection autoResume={autoResume} accountStatus="reconciled" />), /No halt is waiting for recovery\./);
+});
+
+test("a flatten whose answer was lost shows the result the server recorded", () => {
+  // Safari gives up after a minute with a plain error; a refusal is an answer.
+  assert.equal(answerWasLost(new TypeError("Load failed")), true);
+  assert.equal(answerWasLost(new ApiError(504)), true);
+  assert.equal(answerWasLost(new ApiError(409, "Stock paper account is not initialized")), false);
+
+  const event = (id: number, action: string, status: string, reason: string, positions: unknown[] = []) =>
+    ({ id, action, status, reason, actor: "owner", created_at: null, payload: { positions } });
+  const recovery = { events: [
+    event(9, "cooldown", "active", "later"), event(8, "flatten", "incomplete", "NOT sold: SPY 2.", [{ symbol: "SPY", outcome: "not_sold" }]),
+    event(5, "flatten", "complete", "Sold: QQQ 1.", [{ symbol: "QQQ", outcome: "sold" }]),
+  ] } as unknown as StockPaperRecoveryStatus;
+  const shown = (after: number) => renderToStaticMarkup(<FlattenResult result={recordedFlatten(recovery, after)} />);
+  assert.match(shown(5), /Cancel and flatten:<\/strong> NOT sold: SPY 2\./);
+  assert.match(shown(5), /bg-red-50/);
+  assert.match(renderToStaticMarkup(<FlattenResult result={recordedFlatten({ ...recovery, events: recovery.events.slice(2) }, 0)} />), /bg-emerald-50/);
+  assert.equal(shown(8), "", "an earlier press is not this one's result");
+  assert.equal(recordedFlatten(null, 0), null);
 });
