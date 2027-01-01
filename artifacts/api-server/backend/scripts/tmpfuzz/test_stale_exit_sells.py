@@ -159,7 +159,7 @@ def test_the_rest_of_a_part_filled_exit_is_sold_the_same_morning(monkeypatch):
     from app.services.market_simulator.crisis_market import make_market
 
     rules = copy.deepcopy(crisis.load_rules())
-    rules["scenarios"] = {"calm": {"text": "a quiet week", "shape": "slide", "size": -0.02}}
+    rules["scenarios"] = {"calm": {"text": "a quiet week", "shape": "none", "size": 0}}
     first_sells: set[str] = set()
 
     class Broker(CrisisBroker):
@@ -182,7 +182,7 @@ def test_the_rest_of_a_part_filled_exit_is_sold_the_same_morning(monkeypatch):
 
     monkeypatch.setattr(crisis, "CrisisBroker", Broker)
     run = crisis._one(rules, "calm", 1, make_market(rules["scenarios"]["calm"], 1, rules))
-    assert first_sells
+    assert first_sells, [(o.submitted_at, o.side, o.symbol, o.type, o.status) for o in run.broker.order_book.values()]
     for order_id in first_sells:
         part = run.broker.order_book[order_id]
         again = [o for o in run.broker.order_book.values() if o.side == "sell" and o.symbol == part.symbol

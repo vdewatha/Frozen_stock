@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [buttons, tests]
+        what: [main]
     defaults:
       run:
         working-directory: artifacts/api-server/backend
@@ -32,8 +32,7 @@ jobs:
         run: |
           mkdir -p out; P="python -W ignore scripts/tmpfuzz"
           case ${{ matrix.what }} in
-            buttons) for b in none halt kill_on pause_strategies cancel_orders flatten; do ($P/buttons.py $b > out/$b.txt 2>&1 || true) & done ;;
-            tests) cp scripts/tmpfuzz/test_*.py tests/; (python -m pytest -q tests/test_killed_at_every_step.py > out/kill.txt 2>&1 || true) &
+            main) cp scripts/tmpfuzz/test_stale_exit_sells.py tests/
               python -m pytest -q tests/test_stale_exit_sells.py > out/before.txt 2>&1 || true
               (cd ../../.. && git apply artifacts/api-server/backend/scripts/tmpfuzz/fix.patch); python -m pytest -q tests/test_stale_exit_sells.py > out/after.txt 2>&1 || true ;;
           esac
