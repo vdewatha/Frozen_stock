@@ -20,8 +20,9 @@ gap and turns it into a calibration the replays can use.
    session (volatility and volume from the trusted daily bars *before* that
    session, the fill's own quantity), and the residual ``realised / modelled``.
 2. **Calibrate.**  Per cell (symbol class: index ETF, sector ETF, single
-   stock; time bucket) the raw multiplier is the ratio of mean realised to
-   mean modelled slippage.  Cells with fewer than ``MIN_FILLS`` fills are not
+   stock; time bucket) the raw multiplier is the ratio of mean execution
+   slippage (the fill against the average price of its own minute, ``fits``)
+   to mean modelled slippage.  Cells with fewer than ``MIN_FILLS`` fills are not
    fitted; the rest are shrunk toward 1.0 with ``SHRINK_FILLS`` pseudo-fills
    and capped to ``MULTIPLIER_BOUNDS``.  The same fit is made per class over
    the whole day and over everything, so a sparse cell falls back to a coarser
@@ -243,7 +244,7 @@ def observe_fill(fill: StockPaperFill, order: Optional[StockPaperOrder], frame: 
         "time_in_force": tags["time_in_force"], "paper_fill": tags["paper_fill"], "auction": tags["auction"],
         "excluded": tags["excluded"],
         "fee_bps": fee_bps, "fee_known": fee is not None,
-        "realised_total_bps": realised_total, "execution_bps": execution_total,
+        "realised_total_bps": realised_total, "execution_bps": execution_total, "execution_slippage_bps": execution,
         "modelled_slippage_bps": modelled["slippage_bps"], "modelled_total_bps": modelled["total_bps"],
         "modelled_sigma_bps": modelled["sigma_bps"], "history_bars": modelled["history_bars"],
         "gap_bps": round(realised_total - modelled["total_bps"], 4) if realised_total is not None else None,
@@ -370,10 +371,20 @@ def shrink(raw: Optional[float], fills: int, *, min_fills: int = MIN_FILLS, shri
     return round(min(max(blended, low), high), 4)
 
 
+def fits(row: Mapping) -> bool:
+    """Whether a fill says what trading costs: it is usable and its own minute's price is known.
+
+    Against the price an order was decided at, a market that moved before the
+    fill reads as cost, or as a saving.  A stop that fills below its level is
+    a gap, and the replay prices gaps itself from the bars.
+    """
+    return bool(row.get("usable")) and row.get("execution_slippage_bps") is not None
+
+
 def fit_cells(rows: list[dict], *, min_fills: int = MIN_FILLS, shrink_fills: int = SHRINK_FILLS,
               bounds: tuple[float, float] = MULTIPLIER_BOUNDS) -> list[dict]:
     """One multiplier per (symbol class, time bucket), plus the class-wide, bucket-wide and global fallbacks."""
-    usable = [row for row in rows if row.get("usable")]
+    usable = [row for row in rows if fits(row)]
     keys = {(row["symbol_class"], row["time_bucket"]) for row in usable}
     keys |= {(cls, ALL) for cls, _ in keys} | {(ALL, bucket) for _, bucket in keys} | {(ALL, ALL)}
     for cls in SYMBOL_CLASSES:
@@ -383,7 +394,7 @@ def fit_cells(rows: list[dict], *, min_fills: int = MIN_FILLS, shrink_fills: int
         group = [row for row in usable
                  if (cls == ALL or row["symbol_class"] == cls) and (bucket == ALL or row["time_bucket"] == bucket)]
         modelled = float(sum(row["modelled_slippage_bps"] for row in group))
-        raw = round(float(sum(row["slippage_bps"] for row in group)) / modelled, 4) if modelled > 0 else None
+        raw = round(float(sum(row["execution_slippage_bps"] for row in group)) / modelled, 4) if modelled > 0 else None
         multiplier = shrink(raw, len(group), min_fills=min_fills, shrink_fills=shrink_fills, bounds=bounds)
         out.append({"symbol_class": cls, "time_bucket": bucket, "fills": len(group), "raw": raw,
                     "multiplier": multiplier, "fitted": multiplier is not None})
@@ -444,7 +455,7 @@ def _stored_fill(row: dict) -> dict:
             "time_bucket", "quantity", "fill_price", "decision_price", "reference_price", "reference_feed",
             "slippage_bps", "decision_slippage_bps", "sip_slippage_bps", "sip_reference_kind", "time_in_force",
             "paper_fill", "auction", "excluded", "fee_bps",
-            "realised_total_bps", "execution_bps", "modelled_slippage_bps", "modelled_total_bps", "gap_bps", "residual", "usable")
+            "realised_total_bps", "execution_bps", "execution_slippage_bps", "modelled_slippage_bps", "modelled_total_bps", "gap_bps", "residual", "usable")
     return {key: row.get(key) for key in keys}
 
 
@@ -492,7 +503,7 @@ def build_calibration(db: Session, *, now: Optional[datetime] = None, sessions: 
     cells = fit_cells(rows, min_fills=min_fills)
     window = {"sessions": sessions, "first_session": first.isoformat(), "last_session": as_of.isoformat(),
               "start": start.astimezone(UTC).isoformat(), "end": now.isoformat()}
-    calibration = CostCalibration.from_cells(cells, as_of=as_of.isoformat(), fills=sum(1 for r in rows if r["usable"]),
+    calibration = CostCalibration.from_cells(cells, as_of=as_of.isoformat(), fills=sum(1 for r in rows if fits(r)),
                                              window=window)
     stored = rows[-MAX_STORED_FILLS:]
     return {
@@ -515,7 +526,8 @@ def build_calibration(db: Session, *, now: Optional[datetime] = None, sessions: 
         "method": ("Each paper fill is scored against the decision price its order was reserved at (a protective "
                    "leg against its stop price) plus the reported fee, and against the published volatility-scaled "
                    "cost of the same session from the trusted daily bars before it. Per symbol class and time "
-                   "bucket the multiplier is mean realised / mean modelled slippage, shrunk toward 1.0 with "
+                   "bucket the multiplier is the mean slippage of entries and app-side orders against the average "
+                   "price of the minute they filled in / mean modelled slippage (no market drift, no stop gaps), shrunk toward 1.0 with "
                    f"{SHRINK_FILLS} pseudo-fills, fitted only with at least {min_fills} fills and capped to "
                    f"[{MULTIPLIER_BOUNDS[0]}, {MULTIPLIER_BOUNDS[1]}]. Entries, market orders and order-less fills "
                    "with a delayed-SIP reference are scored against it (the official SIP open for an entry in the "
