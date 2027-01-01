@@ -1,6 +1,5 @@
 """Explain cent rounding without treating a matching hypothesis as qualification."""
 from decimal import Decimal, ROUND_HALF_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP
-from itertools import product
 
 from app.services.alpaca_activity_v2 import amount, normalize, reconcile_baseline
 
@@ -10,9 +9,11 @@ FINISHED = frozenset({"filled", "canceled", "expired"})
 # Still working at the broker, so its cash is not settled to the cent yet.
 UNFINISHED = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace",
                         "held", "stopped", "suspended", "calculated", "done_for_day"})
-# One such order can hide one missing cent until its rounding is recorded, so
-# beyond this many new ones at once nothing is explained.
-MAX_AMBIGUOUS_ORDERS = 5
+# Until its rounding is recorded such an order can hide a missing cent (more, if
+# many of its fills end in half a cent), so beyond this many new ones at once
+# nothing is explained. Selling every holding at once must stay below it: an
+# account that is refused here is refused on every later check as well.
+MAX_AMBIGUOUS_ORDERS = 40
 
 
 def _possible_cents(values):
@@ -97,8 +98,17 @@ def _choose(residual, options, unfinished):
         return ()
     if len(options) > MAX_AMBIGUOUS_ORDERS:
         return None
-    for chosen in product(*options):
-        left = residual - sum(chosen)
+    # One way to reach each total. The choices of an order are whole cents apart,
+    # so there are few totals however many orders there are.
+    totals = {Decimal(0): ()}
+    for choices in options:
+        longer = {}
+        for total, chosen in totals.items():
+            for value in choices:
+                longer.setdefault(total + value, (*chosen, value))
+        totals = longer
+    for total, chosen in totals.items():
+        left = residual - total
         # While another order is open its own half cent at most may remain.
         if left == 0 or (unfinished and left.quantize(CENT, rounding=ROUND_HALF_EVEN) == 0):
             return chosen
