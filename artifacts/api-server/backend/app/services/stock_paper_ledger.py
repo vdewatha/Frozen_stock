@@ -1221,12 +1221,17 @@ def cancel_stale_exit_entries(db: Session, account: StockPaperAccount, now: date
     gateway = gateway or active_paper_gateway()
     cancelled = []
     for row in stale:
-        gateway.cancel_order(row.broker_order_id)
+        try:
+            gateway.cancel_order(row.broker_order_id)
+        except Exception as exc:  # leave it for reconciliation; the other old entries still go
+            logger.warning("earlier-session entry cancel failed for order %s: %s", row.id, exc)
+            continue
         row.status = "pending_cancel"
         cancelled.append(row.id)
-    _event(db, account, "stale_exit_entry_cancel", "requested",
-           "Unfilled GTC bracket entry from an earlier session was cancelled", {"order_ids": cancelled})
-    db.commit()
+    if cancelled:
+        _event(db, account, "stale_exit_entry_cancel", "requested",
+               "Unfilled GTC bracket entry from an earlier session was cancelled", {"order_ids": cancelled})
+        db.commit()
     return cancelled + cancel_aged_open_entries(db, account, now, gateway)
 
 
