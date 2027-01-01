@@ -115,7 +115,10 @@ export function CancelOrdersWarning() {
   );
 }
 
-/** What a cancel left behind: unsold positions, or positions with no stop-loss. Stays until the next recovery action. */
+/**
+ * What a cancel left behind: unsold positions, or positions with no stop-loss. Stays until the next recovery action,
+ * so it says when it was true: orders fill and stops come back afterwards.
+ */
 export function FlattenResult({ result }: { result: StockRecoveryActionResult | null }) {
   if (!result?.summary) return null;
   const flatten = result.positions !== undefined;
@@ -129,6 +132,7 @@ export function FlattenResult({ result }: { result: StockRecoveryActionResult | 
       role="status"
     >
       <strong>{flatten ? "Cancel and flatten:" : "Cancel orders:"}</strong> {result.summary}
+      {result.at ? <span className="mt-1 block opacity-80">As it was at {formatTime(result.at)}. Portfolio shows what is held now.</span> : null}
     </div>
   );
 }
@@ -145,7 +149,7 @@ export function recordedFlatten(recovery: StockPaperRecoveryStatus | null, after
   if (!event) return null;
   return {
     status: event.status === "complete" ? "revalidation_required" : "failed",
-    cancelled_order_ids: [], failures: [], flattened_order_ids: [], summary: event.reason,
+    cancelled_order_ids: [], failures: [], flattened_order_ids: [], summary: event.reason, at: event.created_at,
     positions: (event.payload?.positions ?? []) as StockRecoveryActionResult["positions"],
   };
 }
@@ -208,7 +212,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
     try {
       const updated = await action();
       setRecovery(updated);
-      setActionResult(updated.action_result ?? null);
+      setActionResult(updated.action_result ? { ...updated.action_result, at: new Date().toISOString() } : null);
       setMessage("Recovery action recorded. Reconciliation and cooldown gates still apply.");
     } catch (error) {
       if (answerWasLost(error)) {
@@ -227,6 +231,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
     setMessage("Checking cooldown, reconciliation, monitoring, and order gates before resume");
     try {
       await resumeStockPaperAccount();
+      setActionResult(null);
       await refresh();
       onKillSwitchChange?.();
       setMessage("Paper recovery resumed after all safety gates passed");

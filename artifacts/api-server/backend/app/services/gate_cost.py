@@ -75,6 +75,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
+from statistics import fmean
 import time
 from typing import Any, Callable, Iterable, Mapping, Optional
 from zoneinfo import ZoneInfo
@@ -827,6 +828,39 @@ def _earlier_days(report: Optional[Mapping], first: str) -> dict[tuple[str, str]
             if (kept := [list(day) for day in item["days"] if day[0] < first])}
 
 
+def taken_against_withheld(taken: Iterable[Mapping], trades: Iterable[Mapping]) -> list[dict]:
+    """One row per session with a taken trade: its replays against the average withheld BUY in other symbols that day."""
+    ours: dict[str, list] = defaultdict(list)
+    for trade in taken:
+        if trade_value(trade) is not None:
+            ours[str(trade["session"])].append(trade)
+    by_session: dict[str, list] = defaultdict(list)
+    for trade in trades:
+        if str(trade.get("session")) in ours:
+            by_session[str(trade["session"])].append(trade)
+    out = []
+    for session in sorted(ours):
+        symbols = {trade["symbol"] for trade in ours[session]}
+        # A signal two gates stopped is one signal.
+        others = list({(trade["symbol"], trade["strategy"]): value for trade in by_session[session]
+                       if trade.get("symbol") not in symbols and (value := trade_value(trade)) is not None}.values())
+        own = fmean(trade_value(trade) for trade in ours[session])
+        out.append({"session": session, "taken": len(ours[session]), "withheld": len(others),
+                    "taken_net": round(own, 6), "withheld_mean": round(fmean(others), 6) if others else None,
+                    "best_withheld": round(max(others), 6) if others else None})
+    return out
+
+
+def _earlier_choices(report: Optional[Mapping], first: str) -> list[dict]:
+    """What the last report kept of sessions before ``first``, for the decision review's comparison."""
+    if not report or report.get("rule") != RULE:
+        return []
+    rows = report.get("choices")
+    if rows is None:  # a report from before they were kept
+        rows = taken_against_withheld(report.get("taken") or [], report.get("trades") or [])
+    return [dict(row) for row in rows if row["session"] < first]
+
+
 # ------------------------------------------------------------------- report
 
 def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: Optional[int] = None,
@@ -858,7 +892,8 @@ def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: O
     taken = score_trades(db, bought, loader=once, policies=policies, opens=opens)
     # A signal two gates stopped is one trade in the totals, and one in each gate.
     signals = {(trade["symbol"], trade["strategy"], trade["session"]): trade for trade in scored}
-    totals = aggregate(scored, earlier=_earlier_days(latest_gate_costs(db), first.isoformat()))
+    last = latest_gate_costs(db)
+    totals = aggregate(scored, earlier=_earlier_days(last, first.isoformat()))
     stored = scored[-MAX_STORED_TRADES:]
     return {
         "as_of": as_of.isoformat(), "generated_at": now.isoformat(),
@@ -869,6 +904,9 @@ def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: O
         **totals,
         "trades": stored, "trades_truncated": len(scored) - len(stored),
         "taken": taken[-MAX_STORED_TRADES:],
+        # Like ``evidence_days``, kept after they leave the window: few sessions have a taken trade, and the
+        # review needs more of them than one window can hold.
+        "choices": _earlier_choices(last, first.isoformat()) + taken_against_withheld(taken, scored),
         "method": ("Each withheld BUY is replayed from the open of the session it was withheld in (from the price of the "
                    "minute it was first seen, if that was later in the day), under the "
                    "strategy's own tested exits, over stored daily bars, with volatility-scaled costs on both sides (triple_barrier). "

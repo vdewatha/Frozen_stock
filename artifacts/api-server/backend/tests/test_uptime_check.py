@@ -160,4 +160,8 @@ def test_failed_issue_update_is_retried_next_round():
 def test_the_watch_switches_itself_on_again_before_it_starts_the_next_run():
     """GitHub switches a schedule off after 60 quiet days, and a workflow that is off cannot be started."""
     text = (SCRIPT.parents[1] / "workflows" / "uptime.yml").read_text()
-    assert 0 < text.index("gh workflow enable uptime.yml") < text.index("gh workflow run uptime.yml")
+    enable, start = text.index("gh workflow enable uptime.yml"), text.index("gh workflow run uptime.yml")
+    assert 0 < enable < start
+    # Not after a person cancelled the run, or nobody could switch the watch off.
+    assert "!cancelled()" in text[text.index("- name: Switch the watch on again"):enable]
+    assert "!cancelled()" not in text[enable:start]

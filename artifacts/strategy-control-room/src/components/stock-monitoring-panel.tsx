@@ -43,6 +43,7 @@ export function StockMonitoringPanel() {
   }, []);
 
   const checks = snapshot?.checks ?? [];
+  const unknown = checks.filter((check) => check.status === "unknown").length;
   const persistent = snapshot?.breaches.filter((item) => item.status === "persistent") ?? [];
 
   return (
@@ -70,7 +71,7 @@ export function StockMonitoringPanel() {
         <div className={`rounded-md border p-3 text-sm ${statusClasses(snapshot?.status ?? "unknown")}`}>
           <div className="font-semibold">Overall {snapshot?.status ?? "unknown"}</div>
           {snapshot ? <>
-          <div className="mt-2">{checks.filter((check) => check.status === "clear").length} clear · {checks.filter((check) => check.status === "warning").length} warnings · {checks.filter((check) => check.status === "breach").length} breaches</div>
+          <div className="mt-2">{checks.filter((check) => check.status === "clear").length} clear · {checks.filter((check) => check.status === "warning").length} warnings · {checks.filter((check) => check.status === "breach").length} breaches{unknown ? ` · ${unknown} without enough data` : ""}</div>
           <div className="mt-2 font-semibold">{persistent.length ? `${persistent.length} persistent breach${persistent.length === 1 ? "" : "s"}` : "No persistent breaches"}</div>
           </> : <div className="mt-2">Checks not loaded</div>}
         </div>

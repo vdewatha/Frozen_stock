@@ -20,13 +20,19 @@
     font: inherit;
   }
 
+  /* break-word, not anywhere: "anywhere" lets a table cell, button or badge shrink to one letter a line. */
   .control-room {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .control-room .grid > *,
   .control-room .flex > * {
     min-width: 0;
+  }
+
+  /* A button or a badge in a row keeps room for its longest word. */
+  .control-room .flex > :is(button, span:is(.rounded, .rounded-md)) {
+    min-width: min-content;
   }
 
   .control-room input,
@@ -78,7 +84,7 @@
 .short-monitor-metrics > div { padding: 20px 12px 20px 0; min-width: 0; }
 .short-monitor-metrics dt { color: #68767e; font-size: 12px; }
 .short-monitor-metrics dd { margin: 8px 0 0; font-size: 17px; font-weight: 600; text-transform: capitalize; }
-.short-monitor-metrics small, .short-monitor td small { display: block; font-size: 12px; font-weight: 400; color: #68767e; margin-top: 6px; }
+.short-monitor-metrics small, .short-monitor :is(th, td) small { display: block; font-size: 12px; font-weight: 400; color: #68767e; margin-top: 6px; }
 .short-monitor-table { width: 100%; overflow-x: auto; }
 .short-monitor table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
 .short-monitor th, .short-monitor td { padding: 13px 12px; border-bottom: 1px solid #e1e6e8; vertical-align: top; }
@@ -152,7 +158,8 @@
 .access-form-row { display: flex; gap: 12px; margin-bottom: 20px; }
 .access-form-row input { border: 1px solid #d7dfe3; border-radius: 6px; padding: 10px 12px; flex: 1; min-width: 0; background: #fff; }
 .primary-action { padding: 10px 16px; background: #277b60; color: #fff; border-radius: 6px; font-size: 12px; white-space: nowrap; }
-.primary-action:disabled { opacity: .5; }
+.primary-action:disabled, .secondary-action:disabled { opacity: .5; }
+.secondary-action { display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border: 1px solid #ccd5dc; background: #fff; color: #33424a; border-radius: 6px; font-size: 12px; white-space: nowrap; }
 .mobile-menu, .mobile-nav-close { display: none; }
 .workspace .overflow-x-auto { max-width: 100%; }
 @media (max-width: 1150px) {

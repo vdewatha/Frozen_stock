@@ -21,6 +21,8 @@ from tests.test_auto_revalidation import db  # noqa: F401
     ("me@example.com, you@example.com", ["me@example.com", "you@example.com"]),
     ('["me@example.com", "you@example.com"]', ["me@example.com", "you@example.com"]),
     ("", []),
+    ("123", ["123"]),  # no address, but no reason not to start either
+    ("null", []),
 ])
 def test_an_address_typed_in_plain_words_does_not_stop_the_app(monkeypatch, typed, read):
     monkeypatch.setenv("ALERT_EMAIL_TO", typed)

@@ -406,6 +406,37 @@ def test_judged_days_are_kept_after_they_leave_the_window(db, monkeypatch):  # n
     assert gc.latest_gate_costs(db)["evidence_days"] == later["evidence_days"]
 
 
+def test_sessions_with_a_taken_trade_keep_counting_for_the_decision_review(db, monkeypatch):  # noqa: F811
+    """One session in three or four has a taken trade, so a 60-session window could never hold the 30 a verdict needs."""
+    from app.services import decision_review
+
+    monkeypatch.setattr(settings, "gate_cost_lookback_sessions", 30)
+    monkeypatch.setattr(settings, "paper_execution_symbols", [*LISTED, "AAPL", "MSFT"])
+    frames = _market(db, bars=70)
+    frames["MSFT"] = frames["AAPL"]
+    dates = list(frames["AAPL"]["date"])
+    for bar in (20, 25, 50):
+        session = date.fromisoformat(dates[bar])
+        _outcome_row(db, datetime(session.year, session.month, session.day, 15, 0, tzinfo=UTC), [
+            {"symbol": "AAPL", "strategy": "channel_breakout", "status": "submitted"},
+            {"symbol": "MSFT", "strategy": "channel_breakout", "status": "skipped", "reason": "sector group XLK is full"}])
+
+    def run(day, **options):
+        cut = {symbol: frame[frame["date"] <= day] for symbol, frame in frames.items()}
+        gc.record_gate_costs(db, now=datetime.fromisoformat(f"{day}T22:30:00+00:00"), loader=cut.get,
+                             policies={"channel_breakout": BRACKET}, opens=lambda *_: None, **options)
+        return gc.latest_gate_costs(db)
+
+    assert [item["session"] for item in run(dates[48])["choices"]] == [dates[20], dates[25]]
+    later = run(dates[66])
+    assert later["window"]["first_session"] > dates[25] and {trade["session"] for trade in later["taken"]} == {dates[50]}
+    assert [item["session"] for item in later["choices"]] == [dates[20], dates[25], dates[50]]
+    chosen = decision_review.build_decision_review([], later)["selection"]
+    assert chosen["sessions_compared"] == chosen["test"]["sessions"] == 3 and chosen["first_session"] == dates[20]
+    # Measured again on the same evening, nothing counts twice.
+    assert run(dates[66], force=True)["choices"] == later["choices"]
+
+
 def test_a_report_judged_under_the_old_rule_is_replaced_and_teaches_nothing(db):  # noqa: F811
     frames = _market(db)
     old = _report([("market_gate", "channel_breakout", gc.COSTLY, 40, 25.0)]) | {

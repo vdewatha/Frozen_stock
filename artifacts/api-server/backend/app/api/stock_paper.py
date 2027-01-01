@@ -165,6 +165,15 @@ def learning_scoreboard(db: Session = Depends(get_db)) -> dict:
     return build_learning_scoreboard(db)
 
 
+@router.get("/learning-outlook")
+def learning_outlook_view(db: Session = Depends(get_db)) -> dict:
+    """Per learning question: the evidence so far, what it needs and the month it has that much at this pace (read-only)."""
+    from app.core.response_cache import cached_read
+    from app.services.learning_outlook import learning_outlook
+
+    return cached_read("stock-paper/learning-outlook", 900, lambda: learning_outlook(db))
+
+
 @router.get("/learning-experiments")
 def learning_experiments(db: Session = Depends(get_db)) -> dict:
     """What the bot tested, what it changed, and whether each change is working (read-only)."""
@@ -424,10 +433,17 @@ class TargetWeightExemptionRequest(BaseModel):
 def resume_target_weight_book(payload: StockPaperRevalidationRequest, request: Request,
                               db: Session = Depends(get_db)) -> dict:
     """Resume the paused slow book after a fix; the three-cycle pass clock restarts."""
-    from app.services.target_weight_book import engine_state, resume_engine
+    from app.services.target_weight_book import (
+        engine_state, passive_arm_row, resume_engine, stopped_with_all_strategies,
+    )
 
     if not engine_state(db)["paused"]:
         raise HTTPException(status_code=409, detail="The target-weight engine is not paused")
+    if stopped_with_all_strategies(db, passive_arm_row(db)):
+        # The engine's resume puts the book back to work, whoever stopped it.
+        raise HTTPException(status_code=409, detail=(
+            "Pause Strategies is on, and this would end it for the slow book. End that first "
+            "(Risk & Safety, the Resume beside Pause Strategies), then resume the slow book."))
     result = resume_engine(db, reason=payload.reason, actor=getattr(request.state, "actor", "unknown"))
     db.commit()
     return result
