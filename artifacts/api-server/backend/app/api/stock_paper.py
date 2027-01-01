@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.db.session import get_db
 from app.schemas.trading import StockPaperAccountTransitionRequest, StockPaperInitializeRequest
-from app.schemas.trading import PaperTradingSignalRequest, StockPaperAccountingReviewRequest, StockPaperCloseRequest, StockPaperHaltRequest, StockPaperOrderRequest, StockPaperReduceRequest, StockPaperRecoveryRequest, StockPaperRollbackRequest, StockPaperSplitAcceptRequest, StockPaperRevalidationRequest, StockPaperResearchVenueActivationRequest, StockPaperVenueActivationRequest, StockPaperVenueQualificationRequest
+from app.schemas.trading import PaperTradingSignalRequest, StockPaperAccountingReviewRequest, StockPaperCloseRequest, StockPaperHaltRequest, StockPaperOrderRequest, StockPaperReduceRequest, StockPaperRecoveryRequest, StockPaperRollbackRequest, StockPaperSettleHoldingRequest, StockPaperSplitAcceptRequest, StockPaperRevalidationRequest, StockPaperResearchVenueActivationRequest, StockPaperVenueActivationRequest, StockPaperVenueQualificationRequest
 from app.services.paper_venue_qualification import authorize_paper_venue_activation, paper_venue_qualification_status, record_paper_venue_qualification
 from app.services.paper_research_venue import authorize as authorize_research_venue, record_qualification as create_research_venue_qualification, status as research_venue_status
 from app.services.paper_transport_recovery import review as review_paper_transport_recovery
@@ -31,6 +31,7 @@ from app.services.stock_paper_ledger import (
     active_paper_account,
     transition_stock_paper_account,
 )
+from app.services.holding_settlements import settle_holding
 from app.services.stock_splits import accept_split
 from app.services.stock_recovery import acknowledge_stock_paper_accounting_review, cancel_open_stock_orders, recovery_evidence, recovery_status, rollback_to_last_known_good
 from app.services.stock_training_jobs import StockTrainingError
@@ -589,6 +590,16 @@ def accept_stock_split(payload: StockPaperSplitAcceptRequest, request: Request, 
     _attribute(db, request)
     try:
         return accept_split(db, actor=str(getattr(request.state, "actor", "operator")), **payload.model_dump())
+    except StockPaperError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/recovery/settle-holding")
+def settle_stock_holding(payload: StockPaperSettleHoldingRequest, request: Request, db: Session = Depends(get_db)) -> dict:
+    _attribute(db, request)
+    try:
+        return settle_holding(db, actor=str(getattr(request.state, "actor", "operator")), **payload.model_dump())
     except StockPaperError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc

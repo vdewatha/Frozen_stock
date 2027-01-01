@@ -265,9 +265,9 @@ def _owner_buckets(db: Session, account_id: int, symbol: str, position_qty: Deci
     protected as one unattributed lot (``ambiguous``), the same fallback the
     autotrader uses for unattributed SELLs.
     """
-    from app.services.stock_splits import in_todays_shares
+    from app.services.stock_splits import holding_fills
 
-    fills = in_todays_shares(db, account_id, db.query(StockPaperFill).filter_by(account_id=account_id, symbol=symbol).all())
+    fills = holding_fills(db, account_id, symbol)
     order_ids = {row.order_id for row in fills if row.order_id is not None}
     orders = {
         row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()
@@ -297,9 +297,11 @@ def _anchor_order(db: Session, account_id: int, symbol: str, strategy_id: int | 
     """The newest filled entry of a lot; its source/trial/evidence tag the exit."""
     if strategy_id is None:
         return None
+    from app.services.stock_splits import names_of
+
     rows = db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account_id,
-        StockPaperOrder.symbol == symbol,
+        StockPaperOrder.symbol.in_(names_of(db, account_id, symbol)),
         StockPaperOrder.side == "buy",
         StockPaperOrder.strategy_id == strategy_id,
         StockPaperOrder.status.in_({"filled", "partially_filled", "canceled", "cancelled", "expired"}),

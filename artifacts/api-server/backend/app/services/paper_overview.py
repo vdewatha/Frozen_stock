@@ -23,7 +23,7 @@ from app.services.learning_evidence import learning_status
 from app.services.paper_day_summary import day_summary
 from app.services.paper_mandate import current_mandate, mandate_state
 from app.services.stock_paper_ledger import PROBE_SOURCE, active_paper_account
-from app.services.stock_splits import in_todays_shares
+from app.services.stock_splits import in_todays_shares, names_of
 from app.services.strategy_execution_policy import daily_bar_entry_window, exit_policy_for, sessions_held
 
 ET = ZoneInfo("America/New_York")
@@ -107,7 +107,7 @@ def _current_episode(fills):
     return fills[start:], start
 
 
-def _attribution_evidence(row, fills, orders, strategies, net, known, probe=ZERO, earlier=0) -> dict:
+def _attribution_evidence(row, fills, orders, strategies, net, known, probe=ZERO, earlier=0, names=()) -> dict:
     """Explain, from persisted evidence only, why ownership is or is not established.
 
     Diagnostics are descriptive. They never choose an owner, never read strategy
@@ -117,7 +117,7 @@ def _attribution_evidence(row, fills, orders, strategies, net, known, probe=ZERO
     external, unlinked, unowned = [], [], []
     for fill in fills:
         order = orders.get(fill.order_id)
-        if order is None or order.symbol != row.symbol:
+        if order is None or order.symbol not in {row.symbol, *names}:
             unlinked.append(fill)  # No persisted order describes this fill for this symbol.
         elif _is_probe(order, row.symbol):
             continue  # The cost probe's own share: owned by the probe, not unowned.
@@ -226,7 +226,7 @@ def _working_stop(pending_exits):
     return max(prices) if prices else None
 
 
-def _position(row, fills, orders, strategies, lots, now, verified):
+def _position(row, fills, orders, strategies, lots, now, verified, known_as=()):
     # Same fail-closed attribution rule as execution's position-count gate
     # (stock_paper_autotrader._strategy_lots): within the current holding
     # episode, any unowned fill or mismatched aggregate leaves the symbol
@@ -241,7 +241,7 @@ def _position(row, fills, orders, strategies, lots, now, verified):
         if _is_probe(order, row.symbol):
             probe += _signed(fill)
             continue
-        if order is None or order.strategy_id not in strategies or order.symbol != row.symbol:
+        if order is None or order.strategy_id not in strategies or order.symbol not in {row.symbol, *known_as}:
             unknown = True
             continue
         net[order.strategy_id] += _signed(fill)
@@ -251,7 +251,7 @@ def _position(row, fills, orders, strategies, lots, now, verified):
         and all(qty >= 0 for qty in net.values())
         and sum(net.values(), ZERO) + probe == row.quantity
     )
-    evidence = _attribution_evidence(row, fills, orders, strategies, net, known, probe, earlier)
+    evidence = _attribution_evidence(row, fills, orders, strategies, net, known, probe, earlier, known_as)
     target_weight = bool(owners) and all(
         strategies[sid].current_status in TARGET_WEIGHT_STATUSES for sid in owners
     )
@@ -413,20 +413,22 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
         StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0,
     ).order_by(StockPaperPosition.symbol)).all() if account else []
     symbols = [r.symbol for r in rows]
+    names = {symbol: names_of(db, account.id, symbol) for symbol in symbols}  # a renamed stock was bought under another
+    bought_as = sorted(set().union(*names.values())) if names else []
     fills = db.scalars(select(StockPaperFill).where(
-        StockPaperFill.account_id == account.id, StockPaperFill.symbol.in_(symbols),
+        StockPaperFill.account_id == account.id, StockPaperFill.symbol.in_(bought_as),
     ).order_by(StockPaperFill.filled_at, StockPaperFill.id)).all() if symbols else []
     fills = in_todays_shares(db, account.id, fills) if fills else []
     # All fill history for open symbols is required, not a display-limited tail.
     orders = {o.id: o for o in db.scalars(select(StockPaperOrder).where(
         StockPaperOrder.account_id == account.id,
-        StockPaperOrder.symbol.in_(symbols),
+        StockPaperOrder.symbol.in_(bought_as),
     ))} if symbols else {}
     lots = db.scalars(select(StockPaperTrialLot).where(
         StockPaperTrialLot.entry_order_id.in_(list(orders)),
     )).all() if orders else []
     verified = bool(account and account.accounting_verified and account.costs_known)
-    positions = [_position(r, [f for f in fills if f.symbol == r.symbol], orders, strategies, lots, now, verified) for r in rows]
+    positions = [_position(r, [f for f in fills if f.symbol == r.symbol], orders, strategies, lots, now, verified, names[r.symbol]) for r in rows]
 
     # Latest persisted signal per strategy. The table gains rows every cycle
     # and is never trimmed, so both signal reads on this page look only at the

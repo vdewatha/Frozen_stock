@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RotateCcw, ShieldAlert, ShieldCheck, Square, Waves } from "lucide-react";
 
 import { RoleGate } from "@/components/access-control";
+import { HoldingSettlement } from "@/components/holding-settlement";
 import { SafetyControlBar } from "@/components/safety-control-bar";
 import {
   acceptStockSplit,
@@ -12,6 +13,7 @@ import {
   getStockPaperRecovery,
   resumeStockPaperAccount,
   rollbackStockPaperToLastKnownGood,
+  settleStockHolding,
   type StockAutoResumeStatus,
   type StockPaperRecoveryStatus,
   type StockRecoveryActionResult,
@@ -307,6 +309,16 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
               row={row}
             />
           ))}
+        </div>
+      ) : null}
+      {recovery?.settlement_review ? (
+        <div className="grid gap-2 border-t border-line p-4">
+          <HoldingSettlement
+            busy={busy}
+            key={JSON.stringify(recovery.settlement_review)}
+            onSettle={(request) => void run(() => settleStockHolding(request), `Settling ${request.symbol}`)}
+            review={recovery.settlement_review}
+          />
         </div>
       ) : null}
       <RoleGate requires="operator" className="flex flex-wrap gap-2 border-t border-line p-4">

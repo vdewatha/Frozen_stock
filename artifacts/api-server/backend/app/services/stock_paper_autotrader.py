@@ -65,7 +65,7 @@ from app.services.position_sizing import sizing_parameters
 from app.services.sector_ranking import order_symbols
 from app.services.tie_break import shuffle_symbols
 from app.services.stock_paper_signal_batch import CYCLE_FRAMES, generate_cycle_signals
-from app.services.stock_splits import in_todays_shares, stop_basis
+from app.services.stock_splits import holding_fills, in_todays_shares, stop_basis
 from app.services.strategy_execution_policy import (
     evaluate_policy_exit,
     exit_leg_percentages,
@@ -401,8 +401,7 @@ def _strategy_lots(db: Session, account_id: int, symbol: str, type_by_id: dict) 
         fills = reads["fills"].get(symbol, [])
         orders = reads["orders"]
     else:
-        fills = in_todays_shares(db, account_id, db.query(StockPaperFill).filter_by(
-            account_id=account_id, symbol=symbol).all())
+        fills = holding_fills(db, account_id, symbol)
         order_ids = {row.order_id for row in fills if row.order_id is not None}
         orders = {
             row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()

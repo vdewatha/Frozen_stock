@@ -273,6 +273,7 @@ def reconstruct_round_trips(db: Session, account_id: int) -> dict:
             lot = lot_by_order.get(order.id)
             if lot is None or lot.closed:
                 lot = _Lot(order)
+                lot.symbol = fill.symbol  # a renamed stock: the order keeps the old name
                 lot_by_order[order.id] = lot
                 lots_by_symbol[fill.symbol].append(lot)
             lot.add_entry(fill)

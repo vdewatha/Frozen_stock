@@ -44,6 +44,7 @@ LOOK_BACK, LOOK_AHEAD = timedelta(days=7), timedelta(days=45)
 REMEMBERED = timedelta(days=400)  # how long after a split its holding can still be unsettled
 SYMBOLS_PER_REQUEST, MAX_PAGES = 100, 10
 ACCEPTED = "split_accepted"
+SETTLED = "holding_settled"  # a buyout, rename or spin-off: ``holding_settlements``
 NOTICE_CATEGORY, NOTICE_SOURCE = "stock_split", "stock_splits"
 
 
@@ -193,9 +194,10 @@ def refresh_share_changes(db: Session, symbols: list[str], *, now: datetime | No
 # ------------------------------------------------------- what a person accepted
 
 def accepted_changes(db: Session, account_id: int) -> list[dict]:
-    """Share counts a person accepted, oldest first. Each is one ledger event, so the decision and its evidence are one record."""
-    rows = db.query(StockPaperLedgerEvent.payload).filter_by(
-        account_id=account_id, event_type=ACCEPTED, status="recorded").order_by(StockPaperLedgerEvent.id).all()
+    """Changes of shares a person accepted, oldest first. Each is one ledger event, so the decision and its evidence are one record."""
+    rows = db.query(StockPaperLedgerEvent.payload).filter(
+        StockPaperLedgerEvent.account_id == account_id, StockPaperLedgerEvent.event_type.in_((ACCEPTED, SETTLED)),
+        StockPaperLedgerEvent.status == "recorded").order_by(StockPaperLedgerEvent.id).all()
     return [payload for (payload,) in rows]
 
 
@@ -209,31 +211,52 @@ def baseline_with_accepted(db: Session, account) -> dict | None:
     for change in changes:
         positions[change["symbol"]] = (positions.get(change["symbol"], ZERO)
                                        + Decimal(change["shares_after"]) - Decimal(change["shares_before"]))
-    return {**baseline, "positions": {symbol: str(value) for symbol, value in positions.items()}}
+        if change.get("into_symbol"):
+            positions[change["into_symbol"]] = positions.get(change["into_symbol"], ZERO) + Decimal(change["into_shares"])
+    # Cash the broker paid for the shares without any record of its own.
+    unrecorded = sum((Decimal(change.get("cash_unrecorded") or "0") for change in changes), ZERO)
+    return {**baseline, "positions": {symbol: str(value) for symbol, value in positions.items()},
+            "cash": str(Decimal(str(baseline["cash"])) + unrecorded)}
 
 
 class _InNewShares:
-    """A fill from before an accepted split, in today's shares. The stored fill is never altered."""
+    """A fill from before an accepted change, in today's shares and name. The stored fill is never altered."""
 
-    __slots__ = ("_fill", "quantity", "price")
+    __slots__ = ("_fill", "symbol", "quantity", "price")
 
-    def __init__(self, fill, quantity: Decimal):
+    def __init__(self, fill, quantity: Decimal, symbol: str | None = None, cash_back: Decimal = ZERO):
         price = getattr(fill, "price", None)
-        self._fill, self.quantity = fill, quantity
-        self.price = price * fill.quantity / quantity if price is not None and quantity else price
+        self._fill, self.symbol, self.quantity = fill, symbol or fill.symbol, quantity
+        # ``cash_back`` is what the broker paid beside the new shares: it lowers their cost.
+        self.price = max(price * fill.quantity - cash_back, SHARE) / quantity if price is not None and quantity else price
 
     def __getattr__(self, name):
         return getattr(self._fill, name)
 
 
+class _PaidOut:
+    """The end of a holding the broker closed itself: reads like a sale at what it paid for each share."""
+
+    id, side, fee, cost_known, broker_order_id = 0, "sell", ZERO, True, None
+
+    def __init__(self, change: dict, part: dict):
+        self.symbol, self.order_id, self.quantity = change["symbol"], part["order_id"], Decimal(part["shares"])
+        self.price = Decimal(change["cash_received"]) / Decimal(change["shares_before"])
+        self.filled_at = datetime.fromisoformat(change["effective_at"])
+        self.broker_activity_id, self.raw_payload = f"settled-{change['symbol']}-{change['ex_date']}", {}
+
+
 def in_todays_shares(db: Session, account_id: int, fills: list) -> list:
-    """``fills`` with those of a holding that was split restated, so lots still add up to the holding.
+    """``fills`` with those of a holding that was split, renamed or paid out restated, so lots still add up to the holding.
 
     Money is unchanged: the quantity goes up by the ratio and the price down by
-    it. Trades closed before the split keep their own numbers.
+    it. Trades closed before the change keep their own numbers. To read one
+    symbol use ``holding_fills``: its trades may carry an earlier name.
     """
     fills = list(fills)
     for change in accepted_changes(db, account_id) if fills else []:
+        if change.get("kind") == "received":
+            continue  # a spin-off: the old shares stay as they are, the new ones were never bought
         before, after = Decimal(change["shares_before"]), Decimal(change["shares_after"])
         moment = datetime.fromisoformat(change["effective_at"])
         places = sorted((i for i, fill in enumerate(fills)
@@ -248,23 +271,47 @@ def in_todays_shares(db: Session, account_id: int, fills: list) -> list:
                 net, episode = ZERO, []
         if not episode or before <= 0:
             continue
+        if change.get("paid_out_by_order") is not None:
+            fills += [_PaidOut(change, part) for part in change["paid_out_by_order"]]
+            continue
+        name = change.get("into_symbol")
+        if name:
+            after = Decimal(change["into_shares"])
         quantities = {i: (fills[i].quantity * after / before).quantize(SHARE) for i in episode}
         if net == before:  # rounding must not leave a crumb of a share behind
             total = sum((quantities[i] if fills[i].side == "buy" else -quantities[i] for i in episode), ZERO)
             largest = max((i for i in episode if fills[i].side == "buy"), key=lambda i: quantities[i])
             quantities[largest] += after - total
+        bought = sum((fills[i].quantity for i in episode if fills[i].side == "buy"), ZERO)
+        cash = Decimal(change.get("cash_received") or "0")
         for i in episode:
-            fills[i] = _InNewShares(fills[i], quantities[i])
+            back = cash * fills[i].quantity / bought if fills[i].side == "buy" else ZERO
+            fills[i] = _InNewShares(fills[i], quantities[i], name, back)
     return fills
+
+
+def names_of(db: Session, account_id: int, symbol: str) -> set[str]:
+    """``symbol`` and every earlier name its present shares were bought under."""
+    names = {symbol}
+    for change in reversed(accepted_changes(db, account_id)):
+        if change.get("into_symbol") in names and change.get("kind") == "became":
+            names.add(change["symbol"])
+    return names
+
+
+def holding_fills(db: Session, account_id: int, symbol: str) -> list:
+    """The trades of ``symbol`` in today's shares, with those made under an earlier name."""
+    fills = db.query(StockPaperFill).filter(
+        StockPaperFill.account_id == account_id, StockPaperFill.symbol.in_(names_of(db, account_id, symbol))).all()
+    return [fill for fill in in_todays_shares(db, account_id, fills) if fill.symbol == symbol]
 
 
 # --------------------------------------------------- a split the broker ignored
 
 def _holding(db: Session, account_id: int, symbol: str) -> tuple[Decimal, date | None]:
     """Shares the recorded trades add up to, and the day the present holding began."""
-    fills = db.query(StockPaperFill).filter_by(account_id=account_id, symbol=symbol).all()
     net, began = ZERO, None
-    for fill in sorted(in_todays_shares(db, account_id, fills), key=lambda row: (_utc(row.filled_at), row.id)):
+    for fill in sorted(holding_fills(db, account_id, symbol), key=lambda row: (_utc(row.filled_at), row.id)):
         if net <= 0:
             net, began = ZERO, _utc(fill.filled_at).astimezone(ET).date()
         net += fill.quantity if fill.side == "buy" else -fill.quantity
@@ -344,17 +391,25 @@ def report_ignored(db: Session, symbol: str, quantity: Decimal, entry: Decimal, 
 
 # --------------------------------------------------------- a person settles it
 
-def split_review(db: Session, account) -> list[dict]:
-    """Holdings whose share count at the broker differs from the trades, as of the last check, for a person to settle."""
+def open_differences(db: Session, account) -> tuple[dict, dict[str, tuple[Decimal, Decimal]]]:
+    """The last check's report and, by symbol, the shares the trades give and those the broker shows, where they differ."""
     if account is None or not account.unexplained_residual:
-        return []
+        return {}, {}
     event = db.query(StockPaperLedgerEvent).filter_by(
         account_id=account.id, event_type="activity_reconciliation").order_by(StockPaperLedgerEvent.id.desc()).first()
     report = (event.payload or {}) if event is not None else {}
     if event is None or event.status != "mismatch":
-        return []
-    return [_review(db, account.id, symbol, Decimal(row["expected"]), Decimal(row["broker"]), report)
-            for symbol, row in sorted((report.get("position_differences") or {}).items())]
+        return {}, {}
+    return report, {symbol: (Decimal(row["expected"]), Decimal(row["broker"]))
+                    for symbol, row in sorted((report.get("position_differences") or {}).items())}
+
+
+def split_review(db: Session, account) -> list[dict]:
+    """Holdings whose share count at the broker differs from the trades, for a person to settle. One that is gone
+    or new is no split: ``holding_settlements.settlement_review``."""
+    report, differences = open_differences(db, account)
+    return [_review(db, account.id, symbol, expected, broker, report)
+            for symbol, (expected, broker) in differences.items() if expected > 0 and broker > 0]
 
 
 def _review(db: Session, account_id: int, symbol: str, expected: Decimal, broker: Decimal, report: dict,

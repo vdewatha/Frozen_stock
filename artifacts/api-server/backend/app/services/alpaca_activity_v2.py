@@ -13,6 +13,10 @@ CASH_TYPES = frozenset({"CSD", "CSW", "DIV", "DIVNRA", "FEE", "CFEE", "INT", "JN
 # A split moves no cash and is not counted as shares here: a person accepts the
 # broker's new count (``stock_splits``), and until then the shares do not match.
 SPLIT_TYPES = frozenset({"SPLIT", "SSP"})
+# Buyouts, renames, reorganisations and spin-offs: the cash they report counts,
+# the shares wait for a person (``holding_settlements``) like those of a split.
+REORGANISATION_TYPES = frozenset({"MA", "NC", "SC", "REORG", "SPIN", "SSO"})
+SHARE_TYPES = SPLIT_TYPES | REORGANISATION_TYPES
 
 
 def amount(value):
@@ -54,7 +58,7 @@ def normalize(row):
                 "effective_date": None, "symbol": symbol.upper(), "order_id": order_id,
                 "quantity_delta": str(signed), "gross_cash_delta": str(-signed*price),
                 "reported_fill_commission": str(commission) if commission is not None else None}
-    if kind not in CASH_TYPES | SPLIT_TYPES:
+    if kind not in CASH_TYPES | SHARE_TYPES:
         raise ValueError("Unsupported activity requires accounting review")
     value = row.get("date")
     try:
@@ -62,7 +66,7 @@ def normalize(row):
             raise ValueError()
     except ValueError:
         raise ValueError("Cash activity requires exact effective date") from None
-    cash = amount("0" if kind in SPLIT_TYPES and row.get("net_amount") is None else row.get("net_amount"))
+    cash = amount("0" if kind in SHARE_TYPES and row.get("net_amount") is None else row.get("net_amount"))
     if (kind == "CSD" and cash < 0) or (kind == "CSW" and cash > 0):
         raise ValueError("Cash transfer sign conflicts with activity type")
     return {**base, "execution_at": None, "effective_date": value,
