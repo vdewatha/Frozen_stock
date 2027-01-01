@@ -53,6 +53,8 @@ ACTION_SELL = "sell"
 ACTION_ROUND_TRIP = "round_trip"
 ACTION_CLOSED_ELSEWHERE = "closed_elsewhere"
 START_WINDOW = (time(10, 30), time(14, 0))
+# A half day closes at 13:00: a share bought at 12:45 would be held overnight, or over Christmas.
+LAST_START_BEFORE_CLOSE = timedelta(hours=2)
 SELL_BY = time(15, 30)
 FREE_SLOTS = 2
 LOOKBACK_DAYS = 14
@@ -411,6 +413,7 @@ def _record(db: Session, probe: dict) -> Optional[dict]:
 
 
 def _open_probe(db: Session, account, now: datetime, history: list[dict]) -> dict:
+    from app.services.intraday_data import session_bounds
     from app.services.safety_controls import strategies_paused
     from app.services.stock_paper_ledger import (PROBE_SOURCE, StockPaperError, dispatch_reserved_order,
                                                  reserve_stock_paper_order)
@@ -418,6 +421,9 @@ def _open_probe(db: Session, account, now: datetime, history: list[dict]) -> dic
     local = now.astimezone(ET)
     if not (START_WINDOW[0] <= local.time() < START_WINDOW[1]):
         return {"status": "skipped", "reason": "outside the probe start window (10:30-14:00 ET)"}
+    bounds = session_bounds(local.date())
+    if bounds is not None and now >= bounds[1] - LAST_START_BEFORE_CLOSE:
+        return {"status": "skipped", "reason": "the market closes early today; no time left to sell the share again"}
     if strategies_paused(db):  # "Pause Strategies" stops buying; a probe already bought is still sold
         return {"status": "skipped", "reason": "strategies are paused"}
     week = [p for p in history if p.get("started_at") and datetime.fromisoformat(p["started_at"]) >= _week_start(now)]

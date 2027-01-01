@@ -155,7 +155,7 @@ export function LostAnswerNotice() {
     <div className="border-t border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950" data-testid="recovery-answer-lost" role="status">
       <strong>No answer came back. That does not mean it failed:</strong> once the press has arrived, the server finishes it, and
       selling everything can take two minutes. The result of Cancel and flatten then appears here by itself. If nothing appears
-      within five minutes, press again: no share is sold twice.
+      within five minutes, press again: no share is sold twice. After any other button, read the state shown in this panel instead.
     </div>
   );
 }

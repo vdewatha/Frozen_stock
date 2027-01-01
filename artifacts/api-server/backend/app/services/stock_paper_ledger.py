@@ -3791,6 +3791,14 @@ ACTIVE_SIGNAL_STATUSES = frozenset({"paper_trading_active"})
 RESEARCH_SIGNAL_STATUSES = frozenset({"research", "paper_trading_candidate", "shadow"})
 
 
+def _no_signal_strategy(slug: str, rows: list) -> StockPaperError:
+    """Why no row of this type may signal: one that is retired or in shadow is not "unknown"."""
+    found = next((row for row in rows if row.strategy_type == slug), None)
+    if found is None:
+        return StockPaperError(f"Unknown strategy: {slug}")
+    return StockPaperError(f"{found.name} makes no signals to trade on: it is {found.current_status.replace('_', ' ')}")
+
+
 def _resolve_signal_strategy(db: Session, strategy_slug: str, allowed_statuses) -> Strategy:
     """Bind a signal to the oldest active strategy row of this type and scope."""
     # Strategy type is the public registry key.  A historical database can
@@ -3808,7 +3816,8 @@ def _resolve_signal_strategy(db: Session, strategy_slug: str, allowed_statuses) 
         .first()
     )
     if not strategy:
-        raise StockPaperError(f"Unknown strategy: {strategy_slug}")
+        raise _no_signal_strategy(strategy_slug, db.query(Strategy).filter_by(
+            strategy_type=strategy_slug, is_active=True).order_by(Strategy.id).limit(1).all())
     return strategy
 
 
@@ -3825,7 +3834,7 @@ def _resolve_signal_strategies(db: Session, wanted: list[tuple[str, Any]]) -> li
     ) if wanted else []
     return [
         next((row for row in rows if row.strategy_type == slug and row.current_status in allowed), None)
-        or StockPaperError(f"Unknown strategy: {slug}")
+        or _no_signal_strategy(slug, rows)
         for slug, allowed in wanted
     ]
 
