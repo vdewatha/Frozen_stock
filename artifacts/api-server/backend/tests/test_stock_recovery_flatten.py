@@ -323,6 +323,67 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertEqual((broker.cancelled, broker.payloads), ([], []))
         self.assertIn("NO stop-loss protects: QQQ 3. Stop-losses are left in place.", result["summary"])
 
+    def test_stops_and_open_sells_stay_when_the_first_look_shows_that_nothing_can_be_sold(self):
+        """Every stop was cancelled first, and then nothing was sold."""
+        def reads_down(broker):
+            broker.offline = True
+
+        def money_missing(broker):
+            broker.cash -= 5
+
+        for fault in (reads_down, money_missing):
+            with self.subTest(fault=fault.__name__):
+                self.tearDown()
+                self.setUp()
+                broker = self.account_v2({"SPY": ("2", "100"), "QQQ": ("3", "100")})
+                self.protect(broker, "SPY", "2")
+                fault(broker)
+                result = self.flatten(broker)
+                self.assertEqual((broker.cancelled, broker.payloads, result["status"]), ([], [], "failed"))
+                self.assertIn("No stop at the broker protects: QQQ.", result["summary"])
+                self.assertIn("Stop-losses left in place: SPY.", result["summary"])
+                self.assert_paused_by_the_operator()
+
+    def test_one_failed_read_does_not_stop_a_flatten(self):
+        broker = self.account({"SPY": ("2", "100")})
+        self.protect(broker, "SPY", "2")
+        real, reads = broker.orders, []
+
+        def orders(*args, **kwargs):
+            reads.append(1)
+            if len(reads) == 1:
+                raise StockPaperUnavailable("busy")
+            return real(*args, **kwargs)
+
+        with patch.object(broker, "orders", orders):
+            result = self.flatten(broker)
+        self.assertEqual(self.outcomes(result), {"SPY": "sold"})
+
+    def test_a_stop_counts_only_for_the_shares_it_can_sell(self):
+        broker = self.account({"SPY": ("10", "100"), "QQQ": ("3", "100"), "DIA": ("2", "100"), "IWM": ("4", "100")})
+        self.protect(broker, "SPY", "2")
+        broker.add_order("hand-buy", "typed-1", "QQQ", "3", side="buy", kind="stop")
+        stop = broker.add_order("hand-stop", "typed-2", "DIA", "2", kind="stop")
+        broker.add_order("hand-stop-2", "typed-3", "IWM", "1", kind="stop")
+        self.assertIn("NO stop-loss protects: IWM 3 of 4, QQQ 3, SPY 8 of 10. Only a stop placed by hand protects: DIA 2, IWM 1.",
+                      self.flatten(broker)["summary"])
+        stop["status"] = "pending_cancel"
+        self.assertIn("NO stop-loss protects: DIA 2, IWM 3 of 4, QQQ 3, SPY 8 of 10.", self.flatten(broker)["summary"])
+
+    def test_a_stop_that_is_being_cancelled_is_not_called_left_in_place(self):
+        broker = self.account({"SPY": ("2", "100"), "QQQ": ("3", "100")})
+        broker.book[self.protect(broker, "SPY", "2")]["status"] = "pending_cancel"
+        broker.add_order("sell-1", "sp-sell", "QQQ", "3")
+        self.db.add(StockPaperOrder(
+            account_id=self.db.query(StockPaperAccount).one().id, client_order_id="sp-sell", broker_order_id="sell-1",
+            symbol="QQQ", side="sell", quantity=Decimal("3"), order_type="limit", time_in_force="day",
+            limit_price=Decimal("100"), reserved_cash=Decimal("0"), status="accepted", source="scheduled_paper_signal"))
+        self.db.commit()
+        self.session.return_value = None
+        summary = self.flatten(broker)["summary"]
+        self.assertNotIn("Stop-losses left in place", summary)
+        self.assertIn("Open sells left in place: QQQ.", summary)
+
     def test_a_waiting_buy_the_broker_will_not_cancel_is_named_beside_the_outside_order(self):
         broker = self.with_outside_order()
         broker.cancel_refused.add("own-buy")
@@ -476,8 +537,11 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertEqual((result["status"], result["flattened_order_ids"], broker.payloads), ("failed", [], []))
         self.assertIn("outside the regular market session", result["summary"])
         # A leftover reservation could be dispatched later and blocks resume.
-        live = self.db.query(StockPaperOrder).filter(StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES)).count()
-        self.assertEqual(live, 0)
+        live = self.db.query(StockPaperOrder).filter(StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES)).all()
+        # Only the stop is left: cancelled, SPY would open the next day without one.
+        self.assertEqual(([row.order_type for row in live], broker.cancelled), (["stop"], []))
+        self.assertIn("Stop-losses left in place: SPY.", result["summary"])
+        self.assertIn("SPY 2 (nothing can be sold outside the regular market session", result["summary"])
         # The same button works once the market is open.
         now = datetime.now(timezone.utc)
         self.session.return_value = (now - timedelta(hours=1), now + timedelta(hours=1))
@@ -688,7 +752,8 @@ class RecoveryFlattenTests(unittest.TestCase):
                     self.assertEqual(broker.sent("SPY"), [])
                     if words:
                         self.assertIn(words, result["summary"])
-                        self.assertIn("No stop at the broker protects: AAPL, SPY.", result["summary"])
+                        self.assertEqual(broker.cancelled, [])  # nothing could be sold, so SPY keeps its stop
+                        self.assertIn("No stop at the broker protects: AAPL.", result["summary"])
                         self.assertEqual([row["symbol"] for row in result["failures"]], ["AAPL", "SPY"])
 
     def test_only_what_a_partly_filled_stop_left_is_sold(self):
@@ -984,7 +1049,8 @@ class RecoveryFlattenTests(unittest.TestCase):
             result = self.flatten(broker)
         self.assertEqual((self.outcomes(result), broker.payloads), ({"SPY": "not_sold"}, []))
         self.assertIn("failed unexpectedly (KeyError)", result["summary"])
-        self.assertIn("No stop at the broker protects: SPY", result["summary"])
+        self.assertEqual(broker.cancelled, [])  # nothing could be sold, so the stop stays
+        self.assertNotIn("No stop at the broker protects", result["summary"])
 
     def test_an_unexpected_cancel_error_does_not_stop_the_other_cancels(self):
         broker = self.account({"AAPL": ("1", "100"), "SPY": ("2", "100")})

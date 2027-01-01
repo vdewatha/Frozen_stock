@@ -1076,13 +1076,19 @@ def live_exit_orders(db: Session, account_id: int, symbol: str | None = None,
     return rows
 
 
-def broker_stop_coverage(db: Session, account_id: int, symbol: str) -> Decimal:
-    """Position quantity currently protected by a live broker stop-loss leg."""
+def regular_session_open(now: datetime) -> bool:
+    """Whether an order can be sent now: outside the regular session every one is refused."""
+    bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
+    return bounds is not None and bounds[0] <= now < bounds[1]
+
+
+def broker_stop_coverage(db: Session, account_id: int, symbol: str, *, without_groups=()) -> Decimal:
+    """Position quantity currently protected by a live broker stop-loss leg (``without_groups``: leave these out)."""
     groups: dict[int, list[StockPaperOrder]] = {}
     for row in live_exit_orders(db, account_id, symbol):
         if row.leg_role == "stop_loss":
             groups.setdefault(row.parent_order_id or row.id, []).append(row)
-    return sum((_exit_group_exposure(db, key, legs) for key, legs in groups.items()), Decimal("0"))
+    return sum((_exit_group_exposure(db, key, legs) for key, legs in groups.items() if key not in without_groups), Decimal("0"))
 
 
 def exit_cancel_targets(orders: list[StockPaperOrder]) -> list[StockPaperOrder]:
