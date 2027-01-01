@@ -32,6 +32,9 @@ from app.services.stock_paper_ledger import (
 UTC = timezone.utc
 SHORT_RULE = ShortSimulationConfig()  # the rule paper_short_automation trades
 TERMINAL = frozenset({"filled", "canceled", "expired", "rejected"})
+# A sent order Alpaca still does not know after this long never arrived there. The
+# main account's ledger uses five minutes (stock_paper_ledger.UNSUBMITTED_ORDER_GRACE).
+NEVER_ARRIVED_AFTER = timedelta(minutes=15)
 OPEN = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel",
                   "pending_replace", "accepted_for_bidding", "stopped", "suspended",
                   "calculated", "held", "done_for_day"})
@@ -227,10 +230,17 @@ def _inventory(db, gateway, pilot, now):
         if row.broker_order_id is None and row.status in {"blocked", "rejected"}:
             continue
         if row.broker_order_id not in seen:
-            # A missing lookup never proves a timed-out POST was not accepted.
+            # Right after a timed-out POST a missing lookup proves nothing. After
+            # NEVER_ARRIVED_AFTER it does: waiting longer left every open short
+            # without a cover for good, because one unresolved order blocks them all.
             raw = gateway.order_by_client_id(row.client_order_id)
             if raw is not None:
                 _observe(row, raw, now)
+            elif (row.status in {"uncertain", "submitting"} and row.broker_order_id is None
+                  and now - _utc(row.created_at) >= NEVER_ARRIVED_AFTER):
+                # "blocked", not "rejected": should it appear after all, _observe still adopts it.
+                row.status, row.active_slot = "blocked", None
+                _audit(db, "submission_never_arrived", "broker-lookup", {"client_order_id": row.client_order_id})
             elif row.status not in {"blocked", "rejected"}:
                 raise StockPaperError("Unresolved short submission; broker lookup required, never resubmit")
     expected = {}

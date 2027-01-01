@@ -155,9 +155,10 @@ Timeouts, missing lookups, unknown states, changed broker order fields, foreign
 orders, unexpected longs, and mismatched signed inventory block new orders.
 An abandoned `checking` intent can be canceled locally: an atomic status claim
 prevents its original process from subsequently submitting it. A `submitting`
-or uncertain order is not cleared merely because a lookup returns 404. Stop the
-submitting process and investigate with the broker before any manual recovery;
-never delete an unresolved intent.
+or uncertain order stays unresolved while a lookup returns 404, for 15 minutes.
+After that the order is taken as never received: it is closed as `blocked`, the
+audit log records `submission_never_arrived`, and covers work again. If Alpaca
+shows it later after all, it is adopted. Never delete an unresolved intent.
 
 Only known short inventory can be covered; quantity cannot cross through zero
 into a long. Broker-observed order prices and quantities are recorded, but the
