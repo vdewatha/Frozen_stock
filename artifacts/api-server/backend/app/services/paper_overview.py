@@ -482,6 +482,12 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
         ).order_by(StockPaperRunApproval.id.desc()))
         if candidate:
             schedule = candidate.schedule or {}
+            if candidate.duration_sessions > 1:
+                # Approved for a number of sessions, not between two times.
+                if trial.status == "running":
+                    approval = candidate
+                    break
+                continue
             try:
                 start = _utc(datetime.fromisoformat(schedule["start_at"]))
                 end = _utc(datetime.fromisoformat(schedule["end_at"]))
