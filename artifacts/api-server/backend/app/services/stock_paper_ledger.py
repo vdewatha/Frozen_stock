@@ -1076,6 +1076,12 @@ def live_exit_orders(db: Session, account_id: int, symbol: str | None = None,
     return rows
 
 
+def regular_session_open(now: datetime) -> bool:
+    """Whether an order can be sent now: outside the regular session every one is refused."""
+    bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
+    return bounds is not None and bounds[0] <= now < bounds[1]
+
+
 def broker_stop_coverage(db: Session, account_id: int, symbol: str, *, without_groups=()) -> Decimal:
     """Position quantity currently protected by a live broker stop-loss leg (``without_groups``: leave these out)."""
     groups: dict[int, list[StockPaperOrder]] = {}
