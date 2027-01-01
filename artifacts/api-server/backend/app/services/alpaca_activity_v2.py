@@ -11,11 +11,11 @@ import json
 VERSION = "alpaca-activities-v2"
 CASH_TYPES = frozenset({
     "CSD", "CSW", "DIV", "DIVNRA", "FEE", "CFEE", "INT", "JNLC",
-    # The rest of Alpaca's list that only moves cash. CIL is the cash for a part
+    # More of Alpaca's list that only moves cash. CIL is the cash for a part
     # share after a split or merger. Each was refused before, and one such record
     # kept the account halted for good. The cash must still match to the cent.
     "CIL", "CGD", "DIVCGL", "DIVCGS", "DIVROC", "DIVFEE", "DIVFT", "DIVTW", "DIVTXEX", "DIVWH", "WH",
-    "INTNRA", "INTTW", "PTC", "PTR",
+    "INTNRA", "INTTW",
 })
 # A split moves no cash and is not counted as shares here: a person accepts the
 # broker's new count (``stock_splits``), and until then the shares do not match.
