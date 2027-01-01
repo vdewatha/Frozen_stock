@@ -27,5 +27,5 @@ for s in sys.argv[1:]:
     print("=====", s, [f["what"][:200] for f in out.get("failures", ())], out.get("error"))
     for l in run.lines: print("  ", l[:700])
     for o in sorted(run.broker.order_book.values(), key=lambda o: o.submitted_at):
-        if str(o.submitted_at)[:10] in plan["days"]: print("   order", str(o.submitted_at)[5:16], o.side, o.symbol, o.qty, o.type, o.order_class, o.status, "filled", str(run.broker.filled_at.get(o.id))[5:16], "parent", o.parent)
+        if str(o.submitted_at)[:10] in (*plan["days"], "2023-03-16", "2023-03-17"): print("   order", str(o.submitted_at)[5:16], o.side, o.symbol, o.qty, o.type, o.order_class, o.status, "filled", str(run.broker.filled_at.get(o.id))[5:16], "parent", o.parent)
     sys.stdout.flush()

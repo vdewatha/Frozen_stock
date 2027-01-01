@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [why-a, why-b, buttons, kill]
+        what: [before, after, kill]
     defaults:
       run:
         working-directory: artifacts/api-server/backend
@@ -32,10 +32,9 @@ jobs:
         run: |
           mkdir -p out; P="python -W ignore scripts/tmpfuzz"
           case ${{ matrix.what }} in
-            why-a) for s in 10048 18004 15007 13021; do ($P/why.py $s > out/$s.txt 2>&1 || true) & done ;;
-            why-b) for s in 14033 13047 8019 20011 14044; do ($P/why.py $s > out/$s.txt 2>&1 || true) & done ;;
-            buttons) for b in none halt kill_on pause_strategies cancel_orders flatten; do ($P/buttons.py $b > out/$b.txt 2>&1 || true) & done ;;
-            kill) cp scripts/tmpfuzz/test_killed_at_every_step.py tests/; ($P/why2.py > out/kill.txt 2>&1 || true) & ;;
+            before|after) if [ ${{ matrix.what }} = after ]; then (cd ../../.. && git apply artifacts/api-server/backend/scripts/tmpfuzz/fix.patch); fi
+              for s in 10048 20011 14033 14044; do ($P/why.py $s > out/$s.txt 2>&1 || true) & done ;;
+            kill) cp scripts/tmpfuzz/test_killed_at_every_step.py tests/; ($P/why3.py > out/kill.txt 2>&1 || true) & ;;
           esac
           wait; wc -l out/*
       - uses: actions/upload-artifact@v4
