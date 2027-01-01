@@ -648,6 +648,8 @@ class Settings(BaseSettings):
     paper_allocation_regime_enabled: bool = False
     # Warn this long before a standing paper mandate expires.
     paper_mandate_expiry_warning_hours: int = Field(default=48, ge=1, le=24 * 30)
+    # Warn from this database size. Replit's own limit is not visible to the app.
+    database_size_warn_gib: float = Field(default=7.0, gt=0)
     # External alert delivery.  Channels are enabled only when configured.
     alert_min_severity: str = "warning"
     alert_dedupe_window_minutes: int = Field(default=60, ge=1, le=24 * 60)
