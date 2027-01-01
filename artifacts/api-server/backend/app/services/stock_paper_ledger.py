@@ -1394,8 +1394,20 @@ def _halt(account: StockPaperAccount, reason: str, *, reconciliation_required: b
     account.halted_at = datetime.now(UTC)
 
 
-def _mark_accounting_review_required(db: Session) -> None:
-    state = db.get(StockPaperRecoveryState, 1)
+def _mark_accounting_review_required(db: Session, account: StockPaperAccount) -> bool:
+    """Ask for an operator's accounting review, for a caller that holds the account; False when the row was busy.
+
+    A pause holds the recovery row while it waits for that account, so waiting
+    for the row here let PostgreSQL kill the pause. A reconciliation can go on
+    without the mark: the unexplained residual it puts on the account blocks
+    every order and every resume by itself, and the next reconciliation marks
+    the row for as long as it lasts.
+    """
+    state = _recovery_row_without_waiting(db)
+    if state is RECOVERY_ROW_BUSY:
+        _event(db, account, "reconcile", "review_flag_deferred",
+               "Another process held the recovery state; the next reconciliation asks for the accounting review")
+        return False
     if state is None:
         state = StockPaperRecoveryState(id=1, status="armed", flatten_policy="none", updated_by="stock_reconciler")
         db.add(state)
@@ -1405,6 +1417,7 @@ def _mark_accounting_review_required(db: Session) -> None:
     state.accounting_review_reason = None
     state.accounting_review_digest = None
     state.updated_by = "stock_reconciler"
+    return True
 
 
 def _account_values(raw: dict, observed: datetime) -> dict:
@@ -2294,7 +2307,7 @@ def initialize_stock_paper_account(db: Session, gateway: AlpacaPaperGateway | No
                 + ", ".join(review_activity_types)
             )
             account.unexplained_residual = True
-            _mark_accounting_review_required(db)
+            _mark_accounting_review_required(db, account)
         _halt(account, "; ".join(reasons))
         _event(
             db,
@@ -2976,7 +2989,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             # a second reconcile silently establish the discrepant value as a
             # new baseline.
             account.unexplained_residual = True
-            _mark_accounting_review_required(db)
+            _mark_accounting_review_required(db, account)
             _halt(account, equation_error)
             residual_payload = {"activity_ids": [str(row.get("id")) for row in new_activities]}
             activity_types = sorted({
@@ -3112,7 +3125,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 )
             else:
                 _halt(account, ACCOUNTING_RESIDUAL_REVIEW_REASON)
-                _mark_accounting_review_required(db)
+                _mark_accounting_review_required(db, account)
                 prior_halt = db.query(StockPaperLedgerEvent).filter_by(
                     account_id=account.id,
                     event_type="reconcile",

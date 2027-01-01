@@ -33,8 +33,22 @@ What the marker covers:
 - `tests/test_postgres_worker_races.py`: two workers claiming one learning
   dispatch, concurrent `write_audit_log` writers and the hash chain, concurrent
   intraday bar and no-trade upserts, and the `_run_job` advisory lock.
+- `tests/test_postgres_audit_lock_order.py`: the lock order below, for the
+  watchdog, the monitor, the slow book, reconciliation and stop repair against
+  the kill switch, a pause and a cancel.
 - The older dialect-gated tests: probe reservations, learning-cycle approval
   and handoff races, the job advisory connection, and three migrations.
+
+Lock order, for anything that writes the paper ledger: recovery row, account,
+order and position rows, the audit writers' advisory lock (taken by every
+`write_audit_log`), then the risk rule. Two consequences are easy to miss:
+
+- A transaction that has written an audit row must commit before it waits for
+  the recovery row or the account. A reconciliation can hold the account for
+  over a minute, and until then every other audit writer waits too, the kill
+  switch included.
+- Code that already holds the account asks for the recovery row with
+  `_recovery_row_without_waiting` and has an answer for `RECOVERY_ROW_BUSY`.
 
 Rules:
 

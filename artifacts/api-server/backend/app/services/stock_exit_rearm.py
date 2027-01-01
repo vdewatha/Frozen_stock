@@ -441,17 +441,17 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
     except StockPaperUnavailable as exc:
         db.rollback()
         if exc.status_code is not None and 400 <= exc.status_code < 500 and exc.status_code != 408:
-            order = db.get(StockPaperOrder, order_id)
+            account, order = _account_then_order(db, account_id, order_id)
             order.status = "rejected"
-            _event(db, db.get(type(account), account_id), "exit_rearm", "rejected",
+            _event(db, account, "exit_rearm", "rejected",
                    f"Broker rejected the protective exit (HTTP {exc.status_code})",
                    {"order_id": order_id, "client_order_id": order.client_order_id, "symbol": order.symbol})
             db.commit()
             return "rejected"
-        return _uncertain(db, account, order_id)
+        return _uncertain(db, account_id, order_id)
     except Exception:
         db.rollback()
-        return _uncertain(db, account, order_id)
+        return _uncertain(db, account_id, order_id)
     account, order = _account_then_order(db, account_id, order_id)
     order.broker_order_id = broker_id
     order.status = str(raw.get("status") or "accepted")
@@ -511,9 +511,8 @@ def _withdraw_if_cancelled(db: Session, gateway, account_id: int, order_id: int)
     return True
 
 
-def _uncertain(db: Session, account, order_id: int) -> str:
-    order = db.get(StockPaperOrder, order_id)
-    account = db.get(type(account), account.id)
+def _uncertain(db: Session, account_id: int, order_id: int) -> str:
+    account, order = _account_then_order(db, account_id, order_id)
     order.status, order.uncertain_submission = "unknown", True
     _halt(account, "Order submission outcome is uncertain; read-only broker lookup/reconciliation required")
     _event(db, account, "order_submission", "unknown", account.halt_reason,

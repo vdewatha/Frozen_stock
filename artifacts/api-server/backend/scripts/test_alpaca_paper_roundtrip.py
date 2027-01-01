@@ -58,7 +58,8 @@ def reserve_probe(db, client, run_id, *, symbol="SPY", now=None):
     preflight(client, account.broker_account_id, symbol=symbol, now=now)
     account_id = account.broker_account_id
     _halt(account, PROBE_HALT)
-    _mark_accounting_review_required(db)
+    if not _mark_accounting_review_required(db, account):
+        raise RuntimeError("Another process is changing the recovery state; nothing was sent, run the probe again")
     db.info["stock_paper_actor"] = "explicit-paper-integration-probe"
     _event(db, account, "paper_probe_reservation", "reserved", PROBE_HALT,
            {"run_id": run_id, "symbol": symbol, "buy_notional_cap": "10", "paper_only": True,
