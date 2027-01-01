@@ -205,6 +205,11 @@ class AlpacaPaperClient:
     _kept_clients: list[httpx.Client] | None = None
 
     def _headers(self) -> dict[str, str]:
+        if settings.paper_account_belongs_to_published_app:
+            raise StockPaperUnavailable(
+                "This workspace has no paper account of its own, and the shared keys belong to the published "
+                "app. Set DEV_PAPER_ALPACA_API_KEY, DEV_PAPER_ALPACA_API_SECRET and DEV_PAPER_BROKER_ACCOUNT_ID."
+            )
         key, secret = settings.paper_broker_credentials()
         if not key or not secret:
             raise StockPaperUnavailable("Alpaca paper credentials are not configured")
