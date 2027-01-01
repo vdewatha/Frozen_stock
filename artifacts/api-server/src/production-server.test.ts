@@ -40,12 +40,14 @@ if (name === "redis") setTimeout(() => process.stdout.write("* Ready to accept c
 // With the file "deaf" the next API never gets that far.
 const deaf = name === "api" && fs.existsSync(room + "/deaf");
 if (deaf) fs.rmSync(room + "/deaf");
+// The file "sick" holds the number of the program that answers nothing but errors.
+const sick = () => fs.existsSync(room + "/sick") && fs.readFileSync(room + "/sick", "utf8") === String(process.pid);
 let asked = 0, beats = 0;
 if (name === "api") http.createServer((request, response) => {
   if (request.url === "/api/health") {
     asked += 1;
     fs.writeFileSync(room + "/asked", String(asked));
-    response.statusCode = asked > 2 && asked % 2 ? 500 : 200;
+    response.statusCode = (asked > 2 && asked % 2) || sick() ? 500 : 200;
     return response.end(JSON.stringify({ routes_ready: !deaf && asked > 1 }));
   }
   response.end(JSON.stringify(request.url === "/api/heartbeat" ? { worker_alive: ++beats > 1, beat_alive: true, generated_at: new Date().toISOString() }
@@ -204,6 +206,14 @@ test("an API that fails to answer now and then is left alone", async () => {
   assert.deepEqual([latest("api").pid, alive(pid), (await ask("/api/startup")).body.api_liveness.restarts], [pid, true, 0]);
 });
 
+test("an API that answers nothing but errors is replaced, and is not called ready meanwhile", async () => {
+  const { pid } = latest("api");
+  writeFileSync(join(room, "sick"), String(pid));
+  await until("it is ended", () => !alive(pid), 40);
+  await until("the app says so", async () => (await ask("/api/startup")).status === 503, 2);
+  await until("another one is ready", async () => latest("api").pid !== pid && (await ask("/api/startup")).status === 200, 20);
+});
+
 test("a dead worker, a dead queue and an API that hangs each come back, and nothing runs twice", async () => {
   const first = Object.fromEntries(["paper-fast", "api", "redis"].map((name) => [name, latest(name).pid]));
   for (const [name, pid] of Object.entries(first)) process.kill(pid, name === "api" ? "SIGSTOP" : "SIGKILL");
@@ -217,10 +227,10 @@ test("a dead worker, a dead queue and an API that hangs each come back, and noth
   });
   assert.ok(states.has("queue_recovering"), [...states].join()); // not before the workers have been heard again
   const { body } = await ask("/api/startup");
-  assert.deepEqual([Object.keys(body.worker_restarts), body.redis_restarts, body.api_liveness.restarts], [["paper-fast"], 1, 1]);
+  assert.deepEqual([Object.keys(body.worker_restarts), body.redis_restarts, body.api_liveness.restarts], [["paper-fast"], 1, 2]);
   for (const name of [...WORKERS, "api", "redis"]) {
     const rows = started().filter((row) => row.name === name);
-    assert.equal(rows.length, name in first ? 2 : 1, name);
+    assert.equal(rows.length, name === "api" ? 3 : name in first ? 2 : 1, name);
     assert.equal(rows.filter((row) => alive(row.pid)).length, 1, name);
   }
 });
