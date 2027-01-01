@@ -921,7 +921,9 @@ def candidate_trades(db: Session, registration: Mapping, *, now: datetime,
     until = _closed_at(closure)
     if row is None:
         return {"trades": [], "excluded": [], "sample_source": "missing_row", "coverage": {}, "row_status": None}
-    if row.current_status == SHADOW_STATUS:
+    # A closed row is retired once it is flat; its sample stays the one it was judged on.
+    judged_as = (closure or {}).get("row_status_at_closure") or row.current_status
+    if judged_as == SHADOW_STATUS:
         trades, meta = _split_meta(shadow_signal_trades(db, row, since=since, now=now, loader=loader, until=until))
         source = "shadow_signals_scored"
     else:
