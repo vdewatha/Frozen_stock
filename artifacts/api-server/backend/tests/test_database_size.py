@@ -28,21 +28,21 @@ def db():
 
 
 def test_one_warning_opens_at_the_level_and_is_kept_up_to_date(db):
-    assert database_size.record_size_warning(db, _reading(6.9), NOW) is None
-    database_size.record_size_warning(db, _reading(7.0), NOW)
+    assert database_size.record_size_warning(db, _reading(79.9), NOW) is None
+    database_size.record_size_warning(db, _reading(80.0), NOW)
     db.commit()
     alert = db.query(Notification).one()
-    assert (alert.severity, alert.title) == ("warning", "The database has reached 7.0 GiB")
-    assert "strategy_signals 6.3 GiB" in alert.message and "a week" not in alert.message
-    database_size.record_size_warning(db, _reading(9.4), NOW + timedelta(days=14))
+    assert (alert.severity, alert.title) == ("warning", "The database has reached 80.0 GiB")
+    assert "strategy_signals 72.0 GiB" in alert.message and "a week" not in alert.message
+    database_size.record_size_warning(db, _reading(82.4), NOW + timedelta(days=14))
     db.commit()
     alert = db.query(Notification).one()
-    assert "holds 9.4 GiB" in alert.message and "It grew 1.2 GiB a week" in alert.message
+    assert "holds 82.4 GiB" in alert.message and "It grew 1.2 GiB a week" in alert.message
     # Trading goes on, and a resolved warning can be given again.
     assert db.query(Notification).filter(trading_blocking_critical_filter()).count() == 0
     alert.status = "resolved"
     db.commit()
-    database_size.record_size_warning(db, _reading(9.5), NOW + timedelta(days=15))
+    database_size.record_size_warning(db, _reading(82.5), NOW + timedelta(days=15))
     db.commit()
     assert db.query(Notification).count() == 2
 
