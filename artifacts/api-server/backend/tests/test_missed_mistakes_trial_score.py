@@ -434,6 +434,13 @@ def test_two_percent_below_the_peak_stops_buying_and_sells_what_is_held(db, equi
     assert (result["status"], desk.trial.trial.pause_reason) == (("paused", "drawdown_limit_2_percent") if stopped else ("running", None))
 
 
+def test_the_slow_book_does_not_use_up_the_trials_room(db):
+    # The slow book keeps idle cash in VOO and SGOV, so the account is nearly always full.
+    desk = Desk(db, held=[("VOO", "20000"), ("SGOV", "70000"), ("BBB", "9500")])
+    desk.run()
+    assert [row[2] for row in desk.sent] == [D(10)], desk.waiting.rejection_reason  # $500 left of 10%, past BBB
+
+
 def test_a_new_peak_is_remembered(db):
     desk = Desk(db, equity="101000", peak="100000")
     desk.run()
