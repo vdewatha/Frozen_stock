@@ -419,6 +419,9 @@ def daily_market_data_import() -> dict:
         replay_monitor = run_memory_replay_gate_monitor(db, source="daily_market_data_import", limit=60, top_k=3)
         agent_evaluation_updates = refresh_agent_research_evaluations(db)
         trusted_imported = sum(1 for result in results if result.get("trusted") is True)
+        from app.services.notifications import tell_about_missing_prices
+
+        tell_about_missing_prices(db, [asset.symbol for asset in assets])
         learning_refresh = None
         if trusted_imported:
             # Queue learning only after the new price history is committed by

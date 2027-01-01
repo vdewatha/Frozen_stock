@@ -46,6 +46,7 @@ RELEASE_TIME = {"fomc": dtime(14, 0), "cpi": dtime(8, 30), "jobs": dtime(8, 30)}
 EVENT_NAMES = {"fomc": "Fed rate decision", "cpi": "CPI inflation report", "jobs": "jobs report"}
 FOMC_SETTLE = timedelta(minutes=30)
 HISTORY_DAYS = 400
+DATES_KNOWN_AHEAD_DAYS = 45  # CPI and the jobs report come out every month
 # FRED release ids: 10 = Consumer Price Index, 50 = Employment Situation.
 FRED_RELEASES = {"cpi": 10, "jobs": 50}
 # Statement days (second day of each meeting), from federalreserve.gov,
@@ -182,7 +183,29 @@ def refresh_market_events(db: Session, now: Optional[datetime] = None, **fetcher
     )
     db.commit()
     clear_cache()
+    _tell_about_unknown_dates(db, calendar, now.astimezone(ET).date())
     return payload
+
+
+def _tell_about_unknown_dates(db: Session, calendar: dict, today: date) -> None:
+    """A warning while no CPI or jobs date is known ahead: without one, BUYs are not held back before the report.
+
+    Both come out every month. FRED can also answer without an error and list no
+    coming date, for example before the new year's schedule is filled in.
+    """
+    from app.services.notifications import keep_one_warning
+
+    until = (today + timedelta(days=DATES_KNOWN_AHEAD_DAYS)).isoformat()
+    unknown = [kind for kind in FRED_RELEASES if not any(
+        event["kind"] == kind and today.isoformat() <= event["date"] <= until for event in calendar["events"])]
+    message = None
+    if unknown and settings.market_event_blackout_enabled:
+        names = " and the ".join(EVENT_NAMES[kind] for kind in unknown)
+        why = ", ".join(sorted({calendar["errors"][kind] for kind in unknown if kind in calendar["errors"]}))
+        message = (f"The date of the next {names} is not known" + (f" ({why})" if why else "") + ". Until it is, new BUYs are "
+                   "not held back on the day before. Everything else works as usual. The dates are looked up every day, and "
+                   "this warning closes once they are there.")
+    keep_one_warning(db, "market_event_dates_missing", "Report dates are missing", message)
 
 
 def latest_calendar(db: Session) -> dict:
