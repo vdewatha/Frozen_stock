@@ -130,11 +130,34 @@ export function FlattenResult({ result }: { result: StockRecoveryActionResult | 
   );
 }
 
+/** One tap used to take every stop-loss away or sell everything, while the milder kill switch asked first. */
+export function AskFirst({ asking, busy, onYes, onNo }: {
+  asking: "none" | "positions" | null;
+  busy: boolean;
+  onYes: (policy: "none" | "positions") => void;
+  onNo: () => void;
+}) {
+  if (!asking) return null;
+  const flatten = asking === "positions";
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-950" data-testid="ask-before-cancel" role="alertdialog">
+      <span className="flex-1">{flatten
+        ? "This removes every stop-loss and sells every holding. Go ahead?"
+        : "This removes every stop-loss and keeps the holdings. Go ahead?"}</span>
+      <button className="focus-ring h-9 rounded-md bg-coral px-3 font-semibold text-white disabled:opacity-60" disabled={busy} onClick={() => onYes(asking)} type="button">
+        {flatten ? "Yes, sell everything" : "Yes, cancel orders"}
+      </button>
+      <button className="focus-ring h-9 rounded-md border border-line bg-white px-3" onClick={onNo} type="button">No</button>
+    </div>
+  );
+}
+
 export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?: () => void } = {}) {
   const [recovery, setRecovery] = useState<StockPaperRecoveryStatus | null>(null);
   const [killSwitchEnabled, setKillSwitchEnabled] = useState<boolean | null>(null);
   const [message, setMessage] = useState("Loading recovery state");
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<"none" | "positions" | null>(null);
   const [actionResult, setActionResult] = useState<StockRecoveryActionResult | null>(null);
 
   const refreshKillSwitch = useCallback(async () => {
@@ -285,7 +308,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         <button
           className="focus-ring inline-flex h-9 items-center gap-2 rounded-md bg-coral px-3 text-sm font-semibold text-white disabled:opacity-60"
           disabled={busy}
-          onClick={() => void run(() => cancelStockPaperRecovery("none", "Operator requested atomic cancellation of in-flight stock-paper orders"), "Cancelling every known in-flight paper order")}
+          onClick={() => setAsking("none")}
           type="button"
         >
           <Square size={14} /> Cancel orders
@@ -293,7 +316,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         <button
           className="focus-ring inline-flex h-9 items-center gap-2 rounded-md border border-coral/30 bg-red-50 px-3 text-sm font-semibold text-coral disabled:opacity-60"
           disabled={busy}
-          onClick={() => void run(() => cancelStockPaperRecovery("positions", "Operator requested cancellation and position flattening"), "Cancelling orders and preparing position flattening")}
+          onClick={() => setAsking("positions")}
           type="button"
         >
           <ShieldAlert size={14} /> Cancel and flatten
@@ -306,6 +329,12 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         >
           <RotateCcw size={14} /> Roll back model
         </button>
+        <AskFirst asking={asking} busy={busy} onNo={() => setAsking(null)} onYes={policy => {
+          setAsking(null);
+          void (policy === "positions"
+            ? run(() => cancelStockPaperRecovery("positions", "Operator requested cancellation and position flattening"), "Cancelling orders and preparing position flattening")
+            : run(() => cancelStockPaperRecovery("none", "Operator requested atomic cancellation of in-flight stock-paper orders"), "Cancelling every known in-flight paper order"));
+        }} />
       </RoleGate>
       <div className="flex flex-wrap items-center gap-3 border-t border-line p-4">
         <RoleGate requires="admin" className="flex flex-wrap gap-2">
