@@ -233,6 +233,7 @@ class FuzzRun(CrisisRun):
         said = []
 
         def go(work):
+            self.clock.advance_to(self.clock.now + timedelta(seconds=1))  # two readings never share a moment
             try:
                 out = work()
                 said.append("ok")
