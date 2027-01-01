@@ -24,6 +24,7 @@ from app.services.learning_evidence import learning_status
 from app.services.paper_day_summary import day_summary
 from app.services.paper_mandate import current_mandate, mandate_state
 from app.services.stock_paper_ledger import (
+    NONTERMINAL_ORDER_STATUSES,
     PROBE_SOURCE,
     _book_symbols_or_empty,
     _exit_group_exposure,
@@ -46,7 +47,6 @@ WITHHELD_ACTIVITY_ROWS = 8    # rows shown: one per symbol and strategy
 # Orders reconciliation imported from the broker because no app order claimed them.
 EXTERNAL_ORDER_SOURCE = "broker_import"
 # Slow-book (passive arm) rows hold to a target weight, with no time stop.
-TERMINAL_STATUSES = frozenset({"filled", "cancelled", "canceled", "rejected", "expired", "failed"})
 TARGET_WEIGHT_STATUSES = frozenset({"target_weight_active", "target_weight_shadow"})
 # Nothing in this module assigns an owner. Each diagnostic names the evidence
 # that is missing and the explicit, reviewed step that could supply it.
@@ -274,7 +274,7 @@ def _stop_warning(db: Session, row, orders: dict, slow_book: set[str]) -> str | 
         if _is_probe(order, row.symbol):
             filled = order.quantity if order.status == "filled" else ZERO
             probe += filled if order.side == "buy" else -filled
-        elif order.side == "sell" and order.status not in TERMINAL_STATUSES:
+        elif order.side == "sell" and order.status in NONTERMINAL_ORDER_STATUSES:
             if order.leg_role == "stop_loss":
                 groups[_exit_group_key(order)].append(order)
             elif order.leg_role is None and order.order_type in {"stop", "stop_limit", "trailing_stop"}:
@@ -342,7 +342,7 @@ def _position(row, fills, orders, strategies, lots, now, verified, stop_warning=
     pending_exits = [
         o for o in orders.values()
         if o.symbol == row.symbol and o.side == "sell"
-        and o.status not in TERMINAL_STATUSES
+        and o.status in NONTERMINAL_ORDER_STATUSES
     ]
     intent = None
     if pending_exits:

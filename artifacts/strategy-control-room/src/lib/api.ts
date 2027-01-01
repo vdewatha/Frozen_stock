@@ -4375,7 +4375,7 @@ export async function getLossFeedbackState(): Promise<LossFeedbackState> {
 }
 
 export type SlowBook = {
-  engine: { enabled: boolean; paused: boolean; reason: string | null; since: string | null };
+  engine: { enabled: boolean; paused: boolean; reason: string | null; since: string | null; held_back?: string | null };
   holdings: Record<string, { weight: number | null; target_weight: number | null }>;
   schedule?: { next?: { tranche: number; date: string } | null } | null;
 };

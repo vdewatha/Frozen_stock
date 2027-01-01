@@ -10,6 +10,7 @@ const percent = (value: number | null) => (value === null ? "—" : `${(value * 
 /** What the book is doing, in one word and one sentence. */
 export function slowBookState(engine: SlowBook["engine"]): { label: string; detail: string } {
   if (!engine.enabled) return { label: "Turned off", detail: "The book is turned off in the settings. It places no orders." };
+  if (!engine.paused && engine.held_back) return { label: "Waiting", detail: `It places no orders now: ${engine.held_back}` };
   if (!engine.paused) return { label: "Running", detail: "It rebalances on its planned date each week." };
   return { label: "Paused", detail: "What it holds is kept and nothing is sold. It places no orders until an admin resumes it; it does not resume by itself." };
 }
@@ -20,7 +21,8 @@ export function SlowBookView({ book }: { book: SlowBook }) {
   return <div className="mt-3 space-y-2 text-xs text-slate-700">
     <p><span className="font-semibold" data-testid="slow-book-state">{state.label}.</span> {state.detail}</p>
     {book.engine.paused ? <p className="text-amber-800">{book.engine.reason}</p> : null}
-    {!book.engine.paused && book.engine.enabled && next ? <p>Next date: {next.date}.</p> : null}
+    {book.engine.paused && book.engine.held_back ? <p>After that it still waits: {book.engine.held_back}</p> : null}
+    {!book.engine.paused && book.engine.enabled && !book.engine.held_back && next ? <p>Next date: {next.date}.</p> : null}
     <table className="w-full max-w-md text-left">
       <thead><tr><th>Fund</th><th>Share of the account</th><th>Planned</th></tr></thead>
       <tbody>{Object.entries(book.holdings).map(([symbol, row]) =>

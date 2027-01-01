@@ -643,6 +643,13 @@ def test_a_holding_says_how_many_shares_have_no_stop_loss(book):
     assert warning() is None
     stop.status = target.status = "cancelled"
     assert warning() == "No stop-loss"
+    for gone in ("replaced", "done_for_day"):  # the stop repair does not count these either
+        stop.status = gone
+        assert warning() == "No stop-loss"
+        assert paper_overview(db, now=NOW)["positions"][0]["stop_price"] is None
+    stop.status = "held"  # waits at the broker beside the take-profit
+    assert warning() is None
+    stop.status = "cancelled"
     sale = leg(10, order_type="limit", leg_role=None)
     assert warning() is None, "the app is selling it"
     sale.status = "cancelled"
