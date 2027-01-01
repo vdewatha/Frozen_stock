@@ -242,6 +242,7 @@ def main() -> int:
                 "app.tasks.celery_app:celery_app",
                 "beat",
                 "--loglevel=INFO",
+                "--scheduler=app.tasks.beat_schedule:DiskTolerantScheduler",
                 f"--schedule={schedule_file}",
             ]
         )
