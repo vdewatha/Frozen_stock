@@ -47,3 +47,13 @@ def test_a_failed_stop_repair_is_told_once_and_closes_when_it_works_again(run, s
 @pytest.mark.parametrize("status", ["complete", "skipped"])
 def test_a_repair_that_ran_or_had_nothing_to_do_tells_nothing(run, status):
     assert run(lambda _db: {"status": status})[1] == []
+
+
+def test_another_alert_of_the_same_source_does_not_keep_it_quiet(run, sessions):  # noqa: F811
+    with sessions() as db:
+        db.add(Notification(category="stock_exit_left_unsold", severity="critical", status="open",
+                            source=jobs.STOP_REPAIR_SOURCE, title="SPY is far below its stop", payload={"symbol": "SPY"}))
+        db.commit()
+    titles = lambda told: [row[2] for row in told if row[0] == "open"]  # noqa: E731
+    assert titles(run(crash)[1]) == ["SPY is far below its stop", "Missing stops are not being put back"]
+    assert titles(run(lambda _db: {"status": "complete"})[1]) == ["SPY is far below its stop"]

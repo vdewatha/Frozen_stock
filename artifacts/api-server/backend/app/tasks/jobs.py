@@ -1224,7 +1224,9 @@ def _tell_stop_repair(db, rearm: dict) -> None:
         if rearm.get("status") in ("complete", "halted"):  # a skipped run put nothing back
             resolve_successful_job_notifications(db, STOP_REPAIR_SOURCE)
         elif rearm.get("status") == "failed" and not db.query(Notification.id).filter(
-            Notification.source == STOP_REPAIR_SOURCE, Notification.status.in_(("open", "acknowledged")),
+            # By category too: an alert about one holding far below its stop has the same source.
+            Notification.category == "scheduled_job", Notification.source == STOP_REPAIR_SOURCE,
+            Notification.status.in_(("open", "acknowledged")),
         ).first():
             create_notification(
                 db, category="scheduled_job", severity="critical", source=STOP_REPAIR_SOURCE,
