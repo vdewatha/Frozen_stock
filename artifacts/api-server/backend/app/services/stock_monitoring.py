@@ -403,7 +403,10 @@ def _stock_risk_metrics(db: Session, now: datetime) -> list[dict]:
     fills = db.query(StockPaperFill).filter(StockPaperFill.account_id == account.id, StockPaperFill.filled_at >= now - timedelta(days=1)).all()
     book_order_ids = {row[0] for row in db.query(StockPaperOrder.id).filter(
         StockPaperOrder.account_id == account.id, StockPaperOrder.source == BOOK_SOURCE).all()} if fills else set()
-    fills = [fill for fill in fills if fill.order_id not in book_order_ids]
+    # By symbol too: "Cancel and flatten" sells the book's holdings under its own
+    # source. That alone read as a turnover of most of the account, a breach that
+    # refused every Resume for the next 24 hours.
+    fills = [fill for fill in fills if fill.order_id not in book_order_ids and fill.symbol not in target_book]
     turnover = sum(float(fill.quantity * fill.price) for fill in fills) / equity if equity > 0 else None
     start_local = now.astimezone(NY).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
     snapshots = db.query(StockPaperEquitySnapshot).filter(
