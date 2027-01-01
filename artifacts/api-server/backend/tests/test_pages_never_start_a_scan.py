@@ -109,7 +109,7 @@ def test_rescan_runs_in_the_research_worker_not_in_the_web_process(client, db):
 
 def test_celery_itself_accepts_the_rescan(client, db):
     # Only the last step, writing to Redis, is replaced. With the whole call replaced nobody saw that Celery refused it.
-    with patch.object(celery_app.amqp, "send_task_message") as send, patch.object(celery_app.backend, "on_task_call"):
+    with patch.object(celery_app.amqp, "send_task_message") as send, patch.object(type(celery_app.backend), "on_task_call"):
         answer = client.post("/trade-candidates/refresh-jobs", json={"trigger": "manual", "limit": 12})
     assert (answer.status_code, answer.json()["status"]) == (200, "queued") and send.call_count == 1
 
