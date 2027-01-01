@@ -206,6 +206,7 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.risk_monitor_job": {"queue": "risk"},
     "app.tasks.jobs.stock_monitoring_job": {"queue": MONITORING_QUEUE},
     "app.tasks.jobs.live_broker_reconciliation_job": {"queue": "risk"},
+    "app.tasks.jobs.short_pilot_watch_job": {"queue": "risk"},
     "app.tasks.jobs.stock_training_job": {"queue": "learning"},
     "app.tasks.jobs.recover_stock_training_jobs_job": {"queue": "learning"},
     "app.tasks.jobs.scheduled_stock_challenger_retraining_job": {"queue": "learning"},
@@ -354,6 +355,7 @@ celery_app.conf.beat_schedule = {
         "options": {"expires": 4 * 60},
     },
     "deployment-monitor-job": {"task": "app.tasks.jobs.deployment_monitor_job", "schedule": 60 * 15},
+    "short-pilot-watch-job": {"task": "app.tasks.jobs.short_pilot_watch_job", "schedule": 60 * 5},
     "stock-monitoring-job": {
         "task": "app.tasks.jobs.stock_monitoring_job",
         "schedule": 60 * 5,

@@ -30,7 +30,9 @@ ORDER_SAFETY_JOB_SOURCES = (
 # The alert that names an account halt. The halted account already refuses
 # every order; the alert must not go on refusing them once the halt is gone.
 ACCOUNT_HALT_CATEGORY = "stock_paper_account_halt"
-NON_BLOCKING_CATEGORIES = ("deployment_monitor", "scanner_refresh", ACCOUNT_HALT_CATEGORY)
+# The short pilot trades its own account; its alert must not stop the main one.
+SHORT_PILOT_CATEGORY = "short_pilot"
+NON_BLOCKING_CATEGORIES = ("deployment_monitor", "scanner_refresh", ACCOUNT_HALT_CATEGORY, SHORT_PILOT_CATEGORY)
 
 
 def trading_blocking_critical_filter():
