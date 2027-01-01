@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import threading
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -103,3 +104,15 @@ def test_the_expected_version_is_the_one_a_build_here_would_carry():
     assert wanted == (module._git(ROOT, "merge-base", "HEAD", "origin/main") or head)
     assert check.same_commit("B60D469", NEW) and not check.same_commit(None, NEW) and not check.same_commit("b60", NEW)
     assert check.same_commit(None, None)
+
+
+@pytest.mark.parametrize("minutes,part,warned", [(4, "started 4 minutes ago", False), (300, "started 5 hours ago", True),
+                                                 (None, "started at an unknown time", False)])
+def test_a_version_that_was_already_running_is_not_taken_for_the_new_publish(app, minutes, part, warned):
+    """After changing only a secret the commit stays the same, so the old app looked like a finished publish."""
+    boot = None if minutes is None else (datetime.now(timezone.utc) - timedelta(minutes=minutes, seconds=5)).isoformat()
+    app["/api/startup"] = [(200, {**startup()[1], "boot_at": boot})]
+    result, text, _took = run()
+    assert result == check.GOOD and part in text
+    assert ("still the old one" in text) is warned
+    assert "can trade" not in text and "Kill Switch and Pause Strategies cannot be seen from here" in text

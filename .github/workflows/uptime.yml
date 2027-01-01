@@ -39,13 +39,17 @@ jobs:
           UPTIME_WATCH_SECONDS: "19800"
           UPTIME_INTERVAL_SECONDS: "120"
         run: python3 .github/scripts/uptime_check.py
+      # GitHub switches scheduled workflows off after 60 days without activity in
+      # a public repository, and a workflow that is off cannot be started. The
+      # watch would end without a word, so it is switched on again first. Not
+      # after a person cancelled the run: switching it off and cancelling ends it.
+      - name: Switch the watch on again
+        if: always() && !cancelled() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable uptime.yml --repo "${{ github.repository }}" || true
       - name: Start the next watch run
         if: always() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        # GitHub switches scheduled workflows off after 60 days without activity in
-        # a public repository, and a workflow that is off cannot be started. The
-        # watch would end without a word, so it is switched on again first.
-        run: |
-          gh workflow enable uptime.yml --repo "${{ github.repository }}" || true
-          gh workflow run uptime.yml --ref main --repo "${{ github.repository }}"
+        run: gh workflow run uptime.yml --ref main --repo "${{ github.repository }}"

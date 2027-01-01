@@ -64,3 +64,21 @@ def test_a_value_someone_set_since_is_left_alone_and_ends_the_judgement(db, monk
     assert "changed again since" in verdict["reason"]
     # The setting is free to be tested again, now against the person's value.
     assert engine.review_changes(db, now=NOW + timedelta(days=9))["pending"] == []
+
+
+def test_an_improvement_proven_on_a_setting_someone_changed_does_not_ease_later_tests(db, monkeypatch, small_universe):  # noqa: F811
+    row = _strategy(db, "channel_breakout")
+    change = _adopt(db, row, monkeypatch, small_universe)
+    row.parameters = {**row.parameters, "market_gate_sma": 50}
+    db.flush()
+    seen = {}
+
+    def proven(_db, judged, *, state, **_):
+        state["changes"][judged["change_id"]] = {"index": 1, "levels": [], "discovered": True}
+        seen.update(state)
+        return {"method": "e_process", "verdict": "working", "trades": 40}
+
+    monkeypatch.setattr(engine, "_e_process_safe", proven)
+    verdict = engine.review_changes(db, now=NOW + timedelta(days=8))["reviewed"][0]
+    assert verdict["state"] == "closed"
+    assert seen["changes"][change["change_id"]]["discovered"] is False

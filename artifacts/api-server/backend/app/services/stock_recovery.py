@@ -730,32 +730,39 @@ def _record_auto_resume_outcome(
     """Record a non-resume outcome once per distinct pause/status/reason."""
     last = _last_auto_resume_event(db)
     pause_id = classification.get("pause_event_id")
-    if last is not None and last.status == status and last.reason == reason and (
+    repeated = last is not None and last.status == status and last.reason == reason and (
         (last.payload or {}).get("pause_event_id") == pause_id
-    ):
+    )
+    if repeated and status != "needs_operator":
         return
-    _event(db, action="automatic_resume", status=status, actor=AUTO_RESUME_ACTOR, reason=reason,
-           payload={"pause_event_id": pause_id, "halt_class": classification.get("class")})
+    if not repeated:
+        _event(db, action="automatic_resume", status=status, actor=AUTO_RESUME_ACTOR, reason=reason,
+               payload={"pause_event_id": pause_id, "halt_class": classification.get("class")})
     if status == "needs_operator":
         existing = db.query(Notification).filter(
             Notification.source == AUTO_RESUME_ACTOR,
             Notification.status == "open",
             Notification.entity_type == "stock_paper",
         ).first()
-        if existing is None:
-            from app.core.config import settings
+        from app.core.config import settings
 
-            # Auto-revalidation lifts a pause the system made itself once its checks are clear.
-            account = active_paper_account(db)
-            ends_by_itself = (settings.paper_auto_revalidation_enabled and not settings.allow_live_trading
-                              and pause_id is not None and operator_hold(db) is None
-                              and not (account and account.unexplained_residual))
+        # Auto-revalidation lifts a pause the system made itself once its checks are clear.
+        account = active_paper_account(db)
+        ends_by_itself = (settings.paper_auto_revalidation_enabled and not settings.allow_live_trading
+                          and pause_id is not None and operator_hold(db) is None
+                          and not (account and account.unexplained_residual)
+                          and (not _state(db).accounting_review_required or _paper_research_policy_ready(db)))
+        title = "Paper trading paused until its checks are clear" if ends_by_itself else "Paper halt needs an operator"
+        message = (f"{reason}. Trading resumes by itself once every check is clear. "
+                   "To keep it stopped, press Kill Switch, also when it is already on."
+                   if ends_by_itself else f"Automatic resume is not permitted: {reason}")
+        if existing is not None:
+            if not repeated or existing.title != title:
+                # The open alert says what is true now: a cash difference can appear after it was written.
+                existing.title, existing.message = title, message
+        elif not repeated:
             create_notification(
-                db, category="stock_recovery", severity="critical", source=AUTO_RESUME_ACTOR,
-                title="Paper trading paused until its checks are clear" if ends_by_itself else "Paper halt needs an operator",
-                message=(f"{reason}. Trading resumes by itself once every check is clear. "
-                         "To keep it stopped, press Kill Switch, also when it is already on."
-                         if ends_by_itself else f"Automatic resume is not permitted: {reason}"),
+                db, category="stock_recovery", severity="critical", source=AUTO_RESUME_ACTOR, title=title, message=message,
                 entity_type="stock_paper",
                 payload={"pause_event_id": pause_id, "dedupe_key": f"auto_resume:needs_operator:{pause_id}"},
             )
