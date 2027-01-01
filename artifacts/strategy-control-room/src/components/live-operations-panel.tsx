@@ -138,7 +138,7 @@ export function LiveOperationsPanel() {
 
       <div className="grid gap-4 border-t border-line p-4 lg:grid-cols-2">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={16} /> Alerts</div>
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={16} /> Alerts{snapshot && snapshot.alerts.length > 8 ? ` · 8 of ${snapshot.alerts.length}, worst first` : ""}</div>
           <div className="grid gap-2">
             {snapshot?.alerts.length ? snapshot.alerts.slice(0, 8).map((alert, index) => (
               <div className={`rounded-md border p-3 text-sm ${statusClasses(alert.state)}`} key={`${alert.id ?? alert.source}-${index}`}>

@@ -260,6 +260,18 @@ def _open_alarm(db: Session, day: date):
     )
 
 
+def _close_earlier_sessions(db: Session, today: date, now: datetime) -> None:
+    """Yesterday's warning is over once today has been judged; if the cause is still there, today has its own."""
+    from app.models import Notification
+
+    for row in db.query(Notification).filter(
+        Notification.source == NOTIFICATION_SOURCE, Notification.status != "resolved",
+        Notification.entity_type == "session", Notification.entity_id < int(today.strftime("%Y%m%d")),
+    ).all():
+        row.status = "resolved"
+        row.resolved_at = row.updated_at = now.replace(tzinfo=None)
+
+
 def describe(held: Mapping[str, Mapping]) -> str:
     parts = []
     for source in sorted(held, key=lambda name: list(SOURCE_LABELS).index(name) if name in SOURCE_LABELS else 99):
@@ -289,6 +301,7 @@ def check_held_back_session(db: Session, *, now: Optional[datetime] = None, clie
     existing = _open_alarm(db, today)
     attempts = held_back_on(today, client=client)
     held = still_held_back(attempts, _sent_since_held(db, attempts, by_source))
+    _close_earlier_sessions(db, today, now)
     if not held:
         if existing is not None:
             existing.status = "resolved"
@@ -298,7 +311,7 @@ def check_held_back_session(db: Session, *, now: Optional[datetime] = None, clie
                        "resolved_alarm": existing is not None}
     labels = ", ".join(SOURCE_LABELS.get(s, s) for s in held)
     message = (
-        f"These wanted to trade this session but were held back and have sent no order since: {describe(held)}."
+        f"Trading was stopped this session and these have not traded since: {describe(held)}."
         + (f" ({sent} other autonomous or probe order(s) did reach the broker.)" if sent else "")
     )
     payload = {"session": today.isoformat(), "held_back": held, "orders_sent": by_source,

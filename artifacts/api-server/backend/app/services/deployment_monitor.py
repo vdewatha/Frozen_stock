@@ -440,8 +440,8 @@ def deployment_monitor_snapshot(db: Session) -> dict:
 def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
     snapshot = deployment_monitor_snapshot(db)
     snapshot_payload = jsonable_encoder(snapshot)
-    blocker_text = ", ".join(snapshot["blockers"]) or "none"
-    readiness_text = ", ".join(snapshot["readiness_blockers"]) or "none"
+    # Each check by name, once; "blocked: none" in a critical alert told nobody anything.
+    blocker_text = ", ".join(dict.fromkeys([*snapshot["blockers"], *snapshot["readiness_blockers"]])) or "no check named"
     status = "ready" if snapshot["deployable"] else "blocked"
     # Readiness can hold paper runs on a warning outside its allowed set (for
     # example "Strategy availability" while only the slow book and probes
@@ -455,7 +455,7 @@ def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
     message = (
         "Deployment monitor is ready for paper-only operation."
         if snapshot["deployable"]
-        else f"Deployment monitor blocked: {blocker_text}. Readiness blockers: {readiness_text}."
+        else (f"Blocked by: {blocker_text}." if hard_block or not held_by else "No check is blocked.")
         + (f" Readiness warnings holding paper runs: {', '.join(held_by)}." if held_by else "")
     )
     notification = (
