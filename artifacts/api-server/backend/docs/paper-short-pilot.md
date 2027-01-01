@@ -134,6 +134,9 @@ Do not put keys in URLs or source code. Routes are under `/api/stock-paper`:
    expiry, the entry flag being disabled, or the entry kill switch being enabled.
    Environment/account/feed/session checks still apply. Use the broker paper
    dashboard for an emergency exit if those checks or this app are unavailable.
+   A finished buy made there that only buys back owned short shares is recorded as
+   a cover (actor `broker-dashboard`), and the pilot goes on. Any other order the
+   app did not send still blocks it.
 
 ## Execution Contract
 
