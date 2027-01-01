@@ -21,6 +21,7 @@ import { installNonBlockingStdio, logRelayStats } from "./log-relay";
 import { createStderrRouter } from "./log-lines";
 import { startResourceGuard } from "./resource-guard";
 import { startStallWatchdog, trackChildPid, untrackChildPid } from "./stall-watchdog";
+import { stopAll, superviseWorker, whenEnded, type WorkerRestarts } from "./supervision";
 
 // Before anything logs: a stalled log pipe must never block this process
 // (see log-relay.ts), and a stuck event loop must end in a restart, not a
@@ -86,6 +87,23 @@ function labelChild(child: ChildProcess, label: string): void {
 }
 const resourceStats = startResourceGuard({ children: childLabels });
 
+// Every child that is running. If this process ends for any reason it can still
+// act on (an uncaught error, a normal exit), none may stay behind: a leftover
+// Redis or API keeps its port, so the next gateway could start neither, and
+// leftover workers would go on trading beside the new ones.
+const liveChildren = new Set<ChildProcess>();
+function keepTrack(child: ChildProcess): void {
+  trackChildPid(child.pid);
+  liveChildren.add(child);
+  whenEnded(child, () => {
+    untrackChildPid(child.pid);
+    liveChildren.delete(child);
+  });
+}
+process.on("exit", () => {
+  for (const child of liveChildren) child.kill("SIGKILL");
+});
+
 let queueRecovering = false;
 const redis = useEmbeddedRedis ? superviseRedis(embeddedRedisPort, child => {
   relayChild(child);
@@ -120,8 +138,7 @@ function verifyQueueRecovery(generation: number, started: number): void {
 // The gateway always drains these pipes, so a stalled log collector cannot
 // block a child; it only drops relayed lines.
 function relayChild(child: ChildProcess): void {
-  trackChildPid(child.pid);
-  child.on("exit", () => untrackChildPid(child.pid));
+  keepTrack(child);
   child.stdout?.on("data", (chunk) => process.stdout.write(chunk));
   relayStderr(child);
 }
@@ -171,8 +188,7 @@ function appendBackendDiagnostic(chunk: Buffer | string): void {
 }
 
 function observeChildOutput(child: ChildProcess, label: string): void {
-  trackChildPid(child.pid);
-  child.on("exit", () => untrackChildPid(child.pid));
+  keepTrack(child);
   child.stdout?.on("data", (chunk) => {
     appendBackendDiagnostic(`[${label}] ${chunk}`);
     process.stdout.write(chunk);
@@ -283,6 +299,8 @@ app.get("/api/startup", (_req, res) => {
     api_liveness: livenessStats,
     // VM memory, pressure and per-process RSS, and any memory-guard stops.
     resources: resourceStats,
+    // Only the workers that ended and were started again, with the reason.
+    worker_restarts: workerRestarts,
     ...(startupError ? { error: "Startup failed. Check deployment logs." } : {}),
   });
 });
@@ -320,28 +338,14 @@ function spawnPaperWorker(args: string[]): ChildProcess {
   return child;
 }
 
-const workerProcesses: ChildProcess[] = [];
+const workerRestarts: WorkerRestarts = {};
 
-function supervisePaperWorker(args: string[], label: string): ChildProcess {
-  const child = spawnPaperWorker(args);
-  labelChild(child, label);
-  workerProcesses.push(child);
-  let restartScheduled = false;
-  const scheduleRestart = (reason: string): void => {
-    if (stopping || restartScheduled) return;
-    restartScheduled = true;
-    console.error(`Paper worker unavailable; restarting ${label}: ${reason}`);
-    setTimeout(() => {
-      if (!stopping) supervisePaperWorker(args, label);
-    }, 2000);
-  };
-  child.on("error", (error) => {
-    scheduleRestart(`spawn error=${error.message}`);
-  });
-  child.on("exit", (code, signal) => {
-    scheduleRestart(`exit code=${code} signal=${signal}`);
-  });
-  return child;
+function supervisePaperWorker(args: string[], label: string): void {
+  superviseWorker(label, () => {
+    const child = spawnPaperWorker(args);
+    labelChild(child, label);
+    return child;
+  }, () => stopping, workerRestarts);
 }
 
 function startBackendAfterMigration(): void {
@@ -368,14 +372,7 @@ function startBackendAfterMigration(): void {
   );
   observeChildOutput(python, "fastapi");
   labelChild(python, "fastapi");
-  python.on("error", (error) => {
-    backendReady = false;
-    startupState = "failed";
-    startupError = `paper API process error: ${error.message}${
-      backendDiagnostic.trim() ? `; child_output=${backendDiagnostic.trim()}` : ""
-    }`;
-    console.error(startupError);
-  });
+  python.on("error", (error) => console.error(`paper API process error: ${error.message}`));
   observePythonExit(python);
   waitForBackendHealth();
 }
@@ -586,16 +583,14 @@ function runMigration(attempt = 1): void {
     },
   );
   relayChild(migrationProcess);
-  migrationProcess.on("error", (error) => {
-    console.error(`Database migration process failed: ${error.message}`);
-  });
-  migrationProcess.on("exit", (code, signal) => {
+  const migration = migrationProcess;
+  whenEnded(migration, (reason) => {
     migrationProcess = undefined;
-    if (code === 0) {
+    if (stopping) return;
+    if (migration.exitCode === 0) {
       startBackendAfterMigration();
       return;
     }
-    if (stopping) return;
     const delayMs = migrationRetryDelayMs(attempt);
     if (attempt >= quickMigrationAttempts) {
       startupState = "failed";
@@ -603,7 +598,7 @@ function runMigration(attempt = 1): void {
     }
     console.error(
       `Database migration failed; retrying in ${delayMs}ms ` +
-      `(attempt ${attempt}): code=${code} signal=${signal}`,
+      `(attempt ${attempt}): ${reason}`,
     );
     setTimeout(() => {
       if (!stopping) runMigration(attempt + 1);
@@ -659,7 +654,7 @@ function retryBackendHealth(attempt: number): void {
     // the replacement is coming up.
     const staleChild = python;
     python = undefined;
-    if (staleChild && !staleChild.killed) staleChild.kill("SIGTERM");
+    staleChild.kill("SIGKILL"); // it may not even hear SIGTERM, and would keep the port
     setTimeout(() => {
       if (!stopping && !python) startBackendAfterMigration();
     }, 5_000);
@@ -718,28 +713,32 @@ function probeBackendLiveness(): void {
 
 runMigration();
 
-function stop(signal: NodeJS.Signals, exitCode?: number) {
+// The workers hear it first, and at once: they used to wait until every open
+// page request had ended, and one slow request kept them all trading until the
+// host killed them. Redis goes last, because the workers need it to finish.
+const stopGraceMs = 25_000;
+function stop(signal: NodeJS.Signals) {
   if (stopping) return;
   stopping = true;
-  redis?.stop(signal);
-  server.close(() => {
-    for (const worker of workerProcesses) {
-      if (!worker.killed) worker.kill(signal);
-    }
-    if (migrationProcess && !migrationProcess.killed) migrationProcess.kill(signal);
-    if (python && !python.killed) python.kill(signal);
-    if (exitCode !== undefined) process.exit(exitCode);
+  server.close();
+  stopAll([...liveChildren].filter((child) => childLabels.get(child.pid ?? 0) !== "redis"), signal, stopGraceMs, () => {
+    redis?.stop(signal);
+    process.exit(0); // whatever is left is killed on the way out
   });
 }
 
 process.on("SIGINT", () => stop("SIGINT"));
 process.on("SIGTERM", () => stop("SIGTERM"));
 function observePythonExit(child: ChildProcess): void {
-  child.on("exit", (code, signal) => {
-    console.error(`FastAPI exited before gateway shutdown: code=${code} signal=${signal}`);
+  whenEnded(child, (reason) => {
+    console.error(`FastAPI exited before gateway shutdown: ${reason}`);
+    // A replaced process can end after its successor has started. Taken for the
+    // running one, it made the gateway start another every five seconds for good,
+    // each refused because the healthy one had the port.
+    if (python !== child) return;
     backendReady = false;
     startupState = "failed";
-    startupError = `paper API exited before gateway shutdown: code=${code} signal=${signal}${
+    startupError = `paper API exited before gateway shutdown: ${reason}${
       backendDiagnostic.trim() ? `; child_output=${backendDiagnostic.trim()}` : ""
     }${lastBackendProbeError ? `; last_probe=${lastBackendProbeError}` : ""}`;
     // Keep the gateway alive so hosted operators can read /api/startup and
