@@ -714,6 +714,24 @@ def test_an_opening_print_from_before_a_split_is_put_in_the_daily_basis(db):  # 
     assert score()["entry_source"] == "intraday_open" and score()["entry_price"] == 50.5
 
 
+def test_the_opening_prices_of_a_day_take_one_question_however_many_trades(db):  # noqa: F811
+    from sqlalchemy import event
+
+    _minute(db, "AAPL", OPENED, 51.0, feed="sip")
+    _minute(db, "AAPL", OPENED + timedelta(hours=6, minutes=29), 50.0, feed="sip")
+    _minute(db, "MSFT", OPENED, 77.0, feed="iex")   # one exchange's first trade is not the opening price
+    trades = [_trade(DAY.isoformat(), symbol=symbol) for symbol in ("AAPL", "MSFT", "JPM", "XOM") for _ in range(5)]
+    asked = []
+    listen = lambda _c, _u, statement, *_: "intraday_bars" in statement and asked.append(statement)  # noqa: E731
+    event.listen(db.get_bind(), "before_cursor_execute", listen)
+    try:
+        scored = gc.score_trades(db, trades, loader=lambda _: _frame(np.full(70, 50.0)), policies={"channel_breakout": BRACKET})
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", listen)
+    assert [(s["entry_source"], s["entry_price"]) for s in scored] == [("intraday_open", 51.0)] * 5 + [("daily_open", 50.0)] * 15
+    assert len(asked) == 1 + 5   # the day's openings once, and AAPL's closing minutes for each of its trades
+
+
 def test_the_rest_of_a_half_day_ends_at_one_o_clock(db):  # noqa: F811
     friday = date(2026, 11, 27)   # the day after Thanksgiving
     opened = datetime(2026, 11, 27, 14, 30, tzinfo=UTC)
