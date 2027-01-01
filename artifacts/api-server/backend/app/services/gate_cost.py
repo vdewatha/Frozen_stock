@@ -602,7 +602,7 @@ def summarise(trades: Iterable[dict], *, against: str = SAME_DAY, days: Optional
     }
 
 
-def _merged(groups: Iterable[Iterable[Iterable]]) -> list[list]:
+def merged_days(groups: Iterable[Iterable[Iterable]]) -> list[list]:
     """Several strategies' daily figures as one gate's: the average trade of each day."""
     counts: Counter = Counter()
     totals: dict[str, float] = defaultdict(float)
@@ -629,7 +629,7 @@ def aggregate(trades: list[dict], *, earlier: Optional[Mapping[tuple[str, str], 
     for pair, members in by_pair.items():
         evidence[pair] = evidence.get(pair, []) + daily_figures(members, compared_with(pair[0]))
     gates = [{"gate": gate, **summarise(members, against=compared_with(gate),
-                                        days=_merged(days for pair, days in evidence.items() if pair[0] == gate))}
+                                        days=merged_days(days for pair, days in evidence.items() if pair[0] == gate))}
              for gate, members in by_gate.items()]
     gates.sort(key=lambda item: (-item["blocked"], item["gate"]))
     pairs = [{"gate": gate, "strategy_type": strategy,

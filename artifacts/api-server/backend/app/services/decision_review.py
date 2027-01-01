@@ -19,7 +19,8 @@ a model.
    the trade's planned horizon, and how far the trade ran in our favour and
    against us while it was held (``trade_attribution``).
 4. **Did a filter prevent a loss or block a profit?**  Each gate's withheld
-   BUYs, replayed.
+   BUYs, replayed, against the other stocks bought the same day (or against
+   cash for a gate that stops the whole day), with the gate-cost report's days.
 5. **Which signals separate wins from losses?**  The candidates the signal
    autopsy already tests with a permutation test and a false-discovery limit.
 
@@ -35,18 +36,18 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from statistics import fmean
-from typing import Any, Iterable, Mapping, Optional
+from typing import Iterable, Mapping, Optional
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.services.decision_evidence import sequential_verdict
-from app.services.gate_cost import latest_gate_costs, trade_value
+from app.services.gate_cost import OVERLAP_DAYS, compared_with, latest_gate_costs, merged_days, trade_value
 
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
-VERSION = "decision-review-v2"
+VERSION = "decision-review-v3"
 MAX_SESSIONS = 60
 SCOPE = ("Diagnostic only. Taken and withheld trades are both replays, not fills. One figure per session, so trades that "
          "share a day's market move are not counted as separate evidence. Nothing here changes a strategy, "
@@ -70,9 +71,9 @@ def _mean(values: list[float]) -> Optional[float]:
     return fmean(values) if values else None
 
 
-def _test(values: list[float]) -> dict:
+def _test(values: list[float], *, overlap: int = 0) -> dict:
     """The sequential verdict on one figure per session, in basis points."""
-    result = sequential_verdict(values)
+    result = sequential_verdict(values, overlap=overlap)
     return {"sessions": result["count"], "effective_sessions": round(result["effective_count"], 1),
             "minimum_sessions": result["minimum_trades"], "serial_correlation": result["serial_correlation"],
             "mean_bps": _bps(_mean(values)),
@@ -146,7 +147,7 @@ def _timing(rows: list) -> dict:
             after[_utc(row.closed_at).astimezone(ET).date().isoformat()].append(float(post["return"]))
             by_cause[str(row.exit_cause)].append(float(post["return"]))
     series = [fmean(after[day]) for day in sorted(after)]
-    test = _test(series)
+    test = _test(series, overlap=OVERLAP_DAYS)     # the moves after neighbouring exits share market days
     return {
         "exits_followed_to_horizon": sum(len(values) for values in after.values()),
         "mean_move_after_exit_bps": _bps(_mean([value for values in after.values() for value in values])),
@@ -161,22 +162,29 @@ def _timing(rows: list) -> dict:
     }
 
 
-def _filters(trades: Iterable[Mapping]) -> list[dict]:
-    """Per gate: its withheld BUYs, one mean per session, read with the same test."""
-    by_gate: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
-    for trade in trades:
-        value = trade_value(trade)
-        if value is not None and trade.get("session") and trade.get("gate"):
-            by_gate[str(trade["gate"])][str(trade["session"])].append(value)
+def _filters(report: Mapping) -> list[dict]:
+    """Per gate: its withheld BUYs, against the other stocks of the day or against cash, from the gate-cost report's own days.
+
+    They used to be set against zero.  Every replay pays costs, so a gate that
+    blocks at random was in time always praised for stopping losing trades.
+    """
+    by_gate: dict[str, list[Mapping]] = defaultdict(list)
+    for trade in report.get("trades") or []:
+        if trade_value(trade) is not None and trade.get("session") and trade.get("gate"):
+            by_gate[str(trade["gate"])].append(trade)
+    kept: dict[str, list] = defaultdict(list)     # days before the report's window count too
+    for item in report.get("evidence_days") or []:
+        kept[str(item["gate"])].append(item["days"])
     out = []
-    for gate, sessions in by_gate.items():
-        returns = [value for values in sessions.values() for value in values]
-        test = _test([fmean(sessions[day]) for day in sorted(sessions)])
+    for gate, blocked in by_gate.items():
+        returns = [trade_value(trade) for trade in blocked]
+        against = compared_with(gate)
+        test = _test([mean for _day, _count, mean in merged_days(kept[gate])], overlap=OVERLAP_DAYS)
         out.append({"gate": gate, "replays": len(returns), "mean_net_bps": _bps(fmean(returns)),
                     "blocked_winners": sum(1 for value in returns if value > 0),
-                    "blocked_losers": sum(1 for value in returns if value <= 0), "test": test,
-                    "answer": _say(test, "it blocked trades that made money, beyond chance",
-                                   "it blocked trades that lost money, beyond chance")})
+                    "blocked_losers": sum(1 for value in returns if value <= 0), "compared_with": against, "test": test,
+                    "answer": _say(test, f"it blocked trades that did better than {against}, beyond chance",
+                                   f"it blocked trades that did worse than {against}, beyond chance")})
     return sorted(out, key=lambda item: (-item["replays"], item["gate"]))
 
 
@@ -203,7 +211,7 @@ def build_decision_review(rows: Iterable, gate_report: Optional[Mapping], signal
         "replays_as_of": gate_report.get("as_of"),
         "replays_truncated": int(gate_report.get("trades_truncated") or 0),
         "selection": _selection(gate_report.get("taken") or [], by_session),
-        "filters": _filters(gate_report.get("trades") or []),
+        "filters": _filters(gate_report),
     }
 
 
