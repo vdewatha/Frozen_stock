@@ -1598,6 +1598,8 @@ def _run_signal_cycle(db: Session) -> dict:
                     results.append(result)
                     continue
                 exploring = _explores(strategy, symbol, lane_admitted)
+                if signal.get("entry_window_missed") and closed_reason is None and (exploring or not research_only):
+                    result["entry_window_missed"] = True  # a BUY it could have sent, but its time for today is over
                 if exploring and signal["signal_action"] in {"BUY", "SELL"}:
                     # Small tagged learning order; never promotion evidence.
                     result["mode"] = "explore"
@@ -1622,8 +1624,6 @@ def _run_signal_cycle(db: Session) -> dict:
                                    "reason": signal.get("gate_reason") or "strategy gate withheld the BUY"})
                 else:
                     result.update({"status": "observed", "reason": "signal is not actionable"})
-                    if signal.get("entry_window_missed") and closed_reason is None:
-                        result["entry_window_missed"] = True  # a BUY whose time for today is over
             except StockPaperError as exc:
                 result.update({"status": "blocked", "reason": str(exc)})
             except Exception as exc:  # one symbol/strategy must not stop the fan-out
