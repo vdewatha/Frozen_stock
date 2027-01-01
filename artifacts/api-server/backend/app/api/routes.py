@@ -134,10 +134,10 @@ from app.services.live_operations import live_operations_evidence, live_operatio
 from app.services.risk import PortfolioState, StrategyState, approve_trade
 from app.services.risk_settings import get_active_risk_rule, update_risk_settings
 from app.services.safety_controls import disable_kill_switch, enable_kill_switch, pause_all_strategies, resume_candidate_strategies
-from app.services.scanner_refresh_jobs import create_scanner_refresh_job, latest_scanner_refresh_job, run_scanner_refresh_job
+from app.services.scanner_refresh_jobs import active_scanner_refresh_job, create_scanner_refresh_job, latest_scanner_refresh_job, run_scanner_refresh_job
 from app.services.strategy_improvement import strategy_improvement_queue
 from app.services.strategies.registry import STRATEGY_REGISTRY, get_strategy, is_known_strategy
-from app.services.trade_candidates import get_trade_candidate_snapshot
+from app.services.trade_candidates import read_trade_candidate_snapshot
 from app.services.trade_scorecard import predictive_trade_scorecard
 from app.services.watchlist_discovery import discover_watchlist_candidates, import_watchlist_candidates
 from app.tasks.celery_app import celery_app
@@ -488,8 +488,9 @@ def run_system_stock_monitoring(db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/trade-candidates", response_model=TradeCandidateResponse)
-def trade_candidates(limit: int = 12, refresh: bool = False, db: Session = Depends(get_db)) -> dict:
-    return get_trade_candidate_snapshot(db, limit=limit, refresh=refresh)
+def trade_candidates(limit: int = 12, db: Session = Depends(get_db)) -> dict:
+    """The newest saved scan. A new one is started only by POST /trade-candidates/refresh-jobs."""
+    return read_trade_candidate_snapshot(db, limit=limit)
 
 
 @router.get("/trade-candidates/evidence", response_model=TradeCandidateEvidenceResponse)
@@ -508,6 +509,8 @@ def start_trade_candidate_refresh_job(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> dict:
+    if active := active_scanner_refresh_job(db):
+        return active  # a scan takes hours; a second one would only repeat it
     job = create_scanner_refresh_job(db, trigger=payload.trigger, limit=payload.limit, context=payload.context)
     background_tasks.add_task(run_scanner_refresh_job, job["id"])
     return job

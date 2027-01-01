@@ -33,6 +33,13 @@ def latest_scanner_refresh_job(db: Session) -> Optional[dict]:
     return jsonable_encoder(_serialize_job(job))
 
 
+def active_scanner_refresh_job(db: Session) -> Optional[dict]:
+    """A rescan that is already waiting or running, if any."""
+    job = db.query(ScannerRefreshJob).filter(ScannerRefreshJob.status.in_(["queued", "running"])).order_by(
+        ScannerRefreshJob.created_at.desc()).first()
+    return jsonable_encoder(_serialize_job(job)) if job else None
+
+
 def create_scanner_refresh_job(db: Session, trigger: str = "manual", limit: int = 50, context: Optional[dict] = None) -> dict:
     job = ScannerRefreshJob(
         trigger=trigger,
@@ -61,7 +68,8 @@ def create_scanner_refresh_job(db: Session, trigger: str = "manual", limit: int 
 # restart mid-run leaves the row "running" for good (one was stuck from
 # 2026-10-08), and the scanner panel then polled it indefinitely.
 STALE_QUEUED_AFTER = timedelta(minutes=30)
-STALE_RUNNING_AFTER = timedelta(hours=2)
+# A scan took about 2.6 hours in production; two hours called a running one dead.
+STALE_RUNNING_AFTER = timedelta(hours=6)
 
 
 def expire_stale_scanner_refresh_jobs(db: Session, *, now: Optional[datetime] = None) -> dict:

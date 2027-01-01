@@ -372,9 +372,12 @@ def _hydrate_candidate_strategy_statuses(db: Session, candidates: list[dict]) ->
     return hydrated
 
 
-def get_trade_candidate_snapshot(db: Session, limit: int = 12, refresh: bool = False, max_age_minutes: int = 30) -> dict:
+def _stored_snapshot(db: Session, limit: int, max_age_minutes: Optional[int] = None) -> Optional[dict]:
+    """The newest saved scan, or None when there is none (or none that recent)."""
     latest = db.query(TradeCandidateSnapshot).order_by(TradeCandidateSnapshot.created_at.desc()).first()
-    if latest and not refresh and (latest.payload or {}).get("trusted_data_version") == 1 and latest.created_at >= datetime.utcnow() - timedelta(minutes=max_age_minutes):
+    if latest and (latest.payload or {}).get("trusted_data_version") == 1 and (
+        max_age_minutes is None or latest.created_at >= datetime.utcnow() - timedelta(minutes=max_age_minutes)
+    ):
         payload = dict(latest.payload or {})
         payload["cache_status"] = "cached"
         payload["cached_at"] = latest.created_at
@@ -394,6 +397,27 @@ def get_trade_candidate_snapshot(db: Session, limit: int = 12, refresh: bool = F
             1 for item in hydrated if item.get("candidate_status") == "positive_candidate"
         )
         return payload
+    return None
+
+
+def read_trade_candidate_snapshot(db: Session, limit: int = 12, max_age_minutes: Optional[int] = None) -> dict:
+    """The newest saved scan, for anything that answers a request. Never scans.
+
+    A scan fits a model and backtests every strategy on every symbol, about
+    2.6 hours, and the scheduled runs are twelve hours apart. Reading through
+    get_trade_candidate_snapshot started one inside the web process almost
+    every time the page was opened, and each further opening started another.
+    """
+    return _stored_snapshot(db, limit, max_age_minutes) or {
+        "generated_at": datetime.utcnow(), "cache_status": "no_scan", "cached_at": None, "candidate_count": 0,
+        "positive_count": 0, "research_positive_count": 0, "blocked_assets": [], "candidates": [],
+    }
+
+
+def get_trade_candidate_snapshot(db: Session, limit: int = 12, refresh: bool = False, max_age_minutes: int = 30) -> dict:
+    """The saved scan if recent enough, else a new scan (hours): for workers only."""
+    if not refresh and (stored := _stored_snapshot(db, limit, max_age_minutes)):
+        return stored
 
     payload = scan_trade_candidates(db, max(limit, 12))
     row = TradeCandidateSnapshot(payload=jsonable_encoder(payload), source="scanner")

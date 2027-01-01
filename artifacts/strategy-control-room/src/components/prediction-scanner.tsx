@@ -19,6 +19,13 @@ function toneFor(status: string): string {
   return "border-line bg-panel text-slate-600";
 }
 
+// The page shows the last saved scan (the worker runs two a day), so say when it ran.
+export function scanStatus(data: TradeCandidateResponse): string {
+  if (data.cache_status === "no_scan") return "No scan has been saved yet. The worker runs one twice a day, or press Rescan.";
+  const ran = data.cached_at ? new Date(data.cached_at).toLocaleString() : "time unknown";
+  return `${data.positive_count} positive candidates from ${data.candidate_count} checks | last scan ${ran}`;
+}
+
 function signed(value: number): string {
   return `${value >= 0 ? "+" : ""}${value.toFixed(2)}`;
 }
@@ -38,7 +45,7 @@ export function PredictionScanner() {
       const data = await getTradeCandidates(12, force);
       setSnapshot(data);
       setDecisionScorecard(await getCandidateDecisionScorecard(50));
-      setStatus(`${data.positive_count} positive candidates from ${data.candidate_count} scans | ${data.cache_status}`);
+      setStatus(scanStatus(data));
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Prediction scan failed");
     } finally {
@@ -164,7 +171,7 @@ export function PredictionScanner() {
       const scorecard = await getCandidateDecisionScorecard(50);
       if (!active) return;
       setDecisionScorecard(scorecard);
-      setStatus(`${data.positive_count} positive candidates from ${data.candidate_count} scans | ${data.cache_status}`);
+      setStatus(scanStatus(data));
     }).catch(error => { if (active) setStatus(error instanceof Error ? error.message : "Prediction scan failed"); })
       .finally(() => { if (active) setIsBusy(false); });
     return () => { active = false; };
