@@ -42,6 +42,9 @@ celery_app = Celery("trading_app", broker=settings.redis_url, backend=settings.r
 # line; the full result is still stored in the result backend.
 TASK_RESULT_LOG_CHARS = 240
 celery_app.Task.resultrepr_maxsize = TASK_RESULT_LOG_CHARS
+# Only the learning panel reads a stored answer, while its own task runs. Celery
+# keeps every answer for a day, about 10 MB an hour of Redis memory here.
+celery_app.conf.result_expires = 6 * 60 * 60
 celery_app.conf.timezone = "America/New_York"
 celery_app.conf.task_track_started = True
 celery_app.conf.worker_send_task_events = True
@@ -404,7 +407,7 @@ celery_app.conf.beat_schedule = {
     "strategy-readmission": {"task": "app.tasks.jobs.strategy_readmission_job", "schedule": 60 * 15},
     # Drift-triggered retraining: a persistent model.* monitoring breach starts
     # one governed challenger cycle (trigger "drift") instead of waiting for the
-    # 18:30 calendar retrain; one at a time, cooldown, back-off, daily cap.
+    # calendar retrain (weekdays 11:15 and 13:15); one at a time, cooldown, back-off, daily cap.
     "drift-retrain": {
         "task": "app.tasks.jobs.drift_retrain_job",
         "schedule": 60 * 15,

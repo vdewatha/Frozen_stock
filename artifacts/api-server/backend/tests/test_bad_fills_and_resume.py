@@ -87,7 +87,7 @@ def test_an_automatic_resume_waits_and_tells_a_person_what_to_do(paused, worse):
     _monitored(db, NOW)
     result = _auto(db, NOW)
     assert result["status"] == "needs_operator" and "press Resume" in result["reason"]
-    note = db.query(Notification).filter_by(title="Paper halt needs an operator").one()
+    note = db.query(Notification).filter_by(title="Paper trading paused until its checks are clear").one()
     assert "press Resume" in note.message
     with pytest.raises(StockPaperError, match="execution.fill_divergence"):
         _press(db, NOW, automatic=True)

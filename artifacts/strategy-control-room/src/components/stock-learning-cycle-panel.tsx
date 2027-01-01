@@ -24,6 +24,7 @@ import {
   type CreatePaperRunApprovalRequest,
 } from "@/lib/api";
 import { pollWhileVisible } from "@/lib/poll-while-visible";
+import { shareCount } from "@/lib/utils";
 
 function gateClass(status: string): string {
   if (status === "pass") return "text-mint";
@@ -530,7 +531,7 @@ export function StockLearningCyclePanel() {
                     <span className="font-semibold text-ink">Remaining paper positions:</span>
                     {cycle.position_handling.remaining_positions.map((position) => (
                       <span className="rounded bg-slate-100 px-1.5 py-0.5" key={position.symbol}>
-                        {position.symbol} {position.quantity}
+                        {position.symbol} {shareCount(position.quantity)}
                       </span>
                     ))}
                   </div>
@@ -552,13 +553,13 @@ export function StockLearningCyclePanel() {
                           </div>
                           <div className="mt-1 grid gap-1 text-slate-600 sm:grid-cols-3">
                             <span>
-                              <span className="font-semibold text-ink">Entry:</span> {lot.entry_quantity}
+                              <span className="font-semibold text-ink">Entry:</span> {shareCount(lot.entry_quantity)}
                             </span>
                             <span>
-                              <span className="font-semibold text-ink">Exited:</span> {lot.exited_quantity}
+                              <span className="font-semibold text-ink">Exited:</span> {shareCount(lot.exited_quantity)}
                             </span>
                             <span>
-                              <span className="font-semibold text-ink">Remaining:</span> {lot.remaining_quantity}
+                              <span className="font-semibold text-ink">Remaining:</span> {shareCount(lot.remaining_quantity)}
                             </span>
                           </div>
                           <div className="mt-1 text-slate-500">

@@ -58,6 +58,18 @@ def configured_channels() -> list[str]:
     return channels
 
 
+def missing_channel_settings() -> list[str]:
+    """What a half-filled channel still needs. Such a channel sends nothing."""
+    parts = {
+        "Telegram": {"ALERT_TELEGRAM_BOT_TOKEN": settings.alert_telegram_bot_token.get_secret_value(),
+                     "ALERT_TELEGRAM_CHAT_ID": settings.alert_telegram_chat_id},
+        "Email": {"ALERT_EMAIL_SMTP_HOST": settings.alert_email_smtp_host, "ALERT_EMAIL_FROM": settings.alert_email_from,
+                  "ALERT_EMAIL_TO": settings.alert_email_to},
+    }
+    return [f"{name} still needs {' and '.join(key for key, value in values.items() if not value)}."
+            for name, values in parts.items() if any(values.values()) and not all(values.values())]
+
+
 def notification_dedupe_key(notification: Notification) -> str:
     payload = notification.payload or {}
     if payload.get("dedupe_key"):
@@ -216,6 +228,55 @@ def _redacted_error(exc: Exception) -> str:
     return exc.__class__.__name__
 
 
+def plain_problem(channel: str, exc: Exception) -> str:
+    """Why a message could not be sent, for the person who typed the settings. No address, token or password."""
+    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+    if channel == "telegram" and status in {401, 404}:
+        return "Telegram does not know this bot token."
+    if channel == "telegram" and status == 400:
+        return "Telegram does not know this chat id, or nobody has pressed Start in the chat with the bot."
+    if channel == "telegram" and status == 403:
+        return "The bot may not write to this chat. Open the chat with the bot and press Start."
+    if status is not None:
+        return f"The service answered with error {status}."
+    if isinstance(exc, (httpx.UnsupportedProtocol, httpx.InvalidURL)):
+        return "The address is not complete. It must start with https://."
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return "The mail server refused the user name or password. Gmail needs an app password, not the normal one."
+    if isinstance(exc, (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused)):
+        return "The mail server refused the sender or receiver address."
+    if isinstance(exc, (httpx.TransportError, OSError, smtplib.SMTPException)):
+        return f"The service could not be reached, or did not answer as expected ({exc.__class__.__name__})."
+    return exc.__class__.__name__
+
+
+def send_test_alert(db: Session, *, now: datetime | None = None,
+                    senders: dict[str, Callable[[NotificationDelivery], None]] | None = None) -> dict:
+    """Send one message through each channel now and say what came of it.
+
+    The rows are stored after the attempt, so the minute job never sends them a second time.
+    """
+    now = now or _now()
+    senders = senders or SENDERS
+    results = []
+    for channel in configured_channels():
+        row = NotificationDelivery(
+            notification_id=None, channel=channel, kind="test", dedupe_key=f"test:{now.isoformat()}"[:255], severity="info",
+            title="Test message from your paper trading app", message="Alerts will reach you here. Nothing is wrong.",
+            status="sent", attempts=1, suppressed_count=0, next_attempt_at=None, created_at=now, sent_at=now,
+        )
+        problem = None
+        try:
+            senders[channel](row)
+        except Exception as exc:  # the answer is what the button is for
+            problem = plain_problem(channel, exc)
+            row.status, row.sent_at, row.last_error = "failed", None, problem
+        db.add(row)
+        results.append({"channel": channel, "sent": problem is None, "problem": problem})
+    db.commit()
+    return {"results": results, "missing": missing_channel_settings()}
+
+
 def _still_open_critical(db: Session, row: NotificationDelivery) -> bool:
     if row.severity != "critical" or row.notification_id is None:
         return False
@@ -332,6 +393,7 @@ def alert_delivery_status(db: Session, *, limit: int = 20) -> dict:
     rows = db.scalars(select(NotificationDelivery).order_by(NotificationDelivery.id.desc()).limit(limit)).all()
     return {
         "channels": configured_channels(),
+        "missing": missing_channel_settings(),
         "min_severity": settings.alert_min_severity,
         "dedupe_window_minutes": settings.alert_dedupe_window_minutes,
         "max_attempts": settings.alert_max_attempts,

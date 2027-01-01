@@ -448,6 +448,11 @@ def test_a_vanished_deploys_job_lock_is_freed_and_a_live_ones_is_not(postgres_sc
         with patch.object(jobs, "SessionLocal", sessionmaker(bind=engine)):
             assert jobs._run_job(job_name, work)["reason"] == "duplicate worker lease is active"
             ended = release_previous_boot_transactions(engine, {"PAPER_BOOT_ID": "new-boot"}, silent_seconds=1)
+            for _ in range(50 if ended else 0):  # the server is only asked to end a session; on a busy machine that takes a moment
+                with engine.connect() as look:
+                    if not look.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE :old"), {"old": f"%{boot}"}):
+                        break
+                time.sleep(0.1)
             result = jobs._run_job(job_name, work)
         if old_copy == "alive":
             assert ended == [] and result["reason"] == "duplicate worker lease is active"

@@ -74,7 +74,7 @@ export function StrategyDiversificationView({ report, selected, onSelect }: {
     <section>
       <div className="section-heading"><h2><Network size={17} className="mr-2 inline" />Strategy independence</h2>
         <span className="section-meta">{window.first} to {window.last} · {window.sessions} sessions · nothing here changes a strategy</span></div>
-      <p><b>{independent.strategies_compared} strategies behave like {independent.effective === null ? "an unknown number of" : `about ${number(independent.effective, 1)}`} independent {independent.effective !== null && independent.effective < 1.5 ? "one" : "ones"}{range}.</b>
+      <p><b>{independent.strategies_compared} {independent.strategies_compared === 1 ? "strategy behaves" : "strategies behave"} like {independent.effective === null ? "an unknown number of" : `about ${number(independent.effective, 1)}`} independent {independent.effective !== null && independent.effective < 1.5 ? "one" : "ones"}{range}.</b>
         {" "}They fall into {independent.groups} {independent.groups === 1 ? "group" : "groups"} by what they actually did.
         {independent.strategies_recorded > independent.strategies_compared && ` ${independent.strategies_recorded - independent.strategies_compared} more fired too rarely to compare.`}</p>
       <p className="section-meta">{report.scope}</p>

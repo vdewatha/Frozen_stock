@@ -745,10 +745,19 @@ def _record_auto_resume_outcome(
             Notification.entity_type == "stock_paper",
         ).first()
         if existing is None:
+            from app.core.config import settings
+
+            # Auto-revalidation lifts a pause the system made itself once its checks are clear.
+            account = active_paper_account(db)
+            ends_by_itself = (settings.paper_auto_revalidation_enabled and not settings.allow_live_trading
+                              and pause_id is not None and operator_hold(db) is None
+                              and not (account and account.unexplained_residual))
             create_notification(
                 db, category="stock_recovery", severity="critical", source=AUTO_RESUME_ACTOR,
-                title="Paper halt needs an operator",
-                message=f"Automatic resume is not permitted: {reason}",
+                title="Paper trading paused until its checks are clear" if ends_by_itself else "Paper halt needs an operator",
+                message=(f"{reason}. Trading resumes by itself once every check is clear. "
+                         "To keep it stopped, press Kill Switch, also when it is already on."
+                         if ends_by_itself else f"Automatic resume is not permitted: {reason}"),
                 entity_type="stock_paper",
                 payload={"pause_event_id": pause_id, "dedupe_key": f"auto_resume:needs_operator:{pause_id}"},
             )
@@ -2374,6 +2383,11 @@ def recovery_status(db: Session) -> dict:
     state = _state(db, for_update=False)
     account = active_paper_account(db)
     events = db.query(StockPaperRecoveryEvent).order_by(StockPaperRecoveryEvent.created_at.desc()).limit(25).all()
+    # The watchdog writes one every 30 seconds, so 25 reach back about twelve minutes. The result of the last
+    # "Cancel and flatten" is looked up here when its answer was lost, maybe long after the press.
+    flatten = (db.query(StockPaperRecoveryEvent).filter_by(action="flatten").order_by(StockPaperRecoveryEvent.id.desc()).first())
+    if flatten is not None and all(event.id != flatten.id for event in events):
+        events.append(flatten)
     monitoring_event = db.query(StockPaperRecoveryEvent).filter(
         StockPaperRecoveryEvent.action == "monitoring_preflight",
     ).order_by(

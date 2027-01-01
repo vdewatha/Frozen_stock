@@ -965,6 +965,14 @@ def get_notification_delivery_status(db: Session = Depends(get_db)) -> dict:
     return alert_delivery_status(db)
 
 
+@router.post("/notifications/test-delivery")
+def send_test_notification(db: Session = Depends(get_db)) -> dict:
+    """One message through every external channel, sent at once, with what went wrong in plain words."""
+    from app.services.alert_delivery import send_test_alert
+
+    return send_test_alert(db)
+
+
 @router.post("/notifications/{notification_id}/acknowledge", response_model=NotificationRead)
 def acknowledge_notification_route(notification_id: int, db: Session = Depends(get_db)):
     try:
@@ -1013,6 +1021,8 @@ def review_reactivation(payload: StrategyReactivationReviewRequest, db: Session 
 
 @router.post("/risk/approve")
 def check_risk(signal: dict) -> dict:
+    if not all(isinstance(signal.get(name, ""), str) for name in ("symbol", "strategy", "action")):
+        raise HTTPException(status_code=422, detail="symbol, strategy and action must be text.")
     approved, reason = approve_trade(
         signal,
         PortfolioState(open_positions_count=2, open_positions_by_symbol={signal.get("symbol", ""): 0.04}),

@@ -19,6 +19,7 @@ import { migrationRetryDelayMs, quickMigrationAttempts } from "./migration-retry
 import { probeHealth } from "./health-probe";
 import { installNonBlockingStdio, logRelayStats } from "./log-relay";
 import { createStderrRouter } from "./log-lines";
+import { readRoleMappings } from "./role-mappings";
 import { startResourceGuard } from "./resource-guard";
 import { startStallWatchdog, trackChildPid, untrackChildPid } from "./stall-watchdog";
 import { stopAll, superviseWorker, whenEnded, type WorkerRestarts } from "./supervision";
@@ -49,7 +50,6 @@ const buildId = buildInfo.build_id ?? (process.env.PAPER_BUILD_ID?.trim() || "un
 const bootId = randomBytes(12).toString("hex");
 const bootAt = new Date().toISOString();
 let workersStartedAt: string | undefined;
-const allowedRoles = new Set(["viewer", "researcher", "operator", "admin"]);
 const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY?.trim());
 // Autoscale is a gateway host, not a durable worker host. Workers must be
 // explicitly enabled on a single-instance deployment with shared Redis;
@@ -238,21 +238,10 @@ const runtimeEnv = {
   PAPER_BOOT_AT: bootAt,
 } as NodeJS.ProcessEnv;
 
-function roleMappings(): Record<string, string> {
-  try {
-    const parsed = JSON.parse(process.env.CLERK_ROLE_MAPPINGS || "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const mappings: Record<string, string> = {};
-    for (const [subject, role] of Object.entries(parsed)) {
-      if (subject.trim() && typeof role === "string" && allowedRoles.has(role)) {
-        mappings[subject] = role;
-      }
-    }
-    return mappings;
-  } catch {
-    return {};
-  }
-}
+// The environment does not change while this process lives: read it once, and
+// say at the start when nobody would be able to use the stop buttons.
+const roles = readRoleMappings(process.env.CLERK_ROLE_MAPPINGS);
+if (roles.problem) console.error(roles.problem);
 
 const app = express();
 app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
@@ -539,7 +528,7 @@ app.use(
 
     const auth = clerkConfigured ? getAuth(req) : { userId: null };
     if (auth.userId) {
-      const role = roleMappings()[auth.userId] || "viewer";
+      const role = roles.mappings[auth.userId] || "viewer";
       const timestamp = String(Math.floor(Date.now() / 1000));
       const payload = `${timestamp}\n${auth.userId}\n${role}`;
       const signature = createHmac("sha256", internalSecret)

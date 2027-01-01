@@ -88,7 +88,7 @@ export function LossAlternativesView({ report }: { report: LossAlternatives }) {
           <th scope="row">{loss.symbol}<small className="block font-normal">{label(loss.strategy)} · opened {loss.entry_session}</small>
             <small className="block font-normal">closed by {label(loss.exit_cause)}{loss.cause ? ` · cause: ${label(loss.cause)}` : ""}</small></th>
           <td>{pct(loss.loss_net_bps)}</td>
-          <td>{loss.alternatives}{loss.stocks && loss.stocks < loss.alternatives ? ` in ${loss.stocks} stock${loss.stocks > 1 ? "s" : ""}` : ""}<small className="block">{loss.valued ?? loss.scored} replayed · {loss.profitable} would have paid{loss.open ? ` · ${loss.open} still open` : ""}{loss.no_price ? ` · ${loss.no_price} without a usable price` : ""}</small></td>
+          <td>{loss.alternatives}{loss.stocks && loss.stocks < loss.alternatives ? ` in ${loss.stocks} stock${loss.stocks > 1 ? "s" : ""}` : ""}<small className="block">{loss.valued ?? loss.scored} replayed · {loss.profitable} would have paid{loss.open ? ` · ${loss.open} still open` : ""}{loss.no_price ? ` · ${loss.no_price} that could not be replayed` : ""}</small></td>
           <td>{pct(loss.mean_net_bps)}<small className="block">{dayVerdict(loss)}</small></td>
           <td>{loss.best ? <>{loss.best.symbol} {pct(loss.best.net_return * 10_000)}
             <small className="block">{label(loss.best.strategy)} · held back by {label(loss.best.gate)}{loss.best.status === "open" ? " · still open" : ""}</small></> : "None"}</td>

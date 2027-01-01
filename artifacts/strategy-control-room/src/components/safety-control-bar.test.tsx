@@ -75,6 +75,16 @@ test("the pending form renders an input, Confirm and Cancel without window.promp
   assert.match(markup, />Cancel</);
 });
 
+test("Resume says before the click that it does not end a halt", () => {
+  const form = (action: "resume" | "reset") => renderToStaticMarkup(
+    <AccessRoleProvider role="admin">
+      <SafetyControlBar initialFlow={safetyFlowReducer(idleSafetyFlow, { type: "open", action })} />
+    </AccessRoleProvider>
+  );
+  assert.match(form("resume"), /A halt stays until Resume paper recovery/);
+  assert.doesNotMatch(form("reset"), /safety-action-note/);
+});
+
 test("no form is shown until an action is chosen", () => {
   const markup = renderToStaticMarkup(
     <AccessRoleProvider role="admin"><SafetyControlBar /></AccessRoleProvider>

@@ -138,6 +138,32 @@ def earnings_known(symbol: str) -> bool:
     return cached is not None and cached[1] is not None
 
 
+def tell_about_unknown_earnings(db, symbols: list[str], now: datetime, fetch=None) -> dict:
+    """A warning while the next report is unknown for most companies: their BUYs are then not held back before it.
+
+    One company without a date is common.  Most of them means that the only
+    source stopped answering, and nothing else said so.
+    """
+    from app.services.notifications import keep_one_warning
+
+    companies = sorted({symbol.upper() for symbol in symbols} - FUNDS)
+    known = unknown = 0
+    for symbol in companies if settings.paper_earnings_blackout_sessions > 0 else ():
+        if upcoming_earnings(symbol, now, fetch=fetch) is None:
+            unknown += 1
+        else:
+            known += 1
+        if 2 * max(known, unknown) > len(companies):
+            break  # most of them decide it: a dead source is not asked for every company
+    missing = 2 * unknown > len(companies)
+    keep_one_warning(db, "earnings_dates_missing", "Earnings dates are missing", (
+        "The date of the next earnings report is unknown for most stocks. Until it is known, new BUYs are not held back "
+        "before a report, so a stock can be bought just before its results. Stops and sales work as usual. The dates are "
+        "looked up every day, and this warning closes once they are there. If it stays open for a few days, the source "
+        "(Yahoo) has probably changed.") if missing else None)
+    return {"known": known, "unknown": unknown, "companies": len(companies), "warned": missing}
+
+
 def clear_cache() -> None:
     with _lock:
         _cache.clear()

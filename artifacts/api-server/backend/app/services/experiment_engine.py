@@ -59,7 +59,7 @@ applied the result.  This module lets the bot run that loop itself.
    test at alpha 0.10, confirmation at the e-LOND level of the change's place
    in the adoption stream, a 120-trade cap) and records it as
    ``verdict_e_process`` in each verdict and pending entry; only the judge
-   named by ``experiment_verdict_method`` acts (``fixed_20`` by default).
+   named by ``experiment_verdict_method`` acts (``e_process`` by default).
 5. **Multiplicity hurdle** (``apply_multiplicity_hurdle``).  After ``RULE``
    picks a candidate, its paired backtest gain over the live setup must
    clear t >= 3 or a deflated Sharpe > 0.95 counting every candidate ever
@@ -1817,7 +1817,7 @@ def review_changes(db: Session, *, now: Optional[datetime] = None) -> dict:
     the shadow early revert: an alternative that beats the adopted value by
     ``REVERT_EXPECTANCY_BPS`` over ``min_trades`` overlapping decisions) and
     the always-valid e-process judge (``verdict_stats``).  Only
-    ``experiment_verdict_method`` acts (``fixed_20`` by default); the other is
+    ``experiment_verdict_method`` acts (``e_process`` by default); the other is
     recorded beside it in every ``change_verdict`` payload
     (``verdict_fixed_20`` / ``verdict_e_process``) and in each pending entry.
     When the e-process judge is the acting one but cannot read its data, the
