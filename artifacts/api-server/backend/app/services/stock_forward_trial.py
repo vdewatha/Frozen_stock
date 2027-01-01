@@ -283,6 +283,10 @@ def benchmark_matched_pnl(outcomes: list[dict], benchmark: Decimal | None, dates
         total += Decimal(cost) * benchmark * min(held / window, Decimal("1"))
     return total
 
+# Alpaca writes "canceled"; the app itself writes "cancelled".
+ENDED_ORDER_STATUSES = ("cancelled", "canceled", "expired", "rejected", "failed")
+
+
 def _trial_allocated_notional(db: Session, trial: StockPaperTrial) -> Decimal:
     """Conservative open allocation, counting each owned entry exactly once."""
     lots = db.scalars(select(StockPaperTrialLot).where(
@@ -310,7 +314,7 @@ def _trial_allocated_notional(db: Session, trial: StockPaperTrial) -> Decimal:
             StockPaperOrder.account_id == (active_paper_account(db).id if active_paper_account(db) else -1),
         StockPaperOrder.strategy_id == trial.strategy_id,
         StockPaperOrder.side == "buy",
-        StockPaperOrder.status.not_in(("cancelled", "rejected", "failed")),
+        StockPaperOrder.status.not_in(ENDED_ORDER_STATUSES),
     )).all() if trial.strategy_id else []
     for order in orders:
         fills = db.scalars(select(StockPaperFill).where(
@@ -351,7 +355,7 @@ def _ensure_exit_intents(db: Session, trial: StockPaperTrial, reason: str, now: 
         )).all()), Decimal("0"))
         entry_order = db.get(StockPaperOrder, lot.entry_order_id) if lot.entry_order_id else None
         entry_can_still_fill = bool(
-            entry_order and entry_order.status not in {"cancelled", "rejected", "failed"}
+            entry_order and entry_order.status not in ENDED_ORDER_STATUSES
         )
         if entry > (lot.exited_quantity or Decimal("0")) or entry_can_still_fill:
             lot.exit_reason = lot.exit_reason or reason
