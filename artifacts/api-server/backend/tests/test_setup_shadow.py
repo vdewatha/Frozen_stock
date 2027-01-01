@@ -527,6 +527,21 @@ def test_a_change_watched_longer_than_the_report_keeps_its_first_results(db):  #
     assert days(recent) == [60]
 
 
+def test_a_change_watched_for_more_than_a_year_keeps_its_first_results(db, monkeypatch):  # noqa: F811
+    """One year of bars was read, so the first decisions could no longer be scored and left the test."""
+    _strategy(db, "channel_breakout")
+    prices = _frame(100 + np.arange(330) * 0.3, start="2025-08-01")
+    monkeypatch.setattr(shadow.gate_cost, "daily_frame",
+                        lambda db, symbol, bars=shadow.gate_cost.HISTORY_BARS: prices.tail(bars).reset_index(drop=True))
+    at = lambda i: datetime.combine(date.fromisoformat(prices["date"][i]), datetime.min.time(), UTC) + timedelta(hours=23)
+    for i in range(6, 300, 6):
+        _decision_row(db, at(i), [_templated("AAPL", "channel_breakout")], session=prices["date"][i])
+    kwargs = {"policies": {"channel_breakout": BRACKET}, "opens": lambda symbol, session: None}
+    shadow.record_scores(db, now=at(329), sessions=120, **kwargs)
+    found = shadow.decisions_since(db, "channel_breakout", at(1), now=at(329), **kwargs)
+    assert [d["status"] for d in found] == ["scored"] * 49
+
+
 def test_the_judge_of_an_adopted_change_counts_results_older_than_the_report(db, monkeypatch, small_universe):  # noqa: F811
     from tests.test_experiment_engine import NOW as ENGINE_NOW
 
@@ -534,7 +549,7 @@ def test_the_judge_of_an_adopted_change_counts_results_older_than_the_report(db,
     _adopt(db, row, monkeypatch, small_universe)
     first = pd.bdate_range(ENGINE_NOW.date() - timedelta(days=120), periods=220)
     frame = _frame(100 + np.arange(220) * 0.6, start=first[0].strftime("%Y-%m-%d"))
-    monkeypatch.setattr(shadow.gate_cost, "daily_frame", lambda db, symbol: frame)
+    monkeypatch.setattr(shadow.gate_cost, "daily_frame", lambda db, symbol, **_: frame)
     monkeypatch.setattr(engine, "_spy_frame", lambda db: None)          # a market gate is judged without SPY
     after = [day for day in frame["date"] if day > shadow.gate_cost.last_completed_session(ENGINE_NOW).isoformat()][1:13]
     for day in after:
