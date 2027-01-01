@@ -64,10 +64,10 @@ def create_scanner_refresh_job(db: Session, trigger: str = "manual", limit: int 
     return jsonable_encoder(_serialize_job(job))
 
 
-# The refresh runs as a FastAPI background task inside the API process; an API
-# restart mid-run leaves the row "running" for good (one was stuck from
-# 2026-10-08), and the scanner panel then polled it indefinitely.
-STALE_QUEUED_AFTER = timedelta(minutes=30)
+# The refresh runs in the research worker; a restart mid-run leaves the row
+# "running" for good (one was stuck from 2026-10-08), and the scanner panel
+# then polled it indefinitely. A long learning job can be ahead of it there.
+STALE_QUEUED_AFTER = timedelta(hours=6)
 # A scan took about 2.6 hours in production; two hours called a running one dead.
 STALE_RUNNING_AFTER = timedelta(hours=6)
 
@@ -88,7 +88,7 @@ def expire_stale_scanner_refresh_jobs(db: Session, *, now: Optional[datetime] = 
         job.status = "failed"
         job.completed_at = now
         job.message = (
-            "Scanner refresh never finished: the process running it stopped (for example an API restart)."
+            "Scanner refresh never finished: the process running it stopped (for example a restart of the app)."
             if was_running else
             "Scanner refresh was queued but never started."
         )
@@ -98,12 +98,19 @@ def expire_stale_scanner_refresh_jobs(db: Session, *, now: Optional[datetime] = 
     return {"status": "complete", "expired_job_ids": expired}
 
 
+def fail_scanner_refresh_job(db: Session, job_id: int, message: str) -> None:
+    job = db.get(ScannerRefreshJob, job_id)
+    job.status, job.completed_at, job.message = "failed", datetime.utcnow(), message
+    job.payload = {**(job.payload or {}), "error": message}
+    db.commit()
+
+
 def run_scanner_refresh_job(job_id: int) -> None:
     db = SessionLocal()
     try:
         job = db.query(ScannerRefreshJob).filter(ScannerRefreshJob.id == job_id).one_or_none()
-        if not job:
-            return
+        if not job or job.status != "queued":
+            return  # given up while it waited, or delivered twice
         job.status = "running"
         job.started_at = datetime.utcnow()
         job.message = "Trade candidate scanner refresh running."
