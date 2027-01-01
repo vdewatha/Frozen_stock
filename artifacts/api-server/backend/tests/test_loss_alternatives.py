@@ -132,3 +132,21 @@ def test_view_waits_for_the_first_gate_cost_report_then_reads_it(db):  # noqa: F
 
 def test_endpoint_is_read_only_for_viewers():
     assert required_role("GET", "/stock-paper/loss-alternatives") == "viewer"
+
+
+def test_a_signal_two_gates_stopped_is_one_alternative(db):  # noqa: F811
+    row = _loss(db)
+    report = _report([_alt("MSFT", 0.05), _alt("MSFT", 0.05, gate="market_gate"), _alt("MSFT", 0.04, strategy="rsi"),
+                      _alt("NVDA", -0.03)])
+    out = la.build_loss_alternatives([row], report, now=NOW)
+    loss = out["losses"][0]
+    assert (loss["alternatives"], loss["stocks"], loss["valued"], loss["profitable"]) == (3, 2, 3, 2)
+    assert loss["mean_net_bps"] == 200.0 and loss["best"]["gates"] == ["entry_cap", "market_gate"]
+    assert out["totals"]["alternatives"]["valued"] == 3
+    assert {item["gate"]: item["valued"] for item in out["by_gate"]} == {"entry_cap": 3, "market_gate": 1}
+
+
+def test_the_report_says_how_often_blind_picks_include_a_winner(db):  # noqa: F811
+    out = la.build_loss_alternatives([_loss(db)], _report([_alt("MSFT", 0.05), _alt("NVDA", None, status="unscorable")]), now=NOW)
+    assert "65% of the time with 3" in out["method"] and "80% with 5" in out["method"]
+    assert "mostly luck" in out["verdict"] and out["losses"][0]["no_price"] == 1

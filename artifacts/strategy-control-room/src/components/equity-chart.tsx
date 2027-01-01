@@ -50,7 +50,8 @@ export function EquityChart({ data }: EquityChartProps) {
           </defs>
           <CartesianGrid stroke="#d9dee7" strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={value => equityDateLabel(new Date(Number(value)).toISOString())} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} minTickGap={36} />
-          <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} domain={["dataMin - 500", "dataMax + 500"]} width={68} />
+          <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} domain={["dataMin - 500", "dataMax + 500"]} width={68}
+            tickFormatter={value => `$${Math.round(Number(value)).toLocaleString("en-US")}`} />
           <Tooltip position={{ x: 0, y: 0 }} wrapperStyle={{ maxWidth: "100%", whiteSpace: "normal" }}
             labelFormatter={value => equityDateLabel(label(value), true)}
             formatter={(value) => [`$${Number(value).toLocaleString()}`, "Equity"]} />

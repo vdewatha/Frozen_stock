@@ -49,9 +49,7 @@ type OrderFormValues = {
 };
 
 const signalStrategies = [
-  ["moving_average_crossover", "Moving Average"],
   ["rsi_mean_reversion", "RSI Reversion"],
-  ["macd_momentum", "MACD Momentum"],
   ["ensemble", "Ensemble"],
   ["model_predictive_long", "Model Predictive"],
   ["bollinger_mean_reversion", "Bollinger Reversion"],
@@ -233,7 +231,7 @@ export function StockPaperLedgerPanel() {
   const [pendingOrder, setPendingOrder] = useState<StockPaperOrder | null>(null);
   const [lastOrderAction, setLastOrderAction] = useState<StockPaperOrderActionResponse | null>(null);
   const [signalSymbol, setSignalSymbol] = useState("SPY");
-  const [signalStrategy, setSignalStrategy] = useState("moving_average_crossover");
+  const [signalStrategy, setSignalStrategy] = useState("rsi_mean_reversion");
   const [evaluatedSignal, setEvaluatedSignal] = useState<StockPaperSignalResponse | null>(null);
   const [signalStatus, setSignalStatus] = useState("No stored signal has been generated.");
   const [manualOrderKey, setManualOrderKey] = useState(() => newIdempotencyKey("reserve"));
@@ -347,7 +345,7 @@ export function StockPaperLedgerPanel() {
       });
       setLastOrderAction(response);
       setPendingOrder(response.order);
-      setStatusMessage(`Order ${response.order.id} is reserved. Dispatch it once to the paper broker.`);
+      setStatusMessage(`Order ${response.order.id} is reserved. Dispatch it once to the paper broker within ten minutes; after that it is dropped.`);
       orderForm.reset();
       setManualOrderKey(newIdempotencyKey("reserve"));
       await refreshStatusOnly();
@@ -424,7 +422,9 @@ export function StockPaperLedgerPanel() {
       setStatusMessage(
         response.action === "halted_uncertain" || response.order.uncertain_submission || response.order.status === "unknown"
           ? "Dispatch outcome is uncertain. Reconcile before any further action; retry is intentionally unavailable."
-          : `Order ${response.order.id} was submitted to the paper broker.`,
+          : response.action === "dropped"
+            ? `Order ${response.order.id} was prepared too long ago and has been dropped. Nothing was sent; reserve it again.`
+            : `Order ${response.order.id} was submitted to the paper broker.`,
       );
       await refreshStatusOnly();
     } catch (error) {
@@ -473,6 +473,9 @@ export function StockPaperLedgerPanel() {
   const canReconcile = Boolean(account) && status !== "unavailable" && status !== "loading";
   const canHalt = Boolean(account) && status !== "halted" && status !== "unavailable" && status !== "loading";
   const canResume = Boolean(account) && (status === "halted" || status === "drift" || status === "uncertain");
+  const whyNoPositionAction = pendingOrder
+    ? "Close and Reduce wait: send or finish the reserved order above first."
+    : status !== "reconciled" ? "Close and Reduce are off while the account is not reconciled. During a halt, Cancel and flatten (Risk & Safety, Recovery) sells everything." : null;
   const canCreateSafeOrders = status === "reconciled" && Boolean(account) && !pendingOrder;
 
   return (
@@ -651,7 +654,7 @@ export function StockPaperLedgerPanel() {
                 <CirclePause size={17} className="mt-0.5 shrink-0 text-coral" />
                 <div>
                   <div className="text-sm font-semibold text-coral">Halt new exposure</div>
-                  <div className="text-xs text-red-800">Turns the kill switch on and pauses paper trading until an admin presses Resume paper recovery (Risk &amp; Safety, Recovery). Automatic resume does not lift it. Stop-losses stay, and missing ones are still added.</div>
+                  <div className="text-xs text-red-800">Turns the kill switch on and pauses paper trading until an admin presses Resume paper recovery (Risk &amp; Safety, Recovery). Automatic resume does not lift it. Sales that fall due wait until then. Stop-losses stay, and missing ones are still added, unless Cancel orders removed them.</div>
                 </div>
               </div>
               <FormField
@@ -895,6 +898,9 @@ export function StockPaperLedgerPanel() {
           <div className="flex items-center gap-2 text-sm font-semibold"><Landmark size={16} className="text-mint" /> Current positions</div>
           <span className="text-xs text-slate-500" data-testid="text-stock-paper-position-count">{ledger ? `${positions.length} reported` : "Not loaded"}</span>
         </div>
+        {whyNoPositionAction && positions.length ? (
+          <div className="px-3 py-2 text-xs text-amber-800" data-testid="text-stock-paper-why-no-position-action">{whyNoPositionAction}</div>
+        ) : null}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-collapse text-sm">
             <thead className="bg-panel text-left text-xs uppercase text-slate-500">
@@ -926,9 +932,9 @@ export function StockPaperLedgerPanel() {
                       <button
                         className="focus-ring inline-flex h-8 items-center justify-center gap-1 rounded-md border border-line bg-white px-2 text-xs font-medium disabled:opacity-60"
                         data-testid={`button-reduce-stock-paper-position-${position.symbol}`}
-                        disabled={isBusy || status !== "reconciled" || Boolean(pendingOrder)}
+                        disabled={isBusy || whyNoPositionAction !== null}
                         onClick={() => void executePositionAction(position.symbol, "reduce")}
-                        title="Reserve and dispatch a safe 25% reduction"
+                        title={whyNoPositionAction ?? "Reserve and dispatch a safe 25% reduction"}
                         type="button"
                       >
                         <RefreshCw size={13} />
@@ -937,9 +943,9 @@ export function StockPaperLedgerPanel() {
                       <button
                         className="focus-ring inline-flex h-8 items-center justify-center gap-1 rounded-md bg-coral px-2 text-xs font-semibold text-white disabled:opacity-60"
                         data-testid={`button-close-stock-paper-position-${position.symbol}`}
-                        disabled={isBusy || status !== "reconciled" || Boolean(pendingOrder)}
+                        disabled={isBusy || whyNoPositionAction !== null}
                         onClick={() => void executePositionAction(position.symbol, "close")}
-                        title="Reserve and dispatch a safe full close"
+                        title={whyNoPositionAction ?? "Reserve and dispatch a safe full close"}
                         type="button"
                       >
                         <CirclePause size={13} />

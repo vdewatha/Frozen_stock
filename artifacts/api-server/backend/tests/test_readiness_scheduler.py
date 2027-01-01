@@ -56,7 +56,7 @@ def test_scheduler_health_returns_when_worker_broker_ignores_inspect_timeout():
 
     class SlowInspector:
         def ping(self):
-            release.wait(30)
+            release.wait(120)
             return {}
 
     readiness.celery_app.conf.beat_schedule  # loaded once per process; not part of the wait
@@ -67,14 +67,16 @@ def test_scheduler_health_returns_when_worker_broker_ignores_inspect_timeout():
         readiness.celery_app.control,
         "inspect",
         return_value=SlowInspector(),
-    ), patch.object(readiness.redis.Redis, "from_url", return_value=redis_client):
+    ), patch.object(readiness.redis.Redis, "from_url", return_value=redis_client), \
+            patch.object(readiness, "SCHEDULER_PROBE_RETRY_TIMEOUT_SECONDS", 60):
         started = time.monotonic()
         result = readiness._scheduler_health()
         waited = time.monotonic() - started
     release.set()
 
-    # The first ping gives up after 0.75 s. The retry may wait 3 s, but not behind a ping that still hangs.
-    assert waited < 3.5
+    # The first ping gives up after 0.75 s. The retry may wait its own time (a minute here, so that a busy
+    # machine cannot be mistaken for it), but not behind a ping that still hangs.
+    assert waited < 30
     assert result["healthy"] is False
     assert result["worker_error"] in {"RuntimeError", "probe_in_progress"}
 

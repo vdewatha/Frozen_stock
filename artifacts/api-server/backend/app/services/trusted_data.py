@@ -123,7 +123,9 @@ def trusted_history(
     minimum: int = 60,
     require_active: bool = True,
     provider_source: str | None = None,
+    max_age_days: int = 7,
 ):
+    """One symbol's validated, adjusted daily bars.  Only a report on past trades may raise ``max_age_days``."""
     symbol = symbol.strip().upper()
     if require_active and db.query(Asset).filter(Asset.symbol == symbol, Asset.is_active.is_(True)).one_or_none() is None:
         raise UntrustedMarketData(f"Requested instrument {symbol} is not active.")
@@ -133,11 +135,11 @@ def trusted_history(
         prices, source = get_price_history(
             db, symbol, limit, auto_seed=False, source_filter=provider_source
         )
-    return _validated_and_adjusted(prices, minimum), source
+    return _validated_and_adjusted(prices, minimum, max_age_days), source
 
 
-def _validated_and_adjusted(prices: pd.DataFrame, minimum: int) -> pd.DataFrame:
-    validate_history(prices, minimum=minimum)
+def _validated_and_adjusted(prices: pd.DataFrame, minimum: int, max_age_days: int = 7) -> pd.DataFrame:
+    validate_history(prices, minimum=minimum, max_age_days=max_age_days)
     if "adjusted_close" in prices:
         adjusted = pd.to_numeric(prices["adjusted_close"], errors="coerce")
         raw_close = pd.to_numeric(prices["close"], errors="coerce")

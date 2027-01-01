@@ -15,8 +15,9 @@ The soak must use:
 - one API process;
 - exactly one Celery beat process holding the Redis lease;
 - one worker listening only to `intraday_market_data`;
-- one general worker listening to `default,market_data,learning,paper_trading,risk`
+- one general worker listening to `default,market_data,paper_trading,risk`
   and `learning_fast,broker_reconciliation,research_market_data`;
+- one research worker for `learning` and one for `scalp_research`;
 - the independent stock watchdog.
 
 The existing risk limits, model policy, holdout policy, feed entitlement, and
@@ -76,8 +77,8 @@ explained technical cause:
 
 Every class also requires: the pause recorded the prior state as armed or
 resumable with the kill switch off; cooldown has elapsed; a reconciliation
-newer than the pause with a fresh heartbeat; verified accounting with no
-residual; no in-flight orders (open positions are allowed); and clear fresh
+newer than the pause with a fresh heartbeat; verified accounting (or the paper
+research cost policy) with no residual; no in-flight orders (open positions are allowed); and clear fresh
 monitoring. The automation records the same revalidation evidence a human
 resume does, under the actor `stock_explained_halt_automation`.
 

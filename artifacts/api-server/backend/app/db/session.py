@@ -92,6 +92,23 @@ if engine.dialect.name == "postgresql" and settings.database_idle_in_transaction
     event.listen(engine, "connect", _limit_idle_transactions)
 
 
+def _use_utc(dbapi_connection, _record=None) -> None:
+    # Columns filled in by the database (now() in a column without a time zone)
+    # are written in the connection's time zone and read back here as UTC. On a
+    # server set to New York they look five hours old: heartbeats and locks seem
+    # stale and healthy jobs are reported as stopped.
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("SET TIME ZONE 'UTC'")
+    finally:
+        cursor.close()
+    dbapi_connection.commit()
+
+
+if engine.dialect.name == "postgresql":
+    event.listen(engine, "connect", _use_utc)
+
+
 # A replaced deploy's process can be stopped mid-transaction. Its session then
 # sits "idle in transaction" holding the recovery-state row lock until the
 # idle timeout above ends it; meanwhile the new deploy's watchdog and monitor

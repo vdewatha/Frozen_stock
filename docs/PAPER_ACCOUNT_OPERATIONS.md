@@ -96,12 +96,11 @@ existing account cannot pass the upgrade preflight.
 
 ## Research and execution universes
 
-The paper stack deliberately separates these universes. It researches
-`AAPL`, `MSFT`, `QQQ`, and `SPY`, but the default execution universe is
-`AAPL`, `MSFT`, and `SPY` while QQQ has incomplete IEX minute coverage. QQQ
-continues collecting real research observations and can be returned to the
-execution universe only after its feed is complete. Missing bars are never
-synthesized, and this setting does not clear
+The paper stack deliberately separates these universes. The default learning
+symbols are `AAPL`, `MSFT`, `QQQ`, and `SPY`; the default execution universe is
+the 45-name list `DEFAULT_PAPER_EXECUTION_SYMBOLS` in `app/core/config.py`,
+which includes all four (`PAPER_EXECUTION_SYMBOLS` overrides it). Missing bars
+are never synthesized, and this setting does not clear
 accounting, risk, or authorization gates.
 
 ## Self-healing
@@ -136,9 +135,10 @@ audit uses, and stores the per-candidate record (forward trades, expectancy,
 win rate, delta against the live value on the same decisions) as a
 `setup_shadow_score` row. `GET /stock-paper/setup-shadow` (viewer) shows the
 table; the learning scoreboard has a `setup_shadow` section. The experiment
-verdict carries the alternatives' record and reverts a change early when an
-alternative beats the adopted value by 10 bps per trade over at least
-`experiment_verdict_min_trades` overlapping decisions; a candidate that beats
+verdict carries the alternatives' record. When the `fixed_20` judge is the
+acting one, it also reverts a change early if an alternative beats the adopted
+value by 10 bps per trade, beyond chance day by day, over at least
+`experiment_verdict_min_trades` overlapping decisions. A candidate that beats
 the live setup becomes a `shadow_evidence` lesson for the weekly engine run,
 replayed and adopted only under the unchanged pre-registered rule. Paper only;
 nothing here places, blocks or exits an order. Window:
@@ -183,7 +183,8 @@ the bias and holds the rule that decided the default. See
 
 ## Exploration budget: learning lots go where evidence is scarcest
 
-Learning-sized trades (0.25% of equity with the one-share floor, from
+Learning-sized trades (0.25% of equity by default, 0.5% in the published `.replit`
+settings, with the one-share floor, from
 candidate and research strategies and from news-found symbols) no longer go
 wherever a signal fires. Each paper cycle builds an evidence map
 (`app/services/exploration_budget.py`): per learning strategy, per regime
@@ -192,7 +193,8 @@ forward trades so far, the trades still needed to reach that item's evidence
 minimum and the Wilson half-width of its win rate. Every eligible learning
 BUY gets a priority (trades needed, weighted by the candidate's backtest
 expectancy, discounted by that strategy's lots already in flight) and the
-session's budget, `exploration_budget_fraction` of equity (1%), is allotted in
+session's budget, `exploration_budget_fraction` of equity (default 1%, published
+2.5%, with a published weekly cap of 7.5%), is allotted in
 priority order; the rest are skipped with the reason `exploration_budget` in
 the BUY outcome. An item with fewer than half its minimum trades and a
 positive backtest expectancy may trade up to `exploration_lift_max` (2x) the
@@ -210,7 +212,7 @@ verdict per watched item. Paper only. See
 A persistent `model.*` monitoring breach (prediction-distribution drift,
 input-feature drift, calibration or realised-performance degradation) starts
 one governed learning cycle with trigger `drift` at once, instead of waiting
-for the 18:30 calendar retrain. The cycle is the normal one (fresh holdout,
+for the calendar retrain (weekdays 11:15 and 13:15 New York). The cycle is the normal one (fresh holdout,
 challenger, validation, forward paper trial, promotion gates); the trigger
 only creates it, with the monitoring snapshot id, the breach keys and the
 breach episodes in the cycle's lineage. `drift_retrain_job` (every 15 minutes,
@@ -251,10 +253,10 @@ now counts effective trades, `m / (1 + (m - 1) rho)` per entry date, with
 (`scripts/run_liquid_universe_check.py`) kept the lane closed: no tercile
 traded within 5 bps of the core list. See `reports/liquid-universe-20261107.md`.
 
-## Always-valid verdicts (shadow mode) and the multiplicity hurdle
+## Always-valid verdicts and the multiplicity hurdle
 
 Every adopted change now has two forward judges. The `fixed_20` rule (20
-trades after vs the 20 before, 10 bps revert margin, watch to 60) still acts.
+trades after vs the 20 before, 10 bps revert margin, watch to 60) is recorded.
 Beside it `verdict_stats.py` runs an always-valid judge on the same review:
 betting e-processes (Waudby-Smith & Ramdas 2023) on the paired difference per
 BUY decision from the setup shadow (the adopted value minus the value it
@@ -267,8 +269,8 @@ by 120 trades the change is kept only if the lower confidence bound is above
 -10 bps. A trade beyond the measured loss bound raises an alarm and switches
 the judge to the heavy-tailed Catoni process (Wang & Ramdas 2023). Its verdict
 is `verdict_e_process` in every `change_verdict` payload and pending entry;
-`experiment_verdict_method = "e_process"` makes it the acting judge (it falls
-back to `fixed_20` when its data is unreadable). The e-LOND stream is an
+`experiment_verdict_method = "e_process"`, the default, makes it the acting
+judge (it falls back to `fixed_20` when its data is unreadable). The e-LOND stream is an
 `e_lond` audit row; the measured inputs (loss bound, variance bound, rho) are
 constants in `verdict_stats.MEASURED_INPUTS`, overridden by a `verdict_inputs`
 row (`scripts/measure_verdict_inputs.py --database-url ... --record`). Both

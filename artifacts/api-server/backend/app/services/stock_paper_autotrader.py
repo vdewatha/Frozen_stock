@@ -80,6 +80,7 @@ logger = logging.getLogger(__name__)
 UTC = timezone.utc
 ET = ZoneInfo("America/New_York")
 SCHEDULED_SOURCE = "scheduled_paper_signal"
+OPERATOR_ORDER_SOURCES = ("manual_control_room", "manual_close", "manual_reduce")
 QUANTITY_INCREMENT = Decimal("0.000001")
 # Matches the retired simulator's STOP_LOSS_PCT; override with the
 # ``position_stop_loss_pct`` risk rule (0 disables).
@@ -596,7 +597,7 @@ def _release_unsent_buy(db: Session, order_id: int | None, reason: str) -> bool:
         return True
     except Exception as exc:  # the next cycle's sweep tries again
         db.rollback()
-        logger.warning("unsent BUY %s not released: %s", order_id, exc.__class__.__name__)
+        logger.warning("unsent order %s not released: %s", order_id, exc.__class__.__name__)
         return False
 
 
@@ -615,6 +616,21 @@ def release_abandoned_buys(db: Session, account, now: datetime) -> list[int]:
     ).order_by(StockPaperOrder.id).all()
     return [order_id for order_id in [row.id for row in rows]
             if _release_unsent_buy(db, order_id, "BUY was reserved and never sent to the broker")]
+
+
+def drop_forgotten_operator_orders(db: Session, account, now: datetime) -> list[int]:
+    """Drop an order an operator prepared and never sent.
+
+    Close, Reduce and Reserve only prepare an order; "Dispatch once" is a second press, and it is gone after a reload.
+    Left reserved, such a sell kept the bot from ever selling that share, and a new Close was refused as well.
+    """
+    rows = db.query(StockPaperOrder.id).filter(
+        StockPaperOrder.account_id == account.id, StockPaperOrder.source.in_(OPERATOR_ORDER_SOURCES),
+        StockPaperOrder.status == "reserved", StockPaperOrder.submission_attempted_at.is_(None),
+        StockPaperOrder.broker_order_id.is_(None), StockPaperOrder.created_at <= now - DEFERRED_SELL_MAX_AGE,
+    ).order_by(StockPaperOrder.id).all()
+    return [order_id for (order_id,) in rows
+            if _release_unsent_buy(db, order_id, "Prepared by an operator and not sent within ten minutes")]
 
 
 def _aware(value: datetime) -> datetime:
@@ -1111,12 +1127,15 @@ def _record_buy_outcomes(db: Session, results: list[dict], now: datetime) -> Non
 
     State signals repeat every minute; recording each repeat would flood the
     audit log, so a row is written only when the set of outcomes differs from
-    the previous one. This is the evidence for why signals did not trade.
+    the previous one, and once every session: a BUY held back for the same
+    reason two days running is two withheld BUYs (``gate_cost`` counts days).
+    This is the evidence for why signals did not trade.
     A BUY a strategy's own gate turned into a HOLD (``gated_action``) counts
     as a withheld BUY, so ``gate_cost`` can score what the gate stopped.
     """
     from app.models import AuditLog
     from app.services.audit import write_audit_log
+    from app.services.gate_cost import _observed, _session_date
 
     outcomes = sorted(
         (
@@ -1133,7 +1152,8 @@ def _record_buy_outcomes(db: Session, results: list[dict], now: datetime) -> Non
     previous = db.query(AuditLog).filter(
         AuditLog.event_type == "stock_paper", AuditLog.action == BUY_OUTCOME_ACTION,
     ).order_by(AuditLog.id.desc()).first()
-    if previous is not None and (previous.payload or {}).get("outcomes") == outcomes:
+    if (previous is not None and (previous.payload or {}).get("outcomes") == outcomes
+            and _session_date(_observed(previous)) == _session_date(now)):
         return
     counts: dict[str, int] = {}
     for row in outcomes:
@@ -1345,12 +1365,15 @@ def _run_signal_cycle(db: Session) -> dict:
         base["stale_exit_cancellations"] = stale_exits
     try:
         abandoned = release_abandoned_buys(db, account, now)
+        forgotten = drop_forgotten_operator_orders(db, account, now)
     except Exception as exc:  # housekeeping must never stop the cycle
         db.rollback()
         logger.warning("unsent BUY sweep unavailable: %s", exc)
-        abandoned = []
+        abandoned, forgotten = [], []
     if abandoned:
         base["released_unsent_buys"] = abandoned
+    if forgotten:
+        base["dropped_operator_orders"] = forgotten
     try:
         reject_alert = alert_repeated_order_rejects(db, account, now)
     except Exception as exc:  # alerting must never stop the cycle
@@ -1594,6 +1617,8 @@ def _run_signal_cycle(db: Session) -> dict:
                     results.append(result)
                     continue
                 exploring = _explores(strategy, symbol, lane_admitted)
+                if signal.get("entry_window_missed") and closed_reason is None and (exploring or not research_only):
+                    result["entry_window_missed"] = True  # a BUY it could have sent, but its time for today is over
                 if exploring and signal["signal_action"] in {"BUY", "SELL"}:
                     # Small tagged learning order; never promotion evidence.
                     result["mode"] = "explore"

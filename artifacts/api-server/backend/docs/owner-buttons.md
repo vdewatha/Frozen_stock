@@ -15,7 +15,7 @@ Paper account only. Times are New York. Each row was played for a simulated week
 - To stop buying, use **Kill Switch**. It is the mildest.
 - A buy sent before the press can still fill. Only the two cancel buttons cancel it at once.
 - If a cancel button reports something unfinished, press it again until it reports nothing left.
-- **Two buttons say Resume.** The one beside Pause Strategies only ends that pause. "Resume paper recovery" ends a halt or cancel, and turns the kill switch off too. It can refuse for 15 minutes after a pause, or while an order is being filled, and it says why.
+- **Three buttons say Resume.** The one beside Pause Strategies only ends that pause. "Resume paper recovery" ends a halt or cancel, and turns the kill switch off too; so does "Resume" on the ledger (Portfolio, Ledger), shown while halted. It can refuse for 15 minutes after a pause, or while an order is being filled, and it says why.
 - **Alerts** (Activity, Notifications): most open critical alerts block buying. Acknowledge does not lift that. **Resolve** does.
 
 ## A normal Monday
@@ -40,6 +40,20 @@ Do not publish between 09:25 and 16:05.
 | Halted for over 40 minutes, and Alpaca is working | Resume paper recovery, and read its answer |
 | Not halted, but no buys, and a critical alert is open | Read the alert, then Resolve |
 | You want out of everything | Cancel and flatten, until it reports nothing left |
+
+## If you sell at Alpaca's own website
+
+The bot does not take a sale by hand as "stay out". Played with a simulated broker, app running or off:
+
+| You did at Alpaca | The bot |
+|---|---|
+| Sold one stock | books it, goes on, and may buy the same stock again after 30 minutes |
+| Sold part of a stock | puts a stop on the shares that are left |
+| Cancelled stops | puts them back within minutes |
+| Sold everything, VOO and SGOV too | pauses itself when over half of the account changed hands in 24 hours. **The next day it resumes by itself and buys again**, VOO and SGOV at once |
+
+- To stay out, use **Cancel and flatten** here, or press **Kill Switch** before or after selling at Alpaca. Press it also when it is already on: only your own press holds.
+- To start again, press Resume paper recovery. It refuses while over a quarter of the account changed hands in the last 24 hours ("risk.turnover").
 
 ## Where the screens say less than they should
 

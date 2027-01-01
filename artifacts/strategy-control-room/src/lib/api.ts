@@ -254,7 +254,7 @@ export type StockPaperOrder = {
 
 export type StockPaperOrderActionResponse = {
   mode: "paper";
-  action: "reserved" | "submitted" | "halted_uncertain" | "reserved_close" | "reserved_reduce" | string;
+  action: "reserved" | "submitted" | "halted_uncertain" | "dropped" | "reserved_close" | "reserved_reduce" | string;
   order: StockPaperOrder;
 };
 
@@ -2631,6 +2631,7 @@ export async function revokePaperMandate(mandateId: number, reason: string): Pro
 
 export type AlertDeliveryStatus = {
   channels: string[];
+  missing?: string[];
   min_severity: string;
   dedupe_window_minutes: number;
   max_attempts: number;
@@ -2653,6 +2654,15 @@ export type AlertDeliveryStatus = {
 export async function getAlertDeliveryStatus(): Promise<AlertDeliveryStatus> {
   const response = await authenticatedFetch(`${API_BASE_URL}/notifications/delivery-status`, { cache: "no-store" });
   return handleResponse<AlertDeliveryStatus>(response);
+}
+
+export type AlertTestResult = {
+  results: Array<{ channel: string; sent: boolean; problem: string | null }>;
+  missing: string[];
+};
+
+export async function sendTestAlert(): Promise<AlertTestResult> {
+  return postJson<AlertTestResult>("/notifications/test-delivery", {});
 }
 
 export type LearningWorkerLaunchResponse = {
@@ -4362,4 +4372,18 @@ export async function getTradeAttributions(days = 30): Promise<TradeAttributionP
 export async function getLossFeedbackState(): Promise<LossFeedbackState> {
   const response = await authenticatedFetch(`${API_BASE_URL}/stock/forward-trials/learning/loss-feedback`, { cache: "no-store" });
   return handleResponse<LossFeedbackState>(response);
+}
+
+export type SlowBook = {
+  engine: { enabled: boolean; paused: boolean; reason: string | null; since: string | null };
+  holdings: Record<string, { weight: number | null; target_weight: number | null }>;
+  schedule?: { next?: { tranche: number; date: string } | null } | null;
+};
+
+export async function getSlowBook(): Promise<SlowBook> {
+  return handleResponse<SlowBook>(await authenticatedFetch(`${API_BASE_URL}/stock-paper/target-weight-book`, { cache: "no-store" }));
+}
+
+export async function resumeSlowBook(reason: string): Promise<{ status: string }> {
+  return postJson<{ status: string }>("/stock-paper/target-weight-book/resume", { reason });
 }

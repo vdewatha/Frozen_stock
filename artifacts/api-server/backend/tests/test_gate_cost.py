@@ -646,3 +646,160 @@ def test_a_gated_buy_on_a_research_row_is_recorded_as_the_gate_not_as_research_o
     assert outcome["reason_code"] == "vix_gate" and gc.outcome_gate(outcome) == "vix_gate"
     assert [trade["gate"] for trade in gc.blocked_trades(
         db.query(AuditLog).filter(AuditLog.action == autotrader.BUY_OUTCOME_ACTION).all())] == ["vix_gate"]
+
+
+# ---------------------------------------- a price one could have had, and stocks that left the lists
+
+DAY = date(2026, 11, 5)
+OPENED = datetime(2026, 11, 5, 14, 30, tzinfo=UTC)   # 9:30 in New York
+
+
+def _minute(db, symbol, at, price, *, low=None, high=None, feed="iex"):
+    db.add(IntradayBar(symbol=symbol, timeframe="1m", opened_at=at, open=price, high=high or price, low=low or price,
+                       close=price, volume=100, feed_class=feed, exchange_timestamp=at))
+    db.flush()
+
+
+def _news_day():
+    """A stock outside the fixed list: flat at 100, opens at 100 on the news, 110 by noon, closes at 110, then flat."""
+    frame = _frame(np.full(70, 100.0))
+    row = frame.index[frame["date"] == DAY.isoformat()][0]
+    frame.loc[row, ["open", "high", "low", "close"]] = [100.0, 111.0, 99.0, 110.0]
+    frame.loc[row + 1:, ["open", "high", "low", "close"]] = [110.0, 110.5, 109.5, 110.0]
+    return frame
+
+
+def test_a_stock_first_seen_at_noon_is_bought_at_noon_not_at_the_open(db):  # noqa: F811
+    frame, noon = _news_day(), OPENED + timedelta(hours=2, minutes=30)
+    blocked = {"strategy": "channel_breakout", "status": "blocked", "reason": "entry cap", "reason_code": "entry_cap"}
+    _outcome_row(db, OPENED + timedelta(minutes=1), [{**blocked, "symbol": "AAPL"}])
+    _outcome_row(db, noon, [{**blocked, "symbol": "AAPL"}, {**blocked, "symbol": "NEWS"}])
+    _minute(db, "NEWS", noon + timedelta(minutes=1), 110.0, low=109.8, high=110.4)
+    _minute(db, "NEWS", OPENED + timedelta(hours=6, minutes=25), 110.0)
+    trades = gc.blocked_trades(db.query(AuditLog).all())
+    assert {t["symbol"]: t["seen_at"] for t in trades} == {"AAPL": None, "NEWS": noon.isoformat()}
+    scored = {t["symbol"]: t for t in gc.score_trades(db, trades, loader=lambda _: frame,
+                                                      policies={"channel_breakout": BRACKET})}
+    # From the open the news jump of the morning would have been a 6% profit target.
+    assert scored["AAPL"]["barrier"] == "take_profit" and scored["AAPL"]["net_return"] > 0.05
+    assert scored["NEWS"]["entry_source"] == "first_seen" and scored["NEWS"]["entry_price"] == 110.0
+    assert scored["NEWS"]["status"] == "open" and -0.01 < scored["NEWS"]["marked_return"] < 0
+
+
+def test_a_late_stock_without_a_price_of_that_minute_is_not_replayed(db):  # noqa: F811
+    noon = OPENED + timedelta(hours=2, minutes=30)
+    trade = _trade(DAY.isoformat(), symbol="NEWS", seen_at=noon.isoformat())
+    score = lambda: gc.score_trades(db, [trade], loader=lambda _: _news_day(), policies={"channel_breakout": BRACKET})[0]  # noqa: E731
+    assert score()["status"] == "unscorable"
+    _minute(db, "NEWS", noon + timedelta(minutes=40), 110.0)   # forty minutes later is another price
+    _minute(db, "NEWS", OPENED + timedelta(hours=6, minutes=25), 110.0)
+    assert score()["status"] == "unscorable"
+
+
+def test_a_late_first_row_says_nothing_about_a_stock_on_the_list(db):  # noqa: F811
+    noon = OPENED + timedelta(hours=2, minutes=30)
+    blocked = {"strategy": "channel_breakout", "status": "blocked", "reason": "entry cap", "reason_code": "entry_cap"}
+    _outcome_row(db, noon, [{**blocked, "symbol": "AAPL"}, {**blocked, "symbol": "NEWS"}])
+    assert {t["symbol"]: t["seen_at"] for t in gc.blocked_trades(db.query(AuditLog).all())} == {
+        "AAPL": None, "NEWS": noon.isoformat()}
+
+
+def test_an_opening_print_from_before_a_split_is_put_in_the_daily_basis(db):  # noqa: F811
+    frame = _frame(np.full(70, 50.0))   # the daily bars carry a later two-for-one split, the minute bars do not
+    _minute(db, "AAPL", OPENED, 101.0, feed="sip")
+    score = lambda: gc.score_trades(db, [_trade(DAY.isoformat())], loader=lambda _: frame,  # noqa: E731
+                                    policies={"channel_breakout": BRACKET})[0]
+    assert score()["entry_source"] == "daily_open" and score()["entry_price"] == 50.0   # no close to measure against
+    _minute(db, "AAPL", OPENED + timedelta(hours=6, minutes=29), 100.0, feed="sip")
+    assert score()["entry_source"] == "intraday_open" and score()["entry_price"] == 50.5
+
+
+def test_the_opening_prices_of_a_day_take_one_question_however_many_trades(db):  # noqa: F811
+    from sqlalchemy import event
+
+    _minute(db, "AAPL", OPENED, 51.0, feed="sip")
+    _minute(db, "AAPL", OPENED + timedelta(hours=6, minutes=29), 50.0, feed="sip")
+    _minute(db, "MSFT", OPENED, 77.0, feed="iex")   # one exchange's first trade is not the opening price
+    trades = [_trade(DAY.isoformat(), symbol=symbol) for symbol in ("AAPL", "MSFT", "JPM", "XOM") for _ in range(5)]
+    asked = []
+    listen = lambda _c, _u, statement, *_: "intraday_bars" in statement and asked.append(statement)  # noqa: E731
+    event.listen(db.get_bind(), "before_cursor_execute", listen)
+    try:
+        scored = gc.score_trades(db, trades, loader=lambda _: _frame(np.full(70, 50.0)), policies={"channel_breakout": BRACKET})
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", listen)
+    assert [(s["entry_source"], s["entry_price"]) for s in scored] == [("intraday_open", 51.0)] * 5 + [("daily_open", 50.0)] * 15
+    assert len(asked) == 1 + 5   # the day's openings once, and AAPL's closing minutes for each of its trades
+
+
+def test_the_rest_of_a_half_day_ends_at_one_o_clock(db):  # noqa: F811
+    friday = date(2026, 11, 27)   # the day after Thanksgiving
+    opened = datetime(2026, 11, 27, 14, 30, tzinfo=UTC)
+    for minutes, price in ((60, 20.0), (205, 21.0), (300, 99.0)):   # the last one is after the close
+        _minute(db, "NEWS", opened + timedelta(minutes=minutes), price)
+    assert gc.seen_bar(db, "NEWS", friday, opened + timedelta(minutes=55), 21.0) == {"open": 20.0, "high": 21.0, "low": 20.0}
+
+
+def test_the_same_signal_held_back_two_days_running_is_recorded_for_both(db):  # noqa: F811
+    from app.services.stock_paper_autotrader import _record_buy_outcomes
+
+    results = [{"symbol": "AAPL", "strategy": "channel_breakout", "signal_action": "BUY", "status": "blocked",
+                "reason": "entry cap", "reason_code": "entry_cap"}]
+    for at in (OPENED - timedelta(days=1), OPENED, OPENED + timedelta(hours=1)):
+        _record_buy_outcomes(db, results, at)
+    rows = db.query(AuditLog).filter(AuditLog.action == gc.BUY_OUTCOME_ACTION).all()
+    assert [t["session"] for t in gc.blocked_trades(rows)] == ["2026-11-04", "2026-11-05"] and len(rows) == 2
+
+
+def test_prices_are_fetched_for_stocks_that_left_the_daily_import(db):  # noqa: F811
+    from app.models import Asset
+
+    db.add_all([Asset(symbol="AAPL", name="Apple", asset_type="stock", is_active=True),
+                Asset(symbol="NEWS", name="News", asset_type="stock", is_active=False)])
+    db.flush()
+    asked = []
+
+    def importer(_db, symbol):
+        asked.append(symbol)
+        if symbol == "GONE":
+            raise RuntimeError("delisted")
+
+    trades = [_trade("2026-11-05", symbol=symbol) for symbol in ("AAPL", "GONE", "NEWS")] + [_trade("2026-08-20", symbol="OLD")]
+    assert gc.refresh_lapsed_prices(db, trades, as_of=DAY, importer=importer) == ["GONE", "NEWS"] == asked
+
+
+def test_a_price_provider_that_hangs_does_not_hold_the_evening_job(db, monkeypatch):  # noqa: F811
+    clock = [0.0]
+    monkeypatch.setattr(gc.time, "monotonic", lambda: clock[0])
+
+    def importer(_db, _symbol):
+        clock[0] += 60.0
+
+    trades = [_trade("2026-11-05", symbol=f"NEWS{letter}") for letter in "ABCDEFGH"]
+    assert len(gc.refresh_lapsed_prices(db, trades, as_of=DAY, importer=importer)) == 4
+
+
+def test_a_stock_whose_prices_ended_stays_in_the_report_at_its_last_price(db, monkeypatch):  # noqa: F811
+    from app.models import Asset, MarketPrice
+
+    db.query(Asset).filter(Asset.symbol == "GONE").delete()
+    days = pd.bdate_range(end=pd.Timestamp.now().normalize() - pd.Timedelta(days=20), periods=80)
+    for day in days:
+        db.add(MarketPrice(symbol="GONE", price_date=day.date(), open=40, high=41, low=39.5, close=40, adjusted_close=40,
+                           volume=1_000_000, source="yfinance"))
+    db.flush()
+    assert gc.daily_frame(db, "GONE") is None                     # every other reader keeps the seven-day limit
+    frame = gc.report_frame(db, "GONE")
+    trade = gc.score_trade(_trade(str(days[-3].date()), symbol="GONE"), frame, BRACKET)
+    assert trade["status"] == "open" and gc.trade_value(trade) is not None
+    db.add(Asset(symbol="GONE", name="Gone", asset_type="stock", is_active=True))
+    db.flush()
+    assert gc.report_frame(db, "GONE") is None                    # an active stock with old prices is a broken feed
+
+
+def test_the_stock_whose_replays_end_soonest_gets_its_prices_first(db, monkeypatch):  # noqa: F811
+    """Newest first left the oldest without prices every evening once there were too many, so they stayed open for good."""
+    monkeypatch.setattr(gc, "MAX_LAPSED_IMPORTS", 2)
+    trades = [_trade(day, symbol=symbol) for day, symbol in (
+        ("2026-10-28", "FIRST"), ("2026-10-29", "SECOND"), ("2026-11-04", "THIRD"), ("2026-10-27", "THIRD"))]
+    assert gc.refresh_lapsed_prices(db, trades, as_of=DAY, importer=lambda *_: None) == ["FIRST", "SECOND"]

@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
-from app.models import AuditLog, Notification, StockMonitoringSnapshot, Strategy
+from app.models import AuditLog, Notification, StockMonitoringSnapshot, StockPaperOrder, Strategy
 from app.services import weekly_report as weekly
 from app.services.audit import write_audit_log
 from app.services.gate_cost import RULE
@@ -52,6 +52,8 @@ def test_verdict_waits_for_evidence_then_compares_to_backtest():
     assert weekly.verdict(30, -2.0, 15.0) == "losing money"
     assert weekly.verdict(30, 5.0, 15.0) == "profitable but below half its backtest"
     assert weekly.verdict(30, 9.0, 15.0) == "on track with its backtest"
+    for nothing_to_compare_with in (None, 0.0, -15.6):   # a discovered rule has no figure; a retired one a loss
+        assert weekly.verdict(30, 9.0, nothing_to_compare_with).startswith("profitable so far; no positive backtest")
 
 
 def test_report_puts_paper_results_next_to_the_backtest(db):
@@ -282,3 +284,14 @@ def test_a_week_the_app_was_off_is_not_reported_as_a_week_without_trades(db):
     weekly.record_weekly_report(db, now=NOW)
     message = db.query(Notification).one().message
     assert message.endswith("The app was off on 2 trading days: 2026-11-05, 2026-11-06.")
+
+
+def test_a_day_on_which_an_order_was_sent_is_not_a_day_the_app_was_off(db):
+    """A monitor that stopped for a day is not the app being off."""
+    db.add(StockMonitoringSnapshot(monitor_key="m", status="clear", checks=[], actions=[], source="test",
+                                   generated_at=datetime(2026, 11, 2, 15, 0, tzinfo=timezone.utc)))
+    for day in (3, 4, 5):
+        db.add(StockPaperOrder(account_id=1, client_order_id=f"o{day}", symbol="SPY", side="buy", quantity=1, status="filled",
+                               source="test", submitted_at=datetime(2026, 11, day, 15, 0, tzinfo=timezone.utc)))
+    db.commit()
+    assert weekly.build_weekly_report(db, now=NOW)["missed_sessions"] == ["2026-11-06"]

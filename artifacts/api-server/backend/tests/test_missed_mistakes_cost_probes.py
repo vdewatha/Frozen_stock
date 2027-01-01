@@ -216,3 +216,13 @@ def test_an_unknown_or_unreconciled_account_runs_no_probe(desk):
     assert _skips(db) == "paper account is not reconciled"
     with patch.object(ledger, "active_paper_account", return_value=None):
         assert _skips(db) == "paper account is not reconciled"
+
+
+@pytest.mark.parametrize("hour,minute,status", [(10, 59, "buy_submitted"), (11, 0, "skipped"), (12, 45, "skipped")])
+def test_no_probe_is_bought_when_an_early_close_leaves_no_time_to_sell_it(desk, hour, minute, status):
+    """24 December 2026 closes at 13:00, and the next session is four days later."""
+    db, _account = desk
+    at = datetime(2026, 12, 24, hour + 5, minute, tzinfo=TUESDAY.tzinfo)
+    _bar(db, "90", at - timedelta(minutes=1))
+    db.commit()
+    assert _run(db, at)["status"] == status

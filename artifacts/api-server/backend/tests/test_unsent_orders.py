@@ -139,6 +139,28 @@ def test_the_sweep_releases_only_old_buys_of_the_cycle_that_were_never_sent(acco
     assert {row.status for row in kept} == {"reserved"}
 
 
+def test_a_close_that_was_prepared_and_forgotten_no_longer_blocks_every_later_sale(account_db):
+    """The press that sends it is gone after a reload, and nothing else ever sent or dropped it."""
+    from app.api.stock_paper import dispatch_order
+    from fastapi import Request
+
+    session, account, now = account_db
+    session.add(StockPaperPosition(account_id=account.id, symbol="SPY", quantity=Decimal("1"), current_price=Decimal("90"),
+                                   average_entry_price=Decimal("90"), observed_at=now, raw_payload={}))
+    forgotten = _order(session, account, now, side="sell", source="manual_close", reserved_cash=Decimal("0"),
+                       created_at=now - timedelta(minutes=11))
+    fresh = _order(session, account, now, symbol="AAA", source="manual_control_room", created_at=now - timedelta(minutes=9))
+    with pytest.raises(ledger.StockPaperError, match="short position"):
+        ledger.reserve_full_close(session, "SPY", "close-again-0001")
+
+    result = _cycle(session, lambda *a, **k: None)
+    assert result["dropped_operator_orders"] == [forgotten.id]
+    assert (forgotten.status, fresh.status) == ("cancelled", "reserved")
+    assert ledger.reserve_full_close(session, "SPY", "close-again-0002").status == "reserved"
+    request = Request({"type": "http", "headers": [], "state": {}})
+    assert dispatch_order(forgotten.id, request, session)["action"] == "dropped"
+
+
 def test_a_buy_the_broker_never_saw_is_not_counted_as_an_entry(book, monkeypatch):  # noqa: F811
     session, account, strategy, orders = book
     monkeypatch.setattr(settings, "paper_max_entries_per_symbol_per_day", 1)
@@ -161,7 +183,8 @@ def probe_db(account_db):
                      patch.object(settings, "paper_exit_reject_retry_minutes", 5),
                      patch.object(cost_probes, "START_WINDOW", (datetime.min.time(), datetime.max.time())),
                      patch.object(cost_probes, "planned_weekdays", return_value=[0]),
-                     patch("app.services.intraday_data.session_bounds", return_value=session_window_around(now)),
+                     # Time enough before the close to sell the share again the same day.
+                     patch("app.services.intraday_data.session_bounds", return_value=(now - timedelta(hours=1), now + timedelta(hours=3))),
                      patch.object(cost_probes, "probe_symbols", return_value=["SPY"]),
                      patch.object(cost_probes, "_latest_close", side_effect=lambda *_: prices["close"])):
             stack.enter_context(item)

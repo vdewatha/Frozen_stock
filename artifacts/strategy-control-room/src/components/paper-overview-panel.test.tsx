@@ -78,6 +78,13 @@ test("paper overview renders API holdings and nullable schedule and limit values
   assert.match(html, /Mandate: active/);
 });
 
+test("a holding without a stop-loss says so beside its planned exit, in the table and on a phone", () => {
+  const html = render({ ...overview, positions: [{ ...overview.positions[0], stop_warning: "No stop-loss" }] });
+  assert.match(html, /Horizon exit/);
+  assert.equal(html.match(/No stop-loss/g)?.length, 2);
+  assert.doesNotMatch(render(overview), /stop-loss/i);
+});
+
 test("labels that used to read Unknown say what is true instead", () => {
   const probe: PaperOverview["positions"][number] = {
     ...overview.positions[0], symbol: "QQQ", quantity: "1", attribution: "cost_probe", strategy: "Cost probe", strategy_ids: [],

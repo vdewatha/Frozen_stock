@@ -1200,14 +1200,18 @@ def scanner_refresh_job(job_id: int) -> dict:
 @celery_app.task
 def paper_trading_signal_job() -> dict:
     def work(db):
-        from app.services.held_back_alarm import record_held_back, record_settled, signal_cycle_held_back
+        from app.services.held_back_alarm import (
+            record_held_back,
+            record_settled,
+            signal_cycle_held_back,
+            signal_cycle_nothing_left,
+        )
         from app.services.stock_paper_autotrader import run_stock_paper_signal_cycle
 
         result = run_stock_paper_signal_cycle(db)
         count, reason = signal_cycle_held_back(result)
         record_held_back("signals", reason, count=count)
-        if not count and result.get("status") == "complete":
-            # Every strategy was asked and no gate refused: what still wanted to trade has been sent.
+        if signal_cycle_nothing_left(db, result):
             record_settled("signals")
         return result
 
@@ -1280,6 +1284,14 @@ def stock_paper_broker_reconciliation_job() -> dict:
                 "paper_only": True,
             }
         result = reconcile_stock_paper_account(db)
+        try:
+            from app.services.shares_without_stop import tell_shares_without_stop
+
+            tell_shares_without_stop(db)
+            db.commit()
+        except Exception:  # telling must never break reconciliation either
+            db.rollback()
+            logger.exception("shares without a stop could not be named")
         try:
             from app.services.stock_exit_rearm import rearm_broker_exits
 
@@ -1996,11 +2008,14 @@ def exploration_universe_job() -> dict:
 def market_events_job() -> dict:
     """Refresh the Fed, CPI and jobs-report calendar for the BUY blackout."""
     def work(db):
+        from app.services.earnings_calendar import tell_about_unknown_earnings
         from app.services.market_events import refresh_market_events
+        from app.services.trading_universe import execution_symbols
 
         result = refresh_market_events(db)
         return {"job": "market_events_job", "status": result["status"], "events": len(result["events"]),
-                "missing": result["missing"], "errors": result["errors"]}
+                "missing": result["missing"], "errors": result["errors"],
+                "earnings": tell_about_unknown_earnings(db, execution_symbols(), datetime.now(timezone.utc))}
 
     return _run_job("market_events_job", work)
 
@@ -2119,8 +2134,9 @@ def gate_cost_job() -> dict:
     """Daily after the close: score the BUYs each entry gate withheld under the tested exits (paper only)."""
     def work(db):
         from app.services.gate_cost import record_gate_costs
+        from app.services.news_discovery import _import_daily
 
-        result = record_gate_costs(db)
+        result = record_gate_costs(db, importer=_import_daily)
         db.commit()
         return {"job": "gate_cost_job", **result, "live_authorized": False}
 

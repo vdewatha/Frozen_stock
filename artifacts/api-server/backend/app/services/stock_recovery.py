@@ -586,6 +586,14 @@ TRANSIENT_PROVIDER_HALT_REASON = "Alpaca paper broker is unavailable or returned
 HALTED_RECOVERY_STATUSES = frozenset({"cooldown", "paused", "revalidation_required"})
 
 
+def _cooldown_text(state: StockPaperRecoveryState) -> str:
+    """For a person: the UTC timestamp shown here read as hours later than it was. Rounded up to the minute."""
+    from app.services.intraday_data import NY
+
+    until = (_utc(state.cooldown_until) + timedelta(seconds=59)).astimezone(NY)
+    return f"Recovery cooldown remains active until {until:%H:%M} ET on {until:%-d %B}"
+
+
 def _ny_date(value: datetime):
     from app.services.intraday_data import NY
 
@@ -733,10 +741,19 @@ def _record_auto_resume_outcome(
             Notification.entity_type == "stock_paper",
         ).first()
         if existing is None:
+            from app.core.config import settings
+
+            # Auto-revalidation lifts a pause the system made itself once its checks are clear.
+            account = active_paper_account(db)
+            ends_by_itself = (settings.paper_auto_revalidation_enabled and not settings.allow_live_trading
+                              and pause_id is not None and operator_hold(db) is None
+                              and not (account and account.unexplained_residual))
             create_notification(
                 db, category="stock_recovery", severity="critical", source=AUTO_RESUME_ACTOR,
-                title="Paper halt needs an operator",
-                message=f"Automatic resume is not permitted: {reason}",
+                title="Paper trading paused until its checks are clear" if ends_by_itself else "Paper halt needs an operator",
+                message=(f"{reason}. Trading resumes by itself once every check is clear. "
+                         "To keep it stopped, press Kill Switch, also when it is already on."
+                         if ends_by_itself else f"Automatic resume is not permitted: {reason}"),
                 entity_type="stock_paper",
                 payload={"pause_event_id": pause_id, "dedupe_key": f"auto_resume:needs_operator:{pause_id}"},
             )
@@ -803,6 +820,9 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
     now = now or _now()
     if not settings.paper_auto_resume_enabled:
         return {"status": "disabled"}
+    if db.scalar(select(StockPaperRecoveryState.status).where(StockPaperRecoveryState.id == 1)) not in HALTED_RECOVERY_STATUSES:
+        # Before any lock: on a normal day there is nothing to resume and nothing to wait for.
+        return {"status": "not_halted"}
     state = _state(db)
     try:
         account = _account_after_state(db, wait=False)
@@ -825,7 +845,7 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
     if classification.get("waiting"):
         return wait(classification["reason"])
     if state.cooldown_until and _utc(state.cooldown_until) > now:
-        return wait(f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}")
+        return wait(_cooldown_text(state))
     if account is None:
         return wait("Stock paper account is not initialized")
     pause_at = _utc(datetime.fromisoformat(classification["paused_at"])) if classification.get("paused_at") else None
@@ -1644,7 +1664,17 @@ def _cancel_open_stock_orders(
                       and (order.leg_role == "stop_loss" or order.order_type in {"stop", "stop_limit"})}
         kept_sells = {order.symbol for order in kept if order.id in still_open} - kept_stops
         if kept_stops:
-            result["summary"] += f" Stop-losses left in place: {', '.join(sorted(kept_stops))}."
+            ending = {row.parent_order_id or row.id for row in open_orders if row.status == "pending_cancel"}
+
+            def how_much(symbol: str) -> str:
+                """A stop over part of the shares must not read as if it covered all of them."""
+                total = sum((row.quantity for row in db.query(StockPaperPosition).filter_by(
+                    account_id=account_id, symbol=symbol)), Decimal("0"))
+                covered = broker_stop_coverage(db, account_id, symbol, without_groups=ending)
+                return symbol if total - covered < 1 else (
+                    f"{symbol} (for {_number(covered)} of {_number(total)} shares; NO stop-loss protects the rest)")
+
+            result["summary"] += f" Stop-losses left in place: {', '.join(how_much(symbol) for symbol in sorted(kept_stops))}."
         if kept_sells:
             result["summary"] += f" Open sells left in place: {', '.join(sorted(kept_sells))}."
         if (unread or holdings_error) and not positions:
@@ -1916,7 +1946,7 @@ def resume_stock_paper_after_revalidation(
             f"Recovery state {state.status} is not waiting for revalidation"
             + (f" ({state.pause_reason}). {UNFINISHED_CANCEL_HINT}" if state.status == "paused" else ""))
     if state.cooldown_until and _utc(state.cooldown_until) > now:
-        raise StockPaperError(f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}")
+        raise StockPaperError(_cooldown_text(state))
     account = _account_after_state(db, wait=wait_for_account)
     reconciliation_issue = _heartbeat_issue(
         account.last_reconciled_at if account else None,
@@ -2192,7 +2222,7 @@ def attempt_automatic_stock_recovery(
 
     now = _now()
     if state.cooldown_until and _utc(state.cooldown_until) > now:
-        return {"status": "waiting", "reason": f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}"}
+        return {"status": "waiting", "reason": _cooldown_text(state)}
     in_flight = in_flight_orders(db, account, now)
     if in_flight:
         reason = "In-flight orders must be terminal before recovery can resume: " + describe_orders(in_flight)
@@ -2334,6 +2364,11 @@ def recovery_status(db: Session) -> dict:
     state = _state(db, for_update=False)
     account = active_paper_account(db)
     events = db.query(StockPaperRecoveryEvent).order_by(StockPaperRecoveryEvent.created_at.desc()).limit(25).all()
+    # The watchdog writes one every 30 seconds, so 25 reach back about twelve minutes. The result of the last
+    # "Cancel and flatten" is looked up here when its answer was lost, maybe long after the press.
+    flatten = (db.query(StockPaperRecoveryEvent).filter_by(action="flatten").order_by(StockPaperRecoveryEvent.id.desc()).first())
+    if flatten is not None and all(event.id != flatten.id for event in events):
+        events.append(flatten)
     monitoring_event = db.query(StockPaperRecoveryEvent).filter(
         StockPaperRecoveryEvent.action == "monitoring_preflight",
     ).order_by(

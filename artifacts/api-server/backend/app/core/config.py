@@ -478,7 +478,7 @@ class Settings(BaseSettings):
     # Drift-triggered retraining (app/services/drift_retraining.py): a
     # persistent model.* monitoring breach starts one governed challenger
     # cycle (trigger "drift"; every gate intact) instead of waiting for the
-    # 18:30 calendar retrain.  One open drift cycle at a time, a cooldown after
+    # calendar retrain (weekdays 11:15 and 13:15).  One open drift cycle at a time, a cooldown after
     # a cycle ends, exponential back-off on repeated failures, a daily cap.
     drift_retrain_enabled: bool = True
     drift_retrain_cooldown_hours: int = Field(default=48, ge=1, le=24 * 90)
@@ -648,8 +648,9 @@ class Settings(BaseSettings):
     paper_allocation_regime_enabled: bool = False
     # Warn this long before a standing paper mandate expires.
     paper_mandate_expiry_warning_hours: int = Field(default=48, ge=1, le=24 * 30)
-    # Warn from this database size. Replit's own limit is not visible to the app.
-    database_size_warn_gib: float = Field(default=7.0, gt=0)
+    # Warn from this database size. The app cannot see Replit's limit; its billing
+    # page gives 100 GiB for a production database on a paid plan.
+    database_size_warn_gib: float = Field(default=80.0, gt=0)
     # External alert delivery.  Channels are enabled only when configured.
     alert_min_severity: str = "warning"
     alert_dedupe_window_minutes: int = Field(default=60, ge=1, le=24 * 60)
@@ -663,7 +664,7 @@ class Settings(BaseSettings):
     alert_email_smtp_username: str = ""
     alert_email_smtp_password: SecretStr = SecretStr("")
     alert_email_from: str = ""
-    alert_email_to: list[str] = []
+    alert_email_to: str | list[str] = []  # always a list once read: see read_alert_addresses
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # A shared workspace .env also contains frontend and provider-specific
@@ -735,6 +736,31 @@ class Settings(BaseSettings):
         if value.startswith("postgres://"):
             return value.replace("postgres://", "postgresql+psycopg://", 1)
         return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def trim_pasted_values(cls, values):
+        """A key pasted with a space or line end is refused by the broker library, and ``true `` is no yes or no."""
+        return {name: value.strip() if isinstance(value, str) else value for name, value in values.items()} if isinstance(values, dict) else values
+
+    # The owner types these by hand. A slip may cost the alerts, never the start of the app.
+    @field_validator("alert_email_to")
+    @classmethod
+    def read_alert_addresses(cls, value: str | list[str]) -> list[str]:
+        """``a@b.com``, ``a@b.com, c@d.com`` or a JSON list."""
+        rows = value if isinstance(value, list) else re.split(r"[,;\s]+", value.strip("[] "))
+        return [row for row in (str(item).strip(" \"'") for item in rows) if row]
+
+    @field_validator("alert_email_smtp_port", mode="before")
+    @classmethod
+    def read_alert_port(cls, value):
+        text = str(value)
+        return int(text) if text.isdecimal() and 1 <= int(text) <= 65535 else 587
+
+    @field_validator("alert_min_severity")
+    @classmethod
+    def read_alert_severity(cls, value: str) -> str:
+        return value.lower() if value.lower() in {"info", "warning", "critical"} else "warning"
 
     @field_validator("auth_identity_roles", "auth_identity_principal_types", mode="before")
     @classmethod

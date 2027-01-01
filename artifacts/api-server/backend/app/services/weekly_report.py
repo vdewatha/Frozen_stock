@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, StockMonitoringSnapshot, Strategy
+from app.models import AuditLog, StockMonitoringSnapshot, StockPaperOrder, Strategy
 from app.services.audit import write_audit_log
 from app.services.exchange_sessions import session_bounds
 from app.services.paper_trade_scorecard import GOAL, GOAL_LABEL, MIN_TRADES_FOR_EVIDENCE, build_scorecard
@@ -79,7 +79,9 @@ def verdict(trades: int, paper_bps: Optional[float], backtest_bps: Optional[floa
         return "no measured return"
     if paper_bps <= 0:
         return "losing money"
-    if backtest_bps is not None and backtest_bps > 0 and paper_bps < backtest_bps / 2:
+    if backtest_bps is None or backtest_bps <= 0:
+        return "profitable so far; no positive backtest to compare with"
+    if paper_bps < backtest_bps / 2:
         return "profitable but below half its backtest"
     return "on track with its backtest"
 
@@ -128,8 +130,9 @@ def missed_sessions(db: Session, start: datetime, end: datetime) -> Optional[lis
     """Trading days that closed in the window without one monitor check while the market was open.
 
     The monitor writes a row every minute, so a day without any is a day the app
-    was off: no trades that day says nothing about the strategies.  ``None`` when
-    the monitor has never written, as then nobody can tell.
+    was off: no trades that day says nothing about the strategies.  A day on
+    which an order was sent was not such a day, whatever the monitor did.
+    ``None`` when the monitor has never written, as then nobody can tell.
     """
     if db.query(StockMonitoringSnapshot.id).first() is None:
         return None
@@ -138,7 +141,8 @@ def missed_sessions(db: Session, start: datetime, end: datetime) -> Optional[lis
         bounds = session_bounds(day)
         if bounds is not None and start < bounds[1] <= end and db.query(StockMonitoringSnapshot.id).filter(
                 StockMonitoringSnapshot.generated_at >= bounds[0],
-                StockMonitoringSnapshot.generated_at <= bounds[1]).first() is None:
+                StockMonitoringSnapshot.generated_at <= bounds[1]).first() is None and db.query(StockPaperOrder.id).filter(
+                StockPaperOrder.submitted_at >= bounds[0], StockPaperOrder.submitted_at <= bounds[1]).first() is None:
             missed.append(day.isoformat())
         day += timedelta(days=1)
     return missed

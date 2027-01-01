@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bell, CheckCheck, ExternalLink, RefreshCw, ShieldAlert } from "lucide-react";
 
-import { AlertDeliveryStatus, NotificationItem, acknowledgeNotification, getAlertDeliveryStatus, getNotifications, resolveNotification, retryStrategyLearningFailures } from "@/lib/api";
+import { AlertDeliveryStatus, AlertTestResult, NotificationItem, acknowledgeNotification, getAlertDeliveryStatus, getNotifications, resolveNotification, retryStrategyLearningFailures, sendTestAlert } from "@/lib/api";
 import { RoleGate } from "@/components/access-control";
 
 function tone(severity: string): string {
@@ -163,6 +163,8 @@ export function NotificationCenter() {
           </div>
         </div>
 
+        <div>
+        <p className="mb-2 text-xs text-slate-500">Acknowledge only marks an alert as seen. A critical alert about trading or risk keeps purchases blocked until Resolve.</p>
         <div className="max-h-[360px] overflow-auto rounded-md border border-line">
           {notifications.length ? notifications.map((item) => (
             <div className="grid gap-2 border-b border-line p-3 text-sm" key={item.id}>
@@ -206,13 +208,31 @@ export function NotificationCenter() {
             <div className="p-4 text-sm text-slate-600">{loaded ? "No notifications match this filter." : isBusy ? "Loading notifications" : "Notifications not loaded; there may be open alerts."}</div>
           )}
         </div>
+        </div>
       </div>
       <ExternalDeliverySummary delivery={delivery} />
     </section>
   );
 }
 
-function ExternalDeliverySummary({ delivery }: { delivery: AlertDeliveryStatus | null }) {
+export function testAlertLines(result: AlertTestResult): string[] {
+  return [...result.results.map((row) => `${row.channel}: ${row.sent ? "sent. Look at your phone or mailbox." : row.problem ?? "not sent."}`), ...result.missing];
+}
+
+export function ExternalDeliverySummary({ delivery }: { delivery: AlertDeliveryStatus | null }) {
+  const [testing, setTesting] = useState(false);
+  const [answer, setAnswer] = useState<string[]>([]);
+  async function test() {
+    setTesting(true);
+    setAnswer([]);
+    try {
+      setAnswer(testAlertLines(await sendTestAlert()));
+    } catch (caught) {
+      setAnswer([caught instanceof Error ? caught.message : "The test could not be sent."]);
+    } finally {
+      setTesting(false);
+    }
+  }
   if (!delivery) return null;
   const configured = delivery.channels.length > 0;
   return (
@@ -223,9 +243,16 @@ function ExternalDeliverySummary({ delivery }: { delivery: AlertDeliveryStatus |
           {configured ? delivery.channels.join(", ") : "no channel configured"}
         </span>
         <span className="text-slate-500">{delivery.min_severity} and above · repeats suppressed for {delivery.dedupe_window_minutes} min</span>
+        {configured ? (
+          <RoleGate requires="admin"><button className="focus-ring inline-flex h-8 items-center rounded-md border border-line px-2 font-medium" disabled={testing} onClick={test} type="button">
+            {testing ? "Sending" : "Send a test message"}
+          </button></RoleGate>
+        ) : null}
       </div>
+      {delivery.missing?.length && !answer.length ? <p className="mt-1 text-amber-700">{delivery.missing.join(" ")}</p> : null}
+      {answer.length ? <ul aria-live="polite" className="mt-1 grid gap-1 text-slate-700">{answer.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       {!configured ? (
-        <p className="mt-1 text-slate-600">Warnings and critical alerts are recorded here only. Configure a webhook, Telegram or email channel so they reach someone outside the app.</p>
+        <p className="mt-1 text-slate-600">Warnings and critical alerts are recorded here only. To get them on your phone, follow docs/owner-alerts-on-your-phone.md in the project.</p>
       ) : null}
       {delivery.recent.length ? (
         <ul className="mt-2 grid gap-1">

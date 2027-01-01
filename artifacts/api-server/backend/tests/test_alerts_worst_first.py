@@ -68,7 +68,7 @@ def test_newer_warnings_do_not_push_a_critical_alert_off_the_page(sqlite_db):  #
     assert len(shown) == 50 and not any(row["severity"] == "info" or row["title"] == "over" for row in shown)
 
 
-def _cycles(store, *results, at=NOW):
+def _cycles(store, *results, at=NOW, db=None):
     """Run the signal job with these answers of the trading cycle."""
     from app.tasks import jobs
 
@@ -77,7 +77,7 @@ def _cycles(store, *results, at=NOW):
     try:
         for result in results:
             with patch("app.services.stock_paper_autotrader.run_stock_paper_signal_cycle", return_value=result), \
-                    patch.object(jobs, "_run_job", side_effect=lambda _name, work: work(None)), \
+                    patch.object(jobs, "_run_job", side_effect=lambda _name, work: work(db)), \
                     patch.object(alarm, "datetime", wraps=datetime, **{"now.return_value": at}):
                 jobs.paper_trading_signal_job()
     finally:
@@ -101,6 +101,42 @@ def test_a_pause_that_kept_nobody_from_trading_is_no_warning(sqlite_db, after, o
     assert (db.query(Notification).one().status == "open") is open_alarm
     _cycles(store, PAUSED, at=NOW + timedelta(minutes=5))  # stopped again after that: a warning again
     assert alarm.check_held_back_session(db, now=NOW + timedelta(minutes=5), client=store).get("alarm") in {"opened", "updated"}
+
+
+@pytest.mark.parametrize("held,missed,settled", [((), True, False), (("SPY",), True, True), ((), False, True)])
+def test_a_buy_refused_until_its_time_was_over_keeps_the_warning(sqlite_db, held, missed, settled):  # noqa: F811
+    """Refused from 9:45 to 10:15, a daily-bar BUY is a HOLD from then on, and the alarm first looks at 10:30."""
+    from app.models.stock_paper import StockPaperPosition
+
+    db, store = sqlite_db, Store()
+    for symbol in held:
+        db.add(StockPaperPosition(account_id=1, symbol=symbol, quantity=1, average_entry_price=100, observed_at=NOW, raw_payload={}))
+    db.commit()
+    _cycles(store, REFUSED, PAUSED)
+    row = {"symbol": "SPY", "status": "observed", "signal_action": "HOLD", "reason": "signal is not actionable"}
+    _cycles(store, {"status": "complete", "results": [row | ({"entry_window_missed": True} if missed else {})]}, db=db)
+    assert bool(alarm.check_held_back_session(db, now=NOW, client=store)["held_back"]) is not settled
+
+
+def test_the_closing_minutes_do_not_settle_a_refused_buy(sqlite_db):  # noqa: F811
+    store = Store()
+    late = {"status": "skipped", "reason": "no new entries in the last 10 minutes before the 16:00 ET close"}
+    _cycles(store, REFUSED, {"status": "complete", "results": [late]})
+    assert alarm.check_held_back_session(sqlite_db, now=NOW, client=store)["held_back"]
+
+
+def test_a_buy_past_its_window_is_marked_in_the_answer_of_the_cycle():
+    from types import SimpleNamespace
+
+    from app.services.stock_paper_ledger import _stock_paper_signal_result
+
+    def answer(**timing):
+        signal = SimpleNamespace(id=1, symbol="SPY", action="HOLD", confidence=0.5, reason="x", features={"entry_timing": timing})
+        return _stock_paper_signal_result(signal, "rsi2", {"close": 1}, False).get("entry_window_missed")
+
+    assert answer(withheld_action="BUY", in_window=False) is True
+    assert answer(withheld_action="BUY", in_window=True) is None  # withheld for an old bar: nothing was kept from being sent
+    assert answer(in_window=False) is None
 
 
 def test_the_warning_says_how_often_and_why(sqlite_db):  # noqa: F811
@@ -178,6 +214,22 @@ def _import_prices(db, *arriving):
             patch.object(jobs.strategy_learning_batch_job, "apply_async"):
         jobs.daily_market_data_import()
     return [(row.severity, row.status, row.message[:31]) for row in db.query(Notification).filter_by(source="daily_prices_missing")]
+
+
+@pytest.mark.parametrize("judged, other, alerts", [
+    ("2026-10-27T13:30:05", [], 0),  # 09:30:05: no minute of the new session can be stored yet
+    ("2026-10-27T13:33:05", [], 1),
+    ("2026-10-27T13:29:55", [], 1),
+    ("2026-10-27T13:30:05", ["Risk state"], 1),
+    ("2026-10-24T13:30:05", [], 1),  # a Saturday has no first minute
+])
+def test_the_first_minute_of_a_session_is_no_blocked_deployment(sqlite_db, judged, other, alerts):  # noqa: F811
+    snapshot = {"deployable": False, "blockers": [], "readiness_status": "blocked", "checks": [],
+                "readiness_blockers": ["Intraday feed", *other],
+                "readiness": {"generated_at": datetime.fromisoformat(judged)}}
+    with patch("app.services.deployment_monitor.deployment_monitor_snapshot", return_value=snapshot):
+        run_deployment_monitor(sqlite_db, source="test")
+    assert sqlite_db.query(Notification).count() == alerts
 
 
 def test_missing_daily_prices_give_one_warning_until_they_arrive(sqlite_db):  # noqa: F811

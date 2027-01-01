@@ -1519,7 +1519,46 @@ def _position_values(raw: dict, observed: datetime) -> dict:
     }
 
 
+# A reading takes several requests. At the open nine orders can fill one after
+# another, so it is repeated as patiently as for the live account.
+_SNAPSHOT_READINGS = 6
+_SNAPSHOT_LAST_START = timedelta(seconds=20)
+# Alpaca's clock and ours may differ by a second.
+_SNAPSHOT_CLOCK_SLACK = timedelta(seconds=1)
+
+
 def _snapshot(gateway: AlpacaPaperGateway, after: datetime | None = None) -> tuple[dict, list[dict], list[dict], list[dict], datetime]:
+    """Cash, positions, orders and activities, read again when something filled meanwhile.
+
+    They are asked for one after another. A fill between two requests is in the
+    later answers and not in the earlier ones, which looks like missing cash.
+    The last reading is used whatever it shows, so a real gap halts as before.
+    """
+    started = None
+    for _ in range(_SNAPSHOT_READINGS):
+        snapshot = _one_snapshot(gateway, after)
+        observed = snapshot[-1]
+        started = started or observed
+        if observed - started >= _SNAPSHOT_LAST_START or not _filled_since(snapshot, observed - _SNAPSHOT_CLOCK_SLACK):
+            break
+    return snapshot
+
+
+def _filled_since(snapshot: tuple, since: datetime) -> bool:
+    _account, _positions, orders, activities, _observed = snapshot
+    stamps = [row.get("transaction_time") for row in activities if isinstance(row, dict)]
+    stamps += [row.get("filled_at") or row.get("updated_at") for row in orders
+               if isinstance(row, dict) and str(row.get("filled_qty") or "0") != "0"]
+    for stamp in stamps:
+        try:
+            if stamp and _utc(datetime.fromisoformat(str(stamp))) >= since:
+                return True
+        except ValueError:
+            continue  # the ordinary checks judge a malformed row
+    return False
+
+
+def _one_snapshot(gateway: AlpacaPaperGateway, after: datetime | None = None) -> tuple[dict, list[dict], list[dict], list[dict], datetime]:
     observed = datetime.now(UTC)
     # Alpaca's `after` filter is based on submission time rather than
     # a terminal-state watermark. A prior order can fill or cancel days later,
@@ -2934,7 +2973,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     previously_seen_ids=prior_activity_ids,
                 )
                 from app.services.alpaca_cash_precision import diagnose
-                from app.services.paper_fee_debit import LISTED_KEY, hold_for_fee_debit, listed_lately
+                from app.services.paper_fee_debit import LISTED_KEY, hold_for_fee_debit, listed_lately, waits_for_fee_debit
                 previous = _previous_report(db, account)
                 # How earlier matched checks found the broker had rounded each such order.
                 settled = previous.get("settled_roundings") or {}
@@ -2950,7 +2989,8 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 fees_listed = listed_lately(previous, raw_fills, prior_activity_ids, observed)
                 if fees_listed:
                     report[LISTED_KEY] = fees_listed
-                if precision["status"] == "consistent" and not precision.get("unfinished_orders") and not fees_listed:
+                if precision["status"] == "consistent" and not precision.get("unfinished_orders") and not fees_listed \
+                        and not waits_for_fee_debit(db, account, observed):
                     settled = settled | precision.get("ambiguous_rounding", {})
                 if settled:  # carried along by every check, also one that does not match
                     report["settled_roundings"] = settled
@@ -3751,6 +3791,14 @@ ACTIVE_SIGNAL_STATUSES = frozenset({"paper_trading_active"})
 RESEARCH_SIGNAL_STATUSES = frozenset({"research", "paper_trading_candidate", "shadow"})
 
 
+def _no_signal_strategy(slug: str, rows: list) -> StockPaperError:
+    """Why no row of this type may signal: one that is retired or in shadow is not "unknown"."""
+    found = next((row for row in rows if row.strategy_type == slug), None)
+    if found is None:
+        return StockPaperError(f"Unknown strategy: {slug}")
+    return StockPaperError(f"{found.name} makes no signals to trade on: it is {found.current_status.replace('_', ' ')}")
+
+
 def _resolve_signal_strategy(db: Session, strategy_slug: str, allowed_statuses) -> Strategy:
     """Bind a signal to the oldest active strategy row of this type and scope."""
     # Strategy type is the public registry key.  A historical database can
@@ -3768,7 +3816,8 @@ def _resolve_signal_strategy(db: Session, strategy_slug: str, allowed_statuses) 
         .first()
     )
     if not strategy:
-        raise StockPaperError(f"Unknown strategy: {strategy_slug}")
+        raise _no_signal_strategy(strategy_slug, db.query(Strategy).filter_by(
+            strategy_type=strategy_slug, is_active=True).order_by(Strategy.id).limit(1).all())
     return strategy
 
 
@@ -3785,7 +3834,7 @@ def _resolve_signal_strategies(db: Session, wanted: list[tuple[str, Any]]) -> li
     ) if wanted else []
     return [
         next((row for row in rows if row.strategy_type == slug and row.current_status in allowed), None)
-        or StockPaperError(f"Unknown strategy: {slug}")
+        or _no_signal_strategy(slug, rows)
         for slug, allowed in wanted
     ]
 
@@ -3885,6 +3934,9 @@ def _stock_paper_signal_result(signal: StrategySignal, strategy_slug: str, obser
         # A BUY the strategy's own gate (VIX, regime) turned into a HOLD: the
         # cycle records it as a withheld BUY so the gate's cost is measurable.
         result.update({"gated_action": gated, "gate_reason": signal.reason})
+    timing = (signal.features or {}).get("entry_timing") or {}
+    if timing.get("withheld_action") == "BUY" and not timing.get("in_window", True):
+        result["entry_window_missed"] = True
     return result
 
 

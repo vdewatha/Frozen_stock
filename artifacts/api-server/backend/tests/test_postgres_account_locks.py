@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -193,6 +194,16 @@ def test_resume_checks_give_way_while_reconciliation_holds_the_account(ledger):
         assert db.query(StockPaperAccount).one().status == "reconciled"
 
 
+def _soon_free(engine) -> bool:
+    """One look can meet the instant of a try, which takes the row to read it. Twenty in a row cannot."""
+    for _ in range(20):
+        try:
+            return _recovery_row_is_free(engine)
+        except OperationalError:
+            time.sleep(0.03)
+    return False
+
+
 @pytest.mark.parametrize("job", ["paper_auto_revalidation_job", "explained_halt_auto_resume_job"])
 def test_a_scheduled_resume_check_gets_its_turn_after_the_reconciliation(ledger, job):
     """Both start on the same beat tick, every time: giving up at once meant never resuming."""
@@ -208,11 +219,16 @@ def test_a_scheduled_resume_check_gets_its_turn_after_the_reconciliation(ledger,
             check = pool.submit(getattr(jobs, job))
             time.sleep(0.5)
             assert not check.done()
-            assert _recovery_row_is_free(engine)  # waiting, but holding nothing
+            assert _soon_free(engine)  # waiting, but holding nothing between its tries
         finally:
             gateway.release.set()
         assert result_or_fail(reconciliation, "Broker reconciliation") == "reconciled"
-        assert result_or_fail(check, job)["status"] in {"not_paused", "not_halted", "resumed"}
+        # It got its turn: never "busy". Between the reconciliation's two saves it still finds the pause, and then
+        # this ledger's unknown costs block it; after them there is nothing left to resume.
+        assert result_or_fail(check, job)["status"] in {"not_paused", "not_halted", "resumed", "blocked"}
+    with Session(engine) as db:
+        assert db.query(StockPaperRecoveryState).one().status == "resumable"
+        assert db.query(StockPaperAccount).one().status == "reconciled"
 
 
 def test_reconciliation_watchdog_and_resume_check_never_deadlock(ledger):

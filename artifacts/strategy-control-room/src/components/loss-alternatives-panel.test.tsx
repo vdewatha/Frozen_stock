@@ -67,3 +67,10 @@ test("before the first evening report the screen explains the wait and shows no 
   assert.doesNotMatch(html, /Loss by loss/);
   assert.doesNotMatch(html, /<table/);
 });
+
+test("several signals in one stock, missing prices and the luck of blind picks are said out loud", () => {
+  const html = renderToStaticMarkup(<LossAlternativesView report={{ ...report, losses: [{ ...loss, stocks: 2, no_price: 1 }] }} />);
+  assert.match(html, /4 in 2 stocks/);
+  assert.match(html, /1 still open · 1 that could not be replayed/);
+  assert.match(html, /of 5 stocks picked blindly, one wins on 4 days in 5/);
+});

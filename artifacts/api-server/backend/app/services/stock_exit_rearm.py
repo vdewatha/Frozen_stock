@@ -337,14 +337,15 @@ def _kill_switch(db: Session) -> tuple[bool, dict]:
     return bool(rules.get("kill_switch_enabled", False)), rules
 
 
-def _cancel_stuck_partial_entries(db: Session, account, gateway, now: datetime) -> list[int]:
+def _cancel_stuck_partial_entries(db: Session, account, gateway, now: datetime) -> tuple[list[int], list[str]]:
     """Cancel bracket entries that stay partially filled past the grace period.
 
     The legs of a partially filled entry are held until it fills completely,
     so its filled shares have no broker stop. Cancelling the rest of the entry
     reduces exposure; Alpaca cancels the held legs with it, and the next re-arm
     covers the filled shares with an OCO once reconciliation confirms the
-    cancel.
+    cancel. Returns the cancelled ids, and a line for each entry the broker
+    refused to cancel: the filled shares of that one still have no stop.
     """
     grace = timedelta(minutes=int(settings.paper_exit_rearm_partial_entry_grace_minutes))
     rows = db.query(StockPaperOrder).filter(
@@ -353,7 +354,7 @@ def _cancel_stuck_partial_entries(db: Session, account, gateway, now: datetime) 
         StockPaperOrder.status == "partially_filled",
         StockPaperOrder.order_class.in_(ENTRY_EXIT_ORDER_CLASSES),
     ).all()
-    cancelled = []
+    cancelled, refused = [], []
     for row in rows:
         if not row.broker_order_id:
             continue
@@ -363,7 +364,16 @@ def _cancel_stuck_partial_entries(db: Session, account, gateway, now: datetime) 
         started = first_fill[0] if first_fill else (row.submitted_at or row.created_at)
         if started is None or now - _utc(started) < grace:
             continue
-        gateway.cancel_order(row.broker_order_id)
+        try:
+            gateway.cancel_order(row.broker_order_id)
+        except StockPaperUnavailable as exc:
+            if exc.status_code is None or exc.status_code >= 500 or exc.status_code in {401, 403, 408, 429}:
+                raise  # the broker does not answer: a stop sent now could be lost as well
+            # A refusal is about this entry alone. It used to keep the stops of every other stock away too.
+            logger.warning("the rest of entry order %s could not be cancelled: %s", row.id, exc)
+            refused.append(f"{row.symbol}: the rest of a purchase could not be cancelled, and its shares have no stop at "
+                           f"the broker until it ends ({exc})")
+            continue
         row.status = "pending_cancel"
         cancelled.append(row.id)
     if cancelled:
@@ -371,7 +381,7 @@ def _cancel_stuck_partial_entries(db: Session, account, gateway, now: datetime) 
                "Partially filled bracket entry cancelled so its filled shares can get a broker stop",
                {"order_ids": cancelled})
         db.commit()
-    return cancelled
+    return cancelled, refused
 
 
 def _recovery_gate(db: Session) -> tuple[bool, str | None]:
@@ -573,7 +583,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
         db.rollback()
         return base | {"status": "skipped", "reason": f"broker positions unavailable: {exc}"}
     broker = {str(row.get("symbol") or "").upper(): row for row in broker_rows if isinstance(row, dict)}
-    cancelled_entries = _cancel_stuck_partial_entries(db, account, gateway, now)
+    cancelled_entries, refused_entries = _cancel_stuck_partial_entries(db, account, gateway, now)
     trading_enabled = not halted and not kill_switch
     strategies = {row.id: row for row in db.query(Strategy).all()}
     results: list[dict] = []
@@ -747,16 +757,18 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
             if outcome == "unknown":
                 halted_now = True
                 break
+            account = active_paper_account(db, for_update=True)  # also for the next stock after a refusal
             if outcome == "rejected":
                 break
-            account = active_paper_account(db, for_update=True)
         results.append(entry | {"status": "evaluated", "lots": lots})
     if _session_open(now):
         _alert_left_unsold(db, account, unsold)
     db.commit()  # keeps the readings that were not enough yet
     submitted = sum(1 for item in results for lot in item.get("lots", []) if lot.get("status") == "submitted")
     return base | {
-        "status": "halted" if halted_now else "complete",
+        # "failed" keeps the alert about missing stops open; every other stock has been looked at all the same.
+        "status": "halted" if halted_now else "failed" if refused_entries else "complete",
+        **({"reason": "; ".join(refused_entries)} if refused_entries else {}),
         "kill_switch": kill_switch,
         "account_halted": halted,
         "submitted_count": submitted,

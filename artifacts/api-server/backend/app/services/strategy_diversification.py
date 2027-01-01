@@ -135,11 +135,65 @@ def signal_rows(db: Session, strategy_ids: list[int], first: datetime) -> list[t
         .group_by(StrategySignal.strategy_id, StrategySignal.symbol, day_column)).all()
 
 
-def build_windows(db: Session, *, now: Optional[datetime] = None) -> dict[str, dict[str, Any]]:
-    """Every window the screen offers, from one read of the signals.  Run by the overnight research cycle."""
+def _pack(rows: list[tuple], first: date, last: date) -> dict:
+    """The answers for the finished days ``first`` to ``last``: who was recorded on what, and where it said BUY."""
+    days: dict[str, dict] = {}
+    for strategy_id, symbol, d, bought in rows:
+        if first.isoformat() <= _day(d) <= last.isoformat():
+            days.setdefault(_day(d), {}).setdefault(str(strategy_id), []).append((symbol, bool(bought)))
+    packed = {}
+    for d, by_strategy in days.items():
+        symbols = sorted({symbol for cells in by_strategy.values() for symbol, _ in cells})
+        packed[d] = {"symbols": symbols, "strategies": {
+            i: {"missing": sorted(set(symbols) - {symbol for symbol, _ in cells}),
+                "buys": sorted(symbol for symbol, bought in cells if bought)} for i, cells in by_strategy.items()}}
+    return {"first": first.isoformat(), "last": last.isoformat(), "days": packed}
+
+
+def _kept_days(db: Session, strategy_ids: list[int], first: date) -> tuple[list[tuple], date]:
+    """The rows earlier cycles kept since ``first``, and the first day none of them covers."""
+    wanted, rows, covered = set(strategy_ids), {}, set()
+    for (part,) in db.execute(select(ResearchLabReport.detail["signal_days"]).order_by(ResearchLabReport.session)):
+        for kept in (part or []):
+            d = max(date.fromisoformat(kept["first"]), first)
+            while d <= date.fromisoformat(kept["last"]):
+                covered.add(d)
+                d += timedelta(days=1)
+            for day, cell in kept["days"].items():
+                if day < first.isoformat():
+                    continue
+                for i, seen in cell["strategies"].items():
+                    if int(i) not in wanted:
+                        continue
+                    missing, buys = set(seen["missing"]), set(seen["buys"])
+                    for symbol in cell["symbols"]:
+                        if symbol not in missing:
+                            rows[(int(i), symbol, day)] = int(symbol in buys)
+    start = first
+    while start in covered:
+        start += timedelta(days=1)
+    return [(*key, bought) for key, bought in rows.items() if key[2] < start.isoformat()], start
+
+
+def build_windows(db: Session, *, now: Optional[datetime] = None, keep: Optional[list] = None) -> dict[str, dict[str, Any]]:
+    """Every window the screen offers, from one read of the signals.  Run by the overnight research cycle.
+
+    A finished day never changes, so its answers are read from the earlier cycles' reports and only the days
+    after them from the signals.  Reading all 385 days again took 40 GB a night after a year.  ``keep``
+    receives the finished days read now, for this cycle's report; nothing is written here.
+    """
     now = now or datetime.now(UTC)
     ids = [row.id for row in db.execute(select(Strategy)).scalars()]
-    rows = signal_rows(db, ids, _first(now, max(WINDOWS))) if ids else []
+    rows: list[tuple] = []
+    if ids:
+        begin = _first(now, max(WINDOWS))
+        # The oldest day starts at the clock time of the run, so it is a part day; it is never kept.
+        rows, start = _kept_days(db, ids, begin.date() + timedelta(days=1))
+        live = signal_rows(db, ids, datetime(start.year, start.month, start.day))
+        rows += live
+        last = now.date() - timedelta(days=1)         # today may still get signals
+        if keep is not None and start <= last:
+            keep.append(_pack(live, start, last))
     return {str(days): build(db, now=now, days=days, rows=rows) for days in WINDOWS}
 
 
@@ -184,14 +238,14 @@ def build(db: Session, *, now: Optional[datetime] = None, days: int = DEFAULT_DA
         return None if entry is None or leave is None else leave[1] / entry[0] - 1
 
     market = {d: trade(BENCHMARK, d) for d in all_days}
-    latest = dict(db.execute(select(StrategySignal.strategy_id, func.max(StrategySignal.id))
-                             .where(StrategySignal.strategy_id.in_(list(strategies)), StrategySignal.signal_time >= first)
-                             .group_by(StrategySignal.strategy_id)).all())
+    # Each strategy's newest signal, found by the (strategy, time) index instead of by reading every signal.
+    newest = (select(StrategySignal.id).where(StrategySignal.strategy_id == Strategy.id, StrategySignal.signal_time >= first)
+              .order_by(StrategySignal.signal_time.desc(), StrategySignal.id.desc()).limit(1).scalar_subquery())
+    latest = [row for row in db.execute(select(newest).where(Strategy.id.in_(list(seen)))).scalars() if row is not None]
     indicators: dict[int, set] = {}
-    if latest:
-        for strategy_id, features in db.execute(select(StrategySignal.strategy_id, StrategySignal.features)
-                                                .where(StrategySignal.id.in_(list(latest.values())))).all():
-            indicators[strategy_id] = {k for k in (features or {}) if k not in BOOKKEEPING}
+    for strategy_id, features in db.execute(select(StrategySignal.strategy_id, StrategySignal.features)
+                                            .where(StrategySignal.id.in_(latest))).all():
+        indicators[strategy_id] = {k for k in (features or {}) if k not in BOOKKEEPING}
 
     ids = sorted(seen, key=lambda i: strategies[i].name)
     names = {i: strategies[i].name for i in ids}
@@ -201,7 +255,7 @@ def build(db: Session, *, now: Optional[datetime] = None, days: int = DEFAULT_DA
     for i in ids:
         by_day: dict[str, list[float]] = {}
         mix: dict[str, int] = {}
-        for d, symbol in buys.get(i, ()):
+        for d, symbol in sorted(buys.get(i, ())):     # in one order, so that equal shares list the same way every time
             value = trade(symbol, d)
             mix[SECTOR_GROUPS.get(symbol, "other")] = mix.get(SECTOR_GROUPS.get(symbol, "other"), 0) + 1
             if value is not None:

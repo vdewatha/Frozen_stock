@@ -50,6 +50,16 @@ def _open_fees(db: Session, account: StockPaperAccount) -> list[dict]:
     return list((row.payload or {}).get("fees") or []) if row is not None and row.status == PENDING else []
 
 
+def _within_wait(fees: list[dict], observed: datetime) -> list[dict]:
+    return [fee for fee in fees
+            if observed - datetime.fromisoformat(fee["first_seen_at"]).astimezone(timezone.utc) <= MAX_WAIT]
+
+
+def waits_for_fee_debit(db: Session, account: StockPaperAccount, observed: datetime) -> bool:
+    """A hold is open, for as long as one may last: cash can still be those cents too high."""
+    return bool(_within_wait(_open_fees(db, account), observed))
+
+
 def _new_fees(raw_activities: list[dict], known_ids: set[str], observed: datetime) -> list[dict]:
     fees: dict[str, dict] = {}
     for row in raw_activities:
@@ -103,16 +113,18 @@ def hold_for_fee_debit(db: Session, account: StockPaperAccount, report: dict, ra
 
     waiting = _open_fees(db, account)
     if report["status"] == "matched":
-        if waiting:
+        recorded = report.get("settled_roundings") or {}
+        undecided = [order for order in (report.get("cash_precision_diagnostic") or {}).get("ambiguous_rounding") or {}
+                     if order not in recorded]
+        # An order that can be rounded two ways explains the same cent, so this match does not prove the charge.
+        if waiting and not (undecided and _within_wait(waiting, observed)):
             _event(db, account, EVENT, SETTLED, "The broker charged the listed fees; cash matches again",
                    {"fees": waiting, "settled_at": observed.isoformat()})
         return report
     if (not settings.alpaca_paper_fee_debit_hold or account.broker != "alpaca_paper" or account.currency != "USD"
             or account.unexplained_residual or report.get("inventory_equation_matches") is not True):
         return report
-    fees = waiting + _new_fees(raw_activities, known_ids, observed)
-    fees = [fee for fee in fees
-            if observed - datetime.fromisoformat(fee["first_seen_at"]).astimezone(timezone.utc) <= MAX_WAIT]
+    fees = _within_wait(waiting + _new_fees(raw_activities, known_ids, observed), observed)
     gap = _gap(report, rounding=settings.alpaca_paper_cent_rounding_explained)
     pending = _explaining(gap, fees)
     if pending is None:
