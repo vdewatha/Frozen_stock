@@ -25,8 +25,10 @@ const args = process.argv.slice(2), line = args.join(" "), room = ${JSON.stringi
 const named = /--hostname=([a-z-]+)@/.exec(line)?.[1];
 const name = process.argv[1].endsWith("redis-server") ? "redis" : line.includes("alembic") ? "migration" : line.includes("uvicorn") ? "api"
   : named ?? (line.includes("short_automation") ? "short-pilot" : line.includes("watchdog") ? "watchdog" : line.includes("monitor_loop") ? "direct-monitor" : line.includes("beat") ? "beat" : line);
-const { REDIS_URL, AUTH_MODE, INTERNAL_AUTH_SECRET, ALLOW_LIVE_TRADING, PAPER_BOOT_ID, PAPER_WORKERS_STARTED_AT } = process.env;
-fs.appendFileSync(room + "/journal", JSON.stringify({ name, pid: process.pid, args, env: { REDIS_URL, AUTH_MODE, INTERNAL_AUTH_SECRET, ALLOW_LIVE_TRADING, PAPER_BOOT_ID, PAPER_WORKERS_STARTED_AT } }) + "\\n");
+const { REDIS_URL, AUTH_MODE, INTERNAL_AUTH_SECRET, ALLOW_LIVE_TRADING, PAPER_BOOT_ID, PAPER_WORKERS_STARTED_AT, PAPER_WORKER_QUEUE_MODE } = process.env;
+// A program whose lines nobody reads stands still once the pipe is full.
+if (name !== "redis") for (const pipe of [1, 2]) fs.writeSync(pipe, ("INFO " + "x".repeat(194) + "\\n").repeat(1000));
+fs.appendFileSync(room + "/journal", JSON.stringify({ name, pid: process.pid, args, env: { REDIS_URL, AUTH_MODE, INTERNAL_AUTH_SECRET, ALLOW_LIVE_TRADING, PAPER_BOOT_ID, PAPER_WORKERS_STARTED_AT, PAPER_WORKER_QUEUE_MODE } }) + "\\n");
 if (name === "migration") {
   const first = !fs.existsSync(room + "/migrated");
   fs.writeFileSync(room + "/migrated", "");
@@ -79,6 +81,8 @@ let gateway: ChildProcess;
 let publicPort = 0;
 let output = "";
 let early: Answer | undefined;
+let earlyHealth: Answer | undefined;
+const states = new Set<string>();
 
 async function ask(path: string, headers: Record<string, string> = {}): Promise<Answer> {
   const response = await fetch(`http://127.0.0.1:${publicPort}${path}`, { headers });
@@ -123,9 +127,14 @@ async function startGateway(): Promise<void> {
   gateway.stderr!.on("data", (chunk) => { output += chunk; });
   await until("an answer before the database is ready", async () => {
     early = await ask("/api/stock-paper/status").catch(() => undefined);
+    earlyHealth = early && (await ask("/api/health"));
     return early !== undefined;
   });
-  await until("ready", async () => (await ask("/api/startup")).status === 200);
+  await until("ready", async () => {
+    const { status, body } = await ask("/api/startup");
+    states.add(body.status);
+    return status === 200;
+  });
   await until("every worker", () => WORKERS.every((name) => started().slice(earlier).some((row) => row.name === name)));
 }
 
@@ -138,6 +147,7 @@ after(() => {
 
 test("the database comes first, then the API, then every worker once", () => {
   assert.equal(early!.status, 503); // and not a page that looks healthy
+  assert.equal(earlyHealth!.status, 200); // or the host ends the app before it has started
   const order = names().filter((name) => name !== "redis");
   assert.deepEqual(order.slice(0, 3), ["migration", "migration", "api"]);
   assert.deepEqual(order.slice(3).sort(), [...WORKERS].sort());
@@ -147,7 +157,7 @@ test("the database comes first, then the API, then every worker once", () => {
 test("no program is told that live trading is allowed, and all share one secret and one queue", () => {
   const programs = started().filter((row) => row.name !== "redis");
   for (const { name, env } of programs) {
-    assert.deepEqual([env.ALLOW_LIVE_TRADING, env.AUTH_MODE], ["false", "clerk_gateway"], name);
+    assert.deepEqual([env.ALLOW_LIVE_TRADING, env.AUTH_MODE, env.PAPER_WORKER_QUEUE_MODE], ["false", "clerk_gateway", "compact"], name);
     assert.match(env.INTERNAL_AUTH_SECRET, /^[0-9a-f]{64}$/);
     assert.ok(env.PAPER_BOOT_ID && env.REDIS_URL.startsWith("redis://127.0.0.1:"), name);
   }
@@ -212,7 +222,9 @@ test("a stop ends every program, and none is left behind", async () => {
 for (const [accident, signal, ending] of [["stands still", "SIGUSR2", "SIGKILL"], ["fails", "SIGHUP", null]] as const) {
   test(`a gateway that ${accident} takes its programs along`, async () => {
     writeFileSync(join(room, "late"), "");
+    states.clear();
     await startGateway();
+    assert.ok(states.has("redis_unavailable"), [...states].join()); // a start without the queue is not called ready
     const ended = new Promise<NodeJS.Signals | null>((resolve) => gateway.once("exit", (_code, by) => resolve(by)));
     gateway.kill(signal);
     assert.equal(await ended, ending);
