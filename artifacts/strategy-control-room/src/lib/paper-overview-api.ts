@@ -119,6 +119,7 @@ export type DecisionEvidence = {
 export type OverviewDay = {
   session: string;
   is_today: boolean;
+  account?: { change: number; equity: number; from: string; to: string; unpaid_dividends: number } | null;
   orders: { buy: number; sell: number; not_filled: number };
   trades: { symbol: string; side: "buy" | "sell"; quantity: string; price: string; strategy: string | null; exit: string | null; at: string }[];
   buys: {

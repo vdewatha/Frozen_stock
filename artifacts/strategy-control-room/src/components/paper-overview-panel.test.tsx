@@ -339,3 +339,11 @@ test("the comparison with the index says how little of the account is in stocks"
   assert.match(render({ ...overview, headline: { ...headline, invested: { stocks_pct: 19, bills_pct: 75, note } } }), /Now 19% of the account is in stocks/);
   assert.doesNotMatch(render({ ...overview, headline: { ...headline, invested: { stocks_pct: 90, bills_pct: 0, note: null } } }), /of the account is in stocks|null/);
 });
+
+test("the day panel says what the whole account gained or lost, and nothing when that is not known", () => {
+  const account = { change: -60.5, equity: 99939.5, from: "2026-12-29T21:05:00Z", to: "2026-12-30T21:05:00Z", unpaid_dividends: 56.86 };
+  const text = render({ ...overview, day: { ...day, account } }).replace(/<[^>]+>/g, "");
+  assert.match(text, /Whole account −\$60\.50 since Dec 29, 2026, 4:05 PM EST, and \$56\.86 of dividends the paper broker did not pay/);
+  assert.doesNotMatch(render({ ...overview, day: { ...day, account: null } }), /Whole account/);
+  assert.doesNotMatch(render({ ...overview, day }), /Whole account/);
+});

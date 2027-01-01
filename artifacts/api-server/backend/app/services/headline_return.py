@@ -261,11 +261,11 @@ def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> 
     return result
 
 
-def account_change(db: Session, start: datetime, end: datetime) -> Optional[dict]:
+def account_change(db: Session, start: datetime, end: datetime, account=None) -> Optional[dict]:
     """The account's gain from its last equity reading at ``start`` to the last one at ``end``; None when not known."""
     from app.services.stock_paper_ledger import active_paper_account
 
-    account = active_paper_account(db)
+    account = account or active_paper_account(db)
     if account is None:
         return None
 
