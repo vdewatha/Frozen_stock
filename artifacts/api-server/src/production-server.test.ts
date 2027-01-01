@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 const WORKERS = ["short-pilot", "paper-core", "paper-research", "paper-fast", "paper-intraday", "paper-broker", "watchdog", "direct-monitor", "beat"];
 const BUNDLE = "dist/production-server.js";
@@ -83,6 +84,9 @@ async function ask(path: string, headers: Record<string, string> = {}): Promise<
   return { status: response.status, body: await response.json() };
 }
 
+// SIGUSR2 makes the gateway's own clock stand still, as a loop that hangs does for the watchdog.
+const STANDS_STILL = `process.on("SIGUSR2", () => { const then = Date.now() - 600_000; Date.now = () => then; });`;
+
 before(async () => {
   for (const name of ["python3.11", "redis-server"]) writeFileSync(join(room, name), STAND_IN, { mode: 0o755 });
   const [apiPort, redisPort] = [await freePort(), await freePort()];
@@ -94,7 +98,13 @@ before(async () => {
     code = code.replace(`${name} = ${fixed};`, `${name} = ${free};`);
   }
   writeFileSync("dist/gateway-under-test.mjs", code);
-  gateway = spawn(process.execPath, ["dist/gateway-under-test.mjs"], {
+  writeFileSync(join(room, "stands-still.mjs"), STANDS_STILL);
+  await startGateway();
+});
+
+async function startGateway(): Promise<void> {
+  const earlier = started().length;
+  gateway = spawn(process.execPath, ["--import", join(room, "stands-still.mjs"), "dist/gateway-under-test.mjs"], {
     stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...publishedSwitches(), PATH: room, TMPDIR: room, NODE_ENV: "production", PORT: String(publicPort),
@@ -103,6 +113,7 @@ before(async () => {
       CLERK_PUBLISHABLE_KEY: `pk_test_${Buffer.from("fixture.clerk.accounts.dev$").toString("base64")}`,
       CLERK_JWT_KEY: publicKey.export({ type: "spki", format: "pem" }) as string,
       CLERK_ROLE_MAPPINGS: '{"user_owner":"admin"}',
+      GATEWAY_LIVENESS_INTERVAL_MS: "5000", GATEWAY_LIVENESS_TIMEOUT_MS: "2000", GATEWAY_LIVENESS_MAX_FAILURES: "2",
     },
   });
   gateway.stdout!.on("data", (chunk) => { output += chunk; });
@@ -112,8 +123,8 @@ before(async () => {
     return early !== undefined;
   });
   await until("ready", async () => (await ask("/api/startup")).status === 200);
-  await until("every worker", () => WORKERS.every((name) => names().includes(name)));
-});
+  await until("every worker", () => WORKERS.every((name) => started().slice(earlier).some((row) => row.name === name)));
+}
 
 after(() => {
   gateway?.kill("SIGKILL");
@@ -161,14 +172,14 @@ test("a stranger cannot name themselves, and a signed-in person gets the role of
   assert.deepEqual(Object.keys(internal(await ask("/api/anything", { authorization: changed }))), ["x-internal-client-ip"]);
 });
 
-test("a worker, the API and the queue each come back, and nothing runs twice", async () => {
+test("a dead worker, a dead queue and an API that hangs each come back, and nothing runs twice", async () => {
   const first = Object.fromEntries(["paper-fast", "api", "redis"].map((name) => [name, latest(name).pid]));
-  for (const pid of Object.values(first)) process.kill(pid, "SIGKILL");
+  for (const [name, pid] of Object.entries(first)) process.kill(pid, name === "api" ? "SIGSTOP" : "SIGKILL");
   await until("the API is reported as gone", async () => (await ask("/api/startup")).status === 503);
   await until("all three are back", () => Object.entries(first).every(([name, pid]) => latest(name).pid !== pid));
   await until("ready again", async () => (await ask("/api/startup")).status === 200);
   const { body } = await ask("/api/startup");
-  assert.deepEqual([Object.keys(body.worker_restarts), body.redis_restarts], [["paper-fast"], 1]);
+  assert.deepEqual([Object.keys(body.worker_restarts), body.redis_restarts, body.api_liveness.restarts], [["paper-fast"], 1, 1]);
   for (const name of [...WORKERS, "api", "redis"]) {
     const rows = started().filter((row) => row.name === name);
     assert.equal(rows.length, name in first ? 2 : 1, name);
@@ -176,9 +187,28 @@ test("a worker, the API and the queue each come back, and nothing runs twice", a
   }
 });
 
+// The memory guard may only end research: it has to know which program is which. It reads /proc, so not on a Mac.
+test("the memory guard knows every program by its name", { skip: process.platform !== "linux" }, async () => {
+  const expected = Object.fromEntries([...WORKERS, "redis", "api"].map((name) => [name === "api" ? "fastapi" : name, latest(name).pid]));
+  let seen = {};
+  await until("the guard's next look", async () => {
+    const { body } = await ask("/api/startup");
+    seen = Object.fromEntries((body.resources.last_sample?.children ?? []).map((row: { label: string; pid: number }) => [row.label, row.pid]));
+    return isDeepStrictEqual(seen, expected);
+  }).catch(() => assert.deepEqual(seen, expected));
+});
+
 test("a stop ends every program, and none is left behind", async () => {
   const ended = new Promise<number | null>((resolve) => gateway.once("exit", resolve));
   gateway.kill("SIGTERM");
   assert.equal(await ended, 0);
+  await until("no program is left", () => started().every((row) => !alive(row.pid)), 5);
+});
+
+test("a gateway that stands still takes its programs along, so that none trades beside the next one's", async () => {
+  await startGateway();
+  const ended = new Promise<NodeJS.Signals | null>((resolve) => gateway.once("exit", (_code, signal) => resolve(signal)));
+  gateway.kill("SIGUSR2");
+  assert.equal(await ended, "SIGKILL");
   await until("no program is left", () => started().every((row) => !alive(row.pid)), 5);
 });
