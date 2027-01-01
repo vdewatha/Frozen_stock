@@ -585,6 +585,33 @@ class RecoveryFlattenTests(unittest.TestCase):
         with self.assertRaisesRegex(StockPaperError, "reconciled"):
             dispatch_reserved_order(self.db, order.id, broker)
 
+    def test_a_flatten_that_the_close_would_cut_off_keeps_the_stops(self):
+        """Pressed at 15:59:50 it cancelled every stop, and then the closed market refused every sell."""
+        for left, sold in ((timedelta(seconds=20), False), (timedelta(minutes=2), True)):
+            with self.subTest(left=left):
+                self.tearDown()
+                self.setUp()
+                broker = self.account_v2({"AAPL": ("2", "100"), "SPY": ("2", "100")})
+                stops = [self.protect(broker, symbol, "2") for symbol in ("AAPL", "SPY")]
+                now = datetime.now(timezone.utc)
+                self.session.return_value = (now - timedelta(hours=6), now + left)
+                result = self.flatten(broker)
+                self.assertEqual(self.outcomes(result), dict.fromkeys(("AAPL", "SPY"), "sold" if sold else "not_sold"), result)
+                self.assertEqual(broker.cancelled, stops if sold else [])
+                if not sold:
+                    self.assertEqual(broker.payloads, [])
+                    self.assertIn("AAPL 2 (the market closes too soon to replace its stop with a sale", result["summary"])
+                    self.assertIn("Stop-losses left in place: AAPL, SPY.", result["summary"])
+                    self.assertNotIn("No stop at the broker protects", result["summary"])
+
+    def test_just_before_the_close_a_holding_without_a_stop_is_still_sold(self):
+        broker = self.account_v2({"AAPL": ("2", "100"), "SPY": ("2", "100")})
+        self.protect(broker, "SPY", "2")
+        now = datetime.now(timezone.utc)
+        self.session.return_value = (now - timedelta(hours=6), now + timedelta(seconds=20))
+        self.assertEqual(self.outcomes(self.flatten(broker)), {"AAPL": "sold", "SPY": "not_sold"})
+        self.assertEqual(broker.cancelled, [])
+
     # --- clicking again ----------------------------------------------------
     def test_second_click_replaces_an_unfilled_sell(self):
         broker = self.account({"SPY": ("2", "100")})

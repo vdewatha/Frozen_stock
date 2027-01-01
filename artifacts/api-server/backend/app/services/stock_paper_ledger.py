@@ -1081,6 +1081,12 @@ def live_exit_orders(db: Session, account_id: int, symbol: str | None = None,
     return rows
 
 
+def time_to_the_close(now: datetime) -> timedelta:
+    """How long an order can still be sent today; zero outside the regular session."""
+    bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
+    return bounds[1] - now if bounds is not None and bounds[0] <= now < bounds[1] else timedelta(0)
+
+
 def regular_session_open(now: datetime) -> bool:
     """Whether an order can be sent now: outside the regular session every one is refused."""
     bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
