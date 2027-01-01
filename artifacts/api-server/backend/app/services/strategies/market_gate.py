@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from app.services.market_gate import MARKET_SYMBOL, above_sma, gate_window
-from app.services.strategies.base import BaseStrategy, PreparedSignals, StrategySignalResult, prepared_signals, prepares
+from app.services.strategies.base import BaseStrategy, PreparedSignals, StrategySignalResult, prepared_buys, prepared_signals, prepares
 
 
 def _bar_dates(frame: Optional[pd.DataFrame]) -> list[Optional[str]]:
@@ -85,7 +85,13 @@ class MarketGatedStrategy:
 
     @prepares(generate_signal)
     def prepare_signals(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
-        inner = prepared_signals(self._inner, symbol, prices)
+        return self._gate_all(prepared_signals(self._inner, symbol, prices), prices)
+
+    @prepares(generate_signal)
+    def prepare_entries(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        return self._gate_all(prepared_buys(self._inner, symbol, prices), prices)
+
+    def _gate_all(self, inner: Optional[PreparedSignals], prices: pd.DataFrame) -> Optional[PreparedSignals]:
         if inner is None:
             return None
         dates = _bar_dates(prices)

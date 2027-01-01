@@ -14,7 +14,7 @@ from app.services.backtest_statistics import (
     realized_drawdown,
     return_moments,
 )
-from app.services.strategies.base import prepared_signals
+from app.services.strategies.base import prepared_buys
 from app.services.strategies.registry import get_strategy
 
 
@@ -343,7 +343,7 @@ def run_backtest(
 
     # Indicators computed once for the whole frame, when the strategy offers
     # that and it equals generate_signal on each prefix; None otherwise.
-    signal_after = prepared_signals(strategy, symbol, prices)
+    signal_after = prepared_buys(strategy, symbol, prices)
 
     min_history = 60
     # A decision can only use the last completed bar. Execute it at the next

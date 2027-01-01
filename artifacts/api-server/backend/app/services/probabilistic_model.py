@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable, Optional
 
 import numpy as np
 import pandas as pd
@@ -35,6 +36,73 @@ def build_feature_frame(prices: pd.DataFrame) -> pd.DataFrame:
     frame = frame.replace([np.inf, -np.inf], np.nan)
     frame[FEATURE_COLUMNS] = frame[FEATURE_COLUMNS].astype(float).clip(lower=-5, upper=5)
     return frame
+
+
+class HistoryModel:
+    """``predict_probabilities`` on every prefix of one history, one horizon at a time.
+
+    A backtest asks on every bar and acts only on a BUY. The expected return
+    costs almost nothing and no buy is possible without it, so the caller asks
+    for it first and has a model fitted only where it could still matter. The
+    features are causal, so one frame serves every prefix. Each number equals
+    the one ``predict_probabilities(symbol, prices.iloc[:rows], ...)`` returns.
+    """
+
+    def __init__(self, prices: pd.DataFrame, forest_estimators: int):
+        frame = build_feature_frame(prices)
+        self._x = np.asfortranarray(frame[FEATURE_COLUMNS].to_numpy(dtype=float))
+        self._complete = ~np.isnan(self._x).any(axis=1)
+        self._returns = {h: frame[f"future_return_{h}d"].to_numpy(dtype=float) for h in HORIZONS}
+        self._trees = forest_estimators
+
+    @classmethod
+    def of(cls, prices: pd.DataFrame, forest_estimators: int) -> Optional["HistoryModel"]:
+        """None when a prefix could be read differently from the whole: unsorted dates or mixed types."""
+        if any(name not in prices or prices[name].dtype != np.float64 for name in ("close", "volume")):
+            return None
+        dates = prices["date"]
+        return cls(prices, forest_estimators) if dates.is_monotonic_increasing and dates.is_unique else None
+
+    def _training(self, rows: int, horizon: int) -> Optional[np.ndarray]:
+        complete = np.flatnonzero(self._complete[:rows])
+        if len(complete) < 90 or complete[-1] != rows - 1:
+            return None
+        known = complete[complete + horizon < rows]  # the return is over by the last bar
+        known = known[np.isfinite(self._returns[horizon][known])]
+        ups = np.count_nonzero(self._returns[horizon][known] > 0)
+        return known if len(known) >= 90 and 0 < ups < len(known) else None
+
+    def expected_return(self, rows: int, horizon: int) -> Optional[float]:
+        training = self._training(rows, horizon)
+        if training is None:
+            return None
+        distance = np.zeros(len(training))
+        for column in range(self._x.shape[1]):  # added up column by column, as pandas does
+            distance += np.abs(self._x[training, column] - self._x[rows - 1, column])
+        nearest = np.argsort(distance, kind="stable")[:40]
+        return round(float(pd.Series(self._returns[horizon][training[nearest]]).mean()), 4)
+
+    def probability_up(self, rows: int, horizon: int) -> float:
+        training = self._training(rows, horizon)
+        fitted = _fit_predict_probability(
+            pd.DataFrame(self._x[training], columns=FEATURE_COLUMNS),
+            pd.Series((self._returns[horizon][training] > 0).astype(float)),
+            pd.DataFrame(self._x[[rows - 1]], columns=FEATURE_COLUMNS), forest_estimators=self._trees)
+        return round(float(np.mean([result.probability_up for result in fitted])), 4)
+
+    def best_entry(self, rows: int, min_probability: float, min_expected_return: float,
+                   probability: Callable[[int, int], float]) -> Optional[dict]:
+        """The horizon a BUY would rest on: the highest expected return, then probability, among those that pass both."""
+        returns = {h: self.expected_return(rows, h) for h in HORIZONS}
+        passing = [h for h in HORIZONS if returns[h] is not None and returns[h] >= min_expected_return]
+        for level in sorted({returns[h] for h in passing}, reverse=True):
+            tied = [{"horizon_days": h, "probability_up": probability(rows, h), "expected_return": level}
+                    for h in passing if returns[h] == level]
+            best = max((item for item in tied if item["probability_up"] >= min_probability),
+                       key=lambda item: item["probability_up"], default=None)
+            if best:
+                return best
+        return None
 
 
 def _fit_predict_probability(

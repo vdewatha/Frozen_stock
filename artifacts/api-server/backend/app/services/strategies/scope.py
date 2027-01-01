@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from app.services.strategies import rules
-from app.services.strategies.base import BaseStrategy, StrategySignalResult
+from app.services.strategies.base import BaseStrategy, PreparedSignals, StrategySignalResult, gated_buys, prepares
 
 logger = logging.getLogger(__name__)
 SCOPE_KEY = "scope"
@@ -111,6 +111,10 @@ class ScopedStrategy:
                        reason=(f"Entry scope: {self.condition['f']} = {value} fails "
                                f"{self.condition['f']} {self.condition['op']} {float(self.condition['v']):g}. "
                                f"{result.reason}"))
+
+    @prepares(generate_signal)
+    def prepare_entries(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        return gated_buys(self, self._inner, symbol, prices)
 
 
 def apply_scope(strategy: BaseStrategy, parameters: Optional[dict]) -> BaseStrategy:
