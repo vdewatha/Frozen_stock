@@ -371,3 +371,13 @@ def test_a_strategy_changed_during_the_pause_keeps_the_change(db, strategies):
     db.commit()
     resume_candidate_strategies(db, actor="user_admin")
     assert _statuses(db) == strategies | {active: "retired"}
+
+
+def test_a_pause_by_hand_is_named_as_one(db):
+    """It read "Recovery was not tradable with the kill switch off before the pause", which sounds like a fault."""
+    assert _recovery(db) == "armed" and _switch(db) is False
+    recovery.enter_operator_pause(db, reason="Recovery cancellation requested by admin", actor="admin")
+    db.commit()
+    current = recovery.auto_resume_projection(db)["current"]
+    assert (current["halted"], current["explained"]) == (True, False)
+    assert current["reason"] == "Pause by admin requires operator revalidation"
