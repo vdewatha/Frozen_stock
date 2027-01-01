@@ -154,6 +154,9 @@ def test_a_spin_off_is_added_beside_the_holding(desk, after):  # noqa: F811
     assert settled(db, broker)
     assert {row.symbol: row.quantity for row in db.query(StockPaperPosition)} == {"SPY": 10, "CHILD": 2}
     assert _strategy_lots(db, account(db).id, "SPY", types(db))["holdings"] == {"breakout": Decimal("10")}
+    account(db).status = "reconciled"
+    rearm_broker_exits(db, broker)
+    assert {row["symbol"]: Decimal(row["qty"]) for row in broker.sent} == {"SPY": 10, "CHILD": 2}  # both have a stop
 
 
 @pytest.mark.parametrize("what,words", [
