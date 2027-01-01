@@ -1401,6 +1401,16 @@ def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datet
     return cancelled
 
 
+RESTRICTION_FLAGS = ("account_blocked", "trading_blocked", "trade_suspended_by_user")
+
+
+def account_restriction(raw: dict | None) -> str | None:
+    """What Alpaca itself says stops this account from trading. Such an account still reads as ACTIVE."""
+    flags = [name for name in RESTRICTION_FLAGS if (raw or {}).get(name) is True]
+    return (f"Alpaca reports that this account may not trade ({', '.join(flags)}). "
+            "That is lifted at Alpaca, not in this app.") if flags else None
+
+
 def alert_repeated_order_rejects(db: Session, account: StockPaperAccount, now: datetime) -> dict | None:
     """Raise one warning notification when broker rejects repeat.
 
@@ -1441,7 +1451,8 @@ def alert_repeated_order_rejects(db: Session, account: StockPaperAccount, now: d
             db, category="execution", severity="warning", source=source,
             title="Repeated paper order rejects",
             message=(f"The paper broker rejected {len(rejected)} orders in the last 24 hours "
-                     f"(alert threshold {threshold}); review order payloads and risk sizing."),
+                     f"(alert threshold {threshold}); "
+                     + (account_restriction(account.raw_payload) or "review order payloads and risk sizing.")),
             entity_type="stock_paper_account", entity_id=account.id, payload=out, commit=True,
         )
     return out
