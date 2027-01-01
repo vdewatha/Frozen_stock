@@ -2008,11 +2008,14 @@ def exploration_universe_job() -> dict:
 def market_events_job() -> dict:
     """Refresh the Fed, CPI and jobs-report calendar for the BUY blackout."""
     def work(db):
+        from app.services.earnings_calendar import tell_about_unknown_earnings
         from app.services.market_events import refresh_market_events
+        from app.services.trading_universe import execution_symbols
 
         result = refresh_market_events(db)
         return {"job": "market_events_job", "status": result["status"], "events": len(result["events"]),
-                "missing": result["missing"], "errors": result["errors"]}
+                "missing": result["missing"], "errors": result["errors"],
+                "earnings": tell_about_unknown_earnings(db, execution_symbols(), datetime.now(timezone.utc))}
 
     return _run_job("market_events_job", work)
 
