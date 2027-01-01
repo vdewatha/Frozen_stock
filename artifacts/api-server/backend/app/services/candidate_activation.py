@@ -10,7 +10,7 @@ from app.services.decision_journal import record_candidate_decision
 from app.services.notifications import create_notification
 from app.services.readiness import readiness_snapshot
 from app.services.risk import DEFAULT_RISK_RULES
-from app.services.trade_candidates import get_trade_candidate_snapshot
+from app.services.trade_candidates import read_trade_candidate_snapshot
 
 
 def _active_rules(db: Session) -> dict:
@@ -79,7 +79,7 @@ def review_candidate_activation(db: Session, symbol: str, strategy_type: str, de
         "journal_entry_id": None,
     }
 
-    snapshot = get_trade_candidate_snapshot(db, limit=50, refresh=False)
+    snapshot = read_trade_candidate_snapshot(db, limit=50, max_age_minutes=24 * 60)
     candidate = _find_candidate(snapshot, symbol, strategy_type)
     if not candidate:
         raise ValueError("No cached scanner candidate matches that symbol and strategy.")

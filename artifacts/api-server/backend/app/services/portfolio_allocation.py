@@ -12,7 +12,7 @@ from app.services.memory_replay import memory_replay_evaluation
 from app.services.paper_trading import reduce_paper_trade, run_paper_signal
 from app.services.portfolio_risk import portfolio_risk_snapshot
 from app.services.readiness import readiness_snapshot
-from app.services.trade_candidates import get_trade_candidate_snapshot
+from app.services.trade_candidates import read_trade_candidate_snapshot
 
 MIN_ACTION_EXPOSURE = 0.005
 TARGET_TOLERANCE = 0.003
@@ -165,7 +165,7 @@ def _recommendation(
 def allocation_plan(db: Session, limit: int = 20) -> dict:
     risk = portfolio_risk_snapshot(db)
     replay = memory_replay_evaluation(db, limit=12, top_k=3)
-    scanner = get_trade_candidate_snapshot(db, limit=max(limit, 20), refresh=False)
+    scanner = read_trade_candidate_snapshot(db, limit=max(limit, 20), max_age_minutes=24 * 60)
     strategies = {strategy.id: strategy for strategy in db.query(Strategy).all()}
     strategies_by_type = {strategy.strategy_type: strategy for strategy in strategies.values()}
     positions_by_id = {position["paper_trade_id"]: position for position in risk["positions"]}

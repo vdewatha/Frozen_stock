@@ -1029,7 +1029,7 @@ export type TradeCandidate = {
 
 export type TradeCandidateResponse = {
   generated_at: string;
-  cache_status: "fresh" | "cached" | string;
+  cache_status: "cached" | "no_scan" | string;
   cached_at: string | null;
   candidate_count: number;
   positive_count: number;
