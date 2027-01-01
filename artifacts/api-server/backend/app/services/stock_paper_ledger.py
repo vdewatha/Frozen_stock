@@ -1350,17 +1350,19 @@ def cancel_stale_exit_entries(db: Session, account: StockPaperAccount, now: date
 def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetime,
                            gateway: AlpacaPaperGateway | None = None,
                            max_open_minutes: int | None = None) -> list[int]:
-    """Cancel same-session app-side SELL exits still unfilled after N minutes.
+    """Cancel same-session app-side SELL exits not completely filled after N minutes.
 
     Signal, policy and protective-stop exits are limit orders at the cycle's
     price; once the price trades below the limit they rest unfilled until the
     close, never reduce the position, and as in-flight orders block every
     resume path (2026-11-05: one AAPL sell held a paused bot for hours). The
     next cycle re-issues the exit at the current price under a numbered
-    idempotency key. A person's sale is cancelled too if a stop made way for it:
-    the stop comes back only once that sale is gone. Broker exit legs, partially
-    filled sells and other manual or recovery orders are never touched; a
-    refused cancel is left for reconciliation. ``settings.paper_stale_exit_cancel_minutes`` = 0 disables.
+    idempotency key. The rest of a partially filled sell is cancelled the same
+    way: it has no stop-loss while it waits, and only the shares still held are
+    sold again. A person's sale is cancelled too if a stop made way for it: the
+    stop comes back only once that sale is gone. Broker exit legs and other
+    manual or recovery orders are never touched; a refused cancel is left for
+    reconciliation. ``settings.paper_stale_exit_cancel_minutes`` = 0 disables.
     """
     minutes = settings.paper_stale_exit_cancel_minutes if max_open_minutes is None else max_open_minutes
     if not minutes:
@@ -1372,7 +1374,7 @@ def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetim
     rows = db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account.id,
         StockPaperOrder.side == "sell",
-        StockPaperOrder.status.in_(UNFILLED_ENTRY_STATUSES),
+        StockPaperOrder.status.in_(STALE_ENTRY_STATUSES),
         StockPaperOrder.leg_role.is_(None),
         StockPaperOrder.parent_order_id.is_(None),
     ).all()
@@ -1390,7 +1392,7 @@ def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetim
     cancelled, _ = _cancel_each(gateway, aged, "stale exit")
     if cancelled:
         _event(db, account, "stale_open_exit_cancel", "requested",
-               f"Unfilled exit sell still open after {minutes} minutes was cancelled for re-issue",
+               f"Exit sell not completely filled after {minutes} minutes was cancelled for re-issue",
                {"order_ids": cancelled})
         db.commit()
     return cancelled
