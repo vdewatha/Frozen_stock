@@ -777,6 +777,31 @@ def test_a_closed_candidate_s_sample_ends_at_its_closure_and_the_pool_keeps_its_
     assert fx.review_due(review, None, now=later)["reasons"] == []
 
 
+def test_a_shadow_candidate_keeps_its_sample_after_its_closure_retires_the_row(db):  # noqa: F811
+    """Three closed shadow tests read "final n = 0" from the next review on, and left the pool without their losses."""
+    rows = _registered_rows(db)
+    c2 = rows["rule_1cd460d679"]
+    c2.current_status = fx.SHADOW_STATUS
+    _signal(db, c2, "AAPL", "2026-11-12")
+    _signal(db, c2, "MSFT", "2026-11-13")
+    _signal(db, c2, "AAPL", "2026-12-02")  # after the closure
+    frames = _flat_frames(["SPY", "AAPL", "MSFT"], start="2026-06-01", rows=200)
+
+    def reading():
+        with patch("app.services.meta_label_primary.replay_exit_signals", lambda frame, slug: np.ones(len(frame), dtype=bool)):
+            review = fx.build_review(db, now=datetime(2027, 1, 15, 22, 0, tzinfo=UTC), loader=frames.get, measured={}, inputs={})
+        return {c["candidate"]: c for c in review["candidates"]}[2], review["pooled"]["trades"]
+
+    fx.close_candidate_by_number(db, 2, reason="cannot reach a verdict in a useful time",
+                                 now=datetime(2026, 12, 1, 18, 0, tzinfo=UTC))
+    closed, pooled = reading()
+    assert closed["trades"] == 2 and pooled == 2
+    assert fx.settle_closures(db)["retired"] == ["rule_1cd460d679"] and c2.current_status == "retired"
+    retired, pooled = reading()
+    assert retired["status"] == "closed 2026-12-01 (operator closure), final n = 2" and pooled == 2
+    assert retired["sample_source"] == "shadow_signals_scored" and retired["acting"] == closed["acting"]
+
+
 def test_a_tag_candidate_closes_its_sample_only_and_a_rule_row_closes_its_entries(db):  # noqa: F811
     rows = _registered_rows(db)
     ibs = rows["ibs_mean_reversion"]
