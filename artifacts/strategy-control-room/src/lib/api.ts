@@ -4363,3 +4363,17 @@ export async function getLossFeedbackState(): Promise<LossFeedbackState> {
   const response = await authenticatedFetch(`${API_BASE_URL}/stock/forward-trials/learning/loss-feedback`, { cache: "no-store" });
   return handleResponse<LossFeedbackState>(response);
 }
+
+export type SlowBook = {
+  engine: { enabled: boolean; paused: boolean; reason: string | null; since: string | null };
+  holdings: Record<string, { weight: number | null; target_weight: number | null }>;
+  schedule?: { next?: { tranche: number; date: string } | null } | null;
+};
+
+export async function getSlowBook(): Promise<SlowBook> {
+  return handleResponse<SlowBook>(await authenticatedFetch(`${API_BASE_URL}/stock-paper/target-weight-book`, { cache: "no-store" }));
+}
+
+export async function resumeSlowBook(reason: string): Promise<{ status: string }> {
+  return postJson<{ status: string }>("/stock-paper/target-weight-book/resume", { reason });
+}
