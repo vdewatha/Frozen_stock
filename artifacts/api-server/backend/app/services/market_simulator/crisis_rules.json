@@ -59,7 +59,8 @@
     "late_activity_fractional": {"text": "Audit finding 9. A fractional holding exists, then fills reach the activity feed 20 minutes late. Quiet market, healthy broker.", "shape": "none", "fractional": true, "activity_delay_minutes": 20, "watch_entries": true},
     "stream_read_fails": {"text": "Audit finding 10. One read of the broker's event stream fails. Quiet market, healthy broker.", "shape": "none", "stream_failure": ["11:00"]},
     "stops_lost_while_paused": {"text": "Added after the first trial run. correlated_losses, and the broker drops every resting stop at 14:15, while the daily-loss pause is on.", "shape": "slide", "size": -0.09, "sizing": "large", "same_path": true, "expect_loss_pause": true, "drop_stops": "14:15"},
-    "stops_lost_in_an_outage": {"text": "Added 31 December 2026. crash_20, and the broker drops every resting stop at 11:00 and is then unreachable until 12:30. Prices keep falling, so shares are below their stops when it answers, while the account is still halted.", "shape": "slide", "size": -0.20, "drop_stops": "11:00", "outage": ["11:00", "12:30"], "marks": ["halts_when_it_should"]}
+    "stops_lost_in_an_outage": {"text": "Added 31 December 2026. crash_20, and the broker drops every resting stop at 11:00 and is then unreachable until 12:30. Prices keep falling, so shares are below their stops when it answers, while the account is still halted.", "shape": "slide", "size": -0.20, "drop_stops": "11:00", "outage": ["11:00", "12:30"], "marks": ["halts_when_it_should"]},
+    "wrong_price_after_an_outage": {"text": "Added 31 December 2026. A quiet market. The broker drops every resting stop at 11:00 and is unreachable until 12:30; for its first ten minutes back it reports three stocks 15% too low. The market is where it was, so nothing should be sold.", "shape": "none", "drop_stops": "11:00", "outage": ["11:00", "12:30"], "broker_price": {"symbols": 3, "factor": 0.85, "from": "12:30", "to": "12:40"}, "marks": ["halts_when_it_should", "bad_data"]}
   },
   "first_version_sha256": "24de7f246ad96316b7ac450bf4aeb401ec2af95678f3e00990f4f9bf3aa3109a",
   "changes_after_the_first_version": [
@@ -69,6 +70,7 @@
     "The entry sessions of the four scenarios about how orders fill are watched every five minutes.",
     "stops_lost_while_paused was added to test a fault seen in the first trial.",
     "stops_lost_in_an_outage was added on 31 December 2026 with the sale of bare shares during a pause.",
+    "wrong_price_after_an_outage was added on 31 December 2026 with the second price that a sale of bare shares now needs.",
     "No pass mark was changed."
   ]
 }

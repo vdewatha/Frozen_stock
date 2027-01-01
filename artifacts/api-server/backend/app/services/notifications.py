@@ -30,7 +30,9 @@ ORDER_SAFETY_JOB_SOURCES = (
 # The alert that names an account halt. The halted account already refuses
 # every order; the alert must not go on refusing them once the halt is gone.
 ACCOUNT_HALT_CATEGORY = "stock_paper_account_halt"
-NON_BLOCKING_CATEGORIES = ("deployment_monitor", "scanner_refresh", ACCOUNT_HALT_CATEGORY)
+# One holding that only a person can decide to sell. Stopping the other orders would not help it.
+LEFT_UNSOLD_CATEGORY = "stock_exit_left_unsold"
+NON_BLOCKING_CATEGORIES = ("deployment_monitor", "scanner_refresh", ACCOUNT_HALT_CATEGORY, LEFT_UNSOLD_CATEGORY)
 
 
 def trading_blocking_critical_filter():
