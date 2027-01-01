@@ -1,8 +1,9 @@
 """Experiment engine: lessons -> pre-registered experiments -> governed changes -> forward verdicts."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -17,7 +18,7 @@ from app.services import experiment_engine as engine
 from app.services import gate_replay
 from app.services import seed
 from app.services.earnings_calendar import earnings_blackout, strategy_blackout_sessions
-from app.services.earnings_history import SURPRISE_COLUMN
+from app.services.earnings_history import REPORT_DAY_COLUMN
 from app.tasks.celery_app import celery_app
 from tests.test_loss_feedback_loop import _strategy, db  # noqa: F401  (fixture)
 from tests.test_meta_label import _walk
@@ -446,12 +447,31 @@ def test_judge_rules():
 
 def test_earnings_gate_blocks_the_sessions_before_a_report():
     frame = _walk(rows=30, seed=1)
-    frame[SURPRISE_COLUMN] = np.nan
-    frame.loc[10, SURPRISE_COLUMN] = 2.0   # the report reacts on bar 10
+    frame[REPORT_DAY_COLUMN] = 0.0
+    frame.loc[10, REPORT_DAY_COLUMN] = 1.0
     allowed = gate_replay.earnings_gate_on(frame, 3)
-    assert allowed[6] and not allowed[7] and not allowed[9] and allowed[10]
+    # Decided on bar t, bought on t + 1: the report is on the buy day (t = 9) or up to 3 sessions later (t = 6).
+    assert allowed[5] and not allowed[6] and not allowed[9] and allowed[10]
     assert gate_replay.earnings_gate_on(frame, 0).all()
-    assert gate_replay.earnings_gate_on(frame.drop(columns=[SURPRISE_COLUMN]), 5).all()
+    assert gate_replay.earnings_gate_on(frame.drop(columns=[REPORT_DAY_COLUMN]), 5).all()
+
+
+@pytest.mark.parametrize("hour,minute", [(7, 0), (12, 0), (16, 30)])
+@pytest.mark.parametrize("sessions", [1, 5, 10])
+def test_the_replayed_earnings_blackout_is_the_live_one(hour, minute, sessions):
+    """The replay counted from the session that reacts, so it began one or two sessions later than paper."""
+    from app.services import earnings_calendar, earnings_history
+
+    et, report = ZoneInfo("America/New_York"), date(2026, 10, 14)
+    days = [day.strftime("%Y-%m-%d") for day in pd.bdate_range("2026-09-08", "2026-11-20")]
+    frame = pd.DataFrame({"date": days, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0})
+    events = earnings_history.clean_surprises(pd.DataFrame(
+        {"reported_at": [datetime(2026, 10, 14, hour, minute, tzinfo=et)], "surprise_pct": [5.0]}))
+    allowed = gate_replay.earnings_gate_on(earnings_history.attach_surprises(frame, events), sessions)
+    replay = {days[bar + 1] for bar in range(len(days) - 1) if not allowed[bar]}
+    live = {day for day in days if earnings_calendar.dates_in_window(
+        [report], datetime.fromisoformat(day + "T10:00:00").replace(tzinfo=et), sessions)}
+    assert replay == live and len(live) == sessions + 1
 
 
 def test_vix_and_market_gates_in_replay():

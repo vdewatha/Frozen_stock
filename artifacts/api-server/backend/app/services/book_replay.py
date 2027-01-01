@@ -30,6 +30,7 @@ import pandas as pd
 from app.core.config import DEFAULT_PAPER_EXECUTION_SYMBOLS
 from app.services import gate_replay
 from app.services import meta_label_primary as primary
+from app.services.strategies.rules import RULE_CONFIDENCE
 from app.services.strategy_discovery import _marked_returns
 from app.services.strategy_scorecard import trade_statistics
 from app.services.trading_universe import sector_group
@@ -40,7 +41,13 @@ COLUMNS = ("symbol", "strategy", "entry_idx", "exit_idx", "entry_date", "exit_da
            "net_return", "confidence", "live_rank")
 
 
+# Exits filled at the open: only these free a slot for an entry at that same open.
+EXITS_AT_THE_OPEN = frozenset({"stop_loss_gap", "take_profit_gap", "vertical", "indicator"})
+
+
 def _confidence(strategy: str, frames: Mapping, replays: Mapping, trades: pd.DataFrame) -> list[float]:
+    if strategy not in gate_replay.STRATEGIES:
+        return [RULE_CONFIDENCE] * len(trades)  # a discovered rule has no replayed signals, and one confidence
     out = []
     for symbol, index in zip(trades["symbol"], trades["event_idx"]):
         signal = primary.ibs_mean_reversion(frames[symbol], entry_threshold=0.1) \
@@ -118,7 +125,8 @@ def allocate(rows: pd.DataFrame, frames: Mapping[str, pd.DataFrame], policy: Map
         for o in closing:
             if cooldown and o["stopped"] and o["exit_date"] in session_index.get(o["symbol"], {}):
                 blocked_until[o["symbol"]] = session_index[o["symbol"]][o["exit_date"]] + cooldown
-        open_rows = [o for o in open_rows if o["exit_date"] > day]
+        open_rows = [o for o in open_rows
+                     if o["exit_date"] > day or (o["exit_date"] == day and not o["exits_at_open"])]
         taken = 0
         for index, row in group.iterrows():
             if max_new and taken >= max_new:
@@ -135,7 +143,8 @@ def allocate(rows: pd.DataFrame, frames: Mapping[str, pd.DataFrame], policy: Map
             keep[index] = True
             taken += 1
             open_rows.append({"symbol": row.symbol, "strategy": row.strategy, "sector": sector,
-                              "exit_date": row.exit_date, "stopped": str(row.barrier).startswith("stop_loss")})
+                              "exit_date": row.exit_date, "exits_at_open": row.barrier in EXITS_AT_THE_OPEN,
+                              "stopped": str(row.barrier).startswith("stop_loss")})
     return rows.loc[keep.to_numpy()]
 
 

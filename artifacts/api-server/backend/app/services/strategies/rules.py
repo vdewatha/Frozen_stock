@@ -79,6 +79,7 @@ NEWS_TONE_COLUMN = "news_tone"  # news_history.TONE_COLUMN (not imported: rules 
 MAX_RULE_LOOKBACK = 252
 # Indicators that need warm-up (Wilder RSI, rolling std) are computed on at
 # most this many trailing bars at runtime; enough for exact thresholds.
+RULE_CONFIDENCE = 0.6
 _RUNTIME_TAIL = 400
 _OPS: dict[str, Callable] = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge,
                              "==": operator.eq}
@@ -362,7 +363,7 @@ class RuleStrategy(BaseStrategy):
                     for c in self.rule["entry"]}
         features["rule"] = describe_rule(self.rule)
         if fire:
-            return StrategySignalResult(action="BUY", probability_up=0.6, probability_down=0.4, confidence=0.6,
+            return StrategySignalResult(action="BUY", probability_up=0.6, probability_down=0.4, confidence=RULE_CONFIDENCE,
                                         reason=f"Rule {self.slug}: {describe_rule(self.rule)}.", features=features)
         return neutral_signal(f"Rule {self.slug}: entry conditions not met.", features)
 
