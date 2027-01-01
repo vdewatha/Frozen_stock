@@ -164,3 +164,58 @@ def test_a_mail_server_that_refuses_is_retried_without_leaking_the_password(db):
         [row] = alert_delivery.queue_external_alert(db, severity="critical", title="t", message="m", dedupe_key="m", now=NOW)
         assert alert_delivery.deliver_pending_alerts(db, now=NOW)["retrying"] == 1
     assert row.status == "pending" and row.last_error == "RuntimeError"
+
+
+def _away_for(session, hours, *, arrived, refuse, start=NOW):
+    """Run the delivery job every minute, as the schedule does, with a service that may be away."""
+    def send(row):
+        if refuse():
+            raise ConnectionError("away")
+        arrived.append((row.title, row.suppressed_count))
+
+    for minute in range(int(hours * 60)):
+        alert_delivery.deliver_pending_alerts(session, now=start + timedelta(minutes=minute), senders={"webhook": send})
+    return start + timedelta(hours=hours)
+
+
+def test_an_open_critical_alert_is_sent_when_the_service_is_back_after_hours(db, webhook):  # noqa: F811
+    away, arrived = [True], []
+    halt = create_notification(db, severity="critical", category="system", title="Trading halted", message="m",
+                               source="test", commit=False)
+    create_notification(db, severity="critical", category="system", title="Solved by itself", message="m",
+                        source="test", commit=False).status = "resolved"
+    create_notification(db, severity="warning", category="system", title="Only a warning", message="m", source="test")
+    db.execute(NotificationDelivery.__table__.update().values(next_attempt_at=NOW, created_at=NOW))
+    later = _away_for(db, 5, arrived=arrived, refuse=lambda: away[0])
+    assert arrived == []
+    # The halt is reported again while nothing can be sent: still one message, not one an hour.
+    for hour in (2, 4):
+        alert_delivery.queue_external_alert(
+            db, severity="critical", title=halt.title, message="m", notification_id=halt.id,
+            dedupe_key=alert_delivery.notification_dedupe_key(halt), now=NOW + timedelta(hours=hour))
+    db.commit()
+    away[0] = False
+    _away_for(db, 2, arrived=arrived, refuse=lambda: away[0], start=later)
+    assert arrived == [("Trading halted", 2)]
+    assert {row.title: row.status for row in db.scalars(select(NotificationDelivery))} == {
+        "Trading halted": "sent", "Solved by itself": "failed", "Only a warning": "failed"}
+
+
+def test_many_open_critical_alerts_do_not_hold_up_the_job(db, webhook):  # noqa: F811
+    for index in range(20):
+        create_notification(db, severity="critical", category="system", title=f"Halt {index}", message="m",
+                            source="test", commit=False)
+    db.commit()
+    db.execute(NotificationDelivery.__table__.update().values(
+        next_attempt_at=NOW, attempts=settings.alert_max_attempts))
+    db.commit()
+    tries = []
+
+    def send(row):
+        tries.append(row.title)
+        raise ConnectionError("away")
+
+    alert_delivery.deliver_pending_alerts(db, now=NOW, senders={"webhook": send})
+    assert tries == ["Halt 0"]  # each try may wait ten seconds
+    alert_delivery.deliver_pending_alerts(db, now=NOW + timedelta(minutes=1), senders={"webhook": send})
+    assert tries == ["Halt 0", "Halt 1"]
