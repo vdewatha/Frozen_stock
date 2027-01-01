@@ -1,4 +1,6 @@
 """A fill that lands while the broker is being read is not missing cash, and missing cash still is."""
+from datetime import timedelta
+
 import pytest
 
 from app.models import StockPaperRecoveryState
@@ -32,17 +34,17 @@ class Moving:
 
 @pytest.fixture
 def waiting(ledger):  # noqa: F811
-    """An order for five shares at 100 that nothing has filled yet."""
+    """An order for nine shares at 100 that nothing has filled yet."""
     db, broker = ledger
     initialize(db, broker)
-    _own(db, broker, order("new", "5", "0", None, status="new"))
+    _own(db, broker, order("new", "9", "0", None, status="new"))
     assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
     return db, broker
 
 
 def fills(broker, total, cash=None, posted=True):
     def happen():
-        broker.order_rows[-1] = order("new", "5", str(total), "100", minutes_ago=0)
+        broker.order_rows[-1] = order("new", "9", str(total), "100", minutes_ago=0)
         if posted:
             broker.rows.append(fill("new", total, "1", "100"))
         holding(broker, str(total), cash or str(1000 - 100 * total))
@@ -73,9 +75,17 @@ def test_a_missing_cent_next_to_a_fill_still_halts(waiting):
 
 def test_it_stops_reading_while_fills_keep_coming(waiting):
     db, broker = waiting
-    moving = Moving(broker, [("account", fills(broker, number)) for number in range(1, 6)])
+    moving = Moving(broker, [("account", fills(broker, number)) for number in range(1, 9)])
     assert reconcile_stock_paper_account(db, moving)["status"] == "halted"  # the last reading is judged as before
-    assert moving.asked.count("account") == 3
+    assert moving.asked.count("account") == 6
+
+
+def test_a_slow_reading_is_not_repeated_for_long(waiting, monkeypatch):
+    db, broker = waiting
+    monkeypatch.setattr("app.services.stock_paper_ledger._SNAPSHOT_LAST_START", timedelta(0))
+    moving = Moving(broker, [("fills", fills(broker, 1))])
+    assert reconcile_stock_paper_account(db, moving)["status"] == "reconciled"
+    assert moving.asked == list(READS)
 
 
 def test_a_quiet_account_is_read_once(waiting):
