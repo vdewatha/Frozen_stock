@@ -136,6 +136,7 @@ def run_scanner_refresh_job(job_id: int) -> None:
         )
         db.commit()
     except Exception as exc:
+        db.rollback()  # after a database error nothing else can be saved before this
         job = db.query(ScannerRefreshJob).filter(ScannerRefreshJob.id == job_id).one_or_none()
         if job:
             job.status = "failed"

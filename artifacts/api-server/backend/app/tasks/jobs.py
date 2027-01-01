@@ -875,6 +875,7 @@ def strategy_learning_scope_job(
                 skip_repeats=True,
             )
         except Exception as exc:
+            db.rollback()  # drop the half-done work; after a database error nothing else can be saved
             if dispatch:
                 dispatch.status = "failed"
                 dispatch.lease_expires_at = None
@@ -1057,6 +1058,7 @@ def recover_unpublished_strategy_learning_scopes_job() -> dict:
                 db.commit()
                 queued.append({"dispatch_id": row.id, "task_id": task.id, "status": "queued"})
             except Exception as exc:
+                db.rollback()  # one scope's database error must not stop the others
                 row.status = "failed"
                 row.error_type = exc.__class__.__name__
                 row.error_message = str(exc)
