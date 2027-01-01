@@ -384,6 +384,18 @@ class ExitRearmTests(unittest.TestCase):
                     again, payloads = self.below_stop(db, price=price, available="0")
                     self.assertEqual((again["results"][0]["status"], payloads), ("covered", []))
 
+    def test_a_pause_counts_even_after_the_account_has_cleared(self):
+        """After an outage the account reconciles first; until the resume the app's own stop is still off."""
+        with Session(self.engine) as db:
+            self.reset(db)
+            self.pause(db, "stock_monitor")
+            account = db.query(StockPaperAccount).one()
+            account.status, account.reconciliation_required, account.halt_reason = "reconciled", False, None
+            self.set_rules(db, kill_switch_enabled=False)
+            result, payloads = self.below_stop(db)
+            self.assertEqual((result["account_halted"], result["kill_switch"]), (False, False))
+            self.assertEqual([payload["type"] for payload in payloads], ["market"], result)
+
     def test_nothing_is_sold_directly_unless_the_apps_own_stop_is_off(self):
         """Trading on, a kill switch alone, a closed market, the setting off, or a price above the stop: no market sale."""
         paused = lambda db: self.pause(db, "stock_monitor")  # noqa: E731
@@ -1144,6 +1156,18 @@ class ExitRearmTests(unittest.TestCase):
             self.set_rules(db, position_take_profit_pct=0)
             self.stop(db, 4)
             self.assertEqual(self.sent(db, available="10")[0], {None: (6, "97")})
+
+    def test_shares_held_by_a_lone_take_profit_are_not_sold_a_second_time(self):
+        """Its stop is gone, and the broker's count of free shares is behind: wait, never sell twenty of ten."""
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.stop(db, 10)
+            row = db.query(StockPaperOrder).one()
+            row.leg_role, row.order_type, row.stop_price, row.limit_price = "take_profit", "limit", None, Decimal("110")
+            db.commit()
+            sent, result = self.sent(db, available="10")
+            self.assertEqual(sent, {})
+            self.assertIn("no broker-available shares", result["results"][0]["lots"][0]["reason"])
 
     def test_the_newest_filled_entry_labels_the_stop(self):
         with Session(self.engine) as db:
