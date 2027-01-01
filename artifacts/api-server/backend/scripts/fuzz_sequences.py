@@ -196,7 +196,10 @@ class FuzzRun(CrisisRun):
     def _check(self, db, moment, watch):
         self.statements_left = None
         db.rollback()
+        kept = len(self.notes.violations)
         super()._check(db, moment, watch or {})
+        if self.down_at == moment:  # no reconciliation got through this time; the next one is compared
+            self.notes.violations[kept:] = [row for row in self.notes.violations[kept:] if row["mark"] != "books"]
 
     def _job(self, db, name, work):
         def run():
