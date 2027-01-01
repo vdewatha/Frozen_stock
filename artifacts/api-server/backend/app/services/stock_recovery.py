@@ -36,7 +36,7 @@ from app.models.stock_paper import (
 )
 from app.services.audit import lock_audit_chain, write_audit_log
 from app.services.intraday_data import feed_status
-from app.services.notifications import close_earlier_notices, create_notification
+from app.services.notifications import close_earlier_notices, create_notification, rewrite_alert
 from app.services.pause_words import explain_pause
 from app.services.risk_settings import lock_active_risk_rule
 from app.services.stock_paper_ledger import (
@@ -763,7 +763,7 @@ def _record_auto_resume_outcome(
         if existing is not None:
             if not repeated or existing.title != title:
                 # The open alert says what is true now: a cash difference can appear after it was written.
-                existing.title, existing.message = title, message
+                rewrite_alert(db, existing, title=title, message=message)
         elif not repeated:
             create_notification(
                 db, category="stock_recovery", severity="critical", source=AUTO_RESUME_ACTOR, title=title, message=message,

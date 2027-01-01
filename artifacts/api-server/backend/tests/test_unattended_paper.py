@@ -270,6 +270,27 @@ def test_the_alert_says_whether_the_pause_ends_by_itself(monkeypatch, actor, res
     assert (alert.title == "Paper halt needs an operator") is not by_itself
 
 
+def test_the_phone_hears_that_trading_no_longer_resumes_by_itself(monkeypatch):
+    """The phone kept showing "Trading resumes by itself" while the pause had come to need a person."""
+    from app.models import NotificationDelivery
+    from app.services import alert_delivery
+
+    monkeypatch.setattr(alert_delivery, "configured_channels", lambda: ["telegram"])
+    monkeypatch.setattr(settings, "paper_auto_revalidation_enabled", True)
+    db = _db()
+    now = datetime(2026, 10, 30, 15, 0, tzinfo=UTC)
+    account = _account(db, now, halt_reason="pause")
+    _paused(db, now, actor="stock_monitor", payload={"monitor_breach_keys": ["risk.turnover"]})
+    db.commit()
+    for minute, residual in enumerate((False, False, True, True)):
+        account.unexplained_residual = residual
+        db.commit()
+        _resume(db, now + timedelta(minutes=minute))
+    sent = [row.title for row in db.query(NotificationDelivery).order_by(NotificationDelivery.id)
+            if "resume" in row.message]
+    assert sent == ["Paper trading paused until its checks are clear", "Paper halt needs an operator"]
+
+
 @pytest.mark.parametrize("policy_ready", [True, False])
 def test_the_open_alert_follows_what_is_true_now(monkeypatch, policy_ready):
     """It promised a resume by itself and kept promising it after a cash difference or an accounting review came up."""
