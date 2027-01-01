@@ -417,3 +417,41 @@ def test_paired_observations_adjust_for_spy_and_skip_decisions_neither_value_tak
     adjusted = vs.paired_observations(decisions, "market_gate", "off", spy=spy, adjust=True)
     assert adjusted[0].value_bps == pytest.approx(-(0.03 - 0.02) * 10_000)   # SPY open 100 -> close 102
     assert not vs.adjusts_for_spy("market_gate") and vs.adjusts_for_spy("earnings_blackout")
+
+
+# ---------------------------------------------- trades held on the same days
+
+def _held(values, hold):
+    """One trade a weekday, each held ``hold`` days."""
+    days = pd.bdate_range("2026-01-02", periods=len(values) + hold)
+    return pd.DataFrame({"value_bps": values, "entry_date": days[:len(values)].strftime("%Y-%m-%d"),
+                         "exit_date": days[hold:].strftime("%Y-%m-%d")})
+
+
+def test_trades_that_share_market_days_are_not_separate_evidence():
+    """Each trade is the sum of ten market days, so neighbours are nearly the same trade."""
+    market = np.random.default_rng(2).normal(2.0, 30.0, 410)
+    values = np.convolve(market, np.ones(10), "valid")[:400]
+    apart, shared = vs.paired_stats(_held(values, 0)), vs.paired_stats(_held(values, 9))
+    assert apart["t_stat_overlap"] == apart["t_stat"] == shared["t_stat"]      # other readers of t_stat see no change
+    assert apart["effective_decisions"] == pytest.approx(400, abs=1.5)
+    assert shared["t_stat_overlap"] < 0.55 * shared["t_stat"] and 30 < shared["effective_decisions"] < 100
+
+
+def test_the_hurdle_reads_the_overlap_on_both_of_its_tests():
+    rng = np.random.default_rng(5)
+    values = np.convolve(rng.normal(3.2, 20.0, 410), np.ones(10), "valid")[:400]
+    apart = vs.multiplicity_hurdle(vs.paired_stats(_held(values, 0)), trials=40, trial_sharpes=[0.1, 0.0, 0.05, -0.03])
+    shared = vs.multiplicity_hurdle(vs.paired_stats(_held(values, 9)), trials=40, trial_sharpes=[0.1, 0.0, 0.05, -0.03])
+    assert apart["passed"] and apart["t_stat"] > vs.HURDLE_T and apart["deflated_sharpe"] > vs.HURDLE_DSR
+    assert shared["t_stat"] < apart["t_stat"] and shared["deflated_sharpe"] < apart["deflated_sharpe"]
+    assert shared["effective_decisions"] < apart["effective_decisions"]
+
+
+def test_the_correction_never_makes_evidence_stronger():
+    """Opposite neighbours would narrow the spread; the count stays at one a trade at most."""
+    alternating = vs.paired_stats(_held(np.tile([30.0, -20.0], 50), 9))
+    assert alternating["t_stat_overlap"] == alternating["t_stat"] and alternating["effective_decisions"] <= 100
+    assert vs.overlap_inflation({"2026-01-02": 1.0, "2026-01-05": 1.0}, {"2026-01-02": "2026-02-01", "2026-01-05": "2026-02-01"}) == 1.0
+    without = vs.paired_stats(pd.DataFrame({"value_bps": [1.0, 2.0, 4.0], "entry_date": ["a", "b", "c"]}))
+    assert "t_stat_overlap" not in without and "effective_decisions" not in without   # no exits: nothing to correct
