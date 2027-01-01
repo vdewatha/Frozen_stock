@@ -163,6 +163,12 @@ def _check_celery_workers() -> dict:
                 name for name, response in responses.items()
                 if isinstance(response, dict) and response.get("ok") == "pong"
             )
+            # A broadcast waits out its whole timeout unless it knows how many
+            # replies to expect; the ping has just told who is there. Two more
+            # full waits made this check, and the Health page, take 15 s.
+            if workers:
+                inspector = celery_app.control.inspect(
+                    destination=workers, timeout=5, connection=connection, limit=len(workers))
             active_queues = (inspector.active_queues() or {}) if workers else {}
             registered_responses = (inspector.registered() or {}) if workers else {}
     except Exception as exc:

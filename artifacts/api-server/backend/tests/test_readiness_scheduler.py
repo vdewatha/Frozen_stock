@@ -36,6 +36,21 @@ def test_scheduler_health_retries_transient_worker_and_beat_probe():
     assert result["healthy"] is True
 
 
+def test_a_ping_that_answers_when_its_own_timeout_ends_is_heard():
+    """Celery collects replies until its timeout, then returns them; the probe gave up at that very moment."""
+    class CeleryLikeInspector:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        def ping(self):
+            time.sleep(self.timeout)
+            return {"paper-core@vm": {"ok": "pong"}}
+
+    with patch.object(readiness.celery_app.control, "inspect", side_effect=CeleryLikeInspector), \
+            patch.object(readiness, "_worker_probe_lock", threading.Lock()):
+        assert readiness._bounded_worker_ping(0.2) == ({"paper-core@vm": {"ok": "pong"}}, None)
+
+
 def test_scheduler_health_returns_when_worker_broker_ignores_inspect_timeout():
     release = threading.Event()
 
