@@ -405,12 +405,17 @@ def test_one_slightly_different_rsi_reading_is_not_a_drift_breach(db):
     assert check["status"] == "clear" and check["details"]["recent_count"] == 30
 
 
-def test_the_95th_percentile_of_ten_fills_is_the_worst_one():
+def test_the_95th_percentile_of_ten_fills_is_the_worst_one(monkeypatch):
+    from app.services import stock_monitoring
     from app.services.stock_monitoring import _execution_divergence
 
-    rows = [(SimpleNamespace(price=100 * (1 + slip), side="buy"), SimpleNamespace(limit_price=100))
-            for slip in [0.0] * 9 + [0.05]]
-    out = _execution_divergence(Rows(rows), datetime(2026, 1, 5, tzinfo=UTC))
+    monkeypatch.setattr(stock_monitoring, "_last_resume_by_a_person", lambda db: None)
+
+    now = datetime(2026, 1, 5, tzinfo=UTC)
+    rows = [(SimpleNamespace(price=100 * (1 + slip), side="buy", symbol="AAPL", quantity=1, filled_at=now),
+             SimpleNamespace(id=number, limit_price=100)) for number, slip in enumerate([0.0] * 9 + [0.05])]
+    out = _execution_divergence(Rows(rows), now)
+    assert out["details"]["worst_fill"]["order_id"] == 9
     assert out["value"]["p95_adverse_slippage"] == pytest.approx(0.05)
 
 
@@ -424,11 +429,14 @@ def test_the_95th_percentile_of_ten_fills_is_the_worst_one():
     ([0.0] * 19 + [0.05], "clear"),
     ([0.0] * 30 + [0.02] * 2, "breach"),
 ])
-def test_one_bad_fill_in_a_quiet_week_is_named_but_is_not_a_pattern(slips, status):
+def test_one_bad_fill_in_a_quiet_week_is_named_but_is_not_a_pattern(slips, status, monkeypatch):
     from app.services.stock_monitoring import _execution_divergence
 
-    rows = [(SimpleNamespace(price=100 * (1 + slip), side="buy"), SimpleNamespace(limit_price=100)) for slip in slips]
-    out = _execution_divergence(Rows(rows), datetime(2026, 1, 5, tzinfo=UTC))
+    now = datetime(2026, 1, 5, tzinfo=UTC)
+    rows = [(SimpleNamespace(price=100 * (1 + slip), side="buy", symbol="AAPL", quantity=1, filled_at=now),
+             SimpleNamespace(id=1, limit_price=100)) for slip in slips]
+    monkeypatch.setattr("app.services.stock_monitoring._last_resume_by_a_person", lambda db: None)
+    out = _execution_divergence(Rows(rows), now)
     assert out["status"] == status
     if status == "clear" and max(slips) and len(slips) < 20:
         assert out["message"].startswith(f"One of {len(slips)} fills was 5.00% worse")

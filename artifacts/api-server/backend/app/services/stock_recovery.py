@@ -583,6 +583,8 @@ MONITOR_KEY_CLASSES = {
     "risk.daily_loss": "risk_drawdown_reset",
 }
 TRANSIENT_PROVIDER_HALT_REASON = "Alpaca paper broker is unavailable or returned invalid data"
+BAD_FILL_HINT = ("Orders of the last seven days were filled clearly worse than expected (System, Monitoring names the worst). "
+                 "Look at them, then press Resume: that lifts the pause")
 HALTED_RECOVERY_STATUSES = frozenset({"cooldown", "paused", "revalidation_required"})
 
 
@@ -851,6 +853,12 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
         return wait("In-flight orders must be terminal before automatic resume: " + describe_orders(in_flight))
     okay, monitoring_reason = _fresh_monitoring_is_clear(db, now)
     if not okay:
+        if _fresh_monitoring_is_clear(db, now, by_person=True)[0]:
+            # Everything else is well again and waiting would take up to a week.
+            reason = f"{monitoring_reason}. {BAD_FILL_HINT}"
+            _record_auto_resume_outcome(db, status="needs_operator", reason=reason, classification=classification)
+            db.commit()
+            return {"status": "needs_operator", "reason": reason, "classification": classification}
         return wait(monitoring_reason)
     lock_audit_chain(db)  # an operator's press now waits for this decision, or has been made and is seen
     hold = operator_hold(db)
@@ -1771,7 +1779,14 @@ def reconcile_inflight_stock_orders_on_restart(db: Session) -> dict:
     return {"status": result.get("status"), "in_flight_order_ids": [order.id for order in in_flight]}
 
 
-def _fresh_monitoring_is_clear(db: Session, now: datetime) -> tuple[bool, str]:
+def _fresh_monitoring_is_clear(db: Session, now: datetime, *, by_person: bool = False) -> tuple[bool, str]:
+    """Whether monitoring allows a resume, or why not.
+
+    ``by_person``: an operator is pressing Resume.  The fill check looks back
+    seven days at orders that are finished, so nothing anyone repairs clears
+    it: two test shares bought 0.6% worse than expected refused every resume for
+    a week.  A person's press is the review it asks for.  Automatic resumes wait.
+    """
     snapshot = db.query(StockMonitoringSnapshot).filter_by(monitor_key="stock_continuous_monitor").order_by(StockMonitoringSnapshot.generated_at.desc()).first()
     if not snapshot:
         return False, "No monitoring evidence exists after the recovery pause"
@@ -1833,6 +1848,8 @@ def _fresh_monitoring_is_clear(db: Session, now: datetime) -> tuple[bool, str]:
             # outage escalates this check to breach. During the session sparse
             # IEX symbols (ABBV, COST, DIA) nearly always lag, so treating the
             # warning as blocking refused every in-session resume.
+            return True
+        if key == "execution.fill_divergence" and by_person and status in {"warning", "breach"}:
             return True
         if key == "execution.fill_divergence" and status == "unknown":
             return "no broker fills" in str(check.get("message", "")).lower()
@@ -1970,7 +1987,7 @@ def resume_stock_paper_after_revalidation(
         hold = operator_hold(db)
         if hold is not None:
             raise StockPaperError(hold)
-    okay, monitoring_reason = _fresh_monitoring_is_clear(db, now)
+    okay, monitoring_reason = _fresh_monitoring_is_clear(db, now, by_person=not automatic)
     if not okay:
         _record_monitoring_preflight_rejection(db, actor=actor, reason=monitoring_reason, now=now)
         db.commit()
