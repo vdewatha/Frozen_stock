@@ -182,6 +182,7 @@ def check(status: str, key: str | None, scope: str = "model", name: str = "model
 
 
 def test_the_check_reads_stored_predictions_and_rereads_only_when_they_change(db, monkeypatch):
+    monkeypatch.setattr(monitor, "LOOKBACK_DAYS", 36_500)  # the forecasts below have fixed dates of 2026
     assert stock_monitoring._performance_drift(db)["status"] == "unknown"
     store(db, history(STEADY * 4 + [0.35, 0.3, 0.4, 0.35, 0.3, 0.4, 0.35, 0.3, 0.35, 0.4]))
     result = stock_monitoring._performance_drift(db)
