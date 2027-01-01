@@ -27,7 +27,7 @@ from .crisis_market import SLOW_BOOK_SYMBOL, CrisisFeed, after_event, at, make_m
 from .engine import SimulationConfig, SimulationError, _Run, check_accounting, replay
 
 RULES_FILE = Path(__file__).with_name("crisis_rules.json")
-RULES_SHA256 = "a17c6f5943acfcefb02e244533fc7acfa39020c7c221797504cbed341bf5a6e5"
+RULES_SHA256 = "59af639c11f7b9c05d9914bd1654a3bee681a01946f5bb82c913b92284f01175"
 TRADABLE = {"armed", "resumable"}
 # Risk checks whose halts the app leaves to a person on purpose.
 PERSON_ONLY = {"risk.exposure", "risk.concentration", "risk.turnover", "risk.volatility", "execution.fill_divergence"}
@@ -112,6 +112,7 @@ class CrisisRun(_Run):
             halted=(at(shock, spec["stock_halt"]["from"]), at(shock, spec["stock_halt"]["to"])
                     if spec["stock_halt"]["to"] else bounds[1] + timedelta(days=30)) if "stock_halt" in spec else None,
             halted_symbols=self.fault_symbols if "stock_halt" in spec else (),
+            cancel_delay=timedelta(seconds=spec.get("cancel_delay_seconds", 0)),
             largest_part=Decimal("0.4") if spec.get("slow_fills") or spec.get("partial_everything") else None)
 
     def make_broker(self, execution) -> CrisisBroker:
@@ -365,7 +366,7 @@ class CrisisRun(_Run):
         from app.models import StockPaperOrder
 
         for row in self.broker.rejections[self.notes.counts["rejections"]:]:
-            if row["reason"] in {"insufficient quantity available", "client order id is not unique"}:
+            if row["reason"] in {"insufficient quantity available", "client order id is not unique", "opposite side order exists"}:
                 self.notes.fail("no_oversell_or_duplicate", moment,
                                 f"broker refused {row['side']} {row['qty']} {row['symbol']}: {row['reason']}")
         self.notes.counts["rejections"] = len(self.broker.rejections)
@@ -573,7 +574,7 @@ def judge(run: CrisisRun, clean_buys: set | None = None, clean_sells: set | None
             "held_at_shock": notes.held_at_shock, "fault_symbols": list(run.fault_symbols), "buys": len(notes.buys),
             "fills": len(run.broker.activity), "stop_fills_on_shock_day": _stop_fills(run),
             "lost_replies": len(run.broker.lost), "requests_unanswered": run.broker.unanswered,
-            "left_to_a_person": len(left_to_person), **dict(notes.counts)},
+            "cancellations": run.broker.cancellations, "filled_while_ending": run.broker.filled_while_ending, "left_to_a_person": len(left_to_person), **dict(notes.counts)},
     }
 
 
@@ -595,6 +596,8 @@ def _exercised(run: CrisisRun) -> bool:
         return bool(run.broker.activity)
     if spec.get("lost_replies"):
         return bool(run.broker.lost)
+    if spec.get("cancel_delay_seconds"):
+        return run.broker.cancellations > 0
     if spec.get("partial_everything"):
         return notes.counts["part_filled_at_a_check"] > 0
     if spec.get("fractional") or spec.get("slow_fills"):
