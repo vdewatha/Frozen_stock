@@ -284,20 +284,21 @@ def test_exploration_date_caps_per_strategy_and_sector():
 def test_load_exploration_date_caps_counts_this_sessions_live_exploration_buys():
     opened = NOW - timedelta(hours=1)
     orders = [
-        SimpleNamespace(strategy_id=1, symbol="AAA", status="accepted", created_at=NOW - timedelta(minutes=5)),
-        SimpleNamespace(strategy_id=1, symbol="BBB", status="cancelled", created_at=NOW - timedelta(minutes=5)),
-        SimpleNamespace(strategy_id=2, symbol="AAPL", status="filled", created_at=NOW - timedelta(minutes=5)),
-        SimpleNamespace(strategy_id=1, symbol="CCC", status="filled", created_at=opened - timedelta(hours=2)),
+        SimpleNamespace(strategy_id=1, symbol="AAA", id=1, status="accepted", created_at=NOW - timedelta(minutes=5)),
+        SimpleNamespace(strategy_id=1, symbol="BBB", id=2, status="cancelled", created_at=NOW - timedelta(minutes=5)),
+        SimpleNamespace(strategy_id=2, symbol="AAPL", id=3, status="filled", created_at=NOW - timedelta(minutes=5)),
+        SimpleNamespace(strategy_id=1, symbol="CCC", id=4, status="filled", created_at=opened - timedelta(hours=2)),
     ]
 
-    class Query:
+    class Query(list):
         def filter(self, *args):
             return self
 
         def all(self):
-            return orders
+            return list(self)
 
-    db = SimpleNamespace(query=lambda model: Query(), rollback=lambda: None)
+    # The orders, and no fills: the cancelled one bought nothing.
+    db = SimpleNamespace(query=lambda *what: Query(orders if len(what) == 1 else []), rollback=lambda: None)
     caps = load_exploration_date_caps(db, SimpleNamespace(id=1), now=NOW, type_by_id={1: "macd", 2: "trend"},
                                       sector_of=lambda s: {"AAA": "XLK", "AAPL": "XLK"}.get(s, s),
                                       bounds_for=lambda day: (opened, NOW + timedelta(hours=5)),

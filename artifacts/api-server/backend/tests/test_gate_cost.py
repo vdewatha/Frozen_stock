@@ -406,6 +406,37 @@ def test_judged_days_are_kept_after_they_leave_the_window(db, monkeypatch):  # n
     assert gc.latest_gate_costs(db)["evidence_days"] == later["evidence_days"]
 
 
+def test_sessions_with_a_taken_trade_keep_counting_for_the_decision_review(db, monkeypatch):  # noqa: F811
+    """One session in three or four has a taken trade, so a 60-session window could never hold the 30 a verdict needs."""
+    from app.services import decision_review
+
+    monkeypatch.setattr(settings, "gate_cost_lookback_sessions", 30)
+    monkeypatch.setattr(settings, "paper_execution_symbols", [*LISTED, "AAPL", "MSFT"])
+    frames = _market(db, bars=70)
+    frames["MSFT"] = frames["AAPL"]
+    dates = list(frames["AAPL"]["date"])
+    for bar in (20, 25, 50):
+        session = date.fromisoformat(dates[bar])
+        _outcome_row(db, datetime(session.year, session.month, session.day, 15, 0, tzinfo=UTC), [
+            {"symbol": "AAPL", "strategy": "channel_breakout", "status": "submitted"},
+            {"symbol": "MSFT", "strategy": "channel_breakout", "status": "skipped", "reason": "sector group XLK is full"}])
+
+    def run(day, **options):
+        cut = {symbol: frame[frame["date"] <= day] for symbol, frame in frames.items()}
+        gc.record_gate_costs(db, now=datetime.fromisoformat(f"{day}T22:30:00+00:00"), loader=cut.get,
+                             policies={"channel_breakout": BRACKET}, opens=lambda *_: None, **options)
+        return gc.latest_gate_costs(db)
+
+    assert [item["session"] for item in run(dates[48])["choices"]] == [dates[20], dates[25]]
+    later = run(dates[66])
+    assert later["window"]["first_session"] > dates[25] and {trade["session"] for trade in later["taken"]} == {dates[50]}
+    assert [item["session"] for item in later["choices"]] == [dates[20], dates[25], dates[50]]
+    chosen = decision_review.build_decision_review([], later)["selection"]
+    assert chosen["sessions_compared"] == chosen["test"]["sessions"] == 3 and chosen["first_session"] == dates[20]
+    # Measured again on the same evening, nothing counts twice.
+    assert run(dates[66], force=True)["choices"] == later["choices"]
+
+
 def test_a_report_judged_under_the_old_rule_is_replaced_and_teaches_nothing(db):  # noqa: F811
     frames = _market(db)
     old = _report([("market_gate", "channel_breakout", gc.COSTLY, 40, 25.0)]) | {
@@ -714,6 +745,24 @@ def test_an_opening_print_from_before_a_split_is_put_in_the_daily_basis(db):  # 
     assert score()["entry_source"] == "intraday_open" and score()["entry_price"] == 50.5
 
 
+def test_the_opening_prices_of_a_day_take_one_question_however_many_trades(db):  # noqa: F811
+    from sqlalchemy import event
+
+    _minute(db, "AAPL", OPENED, 51.0, feed="sip")
+    _minute(db, "AAPL", OPENED + timedelta(hours=6, minutes=29), 50.0, feed="sip")
+    _minute(db, "MSFT", OPENED, 77.0, feed="iex")   # one exchange's first trade is not the opening price
+    trades = [_trade(DAY.isoformat(), symbol=symbol) for symbol in ("AAPL", "MSFT", "JPM", "XOM") for _ in range(5)]
+    asked = []
+    listen = lambda _c, _u, statement, *_: "intraday_bars" in statement and asked.append(statement)  # noqa: E731
+    event.listen(db.get_bind(), "before_cursor_execute", listen)
+    try:
+        scored = gc.score_trades(db, trades, loader=lambda _: _frame(np.full(70, 50.0)), policies={"channel_breakout": BRACKET})
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", listen)
+    assert [(s["entry_source"], s["entry_price"]) for s in scored] == [("intraday_open", 51.0)] * 5 + [("daily_open", 50.0)] * 15
+    assert len(asked) == 1 + 5   # the day's openings once, and AAPL's closing minutes for each of its trades
+
+
 def test_the_rest_of_a_half_day_ends_at_one_o_clock(db):  # noqa: F811
     friday = date(2026, 11, 27)   # the day after Thanksgiving
     opened = datetime(2026, 11, 27, 14, 30, tzinfo=UTC)
@@ -777,3 +826,11 @@ def test_a_stock_whose_prices_ended_stays_in_the_report_at_its_last_price(db, mo
     db.add(Asset(symbol="GONE", name="Gone", asset_type="stock", is_active=True))
     db.flush()
     assert gc.report_frame(db, "GONE") is None                    # an active stock with old prices is a broken feed
+
+
+def test_the_stock_whose_replays_end_soonest_gets_its_prices_first(db, monkeypatch):  # noqa: F811
+    """Newest first left the oldest without prices every evening once there were too many, so they stayed open for good."""
+    monkeypatch.setattr(gc, "MAX_LAPSED_IMPORTS", 2)
+    trades = [_trade(day, symbol=symbol) for day, symbol in (
+        ("2026-10-28", "FIRST"), ("2026-10-29", "SECOND"), ("2026-11-04", "THIRD"), ("2026-10-27", "THIRD"))]
+    assert gc.refresh_lapsed_prices(db, trades, as_of=DAY, importer=lambda *_: None) == ["FIRST", "SECOND"]

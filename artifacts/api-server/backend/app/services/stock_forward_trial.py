@@ -1199,6 +1199,8 @@ def start_trial(
             row.blocked_reason.startswith("Active paper broker ledger")
             or row.blocked_reason.startswith("fresh_complete_feed_required")
             or row.blocked_reason.startswith("Regular-session")
+            # Written by the worker while the account was being checked; the account itself is checked again below.
+            or row.blocked_reason.startswith(ACCOUNTING_PAUSES)
         )
     )
     try:
@@ -1231,6 +1233,7 @@ def start_trial(
         or account.unexplained_residual
     ):
         row.status, row.blocked_reason = "blocked", "Active paper broker ledger is not reconciled"
+        row.pause_reason = None  # resumed: from now on only the passing cause holds it
         write_audit_log(
             db,
             event_type="stock_forward_trial",
@@ -1246,6 +1249,7 @@ def start_trial(
     if not preflight["ready"]:
         row.status = "blocked"
         row.blocked_reason = f"fresh_complete_feed_required:{preflight['reason']}"
+        row.pause_reason = None  # resumed: from now on only the passing cause holds it
         write_audit_log(
             db,
             event_type="stock_forward_trial",
@@ -1287,7 +1291,10 @@ def pause_trial(
 ) -> StockPaperTrial:
     row = db.get(StockPaperTrial, trial_id)
     if not row: raise StockTrainingError("Trial not found")
-    if row.status == "running": row.status, row.pause_reason = "paused", reason
+    if row.status == "running":
+        row.status = "paused"
+    if row.status in {"paused", "blocked"}:  # also over a cause that would have passed by itself
+        row.pause_reason = reason
     write_audit_log(
         db,
         event_type="stock_forward_trial",
@@ -1298,6 +1305,25 @@ def pause_trial(
         payload={"trial_id": row.id, "actor": actor, "authorization": authorization or {}},
     )
     return row
+
+# Causes of a pause that pass by themselves; the hand-off may start the trial
+# again after them.  Every other pause, a person's or a loss limit's, waits
+# for a person to press Resume.
+# An approved session that ran out is among them: the hand-off then closes the trial.
+ACCOUNTING_PAUSES = ("account_uncertainty", "accounting_review_required")
+PASSING_PAUSES = ("fresh_complete_feed_required", "exit_dispatch_uncertain", "paper_session_expired", *ACCOUNTING_PAUSES)
+
+
+def pause_waits_for_a_person(trial: StockPaperTrial) -> bool:
+    return bool(trial.status in {"paused", "blocked"} and trial.pause_reason
+                and not trial.pause_reason.startswith(PASSING_PAUSES))
+
+
+def _note_passing_pause(trial: StockPaperTrial, reason: str) -> None:
+    """Write down a passing cause, unless the trial already waits for a person: that reason must stay readable."""
+    if not pause_waits_for_a_person(trial):
+        trial.pause_reason = reason
+
 
 def _accounting_halt_reason(db: Session, account: StockPaperAccount | None) -> str | None:
     """Return the fail-closed trial reason for an unsafe paper ledger."""
@@ -1329,7 +1355,7 @@ def _halt_trial_for_accounting(
     if trial.status == "running":
         trial.status, trial.pause_reason = "paused", reason
     elif trial.status == "paused":
-        trial.pause_reason = reason
+        _note_passing_pause(trial, reason)
     elif trial.status == "blocked":
         trial.blocked_reason = reason
     after = (trial.status, trial.pause_reason, trial.blocked_reason)
@@ -1490,13 +1516,13 @@ def observe_trial(db: Session, trial_id: str) -> dict:
         except Exception as exc:
             if trial.status == "running":
                 trial.status = "paused"
-            trial.pause_reason = f"fresh_complete_feed_required:{symbol}:feed_unavailable:{exc}"
+            _note_passing_pause(trial, f"fresh_complete_feed_required:{symbol}:feed_unavailable:{exc}")
             return {"status": "paused", "trial_id": trial_id, "reason": trial.pause_reason}
         if status.get("status") in {"unavailable", "incomplete", "stale"}:
             reason = status.get("unavailable_reason") or status.get("status") or "feed unavailable"
             if trial.status == "running":
                 trial.status = "paused"
-            trial.pause_reason = f"fresh_complete_feed_required:{symbol}:{reason}"
+            _note_passing_pause(trial, f"fresh_complete_feed_required:{symbol}:{reason}")
             return {"status": "paused", "trial_id": trial_id, "reason": trial.pause_reason}
         feed_checks[symbol] = status
     # Daily inference is deliberately gated until the regular session has
@@ -1818,7 +1844,7 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
             if trial.status != "stopped":
                 if trial.status == "running":
                     trial.status = "paused"
-            trial.pause_reason = "exit_dispatch_uncertain"
+            _note_passing_pause(trial, "exit_dispatch_uncertain")
             return {"status": trial.status, "trial_id": trial_id, "executed": 0}
     if drawdown_blocked:
         return {"status": trial.status, "trial_id": trial_id, "executed": 0,

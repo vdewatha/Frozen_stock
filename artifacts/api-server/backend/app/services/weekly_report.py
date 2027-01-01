@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, StockMonitoringSnapshot, Strategy
+from app.models import AuditLog, StockMonitoringSnapshot, StockPaperOrder, Strategy
 from app.services.audit import write_audit_log
 from app.services.exchange_sessions import session_bounds
 from app.services.paper_trade_scorecard import GOAL, GOAL_LABEL, MIN_TRADES_FOR_EVIDENCE, build_scorecard
@@ -79,7 +79,9 @@ def verdict(trades: int, paper_bps: Optional[float], backtest_bps: Optional[floa
         return "no measured return"
     if paper_bps <= 0:
         return "losing money"
-    if backtest_bps is not None and backtest_bps > 0 and paper_bps < backtest_bps / 2:
+    if backtest_bps is None or backtest_bps <= 0:
+        return "profitable so far; no positive backtest to compare with"
+    if paper_bps < backtest_bps / 2:
         return "profitable but below half its backtest"
     return "on track with its backtest"
 
@@ -128,8 +130,9 @@ def missed_sessions(db: Session, start: datetime, end: datetime) -> Optional[lis
     """Trading days that closed in the window without one monitor check while the market was open.
 
     The monitor writes a row every minute, so a day without any is a day the app
-    was off: no trades that day says nothing about the strategies.  ``None`` when
-    the monitor has never written, as then nobody can tell.
+    was off: no trades that day says nothing about the strategies.  A day on
+    which an order was sent was not such a day, whatever the monitor did.
+    ``None`` when the monitor has never written, as then nobody can tell.
     """
     if db.query(StockMonitoringSnapshot.id).first() is None:
         return None
@@ -138,7 +141,8 @@ def missed_sessions(db: Session, start: datetime, end: datetime) -> Optional[lis
         bounds = session_bounds(day)
         if bounds is not None and start < bounds[1] <= end and db.query(StockMonitoringSnapshot.id).filter(
                 StockMonitoringSnapshot.generated_at >= bounds[0],
-                StockMonitoringSnapshot.generated_at <= bounds[1]).first() is None:
+                StockMonitoringSnapshot.generated_at <= bounds[1]).first() is None and db.query(StockPaperOrder.id).filter(
+                StockPaperOrder.submitted_at >= bounds[0], StockPaperOrder.submitted_at <= bounds[1]).first() is None:
             missed.append(day.isoformat())
         day += timedelta(days=1)
     return missed
@@ -156,6 +160,27 @@ def _short_pilot_summary(db: Session) -> Optional[dict]:
     filled = [order for order in status.get("orders", []) if order.get("filled_quantity") not in (None, "0", "0E-9")]
     return {"enabled": bool(status.get("autonomous")), "gross_pl": latest.get("gross_pl"),
             "filled_orders": len(filled), "costs_verified": False}
+
+
+def _slow_book_section(week: dict, all_time: dict) -> Optional[dict]:
+    """What the slow book made this week and since its start, its dividends included."""
+    book = (week.get("books") or {}).get("slow_book") or {}
+    total = (all_time.get("books") or {}).get("slow_book") or {}
+    if book.get("status") != "available" or total.get("status") != "available":
+        return None
+    return {"value": total["value"], "first_session": total["first_session"],
+            "this_week": book["window"], "since_start": total["since_start"]}
+
+
+def _account_section(db: Session, start: datetime, end: datetime) -> Optional[dict]:
+    """How much the whole account gained between ``start`` and ``end``, money paid in or out removed."""
+    from app.services.headline_return import account_change
+
+    try:
+        return account_change(db, start, end)
+    except Exception:  # an unreadable reading must not cost the report
+        db.rollback()
+        return None
 
 
 def _cost_calibration_section(db: Session) -> Optional[dict]:
@@ -425,9 +450,28 @@ def build_weekly_report(db: Session, *, now: Optional[datetime] = None) -> dict:
         "cost_calibration": _cost_calibration_section(db),
         "engine_audit": _engine_audit_section(db),
         "open_unrealized_pnl": (all_time.get("open_mark_to_market") or {}).get("unrealized_pnl"),
+        # The figures above are the strategies' trades; most of the money is in the slow book.
+        "open_trades_unrealized_pnl": ((all_time.get("open_mark_to_market") or {}).get("strategy_trades")
+                                       or {}).get("unrealized_pnl"),
+        "slow_book": _slow_book_section(week, all_time),
+        "account": _account_section(db, now - timedelta(days=7), now),
         "paper_only": True,
         "mutates_strategy_state": False,
     }
+
+
+def _dollars(value: Optional[float]) -> str:
+    value = value or 0
+    return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
+
+
+def _account_sentence(account: Optional[dict]) -> str:
+    """The whole account's week, which the closed trades alone do not show."""
+    if account is None:
+        return ""
+    unpaid = account["unpaid_dividends"]
+    return (f"The whole account this week: {_dollars(account['change'])}"
+            + (f", and {_dollars(unpaid)} of dividends the paper broker did not pay" if unpaid else "") + ". ")
 
 
 def latest_weekly_report(db: Session) -> Optional[dict]:
@@ -458,9 +502,10 @@ def record_weekly_report(db: Session, *, now: Optional[datetime] = None) -> dict
         create_notification(
             db, category="weekly_performance_report", severity="info", source="weekly_report",
             title=f"Weekly paper report {week}",
-            message=(f"This week: {report['this_week']['trades']} closed trades, "
-                     f"${report['this_week']['total_pnl'] or 0:,.2f}. All time: {totals['trades']} trades, "
-                     f"${totals['total_pnl'] or 0:,.2f}."
+            message=(_account_sentence(report["account"])
+                     + f"The strategies this week: {report['this_week']['trades']} closed trades, "
+                     f"{_dollars(report['this_week']['total_pnl'])}. All time: {totals['trades']} trades, "
+                     f"{_dollars(totals['total_pnl'])}."
                      + (f" The app was off on {len(missed)} trading day{'s' if len(missed) > 1 else ''}: "
                         f"{', '.join(missed)}." if missed else "")),
             payload={"week": week}, commit=True,

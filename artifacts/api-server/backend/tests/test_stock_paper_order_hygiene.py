@@ -174,3 +174,15 @@ def test_repeated_rejects_raise_one_warning_notification(sqlite_db):
     assert len(notes) == 1 and notes[0].severity == "warning"
     with patch.object(settings, "paper_order_reject_alert_count", 0):
         assert alert_repeated_order_rejects(db, account, NOW) is None
+
+
+def test_repeated_rejects_name_a_block_alpaca_reports_itself(sqlite_db):
+    db = sqlite_db
+    account = _seed_account(db)
+    account.raw_payload = {"status": "ACTIVE", "trading_blocked": True}
+    _order(db, account, 1, minutes_ago=5, status="rejected")
+    db.commit()
+    with patch.object(settings, "paper_order_reject_alert_count", 1):
+        alert_repeated_order_rejects(db, account, NOW)
+    message = db.query(Notification).filter_by(source="stock_paper_order_rejects").one().message
+    assert "may not trade (trading_blocked)" in message and "risk sizing" not in message

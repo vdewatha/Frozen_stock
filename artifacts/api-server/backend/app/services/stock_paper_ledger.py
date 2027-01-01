@@ -1401,6 +1401,16 @@ def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datet
     return cancelled
 
 
+RESTRICTION_FLAGS = ("account_blocked", "trading_blocked", "trade_suspended_by_user")
+
+
+def account_restriction(raw: dict | None) -> str | None:
+    """What Alpaca itself says stops this account from trading. Such an account still reads as ACTIVE."""
+    flags = [name for name in RESTRICTION_FLAGS if (raw or {}).get(name) is True]
+    return (f"Alpaca reports that this account may not trade ({', '.join(flags)}). "
+            "That is lifted at Alpaca, not in this app.") if flags else None
+
+
 def alert_repeated_order_rejects(db: Session, account: StockPaperAccount, now: datetime) -> dict | None:
     """Raise one warning notification when broker rejects repeat.
 
@@ -1441,7 +1451,8 @@ def alert_repeated_order_rejects(db: Session, account: StockPaperAccount, now: d
             db, category="execution", severity="warning", source=source,
             title="Repeated paper order rejects",
             message=(f"The paper broker rejected {len(rejected)} orders in the last 24 hours "
-                     f"(alert threshold {threshold}); review order payloads and risk sizing."),
+                     f"(alert threshold {threshold}); "
+                     + (account_restriction(account.raw_payload) or "review order payloads and risk sizing.")),
             entity_type="stock_paper_account", entity_id=account.id, payload=out, commit=True,
         )
     return out
@@ -3791,6 +3802,14 @@ ACTIVE_SIGNAL_STATUSES = frozenset({"paper_trading_active"})
 RESEARCH_SIGNAL_STATUSES = frozenset({"research", "paper_trading_candidate", "shadow"})
 
 
+def _no_signal_strategy(slug: str, rows: list) -> StockPaperError:
+    """Why no row of this type may signal: one that is retired or in shadow is not "unknown"."""
+    found = next((row for row in rows if row.strategy_type == slug), None)
+    if found is None:
+        return StockPaperError(f"Unknown strategy: {slug}")
+    return StockPaperError(f"{found.name} makes no signals to trade on: it is {found.current_status.replace('_', ' ')}")
+
+
 def _resolve_signal_strategy(db: Session, strategy_slug: str, allowed_statuses) -> Strategy:
     """Bind a signal to the oldest active strategy row of this type and scope."""
     # Strategy type is the public registry key.  A historical database can
@@ -3808,7 +3827,8 @@ def _resolve_signal_strategy(db: Session, strategy_slug: str, allowed_statuses) 
         .first()
     )
     if not strategy:
-        raise StockPaperError(f"Unknown strategy: {strategy_slug}")
+        raise _no_signal_strategy(strategy_slug, db.query(Strategy).filter_by(
+            strategy_type=strategy_slug, is_active=True).order_by(Strategy.id).limit(1).all())
     return strategy
 
 
@@ -3825,7 +3845,7 @@ def _resolve_signal_strategies(db: Session, wanted: list[tuple[str, Any]]) -> li
     ) if wanted else []
     return [
         next((row for row in rows if row.strategy_type == slug and row.current_status in allowed), None)
-        or StockPaperError(f"Unknown strategy: {slug}")
+        or _no_signal_strategy(slug, rows)
         for slug, allowed in wanted
     ]
 

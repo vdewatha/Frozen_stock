@@ -123,3 +123,40 @@ def test_buy_outcomes_are_recorded_only_when_they_change():
         rows = db.query(AuditLog).filter_by(action=BUY_OUTCOME_ACTION).order_by(AuditLog.id).all()
         assert [row.payload["counts"] for row in rows] == [{"skipped": 1}, {"submitted": 1}]
         assert rows[0].payload["outcomes"][0]["reason"] == "earnings on 2026-11-04"
+
+
+def test_a_warning_is_open_while_most_earnings_dates_are_unknown(monkeypatch):
+    """Without the dates BUYs go ahead just before a report, and nothing said so."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.db.base import Base
+    from app.models import Notification
+
+    monkeypatch.setattr(settings, "paper_earnings_blackout_sessions", 10)   # the tests switch it off
+    asked = []
+
+    def dead(symbol):
+        asked.append(symbol)
+        raise RuntimeError("the page has changed")
+
+    def one_unknown(symbol):
+        return [] if symbol == "AAPL" else [date(2026, 12, 1)]
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    names = ["AAPL", "MSFT", "NVDA", "AMD", "SPY", "VOO"]
+    with Session(engine) as db:
+        def run(fetch):
+            earnings.clear_cache()
+            result = earnings.tell_about_unknown_earnings(db, names, NOW, fetch=fetch)
+            return result, db.query(Notification).filter(Notification.status != "resolved").count()
+
+        assert run(one_unknown)[1] == 0
+        result, warnings = run(dead)
+        assert result["warned"] and warnings == 1 and run(dead)[1] == 1   # one warning, not one a day
+        assert "SPY" not in asked and len(asked) == 6   # three of four companies decide it
+        assert run(one_unknown)[1] == 0   # closed again
+        with patch.object(settings, "paper_earnings_blackout_sessions", 0):
+            assert run(dead)[1] == 0
+    engine.dispose()

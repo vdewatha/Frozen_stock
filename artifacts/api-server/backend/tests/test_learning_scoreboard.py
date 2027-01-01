@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from app.core.security import required_role
-from app.models import IntradayBar
+from app.models import AuditLog, IntradayBar
 from app.services import learning_scoreboard as board
 from app.services import trade_attribution
 from app.services.audit import write_audit_log
@@ -125,6 +125,21 @@ def test_stale_or_broken_news_discovery_fails_during_the_session(db):  # noqa: F
     db.flush()
     check = _checks(board.build_learning_scoreboard(db, now=NOW))["news_ran"]
     assert check["status"] == "failing" and "HTTP 403" in check["detail"]
+
+
+def test_a_news_trade_stays_a_news_trade_after_hundreds_of_later_news_runs(db):  # noqa: F811
+    """Only the last 200 runs were read, about twelve sessions: older news trades moved to the core group."""
+    from app.services.news_history import news_track_record
+
+    account, *_ = _book(db)   # one closed trade, in AAPL
+    trade_attribution.attribute_round_trips(db, account_id=account.id, earnings_lookup=None)
+    _news_run(db, ["AAPL"], when=at(13, 10, day=28))
+    run = db.query(AuditLog).filter_by(event_type=board.NEWS_EVENT).one()
+    run.payload = {**run.payload, "newly_admitted": ["AAPL"]}
+    for _later in range(200):
+        _news_run(db, [], when=at(13, 10))
+    for groups in (board.build_learning_scoreboard(db, now=NOW)["news_vs_core"], news_track_record(db, now=NOW)):
+        assert (groups["news"]["trades"], groups["core"]["trades"]) == (1, 0)
 
 
 def test_latest_session_skips_weekends_and_the_premarket():

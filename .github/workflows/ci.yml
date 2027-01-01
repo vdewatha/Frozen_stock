@@ -216,5 +216,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
       - run: pnpm --filter @workspace/api-server test
+      # The published pages must never ask for the local key instead of a real sign-in.
+      - run: node --test scripts/production-auth.test.mjs
       # In this job because it is a required check: a broken screen test blocks a merge.
       - run: pnpm --filter @workspace/strategy-control-room test

@@ -176,9 +176,9 @@ def _paused(db: Session, now: datetime, *, actor: str, payload: dict, reason="pa
     db.flush()
 
 
-def _resume(db, now):
+def _resume(db, now, policy_ready=False):
     with patch.object(recovery, "_fresh_monitoring_is_clear", return_value=(True, "clear")), \
-            patch.object(recovery, "_paper_research_policy_ready", return_value=False), \
+            patch.object(recovery, "_paper_research_policy_ready", return_value=policy_ready), \
             patch.object(recovery, "_now", return_value=now):
         return recovery.attempt_explained_halt_auto_resume(db, now=now)
 
@@ -247,6 +247,81 @@ def test_unexplained_halts_stay_with_operator(actor, payload, account_reason, re
     # Repeated runs do not duplicate the outcome or the operator alert.
     _resume(db, now)
     assert db.query(StockPaperRecoveryEvent).filter_by(action="automatic_resume").count() == 1
+    assert db.query(Notification).filter_by(source=recovery.AUTO_RESUME_ACTOR).count() == 1
+
+
+@pytest.mark.parametrize("actor,residual,enabled,by_itself", [
+    ("stock_monitor", False, True, True),
+    ("stock_monitor", False, False, False),
+    ("stock_monitor", True, True, False),
+    ("admin", False, True, False),
+])
+def test_the_alert_says_whether_the_pause_ends_by_itself(monkeypatch, actor, residual, enabled, by_itself):
+    """A turnover pause said "needs an operator" and then lifted itself a day later, buying again."""
+    db = _db()
+    now = datetime(2026, 10, 30, 15, 0, tzinfo=UTC)
+    _account(db, now, halt_reason="pause").unexplained_residual = residual
+    _paused(db, now, actor=actor, payload={"monitor_breach_keys": ["risk.turnover"]} if actor == "stock_monitor" else {})
+    db.commit()
+    monkeypatch.setattr(settings, "paper_auto_revalidation_enabled", enabled)
+    assert _resume(db, now)["status"] == "needs_operator"
+    alert = db.query(Notification).filter_by(source=recovery.AUTO_RESUME_ACTOR).one()
+    assert ("resumes by itself" in alert.message and "press Kill Switch" in alert.message) is by_itself
+    assert (alert.title == "Paper halt needs an operator") is not by_itself
+
+
+def test_the_phone_hears_that_trading_no_longer_resumes_by_itself(monkeypatch):
+    """The phone kept showing "Trading resumes by itself" while the pause had come to need a person."""
+    from app.models import NotificationDelivery
+    from app.services import alert_delivery
+
+    monkeypatch.setattr(alert_delivery, "configured_channels", lambda: ["telegram"])
+    monkeypatch.setattr(settings, "paper_auto_revalidation_enabled", True)
+    db = _db()
+    now = datetime(2026, 10, 30, 15, 0, tzinfo=UTC)
+    account = _account(db, now, halt_reason="pause")
+    _paused(db, now, actor="stock_monitor", payload={"monitor_breach_keys": ["risk.turnover"]})
+    db.commit()
+    for minute, residual in enumerate((False, False, True, True)):
+        account.unexplained_residual = residual
+        db.commit()
+        _resume(db, now + timedelta(minutes=minute))
+    sent = [row.title for row in db.query(NotificationDelivery).order_by(NotificationDelivery.id)
+            if "resume" in row.message]
+    assert sent == ["Paper trading paused until its checks are clear", "Paper halt needs an operator"]
+
+
+@pytest.mark.parametrize("policy_ready", [True, False])
+def test_the_open_alert_follows_what_is_true_now(monkeypatch, policy_ready):
+    """It promised a resume by itself and kept promising it after a cash difference or an accounting review came up."""
+    db = _db()
+    now = datetime(2026, 10, 30, 15, 0, tzinfo=UTC)
+    account = _account(db, now, halt_reason="pause")
+    _paused(db, now, actor="stock_monitor", payload={"monitor_breach_keys": ["risk.turnover"]})
+    db.commit()
+    monkeypatch.setattr(settings, "paper_auto_revalidation_enabled", True)
+
+    minutes = iter(range(1, 10))
+
+    def says_by_itself():
+        db.commit()
+        assert _resume(db, now + timedelta(minutes=next(minutes)), policy_ready)["status"] == "needs_operator"
+        alert = db.query(Notification).filter_by(source=recovery.AUTO_RESUME_ACTOR).one()
+        assert (alert.title == "Paper halt needs an operator") is not ("resumes by itself" in alert.message)
+        return "resumes by itself" in alert.message
+
+    assert says_by_itself()
+    account.unexplained_residual = True
+    assert not says_by_itself()
+    account.unexplained_residual = False
+    assert says_by_itself()
+    # A due review ends with the resume only where the paper cost policy allows it.
+    db.get(StockPaperRecoveryState, 1).accounting_review_required = True
+    assert says_by_itself() is policy_ready
+    alert = db.query(Notification).filter_by(source=recovery.AUTO_RESUME_ACTOR).one()
+    alert.status = "resolved"  # a person closed it: the same pause raises no second one
+    db.commit()
+    _resume(db, now + timedelta(minutes=next(minutes)), policy_ready)
     assert db.query(Notification).filter_by(source=recovery.AUTO_RESUME_ACTOR).count() == 1
 
 

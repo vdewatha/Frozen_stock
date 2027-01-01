@@ -115,7 +115,10 @@ export function CancelOrdersWarning() {
   );
 }
 
-/** What a cancel left behind: unsold positions, or positions with no stop-loss. Stays until the next recovery action. */
+/**
+ * What a cancel left behind: unsold positions, or positions with no stop-loss. Stays until the next recovery action,
+ * so it says when it was true: orders fill and stops come back afterwards.
+ */
 export function FlattenResult({ result }: { result: StockRecoveryActionResult | null }) {
   if (!result?.summary) return null;
   const flatten = result.positions !== undefined;
@@ -129,6 +132,7 @@ export function FlattenResult({ result }: { result: StockRecoveryActionResult | 
       role="status"
     >
       <strong>{flatten ? "Cancel and flatten:" : "Cancel orders:"}</strong> {result.summary}
+      {result.at ? <span className="mt-1 block opacity-80">As it was at {formatTime(result.at)}. Portfolio shows what is held now.</span> : null}
     </div>
   );
 }
@@ -145,7 +149,7 @@ export function recordedFlatten(recovery: StockPaperRecoveryStatus | null, after
   if (!event) return null;
   return {
     status: event.status === "complete" ? "revalidation_required" : "failed",
-    cancelled_order_ids: [], failures: [], flattened_order_ids: [], summary: event.reason,
+    cancelled_order_ids: [], failures: [], flattened_order_ids: [], summary: event.reason, at: event.created_at,
     positions: (event.payload?.positions ?? []) as StockRecoveryActionResult["positions"],
   };
 }
@@ -155,7 +159,7 @@ export function LostAnswerNotice() {
     <div className="border-t border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950" data-testid="recovery-answer-lost" role="status">
       <strong>No answer came back. That does not mean it failed:</strong> once the press has arrived, the server finishes it, and
       selling everything can take two minutes. The result of Cancel and flatten then appears here by itself. If nothing appears
-      within five minutes, press again: no share is sold twice.
+      within five minutes, press again: no share is sold twice. After any other button, read the state shown in this panel instead.
     </div>
   );
 }
@@ -208,7 +212,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
     try {
       const updated = await action();
       setRecovery(updated);
-      setActionResult(updated.action_result ?? null);
+      setActionResult(updated.action_result ? { ...updated.action_result, at: new Date().toISOString() } : null);
       setMessage("Recovery action recorded. Reconciliation and cooldown gates still apply.");
     } catch (error) {
       if (answerWasLost(error)) {
@@ -227,6 +231,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
     setMessage("Checking cooldown, reconciliation, monitoring, and order gates before resume");
     try {
       await resumeStockPaperAccount();
+      setActionResult(null);
       await refresh();
       onKillSwitchChange?.();
       setMessage("Paper recovery resumed after all safety gates passed");
@@ -317,7 +322,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         {recovery?.accounting_review_required ? (
           <div className="w-full rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
             <div className="font-semibold">Automatic accounting review is blocked</div>
-            <p className="mt-1">Paper trading stays halted until a later, timestamped Alpaca fill with a known commission exactly explains the residual. Stable balances or operator confirmation do not bypass this gate.</p>
+            <p className="mt-1">Paper trading stays halted until the broker's records explain the residual: an exact replay of the account activity, or a later fill with a known commission. Operator confirmation does not bypass this gate.</p>
             {recovery.accounting_review_reason ? <p className="mt-2 text-amber-900">{recovery.accounting_review_reason}</p> : null}
           </div>
         ) : null}

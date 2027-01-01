@@ -44,9 +44,8 @@ report `costs_verified=false` and `execution_eligible=false`.
 
 ## Remaining Broker Work
 
-Alpaca-connected short paper execution still requires a direction-aware broker
-ledger and reconciliation, short ownership/cover reservations, absolute gross
-exposure and collateral limits, borrowability checks, short protective orders,
-and explicit account-specific short approval. Do not drop the existing
+Alpaca-connected short paper execution is done by the separate short pilot (see
+`paper-short-pilot.md`), not by this simulator. The long-only broker lane has no
+short support. Do not drop its existing
 nonnegative-position constraint or route the simulator's shorts as SELL
-signals into the current long-only broker lane.
+signals into it.

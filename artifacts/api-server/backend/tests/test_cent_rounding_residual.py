@@ -284,3 +284,23 @@ def test_a_recorded_rounding_also_holds_while_a_fill_is_still_to_be_posted(ledge
         broker.cash = str(Decimal(broker.cash) + Decimal(lost))
         assert reconcile_stock_paper_account(db, broker)["status"] == status
         assert report(db)["settled_roundings"] == {"odd": "0.005"}
+
+
+def test_an_order_changed_at_alpaca_after_a_part_had_filled_does_not_halt_the_account_for_good(ledger):
+    """Changing an open order there ends it as "replaced"; the part that filled is final and settled to the cent."""
+    db, broker = ledger
+    initialize(db, broker)
+    ordered(broker, "changed", [("0.1512", "686")], "103.72")
+    broker.order_rows[0] |= {"qty": "1", "status": "replaced"}
+    for _ in range(3):
+        assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    broker.cash = str(Decimal(broker.cash) - Decimal("0.01"))  # a cent its rounding does not explain
+    assert reconcile_stock_paper_account(db, broker)["status"] == "halted"
+
+
+def test_a_changed_order_that_reports_more_than_its_fills_still_halts(ledger):
+    db, broker = ledger
+    initialize(db, broker)
+    ordered(broker, "changed", [("0.1512", "686")], "103.72")
+    broker.order_rows[0] |= {"qty": "1", "filled_qty": "0.2", "status": "replaced"}
+    assert reconcile_stock_paper_account(db, broker)["status"] == "halted"

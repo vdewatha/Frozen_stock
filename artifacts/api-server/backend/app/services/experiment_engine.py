@@ -59,7 +59,7 @@ applied the result.  This module lets the bot run that loop itself.
    test at alpha 0.10, confirmation at the e-LOND level of the change's place
    in the adoption stream, a 120-trade cap) and records it as
    ``verdict_e_process`` in each verdict and pending entry; only the judge
-   named by ``experiment_verdict_method`` acts (``fixed_20`` by default).
+   named by ``experiment_verdict_method`` acts (``e_process`` by default).
 5. **Multiplicity hurdle** (``apply_multiplicity_hurdle``).  After ``RULE``
    picks a candidate, its paired backtest gain over the live setup must
    clear t >= 3 or a deflated Sharpe > 0.95 counting every candidate ever
@@ -156,6 +156,7 @@ LEARNING_STATUSES = (*ACTIVE_STATUSES, SHADOW_STATUS)
 FROZEN_REASON = ("frozen forward experiment: its rule, exits and gate are pre-registered and judged only at its "
                  "scheduled review")
 FROZEN_NOT_REPLAYABLE_REASON = FROZEN_REASON + " (its rule cannot be replayed over daily history, so no proposal either)"
+STILL_JUDGED_REASON = "an adopted change of this setting is still being judged; it is tested again after the verdict"
 SHADOW_GATES_ONLY_REASON = ("shadow strategy: it has no trades to judge an exit or scope change, so only entry "
                             "gates are tested")
 SOURCES = ("scheduled_round_trip", "exploration_round_trip")
@@ -527,7 +528,8 @@ def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, 
                      history: Iterable[dict], cooldown_days: int, max_experiments: int,
                      frozen: Iterable[str] = (), shadow: Iterable[str] = (),
                      statuses: Optional[Mapping[str, str]] = None,
-                     frozen_rows: Optional[Mapping[str, Any]] = None) -> dict:
+                     frozen_rows: Optional[Mapping[str, Any]] = None,
+                     judging: Iterable[tuple[str, str]] = ()) -> dict:
     """Which (strategy, template) experiments the repeating failures call for.
 
     ``history`` is earlier experiment payloads (``experiment_history``).  A
@@ -545,7 +547,13 @@ def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, 
     a **successor proposal** when the row can be replayed: the experiment
     runs, is recorded with ``proposal: true`` and is never adopted.  Without
     it a frozen row is skipped, as before.
+
+    ``judging`` holds the (strategy type, template) pairs whose adopted change
+    has no verdict yet.  They are not tested again until it has: with two
+    changes of one setting open, taking back the first also removed the
+    second, and taking back the second put the rejected first value back.
     """
+    judging = frozenset(judging)
     frozen, shadow, statuses = frozenset(frozen), frozenset(shadow), dict(statuses or {})
     frozen_rows = dict(frozen_rows or {})
     from app.services.gate_replay import replayable
@@ -639,6 +647,9 @@ def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, 
                                 "template": no_candidates["template"], "reason": no_candidates["reason"]})
     planned, deferred = [], []
     for key, candidate in sorted(wanted.items(), key=lambda pair: (-pair[1]["lesson_count"], pair[0])):
+        if key in judging and not candidate.get("proposal"):
+            skipped.append({**candidate, "reason": STILL_JUDGED_REASON})
+            continue
         previous = latest.get(key)
         if previous:
             ran = _parse(previous.get("ran_at"))
@@ -1307,7 +1318,9 @@ def _run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loade
                             cooldown_days=settings.experiment_engine_cooldown_days,
                             max_experiments=settings.experiment_engine_max_experiments,
                             frozen=learning["frozen"], shadow=learning["shadow"], statuses=learning["statuses"],
-                            frozen_rows=frozen_rows)
+                            frozen_rows=frozen_rows,
+                            judging={(change["strategy_type"], change["template"]) for change in adopted_changes(db)
+                                     if change.get("state") == "watching"})
     plan = apply_admission(db, plan, attributions, now=now)
     experiments, adopted, errors = [], [], []
     history = None
@@ -1522,7 +1535,20 @@ def judge(before: Mapping, after: Mapping, *, max_trades: int) -> str:
     return "inconclusive" if after.get("trades", 0) >= max_trades else "watching"
 
 
+def _still_in_force(db: Session, change: Mapping) -> bool:
+    """Whether every key the change set still holds the value it set (an absent key reads as None)."""
+    if change["strategy_type"] == BOOK:
+        values = _risk_rule_value(db)
+    else:
+        strategy = db.get(Strategy, change["strategy_id"])
+        values = dict(strategy.parameters or {}) if strategy is not None else {}
+    return all(values.get(key) == value for key, value in (change.get("after") or {}).items())
+
+
 def revert_change(db: Session, change: Mapping, *, now: datetime, reason: str) -> bool:
+    """Put the values from before the change back; False (nothing written) when the setting was changed again since."""
+    if not _still_in_force(db, change):
+        return False
     template = TEMPLATE_BY_NAME[change["template"]]
     message = f"experiment {change['change_id']} reverted: {reason}. Parameters restored to their values before the change."
     if template.kind == "book":
@@ -1817,7 +1843,7 @@ def review_changes(db: Session, *, now: Optional[datetime] = None) -> dict:
     the shadow early revert: an alternative that beats the adopted value by
     ``REVERT_EXPECTANCY_BPS`` over ``min_trades`` overlapping decisions) and
     the always-valid e-process judge (``verdict_stats``).  Only
-    ``experiment_verdict_method`` acts (``fixed_20`` by default); the other is
+    ``experiment_verdict_method`` acts (``e_process`` by default); the other is
     recorded beside it in every ``change_verdict`` payload
     (``verdict_fixed_20`` / ``verdict_e_process``) and in each pending entry.
     When the e-process judge is the acting one but cannot read its data, the
@@ -1884,6 +1910,11 @@ def review_changes(db: Session, *, now: Optional[datetime] = None) -> dict:
             shadow_acted = False
         else:
             verdict, reason, shadow_acted = fixed["verdict"], fixed.get("reason"), fixed["shadow"]
+        if not _still_in_force(db, change):
+            # Someone set another value since: the trades no longer test this change, and there is nothing to take back.
+            verdict, reason, shadow_acted = "inconclusive", "the setting was changed again since, so this change is no longer tested", False
+            if change["change_id"] in state["changes"]:  # no proven improvement: it must not ease the later tests
+                state["changes"][change["change_id"]]["discovered"] = False
         if verdict == "watching":
             if acting == SLEEVE_GUARDRAIL:
                 needed = None

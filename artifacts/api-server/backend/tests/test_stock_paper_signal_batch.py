@@ -324,6 +324,21 @@ class SignalBatchTests(unittest.TestCase):
         self.assertIsInstance(outcomes[("AAPL", "channel_breakout")], RuntimeError)
         self.assertEqual(stats["signals_persisted"], 7)
 
+    def test_a_retired_strategy_is_not_called_unknown(self):
+        """The signal form offered two retired strategies, and the answer read as if they never existed."""
+        from app.services.stock_paper_ledger import _resolve_signal_strategies, _resolve_signal_strategy
+
+        with Session(self.engine) as db:
+            row = db.query(Strategy).filter_by(strategy_type="channel_breakout").one()
+            row.current_status = "retired"
+            db.commit()
+            many, ghost = _resolve_signal_strategies(db, [("channel_breakout", {"research"}), ("ghost", {"research"})])
+            with self.assertRaises(StockPaperError) as one:
+                _resolve_signal_strategy(db, "channel_breakout", {"research"})
+            self.assertEqual(str(many), f"{row.name} makes no signals to trade on: it is retired")
+            self.assertEqual(str(one.exception), str(many))
+            self.assertEqual(str(ghost), "Unknown strategy: ghost")
+
     def test_shadow_strategy_records_research_signals(self):
         """A shadow row resolves like a research row: its signal is recorded and can never order.
 

@@ -161,7 +161,8 @@ def probe_db(account_db):
                      patch.object(settings, "paper_exit_reject_retry_minutes", 5),
                      patch.object(cost_probes, "START_WINDOW", (datetime.min.time(), datetime.max.time())),
                      patch.object(cost_probes, "planned_weekdays", return_value=[0]),
-                     patch("app.services.intraday_data.session_bounds", return_value=session_window_around(now)),
+                     # Time enough before the close to sell the share again the same day.
+                     patch("app.services.intraday_data.session_bounds", return_value=(now - timedelta(hours=1), now + timedelta(hours=3))),
                      patch.object(cost_probes, "probe_symbols", return_value=["SPY"]),
                      patch.object(cost_probes, "_latest_close", side_effect=lambda *_: prices["close"])):
             stack.enter_context(item)

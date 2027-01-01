@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, CircleCheck, CircleHelp, Download, RefreshCw, 
 import { RoleGate } from "@/components/access-control";
 import { acknowledgeNotification, getErrorMessage, getLiveOperations, getLiveOperationsEvidence, type LiveOperationsSnapshot, type LiveOperationsStatus } from "@/lib/api";
 import { pollWhileVisible } from "@/lib/poll-while-visible";
+import { shareCount } from "@/lib/utils";
 
 function statusClasses(status: LiveOperationsStatus): string {
   if (status === "healthy") return "border-emerald-200 bg-emerald-50 text-mint";
@@ -168,7 +169,7 @@ export function LiveOperationsPanel() {
                 <tbody>{snapshot.open_orders.slice(0, 8).map((order) => (
                   <tr className="border-t border-line" key={order.id}>
                     <td className="px-3 py-2">{order.client_order_id}</td>
-                    <td className="px-3 py-2">{order.side} {order.quantity} {order.symbol}</td>
+                    <td className="px-3 py-2">{order.side} {shareCount(order.quantity)} {order.symbol}</td>
                     <td className="px-3 py-2">{order.uncertain_submission ? "uncertain" : order.status}</td>
                     <td className="px-3 py-2">{order.actor} · {order.request_id ?? "no request id"}</td>
                   </tr>

@@ -60,6 +60,20 @@ def test_missing_or_unknown_evidence_is_fail_closed_and_redacted():
     assert report["live_authorized"] is False
 
 
+@pytest.mark.parametrize("change, blocker", [
+    ({}, None),
+    ({"provider": "tradier_sandbox"}, "Selected paper provider must be alpaca_paper"),
+    ({"account_id": "  "}, "Account identity is missing"),
+    ({"evidence": _evidence(report_period={"start": "2026-07-01", "end": ""})}, "A bounded provider report period is required"),
+    ({"evidence": _evidence(provider_contract=None)}, "Provider contract metadata is missing"),
+    ({"evidence": _evidence(commissions=None)}, "commissions.complete is not affirmatively proven"),
+])
+def test_each_missing_point_alone_keeps_trading_closed(change, blocker):
+    report = assess_paper_venue_evidence(
+        **({"provider": "alpaca_paper", "account_id": "paper-1", "evidence": _evidence()} | change))
+    assert (report["status"], report["blockers"]) == (("blocked", [blocker]) if blocker else ("qualified", []))
+
+
 def test_alpaca_zero_commission_policy_qualifies_paper_only_without_claiming_all_in_costs(monkeypatch):
     monkeypatch.setattr("app.services.paper_venue_qualification.settings.alpaca_paper_zero_commission_contract", True)
     evidence = _evidence(commissions={
