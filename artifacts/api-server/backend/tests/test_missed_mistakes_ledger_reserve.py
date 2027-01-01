@@ -15,11 +15,13 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import RiskRule
+from app.models import RiskRule, Strategy, StrategySignal
 from app.models.stock_paper import (
     StockPaperAccount,
+    StockPaperFill,
     StockPaperOrder,
     StockPaperPosition,
+    StockPaperStrategyEvidence,
 )
 from app.services import stock_paper_ledger as ledger
 from tests.test_entry_protections import _seed_account, sqlite_db  # noqa: F401  (fixture)
@@ -390,3 +392,105 @@ def test_approved_hours_start_on_time_and_end_on_time(minutes, inside):
 @pytest.mark.parametrize("schedule", [None, {}, {"start_at": "soon", "end_at": "later"}])
 def test_unreadable_hours_are_never_open(schedule):
     assert ledger._approved_entry_window(SimpleNamespace(schedule=schedule), NOON)[0] is False
+
+
+# ---------------------------------------------------------------- a strategy's own buy
+
+@pytest.fixture()
+def idea(sqlite_db):  # noqa: F811
+    """A fresh BUY from an active strategy with valid evidence: everything a buy needs, and nothing held."""
+    db = sqlite_db
+    account = _seed_account(db)
+    account.equity = account.last_equity = D("10000")
+    strategy = Strategy(id=51, name="s", strategy_type="rsi_mean_reversion", parameters={}, is_active=True, current_status="paper_trading_active")
+    evidence = StockPaperStrategyEvidence(strategy_id=51, evidence_id="e", status="approved", verified_drawdown=D("0.01"),
+                                          observed_at=NOON, expires_at=NOON, provenance={})
+    signal = StrategySignal(id=7, strategy_id=51, symbol="SPY", signal_time=NOON - timedelta(minutes=5), action="BUY",
+                            confidence=D("0.9"), reason="test", features={})
+    db.add_all([strategy, evidence, signal])
+    db.commit()
+    rules = ledger.DEFAULT_RISK_RULES | {"max_open_positions": 2, "max_open_positions_per_strategy": 2, "max_risk_per_trade": 0.05,
+                                         "max_daily_drawdown": 0.03}
+
+    def ask(quantity="1", signal_id=7):
+        db.commit()
+        return ledger._validate_signal_buy(db, account, "SPY", signal_id, D(quantity), D("100"), rules, NOON)
+
+    with patch.object(ledger, "_book_symbols_or_empty", return_value={"VOO"}), patch.object(ledger, "_refuse_closed_forward_experiment"):
+        yield SimpleNamespace(db=db, account=account, strategy=strategy, evidence=evidence, signal=signal, ask=ask)
+
+
+def test_a_complete_idea_may_buy_up_to_its_risk_per_trade(idea):
+    signal, evidence = idea.ask("5")  # exactly 5% of 10,000
+    assert (signal.id, evidence.evidence_id) == (7, "e")
+    with refused("Risk-per-trade"):
+        idea.ask("5.01")
+
+
+@pytest.mark.parametrize("part,field,value,message", [
+    ("signal", "symbol", "QQQ", "does not match a BUY"), ("signal", "action", "SELL", "does not match a BUY"),
+    ("signal", "signal_time", NOON - timedelta(minutes=5, seconds=1), "stale or has no bound strategy"),
+    ("signal", "strategy_id", None, "stale or has no bound strategy"),
+    ("strategy", "is_active", False, "not active"), ("strategy", "current_status", "paused", "not active"),
+    ("evidence", "status", "revoked", "evidence is required"),
+    ("evidence", "expires_at", NOON - timedelta(seconds=1), "evidence is required"),
+    ("evidence", "verified_drawdown", D("0.9"), "drawdown limit"), ("evidence", "consecutive_losses", 99, "consecutive-loss"),
+    ("signal", "confidence", D("0.01"), "Confidence"), ("account", "equity", D("9700"), "Daily drawdown"),
+])
+def test_one_missing_piece_is_enough_to_refuse_a_buy(idea, part, field, value, message):
+    setattr(getattr(idea, part), field, value)
+    with refused(message):
+        idea.ask()
+
+
+def test_an_unknown_idea_is_refused(idea):
+    for signal_id in (None, 99):
+        with refused("signal_id|missing"):
+            idea.ask(signal_id=signal_id)
+
+
+def _bought(idea, symbol, key, strategy_id=52, source="manual_control_room"):
+    order = StockPaperOrder(account_id=idea.account.id, client_order_id=key, symbol=symbol, side="buy", quantity=D("1"), limit_price=D("100"),
+                            status="filled", source=source, strategy_id=strategy_id)
+    idea.db.add(order)
+    idea.db.flush()
+    idea.db.add_all([
+        StockPaperFill(account_id=idea.account.id, order_id=order.id, broker_activity_id=key, symbol=symbol, side="buy", quantity=D("1"),
+                       price=D("100"), fee=D("0"), filled_at=NOON, raw_payload={}),
+        StockPaperPosition(account_id=idea.account.id, symbol=symbol, quantity=D("1"), current_price=D("100"), market_value=D("100"),
+                           observed_at=NOON, raw_payload={})])
+
+
+def _asked(idea, symbol, key, **values):
+    idea.db.add(StockPaperOrder(**{"account_id": idea.account.id, "client_order_id": key, "symbol": symbol, "side": "buy", "quantity": D("1"),
+                                   "limit_price": D("100"), "status": "accepted", "source": "manual_control_room", "strategy_id": 52, **values}))
+
+
+def test_holdings_and_open_buys_fill_the_places_but_not_the_slow_books(idea):
+    idea.db.add(Strategy(id=52, name="t", strategy_type="rsi_mean_reversion", parameters={}))
+    _bought(idea, "VOO", "slow", source=ledger.TARGET_WEIGHT_SOURCE)
+    _asked(idea, "SGOV", "slow-open", source=ledger.TARGET_WEIGHT_SOURCE)
+    _asked(idea, "SPY", "itself", signal_id=7)  # the order being sent
+    _asked(idea, "DIA", "over", status="canceled")
+    _bought(idea, "AAA", "one")
+    assert idea.ask()
+    _asked(idea, "BBB", "two")
+    with refused("too many open positions"):
+        idea.ask()
+
+
+def test_one_strategy_has_its_own_number_of_places(idea):
+    idea.db.add(Strategy(id=52, name="t", strategy_type="rsi_mean_reversion", parameters={}))
+    rules = ledger.DEFAULT_RISK_RULES | {"max_open_positions": 9, "max_open_positions_per_strategy": 2, "max_risk_per_trade": 0.05}
+
+    def ask():
+        idea.db.commit()
+        return ledger._validate_signal_buy(idea.db, idea.account, "SPY", 7, D("1"), D("100"), rules, NOON)
+
+    _bought(idea, "AAA", "mine", strategy_id=51)
+    _bought(idea, "BBB", "theirs")
+    _asked(idea, "AAA", "my-sale", side="sell", strategy_id=51)  # closes a place, opens none
+    assert ask()
+    _asked(idea, "CCC", "mine-open", strategy_id=51)
+    with refused("Strategy has too many open positions"):
+        ask()
