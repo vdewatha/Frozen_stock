@@ -1002,7 +1002,22 @@ def _flatten_blocker(db: Session, account: StockPaperAccount, symbol: str, now: 
 
 def _broker_holdings(gateway: AlpacaPaperGateway) -> dict[str, Decimal]:
     """Shares the broker reports right now, per symbol. A short is negative."""
-    rows = gateway.positions()
+    return _holdings_of(gateway.positions())
+
+
+def _holding_left_out(gateway: AlpacaPaperGateway, symbol: str) -> Decimal:
+    """Shares of a symbol that the broker's list of holdings does not name.
+
+    A list that came back short looks exactly like a sale: the flatten then
+    said "no longer held" about shares that were still there. Asked for one
+    symbol, the broker answers that it holds none, or how many.
+    """
+    ask = getattr(gateway, "position", None)
+    row = ask(symbol) if ask is not None else None
+    return _holdings_of([row])[symbol] if row is not None else Decimal("0")
+
+
+def _holdings_of(rows: list[dict]) -> dict[str, Decimal]:
     if not isinstance(rows, list):
         raise StockPaperError("the broker returned an invalid list of holdings")
     holdings: dict[str, Decimal] = {}
@@ -1040,7 +1055,8 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
         buys = [row.id for row in _unanswered_buys(db, account_id, _now()) if row.symbol == symbol]
         reason = _flatten_blocker(db, account, symbol, _now())
         if reason is None:
-            held = _broker_holdings(gateway).get(symbol, Decimal("0"))
+            holdings = _broker_holdings(gateway)
+            held = holdings[symbol] if symbol in holdings else _holding_left_out(gateway, symbol)
             if held > 0:
                 quantity = min(quantity, held)
                 order_id = _recovery_order(db, account, position, quantity).id

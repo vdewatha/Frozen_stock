@@ -19,6 +19,7 @@ from app.core.config import settings
 from app.db.base import Base
 from app.models import RiskRule, StockPaperRecoveryEvent, StockPaperRecoveryState
 from app.models.stock_paper import StockPaperAccount, StockPaperLedgerEvent, StockPaperOrder
+from app.services import stock_recovery
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
     StockPaperError,
@@ -56,6 +57,7 @@ class FakeBroker:
         self.cancel_refused = set()
         self.cancel_is_slow = False
         self.offline = False
+        self.single_offline = False
 
     # --- what the gateway protocol needs ---------------------------------
     def account(self):
@@ -69,6 +71,11 @@ class FakeBroker:
         return [{"symbol": symbol, "qty": str(qty), "avg_entry_price": "100",
                  "market_value": str(qty * Decimal(price or "100")), "current_price": price}
                 for symbol, (qty, price) in self.holdings.items() if qty]
+
+    def position(self, symbol):
+        if self.single_offline:
+            raise StockPaperUnavailable("Alpaca paper request failed with HTTP 503", status_code=503)
+        return next((row for row in FakeBroker.positions(self) if row["symbol"] == symbol), None)
 
     def orders(self, after=None):
         return [dict(row) for row in self.book.values()]
@@ -594,6 +601,26 @@ class RecoveryFlattenTests(unittest.TestCase):
                 self.assertIn("an earlier stop or sell filled first: SPY 2", result["summary"])
                 self.assertNotIn("No stop at the broker protects", result["summary"])
                 self.assertEqual((result["status"], result["failures"]), ("revalidation_required", []))
+
+    def test_a_holding_missing_from_the_brokers_list_is_not_called_sold(self):
+        """A short list looked like a sale: "no longer held", no failure, and the shares were still there."""
+        for asked_again, outcome, left in (("answers", "sold", "0"), ("fails", "not_sold", "2")):
+            with self.subTest(asked_again=asked_again):
+                self.tearDown()
+                self.setUp()
+                broker = self.account_v2({"AAPL": ("1", "100"), "SPY": ("2", "100")})
+                broker.single_offline = asked_again == "fails"
+                flatten_one = stock_recovery._flatten_position
+
+                def with_a_short_list(*args):
+                    broker.positions = lambda: [row for row in FakeBroker.positions(broker) if row["symbol"] != "SPY"]
+                    return flatten_one(*args)
+
+                with patch.object(stock_recovery, "_flatten_position", with_a_short_list):
+                    result = self.flatten(broker)
+                self.assertEqual(self.outcomes(result), {"AAPL": "sold", "SPY": outcome}, result)
+                self.assertEqual(broker.holdings["SPY"][0], Decimal(left))
+                self.assertEqual([row["symbol"] for row in result["failures"]], [] if left == "0" else ["SPY"])
 
     def test_only_what_a_partly_filled_stop_left_is_sold(self):
         broker = self.account_v2({"SPY": ("5", "100")})
