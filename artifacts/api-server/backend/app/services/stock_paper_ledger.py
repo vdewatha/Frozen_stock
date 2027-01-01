@@ -2917,7 +2917,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     previously_seen_ids=prior_activity_ids,
                 )
                 from app.services.alpaca_cash_precision import diagnose
-                from app.services.paper_fee_debit import LISTED_KEY, hold_for_fee_debit, listed_lately
+                from app.services.paper_fee_debit import LISTED_KEY, hold_for_fee_debit, listed_lately, waits_for_fee_debit
                 previous = _previous_report(db, account)
                 # How earlier matched checks found the broker had rounded each such order.
                 settled = previous.get("settled_roundings") or {}
@@ -2933,7 +2933,8 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 fees_listed = listed_lately(previous, raw_fills, prior_activity_ids, observed)
                 if fees_listed:
                     report[LISTED_KEY] = fees_listed
-                if precision["status"] == "consistent" and not precision.get("unfinished_orders") and not fees_listed:
+                if precision["status"] == "consistent" and not precision.get("unfinished_orders") and not fees_listed \
+                        and not waits_for_fee_debit(db, account, observed):
                     settled = settled | precision.get("ambiguous_rounding", {})
                 if settled:  # carried along by every check, also one that does not match
                     report["settled_roundings"] = settled
