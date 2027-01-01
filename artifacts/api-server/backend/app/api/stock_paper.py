@@ -750,7 +750,9 @@ def dispatch_order(order_id: int, request: Request, db: Session = Depends(get_db
     _attribute(db, request)
     try:
         order = dispatch_reserved_order(db, order_id)
-        return {"mode": "paper", "action": "submitted" if order.status != "unknown" else "halted_uncertain",
+        # Prepared too long ago: dropped unsent, and not to be reported as sent.
+        dropped = order.status == "cancelled" and order.submission_attempted_at is None and not order.broker_order_id
+        return {"mode": "paper", "action": "dropped" if dropped else "submitted" if order.status != "unknown" else "halted_uncertain",
                 "order": _order_response(order)}
     except StockPaperError as exc:
         release_refused_manual_exit(db, order_id, exc)
