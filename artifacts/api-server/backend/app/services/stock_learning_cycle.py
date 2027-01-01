@@ -1664,6 +1664,22 @@ def _active_scheduled_binding_is_resolved(
     return trial_status in RESOLVED_PAPER_TRIAL_STATUSES
 
 
+def _handoff_alert_is_open(db: Session, cycle: StockLearningCycle, key: str | None) -> bool:
+    """Close this cycle's handoff alerts about anything but ``key``; say whether one about ``key`` is still open."""
+    found = False
+    for row in db.scalars(select(Notification).where(
+        Notification.source == "scheduled_paper_handoff", Notification.status.in_(("open", "acknowledged")),
+    )):
+        payload = row.payload or {}
+        if payload.get("cycle_id") != cycle.cycle_id:
+            continue
+        if key is not None and payload.get("dedupe_key") == key:
+            found = True
+        else:
+            row.status, row.resolved_at = "resolved", datetime.utcnow()
+    return found
+
+
 def _handoff_failure(
     db: Session,
     cycle: StockLearningCycle,
@@ -1677,16 +1693,14 @@ def _handoff_failure(
         **(evidence or {}),
         "attempted_at": _now().isoformat(),
     }
-    changed = (
-        cycle.stage != stage or cycle.status != status
-        or (cycle.last_reason or "") != reason.strip()
-    )
     cycle.stage = stage
     cycle.status = status
     cycle.last_reason = reason.strip()
-    if changed:
-        # Only a new handoff blocker raises an operator alert; unchanged
-        # retries every few minutes stay in the audit trail only.
+    dedupe_key = f"handoff:{cycle.cycle_id}:{stage}:{status}:{_digest(cycle.last_reason)[:16]}"
+    # Only a new handoff blocker raises an operator alert; unchanged retries
+    # every few minutes stay in the audit trail only. The open alert is asked,
+    # not the cycle: each retry first moves the cycle back to an earlier stage.
+    if not _handoff_alert_is_open(db, cycle, dedupe_key):
         create_notification(
             db,
             category="stock_learning_cycle",
@@ -1699,7 +1713,7 @@ def _handoff_failure(
                 "cycle_id": cycle.cycle_id,
                 "stage": stage,
                 "status": status,
-                "dedupe_key": f"handoff:{cycle.cycle_id}:{stage}:{status}:{_digest(cycle.last_reason)[:16]}",
+                "dedupe_key": dedupe_key,
                 "paper_only": True,
                 "live_authorized": False,
             },
@@ -1978,6 +1992,7 @@ def start_scheduled_learning_trial(
     if trial.status == "running":
         cycle.stage, cycle.status = "forward_trial", "running_forward_trial"
         cycle.last_reason = "Forward paper trial is running"
+        _handoff_alert_is_open(db, cycle, None)
         return cycle
     if trial.status == "completed":
         cycle.stage, cycle.status = "promotion", "awaiting_forward_evidence"
@@ -2056,6 +2071,7 @@ def start_scheduled_learning_trial(
     if started.status == "running":
         cycle.stage, cycle.status = "forward_trial", "running_forward_trial"
         cycle.last_reason = "Authenticated paper preflight passed; forward trial started"
+        _handoff_alert_is_open(db, cycle, None)
         _event(
             db, cycle=cycle, stage="preflight", decision="pass", actor=actor,
             reason=cycle.last_reason,
@@ -2086,6 +2102,7 @@ def sync_cycle_from_trial(
     if trial.status == "running":
         cycle.stage, cycle.status = "forward_trial", "running_forward_trial"
         cycle.last_reason = "Forward paper trial is running"
+        _handoff_alert_is_open(db, cycle, None)
     elif trial.status == "completed":
         cycle.stage, cycle.status = "promotion", "awaiting_forward_evidence"
         cycle.last_reason = "Forward paper trial completed; awaiting immutable readiness evidence"
