@@ -2631,6 +2631,7 @@ export async function revokePaperMandate(mandateId: number, reason: string): Pro
 
 export type AlertDeliveryStatus = {
   channels: string[];
+  missing?: string[];
   min_severity: string;
   dedupe_window_minutes: number;
   max_attempts: number;
@@ -2653,6 +2654,15 @@ export type AlertDeliveryStatus = {
 export async function getAlertDeliveryStatus(): Promise<AlertDeliveryStatus> {
   const response = await authenticatedFetch(`${API_BASE_URL}/notifications/delivery-status`, { cache: "no-store" });
   return handleResponse<AlertDeliveryStatus>(response);
+}
+
+export type AlertTestResult = {
+  results: Array<{ channel: string; sent: boolean; problem: string | null }>;
+  missing: string[];
+};
+
+export async function sendTestAlert(): Promise<AlertTestResult> {
+  return postJson<AlertTestResult>("/notifications/test-delivery", {});
 }
 
 export type LearningWorkerLaunchResponse = {
