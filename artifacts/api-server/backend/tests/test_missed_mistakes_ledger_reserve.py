@@ -356,6 +356,14 @@ def test_a_trials_amounts_are_checked_again_when_sending(trial, symbol, quantity
     assert bound in str(event.payload)
 
 
+def test_shares_already_held_count_towards_a_trials_total_when_sending(trial):
+    trial.account.equity = D("1000000")
+    trial.holds("AAA", "5")
+    assert trial.send(trial.order("NEW", "500", status="reserved", quantity=D("5"), trial_id="t1")).status == "accepted"
+    with refused("aggregate exposure cap"):
+        trial.send(trial.order("QQQ", "1", status="reserved", quantity=D("0.01"), trial_id="t1"))
+
+
 @pytest.mark.parametrize("start,end", [(1, 60), (-60, 0)])
 def test_a_trial_buys_only_during_its_approved_hours(trial, start, end):
     trial.holds("AAA", "5")
@@ -416,7 +424,7 @@ def idea(sqlite_db):  # noqa: F811
         db.commit()
         return ledger._validate_signal_buy(db, account, "SPY", signal_id, D(quantity), D("100"), rules, NOON)
 
-    with patch.object(ledger, "_book_symbols_or_empty", return_value={"VOO"}), patch.object(ledger, "_refuse_closed_forward_experiment"):
+    with patch.object(ledger, "_book_symbols_or_empty", return_value={"VOO", "BIL"}), patch.object(ledger, "_refuse_closed_forward_experiment"):
         yield SimpleNamespace(db=db, account=account, strategy=strategy, evidence=evidence, signal=signal, ask=ask)
 
 
@@ -469,6 +477,7 @@ def _asked(idea, symbol, key, **values):
 def test_holdings_and_open_buys_fill_the_places_but_not_the_slow_books(idea):
     idea.db.add(Strategy(id=52, name="t", strategy_type="rsi_mean_reversion", parameters={}))
     _bought(idea, "VOO", "slow", source=ledger.TARGET_WEIGHT_SOURCE)
+    _bought(idea, "BIL", "slow-too", source=ledger.TARGET_WEIGHT_SOURCE)
     _asked(idea, "SGOV", "slow-open", source=ledger.TARGET_WEIGHT_SOURCE)
     _asked(idea, "SPY", "itself", signal_id=7)  # the order being sent
     _asked(idea, "DIA", "over", status="canceled")
@@ -477,6 +486,21 @@ def test_holdings_and_open_buys_fill_the_places_but_not_the_slow_books(idea):
     _asked(idea, "BBB", "two")
     with refused("too many open positions"):
         idea.ask()
+
+
+def test_a_stock_already_at_its_share_of_the_account_is_not_bought_again(idea):
+    _bought(idea, "SPY", "held", strategy_id=51)
+    row = idea.db.query(StockPaperPosition).one()
+    row.market_value = D("999")
+    assert idea.ask()
+    row.market_value = D("1000")
+    with refused("Symbol exposure"):
+        idea.ask()
+
+
+def test_on_a_first_day_there_is_no_loss_to_compare(idea):
+    idea.account.last_equity = None
+    assert idea.ask()
 
 
 def test_one_strategy_has_its_own_number_of_places(idea):
@@ -494,3 +518,181 @@ def test_one_strategy_has_its_own_number_of_places(idea):
     _asked(idea, "CCC", "mine-open", strategy_id=51)
     with refused("Strategy has too many open positions"):
         ask()
+
+
+# ---------------------------------------------------------------- a small learning buy
+
+def _explore(idea, quantity="1", price="100", *, signal_id=7, sending=None, now=NOON):
+    idea.db.commit()
+    return ledger._validate_exploration_buy(idea.db, idea.account, "SPY", signal_id, D(quantity), D(price), ledger.DEFAULT_RISK_RULES, now,
+                                            dispatching_order_id=sending)
+
+
+@pytest.fixture()
+def learner(idea, monkeypatch):
+    """The same idea from a strategy still on trial: lots of 1% of 10,000, two of them, one share at most 1.5%."""
+    for field, value in (("paper_exploration_enabled", True), ("paper_exploration_risk_fraction", 0.01), ("paper_exploration_max_positions", 2),
+                         ("paper_min_one_share_equity_fraction", 0.015), ("paper_min_share_round_up", 0.8)):
+        monkeypatch.setattr(settings, field, value)
+    idea.strategy.current_status = "paper_trading_candidate"
+    with patch.object(ledger, "_lane_entry_open", return_value=False), patch.object(ledger, "_lane_book", return_value=frozenset()):
+        yield idea
+
+
+def test_a_learning_lot_is_as_small_as_agreed(learner):
+    assert _explore(learner, "1", "100").id == 7 and _explore(learner, "4", "25") and _explore(learner, "1", "150")  # one dear share
+    for quantity, price in (("4", "25.01"), ("2", "60"), ("1", "150.01")):
+        with refused("per-trade exploration budget"):
+            _explore(learner, quantity, price)
+    learner.account.equity = D("0")
+    with refused("per-trade exploration budget"):
+        _explore(learner)
+
+
+def test_a_share_is_rounded_up_only_from_most_of_one(learner, monkeypatch):
+    monkeypatch.setattr(settings, "paper_min_one_share_equity_fraction", 0.0)
+    assert _explore(learner, "1", "125")  # the lot buys 0.8 of a share
+    with refused("per-trade exploration budget"):
+        _explore(learner, "1", "125.01")
+    monkeypatch.setattr(settings, "paper_min_share_round_up", 0.0)
+    with refused("per-trade exploration budget"):
+        _explore(learner, "1", "125")
+
+
+@pytest.mark.parametrize("part,field,value,message", [
+    ("signal", "symbol", "QQQ", "does not match a BUY"), ("signal", "action", "SELL", "does not match a BUY"),
+    ("signal", "signal_time", NOON - timedelta(minutes=5, seconds=1), "stale or has no bound strategy"),
+    ("signal", "strategy_id", None, "stale or has no bound strategy"), ("strategy", "is_active", False, "may explore"),
+    ("strategy", "current_status", "paper_trading_active", "may explore"), ("signal", "confidence", D("0.01"), "confidence"),
+])
+def test_a_learning_buy_needs_a_fresh_signal_from_a_strategy_on_trial(learner, part, field, value, message):
+    setattr(getattr(learner, part), field, value)
+    with refused(message):
+        _explore(learner)
+
+
+def test_a_learning_buy_at_the_edges_is_allowed(learner):
+    learner.signal.confidence = D(str(ledger.DEFAULT_RISK_RULES["min_confidence"]))
+    assert _explore(learner)  # a signal of exactly five minutes ago, exactly the least confidence
+    for signal_id in (None, 99):
+        with refused("signal_id|missing"):
+            _explore(learner, signal_id=signal_id)
+    with patch.object(settings, "paper_exploration_enabled", False), refused("disabled"):
+        _explore(learner)
+
+
+def test_learning_lots_have_a_number_of_their_own(learner):
+    with patch.object(ledger, "_open_exploration_lots", return_value=1) as count:
+        assert _explore(learner, sending=5)
+        assert count.call_args.kwargs == {"exclude_order_id": 5, "exclude_symbols": frozenset()}
+        count.return_value = 2
+        with refused("lot limit"):
+            _explore(learner)
+    with patch.object(ledger, "_lane_book", return_value={"SPY"}), patch.object(settings, "exploration_max_open", 3), \
+            patch.object(ledger, "_open_exploration_lots", return_value=2) as count:
+        assert _explore(learner, sending=5)
+        assert count.call_args.kwargs == {"exclude_order_id": 5, "only_symbols": {"SPY"}}
+        count.return_value = 3
+        with refused("lane slots"):
+            _explore(learner)
+
+
+# ---------------------------------------------------------------- a cost probe
+
+@pytest.fixture()
+def probe(idea, monkeypatch):
+    for field, value in (("cost_probe_per_week", 1), ("cost_probe_quantity", 2), ("cost_probe_max_notional", 200)):
+        monkeypatch.setattr(settings, field, value)
+
+    def ask(quantity="2", price="100", symbol="SPY", order_id=None):
+        idea.db.commit()
+        ledger._validate_probe_buy(idea.db, idea.account, symbol, D(quantity), D(price), order_id=order_id)
+
+    with patch("app.services.cost_probes.probe_symbols", return_value={"SPY"}):
+        yield SimpleNamespace(**vars(idea) | {"ask": ask})
+
+
+def test_a_cost_probe_is_small_whole_and_from_its_own_list(probe):
+    probe.ask()
+    for values, message in (({"quantity": "1.5"}, "whole shares"), ({"quantity": "3", "price": "1"}, "whole shares"), ({"price": "100.01"}, "notional"),
+                            ({"symbol": "QQQ"}, "rotation")):
+        with refused(message):
+            probe.ask(**values)
+    with patch.object(settings, "cost_probe_per_week", 0), refused("disabled"):
+        probe.ask()
+
+
+def test_a_cost_probe_needs_a_stock_nobody_is_trading(probe):
+    probe.db.add(StockPaperPosition(account_id=probe.account.id, symbol="SPY", quantity=D("0"), observed_at=NOON, raw_payload={}))
+    for symbol, status, key in (("QQQ", "accepted", "a"), ("SPY", "canceled", "b"), ("SPY", "accepted", "itself")):
+        _asked(probe, symbol, key, strategy_id=None, status=status)
+    probe.db.flush()
+    itself = probe.db.query(StockPaperOrder).filter_by(client_order_id="itself").one()
+    probe.ask(order_id=itself.id)
+    for order_id in (None, itself.id + 1):
+        with refused("open order"):
+            probe.ask(order_id=order_id)
+    probe.db.query(StockPaperPosition).one().quantity = D("0.5")
+    with refused("no position"):
+        probe.ask(order_id=itself.id)
+
+
+# ---------------------------------------------------------------- the slow book's buy
+
+@pytest.fixture()
+def sleeve(idea):
+    """A sleeve of the slow book in a 10,000 account that holds 5,000 and has asked for 1,000 more."""
+    row = Strategy(id=60, name="sleeve", strategy_type="passive_arm", is_active=True, current_status="target_weight_active",
+                   parameters={"sleeve_cadence": "monthly"})
+    idea.db.add(row)
+    idea.db.add(StockPaperPosition(account_id=idea.account.id, symbol="VOO", quantity=D("50"), market_value=D("5000"), observed_at=NOON, raw_payload={}))
+    _asked(idea, "SGOV", "open", strategy_id=None, reserved_cash=D("1000"))
+    _asked(idea, "SGOV", "sale", strategy_id=None, side="sell", reserved_cash=D("9000"))
+    _asked(idea, "SGOV", "over", strategy_id=None, status="filled", reserved_cash=D("9000"))
+    idea.db.commit()
+
+    def ask(quantity="40", price="100", symbol="VOO", strategy_id=60, **options):
+        idea.db.commit()
+        return ledger._validate_target_weight_buy(idea.db, idea.account, symbol, strategy_id, D(quantity), D(price), ledger.DEFAULT_RISK_RULES, **options)
+
+    with patch("app.services.target_weight_book.book_symbols", return_value={"VOO", "SGOV"}), \
+            patch("app.services.target_weight_book.exemption_active", return_value=True):
+        yield SimpleNamespace(**vars(idea) | {"ask": ask, "row": row})
+
+
+def test_the_slow_book_may_fill_the_account_but_not_borrow(sleeve):
+    assert sleeve.ask("40").id == 60  # 5,000 held + 1,000 asked for + 4,000 = all of it
+    with refused("gross exposure"):
+        sleeve.ask("40.01")
+    itself = sleeve.db.query(StockPaperOrder).filter_by(client_order_id="open").one()
+    assert sleeve.ask("50", exclude_order_id=itself.id)  # when sending, its own reservation is not counted twice
+    with refused("gross exposure"):
+        sleeve.ask("50", exclude_order_id=itself.id + 99)
+    assert sleeve.ask("90", exposure_changes={"VOO": D("-7000")})  # a sale frees no more than was held
+    with refused("gross exposure"):
+        sleeve.ask("90.01", exposure_changes={"VOO": D("-7000")})
+
+
+@pytest.mark.parametrize("change,ask,message", [
+    ({}, {"strategy_id": None}, "must name"), ({}, {"strategy_id": 999}, "not an active"), ({}, {"strategy_id": 51}, "not an active"),
+    ({"is_active": False}, {}, "not an active"), ({"current_status": "shadow"}, {}, "not an active"), ({"parameters": {}}, {}, "not an active"),
+    ({}, {"symbol": "AAPL"}, "own symbols"),
+])
+def test_only_a_working_sleeve_buys_and_only_its_own_funds(sleeve, change, ask, message):
+    for field, value in change.items():
+        setattr(sleeve.row, field, value)
+    with refused(message):
+        sleeve.ask("1", **ask)
+
+
+def test_the_slow_book_stops_on_a_bad_day_and_with_an_empty_account(sleeve):
+    sleeve.account.equity, sleeve.account.last_equity = D("9701"), D("10000")
+    assert sleeve.ask("1")
+    sleeve.account.equity = D("9700")
+    with refused("drawdown"):
+        sleeve.ask("1")
+    sleeve.account.equity, sleeve.account.last_equity = D("10000"), None  # a first day: nothing to compare with
+    assert sleeve.ask("1")
+    sleeve.account.equity = D("0")
+    with refused("not positive"):
+        sleeve.ask("1")
