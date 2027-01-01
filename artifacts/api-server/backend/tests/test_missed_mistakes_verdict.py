@@ -202,3 +202,30 @@ def test_an_unfinished_or_unmeasurable_decision_is_left_out(change):
     assert vs.paired_observations([decision | change], "gate", "off", spy=SPY) == []
     for broken in ({**gate, "live_allowed": None}, {**gate, "candidates": {}}, {**gate, "live": "off"}):
         assert vs.paired_observations([decision | {"templates": {"gate": broken}}], "gate", "off", spy=SPY) == []
+
+
+# ------------------------------------------- strictness and the hurdle
+
+def test_a_change_not_yet_listed_takes_the_next_place_in_the_line():
+    book = {"a": {"index": 1, "discovered": True}, "b": {"index": 2, "discovered": False}}
+    assert vs.level_for({"alpha": 0.2, "changes": book}, "new") == (3, 1, pytest.approx(0.2 / 12 * 2))
+    assert vs.level_for({"changes": book}, "a") == (1, 0, pytest.approx(vs.IMPROVEMENT_FDR_ALPHA / 2))  # its own success does not ease it
+
+
+def test_the_hurdle_reads_the_shape_of_the_gains_and_passes_at_exactly_three():
+    base = {"decisions": 400, "sharpe": 0.11, "skewness": 0.0, "kurtosis": 3.0, "t_stat": 2.99, "mean_bps": 5.0}
+
+    def judged(**change):
+        return vs.multiplicity_hurdle({**base, **change}, trials=10, trial_sharpes=[0.05, -0.02, None, float("nan")])
+
+    plain = judged()
+    assert judged(skewness=-2.0)["deflated_sharpe"] < plain["deflated_sharpe"] and judged(kurtosis=30.0)["deflated_sharpe"] < plain["deflated_sharpe"]
+    assert judged(sharpe=0.0)["passed"] is False and judged(sharpe=0.0, t_stat=3.0)["passed"] is True
+    assert vs.multiplicity_hurdle({**base, "decisions": 1}, trials=1)["passed"] is None and vs.multiplicity_hurdle({**base, "sharpe": None}, trials=1)["passed"] is None
+
+
+def test_half_a_measurement_keeps_the_built_in_loss_bound(monkeypatch):
+    monkeypatch.setattr(vs, "inputs_row", lambda db: {"rho": 0.3, "loss_bound_bps": {"technical": 900.0}, "sigma_bps": "broken"})
+    inputs = vs.current_inputs(object())
+    assert inputs["rho"] == 0.3 and inputs["recorded"] is True
+    assert (inputs["loss_bound_bps"], inputs["sigma_bps"]) == (vs.MEASURED_INPUTS["loss_bound_bps"], vs.MEASURED_INPUTS["sigma_bps"])
