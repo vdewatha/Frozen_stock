@@ -24,7 +24,10 @@ stopped trades up.
    strategies, 10% stop / 10 sessions / indicator exit for RSI(2), IBS and
    the discovered rules, each with its own exit condition)
    over the stored daily bars, with ``triple_barrier.label_events`` costs on
-   both sides.  A trade still inside its horizon is ``open`` and valued at the
+   both sides.  A stock the cycle first saw later in the day (news discovery
+   admits stocks at any hour) enters at the price of that minute instead: its
+   opening price was gone, and often moved by the very news that brought it in
+   (``seen_bar``).  A trade still inside its horizon is ``open`` and valued at the
    latest close as if sold there, with the same costs (``marked_return``).
    Leaving open trades out would lean the average down: a 3% stop is reached
    sooner than a 6% target, so the losers finish first.
@@ -72,6 +75,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
+import time
 from typing import Any, Callable, Iterable, Mapping, Optional
 from zoneinfo import ZoneInfo
 
@@ -80,7 +84,7 @@ import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import AuditLog, IntradayBar, Strategy
+from app.models import Asset, AuditLog, IntradayBar, Strategy
 from app.services.audit import write_audit_log
 from app.services.decision_evidence import MIN_TRADES, sequential_verdict
 from app.services.exchange_sessions import is_nyse_session, session_bounds
@@ -123,6 +127,18 @@ OVERLAP_DAYS = DEFAULT_HOLD_SESSIONS
 # Daily bars loaded per symbol: the lookback window plus the longest horizon
 # plus the cost model's volatility lookback, with room for holidays.
 HISTORY_BARS = 260
+# A BUY first seen this long after the open could not have had the opening price.
+# No entry is allowed in the first 15 minutes, so every signal known at the open is seen by then.
+SEEN_LATE = timedelta(minutes=20)
+# Minute prices are raw and the daily bars adjusted; a smaller gap between the two is rounding or the closing auction.
+SAME_BASIS = 0.002
+# A news stock leaves the daily price import after a few days, long before its replay can end.  The evening job
+# fetches those itself, at most this many a run, newest trades first.
+MAX_LAPSED_IMPORTS = 40
+# A provider that hangs costs up to a minute a stock; the rest waits for the next evening.
+LAPSED_IMPORT_SECONDS = 180.0
+# Sessions after which every replay is over and the stored bars are enough.
+REPLAY_SESSIONS = DEFAULT_HOLD_SESSIONS + 2
 
 
 # --------------------------------------------------------------- gate names
@@ -198,6 +214,28 @@ def _observed(row: AuditLog) -> datetime:
         return _utc(row.created_at)
 
 
+def _first_seen(rows: Iterable[AuditLog]) -> dict[tuple[str, str, str], Optional[str]]:
+    """When each ``(symbol, strategy, session)`` BUY signal appeared, or ``None`` if it may have been there from the open.
+
+    A signal appeared during the day when an earlier row of that session did
+    not have it, or when its stock is not on the fixed list (news discovery
+    admits at any hour).  The first row of a day can come late for another
+    reason (the app was down, or older rows that skipped an unchanged
+    picture), which says nothing about a stock on the list.
+    """
+    listed = {str(symbol).upper() for symbol in settings.paper_execution_symbols}
+    opened: dict[str, str] = {}
+    out: dict[tuple[str, str, str], Optional[str]] = {}
+    for stamp, row in sorted(((_utc(_observed(row)).isoformat(), row) for row in rows), key=lambda item: item[0]):
+        session = _session_date(datetime.fromisoformat(stamp)).isoformat()
+        first = opened.setdefault(session, stamp)
+        for outcome in (row.payload or {}).get("outcomes") or []:
+            symbol = str(outcome.get("symbol")).upper()
+            out.setdefault((symbol, str(outcome.get("strategy")), session),
+                           stamp if stamp > first or symbol not in listed else None)
+    return out
+
+
 def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
     """One blocked BUY per ``(symbol, strategy, session, gate)`` from the outcome rows, oldest first.
 
@@ -207,6 +245,7 @@ def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
     """
     seen: set[tuple] = set()
     bought: set[tuple] = set()
+    first_seen = _first_seen(rows := list(rows))
     out = []
     for row in rows:
         payload = row.payload or {}
@@ -224,13 +263,14 @@ def blocked_trades(rows: Iterable[AuditLog]) -> list[dict]:
             seen.add(key)
             out.append({"symbol": key[0], "strategy": key[1], "session": key[2], "gate": gate,
                         "reason": outcome.get("reason"), "mode": outcome.get("mode"),
-                        "observed_at": _utc(stamp).isoformat()})
+                        "observed_at": _utc(stamp).isoformat(), "seen_at": first_seen[key[:3]]})
     return [trade for trade in out if (trade["symbol"], trade["strategy"], trade["session"]) not in bought]
 
 
 def taken_trades(rows: Iterable[AuditLog]) -> list[dict]:
     """One sent BUY per ``(symbol, strategy, session)`` from the same outcome rows, oldest first."""
     out: dict[tuple, dict] = {}
+    first_seen = _first_seen(rows := list(rows))
     for row in rows:
         payload = row.payload or {}
         for outcome in payload.get("outcomes") or []:
@@ -238,7 +278,8 @@ def taken_trades(rows: Iterable[AuditLog]) -> list[dict]:
                 continue
             session = _session_date(_observed(row)).isoformat()
             key = (str(outcome["symbol"]).upper(), str(outcome["strategy"]), session)
-            out.setdefault(key, {"symbol": key[0], "strategy": key[1], "session": session, "mode": outcome.get("mode")})
+            out.setdefault(key, {"symbol": key[0], "strategy": key[1], "session": session, "mode": outcome.get("mode"),
+                                 "seen_at": first_seen[key]})
     return list(out.values())
 
 
@@ -256,12 +297,47 @@ def barrier_for(policy: Any) -> BarrierConfig:
     )
 
 
-def daily_frame(db: Session, symbol: str, bars: int = HISTORY_BARS) -> Optional[pd.DataFrame]:
+def _active(db: Session, symbol: str) -> bool:
+    return db.query(Asset.id).filter(Asset.symbol == symbol, Asset.is_active.is_(True)).first() is not None
+
+
+def report_frame(db: Session, symbol: str) -> Optional[pd.DataFrame]:
+    """``daily_frame``, keeping a stock whose prices ended (delisted, or no longer imported).
+
+    Without it such a trade would drop out of the report a week after its
+    last price, whatever it had done by then.
+    """
+    return daily_frame(db, symbol) if _active(db, symbol) else daily_frame(db, symbol, max_age_days=400)
+
+
+def refresh_lapsed_prices(db: Session, trades: Iterable[Mapping], *, as_of: date,
+                          importer: Callable[[Session, str], Any]) -> list[str]:
+    """Import daily prices for stocks with an unfinished replay that the daily import no longer covers."""
+    since = sessions_back(as_of, REPLAY_SESSIONS).isoformat()
+    recent = sorted((trade for trade in trades if trade["session"] >= since), key=lambda trade: trade["session"], reverse=True)
+    out: list[str] = []
+    started = time.monotonic()
+    for symbol in dict.fromkeys(trade["symbol"] for trade in recent):
+        if len(out) >= MAX_LAPSED_IMPORTS or time.monotonic() - started > LAPSED_IMPORT_SECONDS:
+            break
+        if _active(db, symbol):
+            continue
+        out.append(symbol)
+        try:
+            importer(db, symbol)
+            db.commit()
+        except Exception as exc:  # one stock must not stop the report
+            db.rollback()
+            logger.info("gate cost: no daily prices for %s: %s", symbol, exc.__class__.__name__)
+    return out
+
+
+def daily_frame(db: Session, symbol: str, bars: int = HISTORY_BARS, *, max_age_days: int = 7) -> Optional[pd.DataFrame]:
     """Trusted completed daily bars (``trusted_history`` over ``market_prices``), oldest first."""
     from app.services.trusted_data import UntrustedMarketData, trusted_history
 
     try:
-        prices, _source = trusted_history(db, symbol, limit=bars, require_active=False)
+        prices, _source = trusted_history(db, symbol, limit=bars, require_active=False, max_age_days=max_age_days)
     except UntrustedMarketData as exc:
         logger.info("gate cost: no trusted daily bars for %s: %s", symbol, exc)
         return None
@@ -313,6 +389,67 @@ def intraday_open(db: Session, symbol: str, session: date) -> Optional[float]:
     return float(row.open)
 
 
+def _minutes(db: Session, symbol: str, start: datetime, end: datetime) -> list[IntradayBar]:
+    try:
+        rows = db.query(IntradayBar).filter(
+            IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m",
+            IntradayBar.opened_at >= start, IntradayBar.opened_at < end).order_by(IntradayBar.opened_at).all()
+    except Exception:
+        db.rollback()
+        return []
+    full = [row for row in rows if row.feed_class in CONSOLIDATED_FEED_CLASSES]
+    return [row for row in full or rows if row.close and float(row.close) > 0]
+
+
+def _basis(minutes: list[IntradayBar], end: datetime, daily_close: float) -> Optional[float]:
+    """What turns the day's minute prices into the daily bars' basis (1.0 when they agree).
+
+    The stored daily bars carry every later dividend and split, minute bars
+    none.  Unmeasured (``None``) without a minute bar near the close.
+    """
+    if not minutes or _utc(minutes[-1].opened_at) < end - timedelta(minutes=30):
+        return None
+    ratio = daily_close / float(minutes[-1].close)
+    return 1.0 if abs(ratio - 1) <= SAME_BASIS else ratio
+
+
+def adjusted_open(db: Session, symbol: str, session: date, daily_close: float) -> Optional[float]:
+    """``intraday_open`` in the daily bars' basis; ``None`` (the daily open stands) when that cannot be told."""
+    raw, bounds = intraday_open(db, symbol, session), session_bounds(session)
+    if raw is None or bounds is None:
+        return None
+    end = _utc(bounds[1])
+    basis = _basis(_minutes(db, symbol, end - timedelta(minutes=30), end), end, daily_close)
+    return None if basis is None else raw * basis
+
+
+def seen_bar(db: Session, symbol: str, session: date, seen_at: datetime, daily_close: float) -> Optional[dict]:
+    """The rest of ``session`` from the minute the signal was first seen: ``open``, ``high``, ``low`` in the daily basis."""
+    bounds = session_bounds(session)
+    if bounds is None:
+        return None
+    end = _utc(bounds[1])
+    minutes = _minutes(db, symbol, seen_at, end)
+    # A quiet stock has no bar for every minute; much later is another price.
+    if not minutes or _utc(minutes[0].opened_at) > seen_at + timedelta(minutes=15):
+        return None
+    basis = _basis(minutes, end, daily_close)
+    if basis is None:
+        return None
+    first = float(minutes[0].open or minutes[0].close)
+    return {"open": first * basis,
+            "high": max(first, *(float(row.high or row.close) for row in minutes)) * basis,
+            "low": min(first, *(float(row.low or row.close) for row in minutes)) * basis}
+
+
+def _seen_late(trade: Mapping, session: Optional[date]) -> Optional[datetime]:
+    """When a trade's signal was first seen, if that was too late for the opening price of ``session``."""
+    if not trade.get("seen_at") or session is None or session.isoformat() != trade.get("session"):
+        return None
+    bounds, seen = session_bounds(session), _utc(datetime.fromisoformat(str(trade["seen_at"])))
+    return seen if bounds is not None and seen > _utc(bounds[0]) + SEEN_LATE else None
+
+
 def _decision_index(trade: Mapping, dates: np.ndarray) -> tuple[Optional[int], Optional[dict]]:
     """``(position of the decision bar, None)``, or ``(None, why it cannot be replayed yet)``.
 
@@ -351,7 +488,8 @@ def trade_value(trade: Mapping) -> Optional[float]:
 
 
 def score_trade(trade: Mapping, frame: Optional[pd.DataFrame], policy: Any, *,
-                exit_signals: Optional[np.ndarray] = None, entry_open: Optional[float] = None) -> dict:
+                exit_signals: Optional[np.ndarray] = None, entry_open: Optional[float] = None,
+                entry_bar: Optional[Mapping[str, float]] = None) -> dict:
     """Replay one blocked BUY from the open after its decision bar, under the strategy's exit plan.
 
     ``trade["session"]`` is the session the BUY was withheld in: decided on
@@ -359,7 +497,8 @@ def score_trade(trade: Mapping, frame: Optional[pd.DataFrame], policy: Any, *,
     the bar the signal was made on passes ``trade["decision_bar"]`` instead;
     the entry is the next bar's open (``_decision_index``).
     ``entry_open`` replaces the stored daily open when an intraday opening
-    print is known.  Returns the trade with ``status`` ``scored`` /
+    print is known; ``entry_bar`` replaces the whole entry day by what was
+    left of it when the signal was first seen (``seen_bar``).  Returns the trade with ``status`` ``scored`` /
     ``open`` / ``unscorable``; a scored trade carries its path and net return,
     an open one its value at the latest close (``marked_return``).
     """
@@ -379,7 +518,14 @@ def score_trade(trade: Mapping, frame: Optional[pd.DataFrame], policy: Any, *,
     if t + 1 >= len(frame):
         return out | {"status": "open", "why": "the entry session's daily bar is not stored yet", "sessions_elapsed": 0}
     replay = frame
-    if entry_open is not None and math.isfinite(entry_open) and entry_open > 0:
+    if entry_bar is not None:
+        replay = frame.copy()
+        for column in ("open", "high", "low"):
+            replay.loc[t + 1, column] = float(entry_bar[column])
+        replay.loc[t + 1, "high"] = max(float(entry_bar["high"]), float(replay.loc[t + 1, "close"]))
+        replay.loc[t + 1, "low"] = min(float(entry_bar["low"]), float(replay.loc[t + 1, "close"]))
+        out["entry_source"] = "first_seen"
+    elif entry_open is not None and math.isfinite(entry_open) and entry_open > 0:
         replay = frame.copy()
         replay.loc[t + 1, "open"] = entry_open
         replay.loc[t + 1, "high"] = max(float(replay.loc[t + 1, "high"]), entry_open)
@@ -443,14 +589,21 @@ def _exit_signals(frame: pd.DataFrame, strategy_type: str, parameters: Optional[
 
 
 def score_trades(db: Session, trades: list[dict], *, loader: Optional[Callable] = None,
-                 policies: Optional[Mapping[str, Any]] = None, opens: Optional[Callable] = None) -> list[dict]:
+                 policies: Optional[Mapping[str, Any]] = None, opens: Optional[Callable] = None,
+                 seen: Optional[Callable] = None) -> list[dict]:
     """Score every blocked trade; bars are loaded once per symbol, exits once per (symbol, strategy)."""
     loader = loader or (lambda symbol: daily_frame(db, symbol))
-    opens = opens or (lambda symbol, session: intraday_open(db, symbol, session))
+    opens = opens or (lambda symbol, session: adjusted_open(db, symbol, session, closes(symbol, session)))
+    seen = seen or (lambda symbol, session, at: seen_bar(db, symbol, session, at, closes(symbol, session)))
     rows = _row_by_type(db)
     policies = dict(policies) if policies is not None else _policy_by_type(rows)
     frames: dict[str, Optional[pd.DataFrame]] = {}
     exits: dict[tuple[str, str], Optional[np.ndarray]] = {}
+
+    def closes(symbol: str, session: date) -> float:
+        frame = frames[symbol]
+        return float(frame.loc[frame["date"].astype(str) == session.isoformat(), "close"].iloc[0])
+
     out = []
     for trade in trades:
         symbol = trade["symbol"]
@@ -468,6 +621,12 @@ def score_trades(db: Session, trades: list[dict], *, loader: Optional[Callable] 
             decided, _problem = _decision_index(trade, dates)
             if decided is not None and decided + 1 < len(dates):
                 entry_session = date.fromisoformat(str(dates[decided + 1]))
+        late = _seen_late(trade, entry_session)
+        if late is not None:
+            bar = seen(symbol, entry_session, late)
+            out.append(score_trade(trade, frame, policy, exit_signals=exits[key], entry_bar=bar) if bar else dict(trade) | {
+                "status": "unscorable", "why": "first seen later in the day, and no price of that minute is stored"})
+            continue
         entry_open = opens(symbol, entry_session) if entry_session is not None else None
         out.append(score_trade(trade, frame, policy, exit_signals=exits[key], entry_open=entry_open))
     return out
@@ -653,7 +812,8 @@ def _earlier_days(report: Optional[Mapping], first: str) -> dict[tuple[str, str]
 
 def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: Optional[int] = None,
                      loader: Optional[Callable] = None, listed: Optional[Iterable[str]] = None,
-                     policies: Optional[Mapping[str, Any]] = None, opens: Optional[Callable] = None) -> dict:
+                     policies: Optional[Mapping[str, Any]] = None, opens: Optional[Callable] = None,
+                     importer: Optional[Callable[[Session, str], Any]] = None) -> dict:
     now = _utc(now or datetime.now(UTC))
     sessions = int(sessions if sessions is not None else settings.gate_cost_lookback_sessions)
     as_of = last_completed_session(now)
@@ -663,8 +823,11 @@ def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: O
     withheld = blocked_trades(outcome_rows)
     outages = Counter(trade["gate"] for trade in withheld if trade["gate"] in OUTAGE_GATES)
     blocked = [trade for trade in withheld if trade["gate"] not in OUTAGE_GATES]
+    bought = taken_trades(outcome_rows)
+    if importer is not None:
+        refresh_lapsed_prices(db, blocked + bought, as_of=as_of, importer=importer)
     frames: dict[str, Optional[pd.DataFrame]] = {}
-    load = loader or (lambda symbol: daily_frame(db, symbol))
+    load = loader or (lambda symbol: report_frame(db, symbol))
 
     def once(symbol: str) -> Optional[pd.DataFrame]:  # blocked and taken share most symbols
         if symbol not in frames:
@@ -673,7 +836,7 @@ def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: O
 
     scored = same_day_returns(db, score_trades(db, blocked, loader=once, policies=policies, opens=opens),
                               loader=once, policies=policies, listed=listed)
-    taken = score_trades(db, taken_trades(outcome_rows), loader=once, policies=policies, opens=opens)
+    taken = score_trades(db, bought, loader=once, policies=policies, opens=opens)
     # A signal two gates stopped is one trade in the totals, and one in each gate.
     signals = {(trade["symbol"], trade["strategy"], trade["session"]): trade for trade in scored}
     totals = aggregate(scored, earlier=_earlier_days(latest_gate_costs(db), first.isoformat()))
@@ -687,7 +850,8 @@ def build_gate_costs(db: Session, *, now: Optional[datetime] = None, sessions: O
         **totals,
         "trades": stored, "trades_truncated": len(scored) - len(stored),
         "taken": taken[-MAX_STORED_TRADES:],
-        "method": ("Each withheld BUY is replayed from the open of the session it was withheld in, under the "
+        "method": ("Each withheld BUY is replayed from the open of the session it was withheld in (from the price of the "
+                   "minute it was first seen, if that was later in the day), under the "
                    "strategy's own tested exits, over stored daily bars, with volatility-scaled costs on both sides (triple_barrier). "
                    "Trades still inside their horizon count at the latest close, as if sold there. The verdict rests on "
                    "one figure a day: the blocked trades against the other listed stocks bought the same day under the "

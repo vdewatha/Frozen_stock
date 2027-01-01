@@ -380,7 +380,14 @@ def _cancel_stuck_partial_entries(db: Session, account, gateway, now: datetime) 
         started = first_fill[0] if first_fill else (row.submitted_at or row.created_at)
         if started is None or now - _utc(started) < grace:
             continue
-        gateway.cancel_order(row.broker_order_id)
+        try:
+            gateway.cancel_order(row.broker_order_id)
+        except StockPaperUnavailable as exc:
+            if exc.status_code is None or exc.status_code >= 500 or exc.status_code in {401, 403, 408, 429}:
+                raise  # the broker does not answer: a stop sent now could be lost as well
+            # A refusal is about this entry alone. It used to keep the stops of every other stock away too.
+            logger.warning("the rest of entry order %s could not be cancelled: %s", row.id, exc)
+            continue
         row.status = "pending_cancel"
         cancelled.append(row.id)
     if cancelled:
@@ -796,9 +803,10 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                 account = active_paper_account(db, for_update=True)
                 break
             lost_in_a_row = 0
+
+            account = active_paper_account(db, for_update=True)  # also for the next stock after a refusal
             if outcome == "rejected":
                 break
-            account = active_paper_account(db, for_update=True)
         results.append(entry | {"status": "evaluated", "lots": lots})
     if _session_open(now):
         _alert_left_unsold(db, account, unsold)

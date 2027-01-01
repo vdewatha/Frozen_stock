@@ -2137,8 +2137,9 @@ def gate_cost_job() -> dict:
     """Daily after the close: score the BUYs each entry gate withheld under the tested exits (paper only)."""
     def work(db):
         from app.services.gate_cost import record_gate_costs
+        from app.services.news_discovery import _import_daily
 
-        result = record_gate_costs(db)
+        result = record_gate_costs(db, importer=_import_daily)
         db.commit()
         return {"job": "gate_cost_job", **result, "live_authorized": False}
 

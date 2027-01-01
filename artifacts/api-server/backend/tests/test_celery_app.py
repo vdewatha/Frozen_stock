@@ -1,5 +1,8 @@
+import logging
+import os
 import threading
 import unittest
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
@@ -10,6 +13,21 @@ from sqlalchemy.exc import InternalError
 
 from app.tasks.celery_app import celery_app, configured_schedule, excluded_schedule, OBSERVATION_TASKS
 from app.tasks import jobs
+
+
+@contextmanager
+def _logging_put_back():
+    """A worker sets the level and handlers of the whole process; a later test would miss its warnings."""
+    loggers = [logging.getLogger(name) for name in ("", "celery", "celery.task", "multiprocessing", "py.warnings")]
+    kept = [(item, item.level, item.propagate, list(item.handlers)) for item in loggers]
+    with patch.dict(os.environ):
+        try:
+            yield
+        finally:
+            logging.captureWarnings(False)
+            for item, level, propagate, handlers in kept:
+                item.setLevel(level)
+                item.propagate, item.handlers[:] = propagate, handlers
 
 
 class CeleryConfigurationTests(unittest.TestCase):
@@ -360,6 +378,15 @@ class CeleryConfigurationTests(unittest.TestCase):
         self.assertEqual(entry["task"], "app.tasks.jobs.retry_failed_strategy_learning_scopes_job")
         self.assertEqual(entry["schedule"], 60)
 
+    def test_a_worker_started_in_a_test_leaves_the_logging_as_it_was(self):
+        root = logging.getLogger()
+        before = (root.level, list(root.handlers), logging.getLogger("celery.task").propagate, os.environ.get("CELERY_LOG_LEVEL"))
+        with _logging_put_back():
+            Celery("logging", set_as_current=False).log.setup(loglevel="error")
+            self.assertEqual(root.level, logging.ERROR)
+        self.assertEqual(before, (root.level, list(root.handlers), logging.getLogger("celery.task").propagate,
+                                  os.environ.get("CELERY_LOG_LEVEL")))
+
     def test_intraday_job_runs_while_shared_queue_job_is_busy(self):
         slow_job_started = threading.Event()
         release_slow_job = threading.Event()
@@ -384,7 +411,7 @@ class CeleryConfigurationTests(unittest.TestCase):
         intraday_task = test_app.task(name=jobs.intraday_market_data_import.name)(jobs.intraday_market_data_import.run)
 
         try:
-            with patch.object(jobs, "_run_job", side_effect=fake_run_job):
+            with _logging_put_back(), patch.object(jobs, "_run_job", side_effect=fake_run_job):
                 try:
                     with start_worker(
                         test_app,
