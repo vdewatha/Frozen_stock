@@ -1535,26 +1535,31 @@ def judge(before: Mapping, after: Mapping, *, max_trades: int) -> str:
     return "inconclusive" if after.get("trades", 0) >= max_trades else "watching"
 
 
-def _still_in_force(values: Optional[Mapping], change: Mapping) -> bool:
+def _still_in_force(db: Session, change: Mapping) -> bool:
     """Whether every key the change set still holds the value it set (an absent key reads as None)."""
-    return all((values or {}).get(key) == value for key, value in (change.get("after") or {}).items())
+    if change["strategy_type"] == BOOK:
+        values = _risk_rule_value(db)
+    else:
+        strategy = db.get(Strategy, change["strategy_id"])
+        values = dict(strategy.parameters or {}) if strategy is not None else {}
+    return all(values.get(key) == value for key, value in (change.get("after") or {}).items())
 
 
 def revert_change(db: Session, change: Mapping, *, now: datetime, reason: str) -> bool:
     """Put the values from before the change back; False (nothing written) when the setting was changed again since."""
+    if not _still_in_force(db, change):
+        return False
     template = TEMPLATE_BY_NAME[change["template"]]
     message = f"experiment {change['change_id']} reverted: {reason}. Parameters restored to their values before the change."
     if template.kind == "book":
         # A key that was absent before the change goes back to off (0): the
         # risk rule never drops a key, and 0 is the protection's "off".
-        if not _still_in_force(_risk_rule_value(db), change):
-            return False
         before = {key: (value if value is not None else 0) for key, value in change["before"].items()}
         _apply_book_setting(db, before, reason=message)
         entity_type, entity_id = "risk_rule", None
     else:
         strategy = db.get(Strategy, change["strategy_id"])
-        if strategy is None or not _still_in_force(strategy.parameters, change):
+        if strategy is None:
             return False
         _apply_parameters(strategy, change["before"])
         entity_type, entity_id = "strategy", strategy.id
@@ -1905,6 +1910,9 @@ def review_changes(db: Session, *, now: Optional[datetime] = None) -> dict:
             shadow_acted = False
         else:
             verdict, reason, shadow_acted = fixed["verdict"], fixed.get("reason"), fixed["shadow"]
+        if not _still_in_force(db, change):
+            # Someone set another value since: the trades no longer test this change, and there is nothing to take back.
+            verdict, reason, shadow_acted = "inconclusive", "the setting was changed again since, so this change is no longer tested", False
         if verdict == "watching":
             if acting == SLEEVE_GUARDRAIL:
                 needed = None
@@ -1930,7 +1938,6 @@ def review_changes(db: Session, *, now: Optional[datetime] = None) -> dict:
             reverted = revert_change(db, change, now=now, reason=reason)
             if not reverted:
                 state_name = "closed"
-                reason = f"{reason}; nothing was put back: the setting was changed again since, or the strategy is gone"
         acted_beaten = beaten_by if shadow_acted else None
         payload = {"change_id": change["change_id"], "strategy_id": change["strategy_id"],
                    "strategy_type": change["strategy_type"], "template": change["template"],

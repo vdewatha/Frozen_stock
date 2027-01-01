@@ -49,14 +49,18 @@ def test_a_setting_still_being_judged_is_not_changed_again(db, monkeypatch, smal
     assert plan["planned"] == 1
 
 
-def test_taking_a_change_back_leaves_a_value_someone_set_since(db, monkeypatch, small_universe):  # noqa: F811
+def test_a_value_someone_set_since_is_left_alone_and_ends_the_judgement(db, monkeypatch, small_universe):  # noqa: F811
     monkeypatch.setattr(settings, "experiment_verdict_min_trades", 5)
     row = _strategy(db, "channel_breakout")
-    _adopt(db, row, monkeypatch, small_universe)
+    change = _adopt(db, row, monkeypatch, small_universe)
     row.parameters = {**row.parameters, "market_gate_sma": 50}  # a person's own choice
     db.flush()
+    assert engine.revert_change(db, change, now=NOW, reason="test") is False
     _bad_trades(db, NOW)
     verdict = engine.review_changes(db, now=NOW + timedelta(days=8))["reviewed"][0]
     db.refresh(row)
     assert row.parameters["market_gate_sma"] == 50
-    assert verdict["verdict"] == "not_helping" and verdict["state"] == "closed" and not verdict["reverted"]
+    assert (verdict["verdict"], verdict["state"], verdict["reverted"]) == ("inconclusive", "closed", False)
+    assert "changed again since" in verdict["reason"]
+    # The setting is free to be tested again, now against the person's value.
+    assert engine.review_changes(db, now=NOW + timedelta(days=9))["pending"] == []
