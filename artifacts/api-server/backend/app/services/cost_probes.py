@@ -189,6 +189,12 @@ def probes(db: Session, *, since: Optional[datetime] = None) -> list[dict]:
     return out
 
 
+def buys_sold_elsewhere(db: Session) -> set[str]:
+    """The client order ids of probe buys whose share another order sold.  One query."""
+    return {probe_client_order_id(row.payload["buy_key"]) for row in _rows(db, ACTION_CLOSED_ELSEWHERE)
+            if row.payload and row.payload.get("buy_key")}
+
+
 def _still_to_settle(db: Session, probe: Mapping) -> bool:
     """The probe bought its share and no sale of it is recorded: due however old it is.
 
