@@ -56,7 +56,6 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 import hashlib
 import logging
-import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -100,8 +99,9 @@ REARM_CLIENT_PREFIX = "rearm-"
 REARM_SOURCE = "exit_rearm"
 # Recovery states in which resting protective orders are welcome.
 REARM_RECOVERY_STATES = frozenset({"armed", "resumable"})
-# A broker that lets every order time out would keep this run going for minutes; the next run carries on.
-NO_NEW_ORDER_AFTER = timedelta(seconds=60)
+# After this many lost answers in a row the broker is most likely not answering at all. Each unclear order
+# also keeps "Cancel and flatten" from selling that stock for some minutes, so the rest waits for the next run.
+LOST_IN_A_ROW = 2
 # A definite broker rejection is not retried for this long per symbol.
 REJECTION_BACKOFF = timedelta(minutes=60)
 # A fresh app-side sell reservation is about to replace exits; give it this long.
@@ -457,8 +457,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     trading_enabled = not halted and not kill_switch
     strategies = {row.id: row for row in db.query(Strategy).all()}
     results: list[dict] = []
-    halted_now = False
-    started = time.monotonic()
+    halted_now, lost_in_a_row = False, 0
     positions = db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0,
     ).order_by(StockPaperPosition.symbol).all()
@@ -469,7 +468,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
 
     probe_held = open_probe_symbols(db)
     for position in positions:
-        if halted_now and time.monotonic() - started > NO_NEW_ORDER_AFTER.total_seconds():
+        if lost_in_a_row >= LOST_IN_A_ROW:
             break
         symbol = position.symbol
         entry = {"symbol": symbol, "position_quantity": _fmt(position.quantity)}
@@ -618,9 +617,10 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                                "stop_price": str(stop_price),
                                "take_profit_price": str(take_price) if take_price is not None else None})
             if outcome == "unknown":
-                halted_now = True
+                halted_now, lost_in_a_row = True, lost_in_a_row + 1
                 account = active_paper_account(db, for_update=True)
                 break
+            lost_in_a_row = 0
             if outcome == "rejected":
                 break
             account = active_paper_account(db, for_update=True)
