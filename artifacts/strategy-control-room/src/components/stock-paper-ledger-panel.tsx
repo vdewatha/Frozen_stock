@@ -346,7 +346,7 @@ export function StockPaperLedgerPanel() {
       });
       setLastOrderAction(response);
       setPendingOrder(response.order);
-      setStatusMessage(`Order ${response.order.id} is reserved. Dispatch it once to the paper broker.`);
+      setStatusMessage(`Order ${response.order.id} is reserved. Dispatch it once to the paper broker within ten minutes; after that it is dropped.`);
       orderForm.reset();
       setManualOrderKey(newIdempotencyKey("reserve"));
       await refreshStatusOnly();
@@ -423,7 +423,9 @@ export function StockPaperLedgerPanel() {
       setStatusMessage(
         response.action === "halted_uncertain" || response.order.uncertain_submission || response.order.status === "unknown"
           ? "Dispatch outcome is uncertain. Reconcile before any further action; retry is intentionally unavailable."
-          : `Order ${response.order.id} was submitted to the paper broker.`,
+          : response.action === "dropped"
+            ? `Order ${response.order.id} was prepared too long ago and has been dropped. Nothing was sent; reserve it again.`
+            : `Order ${response.order.id} was submitted to the paper broker.`,
       );
       await refreshStatusOnly();
     } catch (error) {
