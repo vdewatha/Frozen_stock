@@ -126,7 +126,7 @@ def test_view_waits_for_the_first_gate_cost_report_then_reads_it(db):  # noqa: F
     view = la.loss_alternatives_view(db, now=NOW)
     assert view["status"] == "ok" and view["gate_costs_as_of"] == "2026-11-06"
     assert view["losses"][0]["best"]["symbol"] == "MSFT"
-    board = la.scoreboard_loss_alternatives(db)
+    board = la.scoreboard_loss_alternatives(db, now=NOW)
     assert board["status"] == "ok" and len(board["recent"]) == 1 and "losses" not in board
 
 
