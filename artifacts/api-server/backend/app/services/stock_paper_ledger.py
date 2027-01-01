@@ -73,7 +73,9 @@ UNCERTAIN_ORDER_HALT_REASONS = frozenset({
 # Resume (2026-12-26).
 ACTIVITY_CHANGED_REASON = "Broker activity immutable fields changed; refusing corrupted evidence"
 FILL_CHANGED_REASON = "Broker fill immutable fields changed; refusing corrupted evidence"
-CHANGED_EVIDENCE_HALT_REASONS = frozenset({ACTIVITY_CHANGED_REASON, FILL_CHANGED_REASON})
+CHANGED_EVIDENCE_HALT_REASONS = frozenset({
+    ACTIVITY_CHANGED_REASON, FILL_CHANGED_REASON, alpaca_activity_v2.MISSING_ACTIVITY_REASON,
+})
 CHANGED_EVIDENCE_CLEAN_PASSES = 2
 NONTERMINAL_ORDER_STATUSES = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace", "open", "held", "stopped", "calculated", "reserved", "submitting", "unknown"})
 # Alpaca's rare words for an order that is still alive. It may be cancelled, and
@@ -2727,8 +2729,9 @@ def _changed_evidence_answered(db: Session, account: StockPaperAccount, stored_i
 
     The caller has just compared the broker's history with every stored row
     and found no difference. That only answers the halt if the disputed
-    record was in the history: its id is on the halt's event, and a halt from
-    before ids were recorded needs every stored activity present instead.
+    record was in the history: its id is on the halt's event. A halt over
+    missing records, or from before ids were recorded, needs every stored
+    activity present instead.
     """
     if account.status != "halted" or account.halt_reason not in CHANGED_EVIDENCE_HALT_REASONS:
         return False
@@ -2757,7 +2760,7 @@ def _alert_changed_evidence(db: Session, account: StockPaperAccount) -> None:
         return
     create_notification(
         db, category=ACCOUNT_HALT_CATEGORY, severity="critical", source="stock_paper_reconciliation",
-        title="Paper account halted: a broker record changed",
+        title="Paper account halted: a broker record changed or is missing",
         message=(f"{account.halt_reason}. No order is sent while the account is halted. The halt clears by itself after "
                  f"{CHANGED_EVIDENCE_CLEAN_PASSES} clean reconciliations; if it stays, review the account and resume it."),
         entity_type="stock_paper", entity_id=account.id,
@@ -3051,6 +3054,9 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     and (exact_cash or rounding_explained)
                 )
             except ValueError as exc:
+                if str(exc) == alpaca_activity_v2.MISSING_ACTIVITY_REASON:
+                    # No id: every stored activity must be back before the halt can clear.
+                    raise BrokerEvidenceChanged(str(exc), activity_id=None) from exc
                 raise StockPaperError(str(exc)) from exc
             _event(db, account, "activity_reconciliation", report["status"],
                    "Observed-baseline reconciliation is not cost or trading qualification", report)

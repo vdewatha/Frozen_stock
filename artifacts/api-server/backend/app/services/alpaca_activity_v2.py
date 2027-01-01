@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 
+MISSING_ACTIVITY_REASON = "Previously observed activity missing from broker history"
 VERSION = "alpaca-activities-v2"
 CASH_TYPES = frozenset({"CSD", "CSW", "DIV", "DIVNRA", "FEE", "CFEE", "INT", "JNLC"})
 
@@ -142,7 +143,7 @@ def reconcile_baseline(baseline, activities, cash, positions, *, previously_seen
     current_ids = {row["id"] for row in activities}
     required_ids = set(previously_seen_ids) | {row["id"] for row in baseline["activities"]}
     if not required_ids.issubset(current_ids):
-        raise ValueError("Previously observed activity missing from broker history")
+        raise ValueError(MISSING_ACTIVITY_REASON)
     if before["mixed_fee_attribution_requires_review"] or current["mixed_fee_attribution_requires_review"]:
         raise ValueError("Mixed fee attribution requires accounting review")
     expected_cash = amount(baseline["cash"])
