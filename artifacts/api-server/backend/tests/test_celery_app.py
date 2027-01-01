@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 from celery import Celery
+from celery.app.log import Logging
 from celery.contrib.testing.worker import start_worker
 from celery.schedules import crontab
 from sqlalchemy.exc import InternalError
@@ -20,7 +21,7 @@ def _logging_put_back():
     """A worker sets the level and handlers of the whole process; a later test would miss its warnings."""
     loggers = [logging.getLogger(name) for name in ("", "celery", "celery.task", "multiprocessing", "py.warnings")]
     kept = [(item, item.level, item.propagate, list(item.handlers)) for item in loggers]
-    with patch.dict(os.environ):
+    with patch.dict(os.environ), patch.object(Logging, "_setup", False):   # Celery sets logging up once a process
         try:
             yield
         finally:
@@ -381,11 +382,12 @@ class CeleryConfigurationTests(unittest.TestCase):
     def test_a_worker_started_in_a_test_leaves_the_logging_as_it_was(self):
         root = logging.getLogger()
         before = (root.level, list(root.handlers), logging.getLogger("celery.task").propagate, os.environ.get("CELERY_LOG_LEVEL"))
-        with _logging_put_back():
-            Celery("logging", set_as_current=False).log.setup(loglevel="error")
-            self.assertEqual(root.level, logging.ERROR)
-        self.assertEqual(before, (root.level, list(root.handlers), logging.getLogger("celery.task").propagate,
-                                  os.environ.get("CELERY_LOG_LEVEL")))
+        for _worker in range(2):
+            with _logging_put_back():
+                Celery("logging", set_as_current=False).log.setup(loglevel="error")
+                self.assertEqual(root.level, logging.ERROR)
+            self.assertEqual(before, (root.level, list(root.handlers), logging.getLogger("celery.task").propagate,
+                                      os.environ.get("CELERY_LOG_LEVEL")))
 
     def test_intraday_job_runs_while_shared_queue_job_is_busy(self):
         slow_job_started = threading.Event()
