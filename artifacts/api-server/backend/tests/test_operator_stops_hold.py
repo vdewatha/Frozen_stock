@@ -28,6 +28,8 @@ from app.services.safety_controls import (
     resume_candidate_strategies,
 )
 from app.services.stock_paper_ledger import (
+    AlpacaPaperClient,
+    StockPaperError,
     StockPaperUnavailable,
     halt_stock_paper_account,
     initialize_stock_paper_account,
@@ -390,6 +392,52 @@ def test_a_busy_broker_halt_ends_at_the_next_clean_check_and_a_refusal_does_not(
     assert account.status == "halted" and account.reconciliation_required
     failure = db.query(StockPaperLedgerEvent).filter_by(event_type="reconcile", status="unavailable").one()
     assert str(status) in str(failure.payload if clears else failure.reason)  # the real answer stays on record
+    reconcile_stock_paper_account(db, FakeAlpaca())
+    db.expire_all()
+    assert (db.query(StockPaperAccount).one().status == "reconciled") is clears
+
+
+ERROR_BODY = {"code": 50010000, "message": "internal error"}
+
+
+class WrongReply(AlpacaPaperClient):
+    """The real client, with an HTTP 200 whose body is not what was asked for at one address."""
+
+    def __init__(self, path, body):
+        self.path, self.body, self._kept_clients = path, body, None
+
+    def _request_response(self, method, path, *, params=None, payload=None):
+        if path == self.path:
+            return self.body, {}
+        return ({"id": "acct", "currency": "USD", "status": "ACTIVE", "cash": "100", "buying_power": "100",
+                 "equity": "100", "last_equity": "100"} if path == "/v2/account" else []), {}
+
+    def _activity_sse(self):
+        return []
+
+
+@pytest.mark.parametrize("body", [ERROR_BODY, None], ids=["error", "null"])
+@pytest.mark.parametrize("path", ["/v2/account", "/v2/positions", "/v2/orders", "/v2/account/activities"])
+def test_an_answer_that_is_not_what_was_asked_for_is_the_same_halt_as_no_answer(db, path, body):
+    reconcile_stock_paper_account(db, WrongReply(path, body))
+    assert db.query(StockPaperAccount).one().status == "halted"
+    failure = db.query(StockPaperLedgerEvent).filter_by(event_type="reconcile", status="unavailable").one()
+    assert "invalid" in failure.payload["error"]  # which reply it was stays on record
+    reconcile_stock_paper_account(db, FakeAlpaca())
+    db.expire_all()
+    assert db.query(StockPaperAccount).one().status == "reconciled"
+
+
+@pytest.mark.parametrize("error, clears", [
+    (StockPaperUnavailable("Alpaca paper credentials are not configured", needs_a_person=True), False),
+    (StockPaperError("Paper broker account is not ACTIVE"), False),
+    (StockPaperUnavailable("Alpaca order changed during pagination; restart reconciliation"), True)])
+def test_a_closed_account_and_missing_keys_still_wait_for_a_person(db, error, clears):
+    class Broken(FakeAlpaca):
+        def account(self):
+            raise error
+
+    reconcile_stock_paper_account(db, Broken())
     reconcile_stock_paper_account(db, FakeAlpaca())
     db.expire_all()
     assert (db.query(StockPaperAccount).one().status == "reconciled") is clears
