@@ -448,3 +448,13 @@ def test_a_busy_broker_does_not_lift_an_operator_halt(db):
     reconcile_stock_paper_account(db, HttpError(503))
     assert not _automatic_resumes(db)
     assert _switch(db)
+
+
+def test_a_pause_by_hand_is_named_as_one(db):
+    """It read "Recovery was not tradable with the kill switch off before the pause", which sounds like a fault."""
+    assert _recovery(db) == "armed" and _switch(db) is False
+    recovery.enter_operator_pause(db, reason="Recovery cancellation requested by admin", actor="admin")
+    db.commit()
+    current = recovery.auto_resume_projection(db)["current"]
+    assert (current["halted"], current["explained"]) == (True, False)
+    assert current["reason"] == "Pause by admin requires operator revalidation"

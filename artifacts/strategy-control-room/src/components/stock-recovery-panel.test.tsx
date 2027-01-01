@@ -50,6 +50,12 @@ test("a plain cancel names the positions it left without a stop-loss, as a warni
   assert.match(renderToStaticMarkup(<FlattenResult result={cancelled({ summary: "No position is held.", positions_without_stop: [] })} />), /bg-emerald-50/);
 });
 
+test("what a cancel left behind says when it was true", () => {
+  const html = renderToStaticMarkup(<FlattenResult result={{ ...result("failed", "not_sold", "NOT sold: SPY 2."), at: "2026-12-23T16:02:09Z" }} />);
+  assert.match(html, /As it was at [^<]*:02:09[^<]*Portfolio shows what is held now\./);
+  assert.doesNotMatch(renderToStaticMarkup(<FlattenResult result={result("failed", "not_sold", "NOT sold: SPY 2.")} />), /As it was/);
+});
+
 test("a complete flatten is green, and a result without a summary shows nothing", () => {
   assert.match(renderToStaticMarkup(<FlattenResult result={result("revalidation_required", "sold", "Sold: SPY 2.")} />), /bg-emerald-50/);
   assert.match(renderToStaticMarkup(<FlattenResult result={result("revalidation_required", "already_closed", "No longer held: SPY 2.")} />), /bg-emerald-50/);

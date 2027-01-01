@@ -4,7 +4,7 @@ import { API_BASE_URL, authenticatedFetch, getErrorMessage, readJson } from "@/l
 import { formatPct, formatUsd } from "@/components/paper-scorecard-panel";
 import { StatusPill } from "@/components/status-pill";
 
-export type Totals = { trades: number; wins: number; win_rate: number | null; avg_return: number | null; net_pnl: number | null };
+export type Totals = { trades: number; wins: number; win_rate: number | null; avg_return: number | null; net_pnl: number | null; costs_unknown?: number };
 type Check = { key: string; label: string; status: "ok" | "warning" | "failing" | "waiting"; detail: string };
 
 export type LearningScoreboard = {
@@ -73,7 +73,7 @@ export function LearningScoreboardView({ board }: { board: LearningScoreboard })
       <dl className="short-monitor-metrics">
         <div><dt>All closed trades</dt><dd>{progress.overall.trades}<small>win {formatPct(progress.overall.win_rate)}</small></dd></div>
         <div><dt>Average per trade</dt><dd>{perTrade(progress.overall.avg_return)}<small>net return (expectancy)</small></dd></div>
-        <div><dt>Net P&amp;L</dt><dd>{formatUsd(progress.overall.net_pnl)}<small>costs known trades</small></dd></div>
+        <div><dt>Net P&amp;L</dt><dd>{formatUsd(progress.overall.net_pnl)}<small>{progress.overall.costs_unknown ? `before costs on ${progress.overall.costs_unknown} trades: the broker reports none per trade` : "after costs"}</small></dd></div>
         <div><dt>Explained</dt><dd>{causes.diagnosed}<small>trades with a cause, last 30 days</small></dd></div>
       </dl>
       <div className="short-monitor-table"><table><thead><tr><th>Week</th><th>Trades</th><th>Win rate</th><th>Avg per trade</th><th>Net P&amp;L</th></tr></thead>

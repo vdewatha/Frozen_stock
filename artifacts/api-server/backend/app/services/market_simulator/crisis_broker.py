@@ -40,6 +40,8 @@ class BrokerFaults:
     # Nothing in these stocks trades in this window.
     halted: tuple[datetime, datetime] | None = None
     halted_symbols: tuple[str, ...] = ()
+    # How long a cancellation stays "pending_cancel". The order can still fill until it ends.
+    cancel_delay: timedelta = timedelta(0)
 
 
 def _inside(window, moment: datetime) -> bool:
@@ -56,6 +58,8 @@ class CrisisBroker(SimBroker):
         self.stream_failures = 0
         self.seen_labels: set[str] = set()
         self.refused = 0
+        self.ending: dict[str, datetime] = {}
+        self.cancellations = self.filled_while_ending = 0
         self.dividends: list[dict] = []
         self.other_cash = ZERO
 
@@ -66,6 +70,7 @@ class CrisisBroker(SimBroker):
         return _inside(self.faults.outage, self.clock.now)
 
     def _answer(self) -> None:
+        self._end_cancellations()
         if self.unreachable:
             self.unanswered += 1
             raise StockPaperUnavailable(UNREACHABLE)
@@ -184,6 +189,9 @@ class CrisisBroker(SimBroker):
         stop = (payload.get("stop_loss") or {}).get("stop_price") or payload.get("stop_price")
         if payload["side"] == "sell" and stop and Decimal(stop) >= self._mark(payload["symbol"]):
             self._reject(payload, "stop price is not below the market", 422)
+        opposite = "buy" if payload["side"] == "sell" else "sell"
+        if any(row.side == opposite and row.symbol == payload["symbol"] and row.status in OPEN for row in self.order_book.values()):
+            self._reject(payload, "opposite side order exists", 403)  # Alpaca: "potential wash trade detected"
         if payload.get("order_class") == "oco":
             # One order for the target, one for the stop, both working, one share count.
             plain = {key: value for key, value in payload.items() if key != "take_profit"}
@@ -200,6 +208,34 @@ class CrisisBroker(SimBroker):
 
     def cancel_order(self, broker_order_id: str) -> None:
         self._answer()
+        order = self.order_book.get(broker_order_id)
+        self.cancellations += 1
+        if self.faults.cancel_delay:
+            if order is None or order.status not in (OPEN | {"held"}) - {"pending_cancel"}:
+                raise StockPaperUnavailable("simulated broker: order is not cancelable", status_code=422)
+            self.ending[broker_order_id] = self.clock.now + self.faults.cancel_delay
+            for row in self._ends_with(order):
+                if row.status in OPEN:
+                    row.status = "pending_cancel"
+            return
+        self._cancel(broker_order_id)
+
+    def _ends_with(self, order: SimOrder) -> tuple[SimOrder, ...]:
+        family = self.order_book[order.parent] if order.parent else order
+        if family.order_class == "oco" and family.side == "sell":
+            return (family, *(self.order_book[leg] for leg in family.legs))
+        return tuple(self.order_book[leg] for leg in family.legs) if order.parent else (order,)
+
+    def _end_cancellations(self) -> None:
+        for order_id in [key for key, moment in self.ending.items() if moment <= self.clock.now]:
+            del self.ending[order_id]
+            self._cancel(order_id)
+
+    def advance(self) -> None:
+        super().advance()
+        self._end_cancellations()
+
+    def _cancel(self, broker_order_id: str) -> None:
         order = self.order_book.get(broker_order_id)
         if order is None or order.status not in OPEN | {"held"}:
             return
@@ -220,7 +256,12 @@ class CrisisBroker(SimBroker):
         if self.faults.largest_part and not order.parent and order.order_class != "oco" and order.type != "stop":
             if order.qty == order.qty.to_integral_value():
                 qty = min(qty, max(Decimal(1), (order.qty * self.faults.largest_part).to_integral_value(ROUND_UP)))
+        ending = order.status == "pending_cancel"
         super()._fill(order, qty, price, at)
+        if ending:
+            self.filled_while_ending += 1
+            if order.status == "partially_filled":
+                order.status = "pending_cancel"
         self.filled_at[order.id] = at
         family = self.order_book[order.parent] if order.parent else order
         if order.status == "filled" and family.order_class == "oco" and family.side == "sell":

@@ -736,6 +736,26 @@ class ExitRearmTests(unittest.TestCase):
             again = self.rearm(db, gateway)
             self.assertEqual(gateway.calls, 1)
             self.assertIn("backing off", again["results"][0]["reason"])
+            # Both runs leave the shares without a stop, so neither may close the alert about that.
+            for run in (result, again):
+                self.assertEqual(run["status"], "failed")
+                self.assertIn("Alpaca refused the stop-loss for SPY", run["reason"])
+                self.assertNotIn("may not trade", run["reason"])
+
+    def test_a_refusal_for_shares_that_have_a_stop_by_now_is_no_failure(self):
+        with Session(self.engine) as db:
+            self.legacy(db)
+            self.rearm(db, RearmGateway(positions=[_position("10")], reject_status=422))
+            with patch("app.services.stock_exit_rearm.broker_stop_coverage", return_value=Decimal("10")):
+                self.assertEqual(self.rearm(db, RearmGateway(positions=[_position("10")]))["status"], "complete")
+
+    def test_an_account_alpaca_blocked_is_named_as_the_reason(self):
+        with Session(self.engine) as db:
+            account = self.legacy(db)
+            account.raw_payload = {"status": "ACTIVE", "trading_blocked": True, "account_blocked": False}
+            db.commit()
+            result = self.rearm(db, RearmGateway(positions=[_position("10")], reject_status=403))
+            self.assertIn("may not trade (trading_blocked)", result["reason"])
 
     def test_a_stop_the_broker_was_too_busy_to_take_is_sent_again_in_minutes_not_an_hour(self):
         for status, names_id in ((429, False), (409, False), (422, True)):

@@ -926,6 +926,7 @@ def load_exploration_date_caps(db, account, *, now: datetime, type_by_id: dict,
                                per_strategy: int | None = None, per_sector: int | None = None) -> ExplorationDateCaps:
     """This session's exploration BUYs by strategy and sector (``sector_of(symbol)``); fails closed for exploration entries only."""
     from app.models.stock_paper import StockPaperOrder
+    from app.services.exploration_budget import bought_before_it_ended
     from app.services.stock_paper_ledger import EXPLORATION_SOURCE
 
     caps = ExplorationDateCaps(
@@ -942,8 +943,9 @@ def load_exploration_date_caps(db, account, *, now: datetime, type_by_id: dict,
             StockPaperOrder.account_id == account.id, StockPaperOrder.source == EXPLORATION_SOURCE,
             StockPaperOrder.side == "buy", StockPaperOrder.created_at >= start,
         ).all()
+        bought_first = bought_before_it_ended(db, rows)
         for row in rows:
-            if str(row.status) in DEAD_ORDER_STATUSES or _utc(row.created_at) < start:
+            if (str(row.status) in DEAD_ORDER_STATUSES and row.id not in bought_first) or _utc(row.created_at) < start:
                 continue
             caps.record(type_by_id.get(row.strategy_id) if row.strategy_id is not None else None,
                         sector_of(str(row.symbol).upper()))

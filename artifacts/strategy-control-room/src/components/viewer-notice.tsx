@@ -14,7 +14,7 @@ export function ViewerNoticeText({ session, onSignOut }: { session: AuthSession;
     {" "}If you are the owner, sign out and sign in the way you normally do.
     {onSignOut && <button type="button" onClick={onSignOut}>Sign out</button>}
     {known && <p className="mt-2">Is this your only account? Then add <code>{session.identity}</code> as "admin" to CLERK_ROLE_MAPPINGS in Replit and publish.</p>}
-    <p className="mt-2">If trading must stop now, cancel orders and close positions on Alpaca's own website.</p>
+    <p className="mt-2">If trading must stop now, stop the app itself in Replit. Stop-losses already at Alpaca stay there. Selling by hand at Alpaca is not enough: the bot may buy again.</p>
   </div>;
 }
 

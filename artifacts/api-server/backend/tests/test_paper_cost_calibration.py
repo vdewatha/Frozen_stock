@@ -212,7 +212,7 @@ def test_cost_functions_apply_the_multiplier_and_default_to_the_published_model(
     pd.testing.assert_frame_equal(plain, identity)
     dearer = label_events(prices, events, config, calibration=CostMultipliers(entry=2.0, exit=2.0))
     assert len(dearer) == len(plain) > 0
-    assert list(dearer["barrier"]) == list(plain["barrier"]) or True  # levels move with the entry price
+    assert list(dearer["barrier"]) == list(plain["barrier"])
     assert (dearer["entry_price"] > plain["entry_price"]).all()
     assert (dearer["net_return"] < plain["net_return"]).all()
     entry_only = label_events(prices, events, config, calibration=CostMultipliers(entry=2.0, exit=1.0))

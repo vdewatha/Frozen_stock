@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AuditLog, StockPaperFill, StockPaperOrder
 from app.services.exchange_sessions import session_bounds
+from app.services.headline_return import account_change
 from app.services.reason_codes import OTHER, reason_code
 from app.services.stock_paper_ledger import PROBE_SOURCE
 
@@ -207,6 +208,8 @@ def day_summary(db: Session, account, strategies: dict, now: datetime) -> dict |
     return {
         "session": day.isoformat(),
         "is_today": day == now.astimezone(ET).date(),
+        # Holdings move the account on a day without a single trade.
+        "account": account_change(db, start, end, account),
         **_trades(db, account, strategies, start, end),
         "buys": _outcomes(db, day, start, end),
     }

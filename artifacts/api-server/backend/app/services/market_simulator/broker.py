@@ -163,7 +163,8 @@ class SimBroker:
         return row
 
     def orders(self, after: datetime | None = None) -> list[dict]:
-        return [self._raw(order) for order in self.order_book.values()]
+        # The app asks with nested=false: stops and targets are rows of their own, and no row names its legs.
+        return [{**self._raw(order, nested=False), "legs": None} for order in self.order_book.values()]
 
     def fills(self, after: datetime | None = None) -> list[dict]:
         return [dict(row) for row in self.activity]

@@ -1235,17 +1235,21 @@ def _tell_stop_repair(db, rearm: dict) -> None:
     try:
         if rearm.get("status") in ("complete", "halted"):  # a skipped run put nothing back
             resolve_successful_job_notifications(db, STOP_REPAIR_SOURCE)
-        elif rearm.get("status") == "failed" and not db.query(Notification.id).filter(
-            # By category too: an alert about one holding far below its stop has the same source.
-            Notification.category == "scheduled_job", Notification.source == STOP_REPAIR_SOURCE,
-            Notification.status.in_(("open", "acknowledged")),
-        ).first():
-            create_notification(
-                db, category="scheduled_job", severity="critical", source=STOP_REPAIR_SOURCE,
-                title="Missing stops are not being put back",
-                message=("The check that puts a missing stop-loss back at Alpaca failed, so a holding may be without one. "
-                         f"It tries again every five minutes. Error: {rearm.get('reason')}"),
-                entity_type="job", payload={"job": "stock_paper_broker_reconciliation_job", "error": rearm.get("reason")})
+        elif rearm.get("status") == "failed":
+            message = ("The check that puts a missing stop-loss back at Alpaca failed, so a holding may be without one. "
+                       f"The check runs every five minutes. Reason: {rearm.get('reason')}")
+            alert = db.query(Notification).filter(
+                # By category too: an alert about one holding far below its stop has the same source.
+                Notification.category == "scheduled_job", Notification.source == STOP_REPAIR_SOURCE,
+                Notification.status.in_(("open", "acknowledged")),
+            ).first()
+            if alert is None:
+                create_notification(
+                    db, category="scheduled_job", severity="critical", source=STOP_REPAIR_SOURCE,
+                    title="Missing stops are not being put back", message=message,
+                    entity_type="job", payload={"job": "stock_paper_broker_reconciliation_job", "error": rearm.get("reason")})
+            elif alert.message != message:  # other holdings are without a stop now
+                alert.message = message
         db.commit()
     except Exception as exc:  # telling must never break reconciliation either
         db.rollback()

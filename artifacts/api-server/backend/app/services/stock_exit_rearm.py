@@ -84,9 +84,11 @@ from app.services.stock_paper_ledger import (
     _price_tick,
     _record_exit_legs,
     _utc,
+    account_restriction,
     active_paper_account,
     active_paper_broker_name,
     active_paper_gateway,
+    broker_stop_coverage,
     build_exit_plan,
     cancel_broker_exit_orders,
     ledger_status,
@@ -123,6 +125,7 @@ UNCERTAIN_STATUSES = frozenset({"unknown", "submitting"})
 # requests). As for every other order, the broker is asked whether it has the
 # order; counted as a rejection, one left the shares without a stop for an hour.
 NOT_A_REFUSAL = frozenset({408, 409, 425, 429})
+BACKING_OFF = "the broker rejected a re-arm for this symbol recently; backing off"
 ET = ZoneInfo("America/New_York")
 
 
@@ -453,7 +456,7 @@ def _symbol_block(db: Session, account_id: int, symbol: str, now: datetime, *, t
     ).all()
     recent = [row for row in recent if row.created_at and now - _utc(row.created_at) < REJECTION_BACKOFF]
     if recent and {row.id for row in recent} - _never_reached_the_broker(db, account_id, now):
-        return "the broker rejected a re-arm for this symbol recently; backing off"
+        return BACKING_OFF
     return None
 
 
@@ -615,6 +618,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     strategies = {row.id: row for row in db.query(Strategy).all()}
     results: list[dict] = []
     unsold: dict[str, str] = {}
+    refused_stops: list[str] = []
     halted_now = False
     positions = db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0,
@@ -671,6 +675,8 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
         ratio, average = average / basis, basis
         block = _symbol_block(db, account.id, symbol, now, trading_enabled=trading_enabled)
         if block:
+            if block == BACKING_OFF and position.quantity - broker_stop_coverage(db, account.id, symbol) >= WHOLE_SHARE:
+                refused_stops.append(symbol)
             results.append(entry | {"status": "skipped", "reason": block})
             continue
         reserved_rows = db.query(StockPaperOrder).filter(
@@ -809,16 +815,21 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
 
             account = active_paper_account(db, for_update=True)  # also for the next stock after a refusal
             if outcome == "rejected":
+                refused_stops.append(symbol)
                 break
         results.append(entry | {"status": "evaluated", "lots": lots})
     if _session_open(now):
         _alert_left_unsold(db, account, unsold)
     db.commit()  # keeps the readings that were not enough yet
+    reasons = list(refused_entries)
+    if refused_stops:
+        reasons.append(f"Alpaca refused the stop-loss for {', '.join(refused_stops)}; it is offered again "
+                       f"{int(REJECTION_BACKOFF.total_seconds() // 60)} minutes after the refusal. " + (account_restriction(account.raw_payload) or ""))
     submitted = sum(1 for item in results for lot in item.get("lots", []) if lot.get("status") == "submitted")
     return base | {
         # "failed" keeps the alert about missing stops open; every other stock has been looked at all the same.
-        "status": "halted" if halted_now else "failed" if refused_entries else "complete",
-        **({"reason": "; ".join(refused_entries)} if refused_entries else {}),
+        "status": "halted" if halted_now else "failed" if reasons else "complete",
+        **({"reason": "; ".join(reasons).strip()} if reasons else {}),
         "kill_switch": kill_switch,
         "account_halted": halted,
         "submitted_count": submitted,
