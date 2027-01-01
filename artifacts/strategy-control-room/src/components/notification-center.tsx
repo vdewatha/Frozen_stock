@@ -163,6 +163,8 @@ export function NotificationCenter() {
           </div>
         </div>
 
+        <div>
+        <p className="mb-2 text-xs text-slate-500">Acknowledge only marks an alert as seen. A critical alert about trading or risk keeps purchases blocked until Resolve.</p>
         <div className="max-h-[360px] overflow-auto rounded-md border border-line">
           {notifications.length ? notifications.map((item) => (
             <div className="grid gap-2 border-b border-line p-3 text-sm" key={item.id}>
@@ -205,6 +207,7 @@ export function NotificationCenter() {
           )) : (
             <div className="p-4 text-sm text-slate-600">{loaded ? "No notifications match this filter." : isBusy ? "Loading notifications" : "Notifications not loaded; there may be open alerts."}</div>
           )}
+        </div>
         </div>
       </div>
       <ExternalDeliverySummary delivery={delivery} />

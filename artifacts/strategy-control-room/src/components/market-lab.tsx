@@ -202,7 +202,7 @@ export function MarketLab() {
               <AreaChart data={priceChart} margin={{ left: 0, right: 8, top: 12, bottom: 0 }}>
                 <CartesianGrid stroke="#d9dee7" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="date" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} minTickGap={36} />
-                <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={64} domain={["dataMin - 5", "dataMax + 5"]} />
+                <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={64} domain={["dataMin - 5", "dataMax + 5"]} tickFormatter={value => Number(value).toFixed(2)} />
                 <Tooltip />
                 <Area type="monotone" dataKey="close" stroke="#0f8b6f" fill="#0f8b6f" fillOpacity={0.12} strokeWidth={2} />
               </AreaChart>

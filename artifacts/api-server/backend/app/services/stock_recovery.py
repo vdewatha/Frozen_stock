@@ -2342,6 +2342,11 @@ def recovery_status(db: Session) -> dict:
     state = _state(db, for_update=False)
     account = active_paper_account(db)
     events = db.query(StockPaperRecoveryEvent).order_by(StockPaperRecoveryEvent.created_at.desc()).limit(25).all()
+    # The watchdog writes one every 30 seconds, so 25 reach back about twelve minutes. The result of the last
+    # "Cancel and flatten" is looked up here when its answer was lost, maybe long after the press.
+    flatten = (db.query(StockPaperRecoveryEvent).filter_by(action="flatten").order_by(StockPaperRecoveryEvent.id.desc()).first())
+    if flatten is not None and all(event.id != flatten.id for event in events):
+        events.append(flatten)
     monitoring_event = db.query(StockPaperRecoveryEvent).filter(
         StockPaperRecoveryEvent.action == "monitoring_preflight",
     ).order_by(

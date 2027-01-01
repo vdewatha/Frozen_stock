@@ -312,12 +312,19 @@ def report_frame(db: Session, symbol: str) -> Optional[pd.DataFrame]:
 
 def refresh_lapsed_prices(db: Session, trades: Iterable[Mapping], *, as_of: date,
                           importer: Callable[[Session, str], Any]) -> list[str]:
-    """Import daily prices for stocks with an unfinished replay that the daily import no longer covers."""
+    """Import daily prices for stocks with an unfinished replay that the daily import no longer covers.
+
+    The stock that was last traded longest ago goes first: its replays end
+    soonest, and a newer one still gets its missing days when its turn comes.
+    """
     since = sessions_back(as_of, REPLAY_SESSIONS).isoformat()
     recent = sorted((trade for trade in trades if trade["session"] >= since), key=lambda trade: trade["session"], reverse=True)
     out: list[str] = []
     started = time.monotonic()
-    for symbol in dict.fromkeys(trade["symbol"] for trade in recent):
+    last_traded: dict[str, str] = {}
+    for trade in recent:
+        last_traded.setdefault(trade["symbol"], trade["session"])
+    for symbol in sorted(last_traded, key=lambda name: last_traded[name]):
         if len(out) >= MAX_LAPSED_IMPORTS or time.monotonic() - started > LAPSED_IMPORT_SECONDS:
             break
         if _active(db, symbol):

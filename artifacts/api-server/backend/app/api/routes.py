@@ -1013,6 +1013,8 @@ def review_reactivation(payload: StrategyReactivationReviewRequest, db: Session 
 
 @router.post("/risk/approve")
 def check_risk(signal: dict) -> dict:
+    if not all(isinstance(signal.get(name, ""), str) for name in ("symbol", "strategy", "action")):
+        raise HTTPException(status_code=422, detail="symbol, strategy and action must be text.")
     approved, reason = approve_trade(
         signal,
         PortfolioState(open_positions_count=2, open_positions_by_symbol={signal.get("symbol", ""): 0.04}),
