@@ -353,6 +353,7 @@ def _ensure_exit_intents(db: Session, trial: StockPaperTrial, reason: str, now: 
         if entry > (lot.exited_quantity or Decimal("0")) or entry_can_still_fill:
             lot.exit_reason = lot.exit_reason or reason
             lot.exit_decided_at = lot.exit_decided_at or now
+    db.flush()  # the callers look up the lots that have an exit reason
 
 def trial_position_handling_projection(db: Session, trial: StockPaperTrial) -> dict:
     """Return safe, read-only evidence of how a stopped trial handled positions."""

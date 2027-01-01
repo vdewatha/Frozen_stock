@@ -429,6 +429,7 @@ def test_orders_go_out_only_during_the_session(db, now, sends):
 @pytest.mark.parametrize("equity,stopped", [("98000", True), ("98000.01", False)])
 def test_two_percent_below_the_peak_stops_buying_and_sells_what_is_held(db, equity, stopped):
     desk = Desk(db, equity=equity, peak="100000")
+    db.autoflush = False  # as the app opens it: the sale must not wait for the next round
     result = desk.run()
     assert [row[:3] for row in desk.sent] == ([("sell", "AAA", D(6))] if stopped else [("buy", "AAA", desk.sent[0][2])])
     assert (result["status"], desk.trial.trial.pause_reason) == (("paused", "drawdown_limit_2_percent") if stopped else ("running", None))
