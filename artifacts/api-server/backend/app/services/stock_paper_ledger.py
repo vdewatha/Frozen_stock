@@ -2475,12 +2475,12 @@ LATE_ACTIVITY_GRACE = timedelta(minutes=90)
 LATE_ACTIVITY_MAX_ORDERS = 10
 
 
-def _settled_roundings(db: Session, account: StockPaperAccount) -> dict:
-    """How earlier matched checks found the broker had rounded each order that can be rounded two ways."""
+def _previous_report(db: Session, account: StockPaperAccount) -> dict:
+    """The last check's report: what it recorded is carried along by the next one."""
     row = db.query(StockPaperLedgerEvent).filter_by(
         account_id=account.id, event_type="activity_reconciliation",
     ).order_by(StockPaperLedgerEvent.id.desc()).first()
-    return ((row.payload or {}).get("settled_roundings") or {}) if row else {}
+    return (row.payload or {}) if row else {}
 
 
 def _late_activity_explanation(
@@ -2911,23 +2911,29 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     previously_seen_ids=prior_activity_ids,
                 )
                 from app.services.alpaca_cash_precision import diagnose
-                settled = _settled_roundings(db, account)
+                from app.services.paper_fee_debit import LISTED_KEY, hold_for_fee_debit, listed_lately
+                previous = _previous_report(db, account)
+                # How earlier matched checks found the broker had rounded each such order.
+                settled = previous.get("settled_roundings") or {}
                 report["cash_precision_diagnostic"] = precision = diagnose(
                     account.activity_baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
                     currency=account.currency, broker=account.broker, allow_unfinished=True, allow_ambiguous=True,
                     settled=settled,
                 )
-                # An order still open can take up half a cent, which would make
-                # this choice a guess: it is recorded at the next check without one.
-                if precision["status"] == "consistent" and not precision.get("unfinished_orders"):
+                # An order still open can take up half a cent, and a listed fee that
+                # is not charged yet leaves a cent too many. Either would make this
+                # choice a guess: it is recorded at the next check without one.
+                fees_listed = listed_lately(previous, raw_fills, prior_activity_ids, observed)
+                if fees_listed:
+                    report[LISTED_KEY] = fees_listed
+                if precision["status"] == "consistent" and not precision.get("unfinished_orders") and not fees_listed:
                     settled = settled | precision.get("ambiguous_rounding", {})
                 if settled:  # carried along by every check, also one that does not match
                     report["settled_roundings"] = settled
                 from app.services.paper_cash_policy import reconcile_with_policy
                 report = reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
                                                broker=account.broker, currency=account.currency)
-                from app.services.paper_fee_debit import hold_for_fee_debit
                 report = hold_for_fee_debit(db, account, report, raw_fills, prior_activity_ids, observed)
                 from app.services.paper_cost_sensitivity import evaluate
                 report["modeled_cost_sensitivity"] = evaluate(

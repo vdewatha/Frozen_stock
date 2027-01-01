@@ -161,13 +161,43 @@ def test_a_listed_fee_is_still_held_beside_such_an_order(ledger):
     assert "fees_awaiting_debit" not in report(db)
 
 
-def test_more_than_five_new_orders_of_this_kind_at_once_are_not_explained(ledger):
+@pytest.mark.parametrize("count, status", [(40, "reconciled"), (41, "halted")])
+def test_forty_new_orders_of_this_kind_at_once_are_explained_and_no_more(ledger, monkeypatch, count, status):
+    """With five as the limit, selling a dozen holdings at once could halt the account for good."""
     db, broker = ledger
-    broker.cash = "10000"
+    broker.cash = "50000"
+    account = broker.account
+    monkeypatch.setattr(broker, "account", lambda: {**account(), "equity": "50000"})
     initialize(db, broker)
-    for number in range(6):
-        ordered(broker, f"odd-{number}", HALF_CENT, "656.34")
+    for number in range(count):
+        ordered(broker, f"odd-{number}", HALF_CENT if number % 2 else TWO_PIECES, ("656.34" if number % 3 else "656.33")
+                if number % 2 else "355.40")
+    assert reconcile_stock_paper_account(db, broker)["status"] == status
+    broker.cash = str(Decimal(broker.cash) - Decimal("1"))
     assert reconcile_stock_paper_account(db, broker)["status"] == "halted"
+
+
+def test_a_rounding_worked_out_beside_an_uncharged_fee_is_not_recorded_yet(ledger):
+    """656.34 plus a cent not yet charged looks like 656.33. Once recorded, the charge halted the account for good."""
+    from datetime import timedelta
+    from unittest.mock import patch
+
+    from app.services import paper_fee_debit
+    from tests.test_fee_listed_before_debit import fee
+
+    db, broker = ledger
+    initialize(db, broker)
+    ordered(broker, "odd", HALF_CENT, "656.34")
+    broker.rows.append(fee("fee-1", "-0.01"))
+    for _ in range(2):
+        assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+        assert "settled_roundings" not in report(db)
+    broker.cash = str(Decimal(broker.cash) - Decimal("0.01"))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    # Three hours after the listing it counts as charged, and the rounding is recorded.
+    with patch.object(paper_fee_debit, "USUALLY_CHARGED_WITHIN", timedelta(0)):
+        assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert report(db)["settled_roundings"] == {"odd": "-0.005"} and "fees_listed_lately" not in report(db)
 
 
 def test_any_number_of_them_is_explained_one_after_the_other(ledger):

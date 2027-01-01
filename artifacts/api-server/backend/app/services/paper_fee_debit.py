@@ -38,6 +38,9 @@ MAX_WAIT = timedelta(hours=24)
 MAX_TOTAL = Decimal("1.00")
 MAX_FEES = 10
 REPORT_KEY = "fees_awaiting_debit"
+# The longest wait seen between the listing and the charge was 90 minutes.
+USUALLY_CHARGED_WITHIN = timedelta(hours=3)
+LISTED_KEY = "fees_listed_lately"
 
 
 def _open_fees(db: Session, account: StockPaperAccount) -> list[dict]:
@@ -58,6 +61,18 @@ def _new_fees(raw_activities: list[dict], known_ids: set[str], observed: datetim
             fees[identifier] = {"activity_id": identifier, "date": row.get("date"), "amount": format(-value, "f"),
                                 "description": row.get("description"), "first_seen_at": observed.isoformat()}
     return list(fees.values())
+
+
+def listed_lately(previous: dict, raw_activities: list[dict], known_ids: set[str], observed: datetime) -> dict[str, str]:
+    """``{fee id: first seen}`` of the fees that may still be uncharged, carried from one check's report to the next.
+
+    Until they are charged, cash is a cent or two too high. An order that can be
+    rounded two ways can explain that cent as well, which must not be recorded.
+    """
+    seen = dict(previous.get(LISTED_KEY) or {})
+    seen |= {fee["activity_id"]: fee["first_seen_at"] for fee in _new_fees(raw_activities, known_ids, observed)}
+    return {identifier: first for identifier, first in seen.items()
+            if observed - datetime.fromisoformat(first).astimezone(timezone.utc) <= USUALLY_CHARGED_WITHIN}
 
 
 def _gap(report: dict, *, rounding: bool) -> Decimal:
