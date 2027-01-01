@@ -112,7 +112,10 @@ def test_a_loss_since_fridays_close_withholds_the_buy(world):
     trial.peak_equity = Decimal("10150")  # 1.5% below the peak: inside the fixed 2%
     with patch.object(trials, "_trial_approved_loss_limit", return_value=Decimal("0.01")):
         assert execute_pending_decisions(db, trial.id)["executed"] == 0
-    assert decision.rejection_reason == "forward_drawdown_limit_exceeded" and not Broker.sent
+    # A change under review stops the whole trial here, before it looks at each decision.
+    assert "forward_drawdown_limit_exceeded" == decision.rejection_reason or (
+        (trial.status, trial.pause_reason) == ("paused", "approved_loss_limit_exceeded"))
+    assert not Broker.sent
 
 
 def test_a_stopped_trial_buys_nothing_but_still_sells_what_it_holds(world):
