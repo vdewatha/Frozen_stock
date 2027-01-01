@@ -18,6 +18,11 @@ effective (net when known) return is above zero.
 * In ENFORCE only ``take`` BUYs trade.  Their win rate (enforced precision)
   is monitored; below the demotion bar over the minimum sample the strategy
   falls back to SHADOW.
+* That check needs trades, and the filter decides whether there are any: one
+  that refuses everything (a retrained model without a usable threshold says
+  ``skip`` to every BUY) could never be judged again.  So the BUYs it refused
+  are counted too, and a filter that lets through far fewer than it did while
+  it was being judged goes back to SHADOW (``refusal_check``).
 
 Every transition is recorded as an immutable event with its evidence.  The
 global ``paper_meta_label_mode`` still wins: ``off`` disables the filter and
@@ -31,10 +36,11 @@ from statistics import fmean
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.models import Strategy, StrategySignal
 from app.models.loss_feedback import StockMetaLabelMode, StockMetaLabelModeEvent
 from app.services.audit import write_audit_log
 from app.services.decision_evidence import sequential_verdict
@@ -47,6 +53,9 @@ MODES = ("shadow", "enforce")
 # its losers first.  Days this close together share some of their holding time.
 HOLD_SESSIONS = 20
 SETTLED_AFTER = timedelta(days=32)
+# An enforced filter that lets through less than this part of the share it let
+# through while it was judged is not the filter that earned enforcement.
+REFUSAL_PART = 0.25
 
 
 def _utc(value: datetime) -> datetime:
@@ -134,6 +143,42 @@ def demotion_check(metrics: dict) -> tuple[bool, str]:
     return False, f"enforced precision {metrics['precision']} holds"
 
 
+def enforced_decisions(db: Session, strategy_type: str, since: datetime) -> dict:
+    """What the filter said to the BUYs it ruled on since ``since``: one answer per stock and day.
+
+    A BUY repeats every cycle; it was let through when any repeat that day was.
+    Sessions never cross midnight UTC, so the UTC date is the session.  BUYs
+    the filter could not score (no model, an error) say nothing about it.
+    """
+    decision = StrategySignal.features["meta_label"]["decision"].as_string()
+    day = func.date(StrategySignal.signal_time)
+    rows = db.execute(
+        select(day, StrategySignal.symbol, func.max(decision)).join(Strategy, Strategy.id == StrategySignal.strategy_id).where(
+            Strategy.strategy_type == strategy_type, StrategySignal.action == "BUY",
+            StrategySignal.signal_time >= _utc(since).replace(tzinfo=None),
+            StrategySignal.features["meta_label"]["mode"].as_string() == "enforce",
+            StrategySignal.features["meta_label"]["status"].as_string() == "scored",
+        ).group_by(day, StrategySignal.symbol)).all()  # "take" sorts after "skip"
+    take = sum(answer == "take" for _day, _symbol, answer in rows)
+    return {"days": len({str(date) for date, _symbol, _answer in rows}), "buys": len(rows), "take": take,
+            "skip": len(rows) - take}
+
+
+def refusal_check(decisions: dict, promotion: Optional[dict]) -> tuple[bool, str]:
+    """Whether an enforced filter refuses so much that its trades can no longer judge it."""
+    minimum = settings.meta_label_demote_min_samples
+    if decisions["days"] < minimum:
+        return False, f"{decisions['days']} of {minimum} days with BUYs to rule on"
+    judged = (promotion or {}).get("samples")
+    promised = promotion["take"] / judged if judged else None
+    share = decisions["take"] / decisions["buys"]
+    if share > REFUSAL_PART * promised if promised is not None else share > 0:
+        return False, f"let through {decisions['take']} of {decisions['buys']} BUYs"
+    was = f", against {promised:.0%} while it was judged" if promised is not None else ""
+    return True, (f"refused {decisions['skip']} of {decisions['buys']} BUYs on {decisions['days']} days{was}; "
+                  "with so few trades it cannot be judged, so it only watches again")
+
+
 def _samples(db: Session, strategy_type: str, mode: str, since: Optional[datetime]) -> list[dict]:
     from app.services.trade_attribution import current_attributions
 
@@ -195,6 +240,10 @@ def review_meta_label_modes(db: Session, strategy_types: list[str], *, now: Opti
         else:
             metrics = enforced_metrics(_samples(db, strategy_type, "enforce", _utc(row.changed_at)))
             demote, reason = demotion_check(metrics)
+            if not demote and metrics["samples"] < settings.meta_label_demote_min_samples:
+                metrics["decisions"] = enforced_decisions(db, strategy_type, row.changed_at)
+                demote, refusal = refusal_check(metrics["decisions"], (row.evidence or {}).get("shadow"))
+                reason = refusal if demote else f"{reason}; {refusal}"
             evidence = {"enforced": metrics, "promotion_evidence": (row.evidence or {}).get("shadow"),
                         "reviewed_at": now.isoformat()}
             if demote or not settings.meta_label_auto_enforce_enabled:
