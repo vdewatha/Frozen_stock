@@ -457,7 +457,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     trading_enabled = not halted and not kill_switch
     strategies = {row.id: row for row in db.query(Strategy).all()}
     results: list[dict] = []
-    halted_now, lost_in_a_row = False, 0
+    halted_now = False
     positions = db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0,
     ).order_by(StockPaperPosition.symbol).all()
@@ -467,6 +467,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     from app.services.cost_probes import open_probe_symbols
 
     probe_held = open_probe_symbols(db)
+    lost_in_a_row = 0
     for position in positions:
         if lost_in_a_row >= LOST_IN_A_ROW:
             break
