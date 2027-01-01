@@ -310,7 +310,52 @@ def _cycle(db, cycle_id, status):
     return row
 
 
-def test_parameter_set_flows_through_governed_cycle_before_overlay(db):
+@pytest.fixture()
+def parameter_application_on(monkeypatch):
+    monkeypatch.setattr(settings, "paper_parameter_application_enabled", True)
+
+
+def test_a_cycle_never_sees_the_parameters_it_would_approve_so_application_is_off(db):
+    """Two opposite parameter sets ask for the same training; only the seed differs."""
+    from app.services.stock_learning_cycle import create_learning_cycle
+
+    asked = []
+
+    def train(_db, **kwargs):
+        asked.append({key: value for key, value in kwargs.items() if key != "seed"})
+        return SimpleNamespace(id=None, snapshot_id=None, status="queued", queue_error=None), False
+
+    passed = {"history": {"status": "pass"}}
+    with patch("app.services.stock_learning_cycle.evaluate_cycle_prerequisites", return_value=passed), \
+         patch("app.services.stock_learning_cycle.create_stock_training_job", side_effect=train):
+        for threshold in (5, 95):
+            create_learning_cycle(
+                db, symbols=["SPY"], cutoff_at=NOW.date(), horizon_days=5, provider="yfinance", actor="loss_feedback",
+                trigger="scheduled", seed=threshold,
+                lineage={"kind": "paper_parameter_set", "parameter_set_id": threshold,
+                         "parameters_sha256": parameter_application.parameters_digest({"entry_threshold": threshold})})
+    assert len(asked) == 2 and asked[0] == asked[1]
+    assert "parameter" not in str(asked[0])
+    assert settings.paper_parameter_application_enabled is False
+
+
+def test_while_off_a_passing_experiment_proposes_nothing_and_starts_no_cycle(db):
+    _strategy(db, "rsi2_pullback", {"entry_threshold": 10, "symbol_scope": ["SPY"]})
+    _attribution(db, strategy_type="rsi2_pullback", net_return=-0.03)
+    seen = []
+
+    def run(_db, **kwargs):
+        seen.append(kwargs["apply_promotions"])
+        return {"experiments": [], "promoted_candidate": None}
+
+    with patch("app.services.experiments.run_strategy_experiments", side_effect=run):
+        parameter_application.run_loss_driven_experiments(db, now=NOW)
+    assert seen and set(seen) == {False}
+    assert db.scalar(select(func.count()).select_from(StockParameterSet)) == 0
+    assert parameter_application.advance_parameter_applications(db, now=NOW) == {"status": "disabled"}
+
+
+def test_parameter_set_flows_through_governed_cycle_before_overlay(db, parameter_application_on):
     strategy = _strategy(db, "rsi2_pullback", {"entry_threshold": 10, "symbol_scope": ["SPY"]})
     item = {"rank": 1, "trades": 4, "losses": 4, "loss_return": -0.065, "focus": ["catastrophe_stop"],
             "loss_by_exit_cause": {"catastrophe_stop": -0.06}, "attribution_ids": [11, 12]}
@@ -366,7 +411,7 @@ def test_parameter_set_flows_through_governed_cycle_before_overlay(db):
     assert again["status"] == "skipped"
 
 
-def test_failed_governed_cycle_rejects_the_parameter_set(db):
+def test_failed_governed_cycle_rejects_the_parameter_set(db, parameter_application_on):
     _strategy(db, "ibs_mean_reversion", {"entry_threshold": 0.2})
     proposed = parameter_application.propose_parameter_set(
         db, strategy_type="ibs_mean_reversion",
