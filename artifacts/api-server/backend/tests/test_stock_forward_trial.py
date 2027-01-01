@@ -628,6 +628,22 @@ class ForwardTrialTests(unittest.TestCase):
             self.assertEqual(result.status, "blocked")
             self.assertIn("not reconciled", result.blocked_reason)
 
+    def test_a_resume_refused_by_a_halt_can_be_given_again_after_it(self):
+        """The worker then wrote its own word for the halt, and no Resume was accepted any more."""
+        from app.services.stock_forward_trial import _halt_trial_for_accounting
+
+        with Session(self.engine) as db:
+            row = self.trial(db, status="paused")
+            self.account(db, reconciled=False)
+            account = db.query(StockPaperAccount).one()
+            with patch("app.services.stock_forward_trial.validate_trial_artifact", return_value={}), \
+                    patch("app.services.stock_forward_trial.trial_feed_preflight", return_value={"ready": True}):
+                self.assertEqual(start_trial(db, row.id).status, "blocked")
+                self.assertEqual(_halt_trial_for_accounting(db, row, account), "account_uncertainty")
+                self.assertEqual(start_trial(db, row.id).status, "blocked")  # still halted
+                account.status, account.reconciliation_required, account.unexplained_residual = "reconciled", False, False
+                self.assertEqual(start_trial(db, row.id).status, "running")
+
     def test_authenticated_operator_resume_blocks_unresolved_ledger_without_credentials(self):
         first_trial_id = "00000000-0000-0000-0000-000000000001"
         second_trial_id = "00000000-0000-0000-0000-000000000002"
