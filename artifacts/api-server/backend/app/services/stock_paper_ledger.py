@@ -18,7 +18,7 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -972,6 +972,17 @@ def is_oco_exit_root(order: Any) -> bool:
     )
 
 
+def reread_together(db: Session, rows: list) -> None:
+    """Read rows a commit has expired with one query; left alone, each is read again by itself at its first use."""
+    expired: dict[type, list] = {}
+    for row in rows:
+        state = inspect(row, raiseerr=False)
+        if state is not None and getattr(state, "expired", False):
+            expired.setdefault(type(row), []).append(state.identity[0])
+    for model, ids in expired.items():
+        db.query(model).filter(model.id.in_(ids)).all()
+
+
 def _exit_group_key(order: StockPaperOrder) -> int | None:
     """Identify the broker OCO group an order belongs to (entry id or OCO id)."""
     if order.leg_role:
@@ -1156,19 +1167,22 @@ def cancel_broker_exit_orders(db: Session, orders: list[StockPaperOrder],
     caller may sell only when nothing is left live and no leg filled.
     """
     gateway = gateway or active_paper_gateway()
+    reread_together(db, orders)
     live = [row for row in orders if row.status in NONTERMINAL_ORDER_STATUSES and row.broker_order_id]
     pending_groups = {_exit_group_key(row) for row in live if row.status == "pending_cancel"}
     targets = [row for row in exit_cancel_targets(live) if _exit_group_key(row) not in pending_groups]
     account = db.get(StockPaperAccount, live[0].account_id) if live else None
+    target_ids = [row.id for row in targets]
     for row in targets:
         gateway.cancel_order(row.broker_order_id)
         row.status = "pending_cancel"
     if targets:
         _event(db, account, "exit_leg_cancel", "requested",
                "App-side exit is replacing broker-side exit legs",
-               {"order_ids": [row.id for row in targets],
+               {"order_ids": target_ids,
                 "broker_order_ids": [row.broker_order_id for row in targets]})
         db.commit()
+        reread_together(db, live)
     still_live: list[int] = []
     leg_filled = False
     for row in live:
@@ -1187,7 +1201,7 @@ def cancel_broker_exit_orders(db: Session, orders: list[StockPaperOrder],
         if row.leg_role and row.status in {"filled", "partially_filled"}:
             leg_filled = True
     db.commit()
-    return {"cancelled_order_ids": [row.id for row in targets], "still_live_order_ids": still_live,
+    return {"cancelled_order_ids": target_ids, "still_live_order_ids": still_live,
             "leg_filled": leg_filled, "clear": not still_live and not leg_filled}
 
 
