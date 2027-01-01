@@ -514,7 +514,7 @@ def start_trade_candidate_refresh_job(
     # In the research worker: here the scan took the web process's memory and
     # processor for hours, and a restart of the app killed it.
     try:
-        scanner_refresh_job.apply_async(args=[job["id"]], expires=STALE_QUEUED_AFTER)
+        scanner_refresh_job.apply_async(args=[job["id"]], expires=STALE_QUEUED_AFTER.total_seconds())
     except Exception as exc:
         fail_scanner_refresh_job(db, job["id"], f"Scanner refresh could not be queued: {exc.__class__.__name__}")
         raise HTTPException(status_code=503, detail="The scanner could not be queued. Try again in a few minutes.") from exc

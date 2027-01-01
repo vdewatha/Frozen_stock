@@ -107,6 +107,13 @@ def test_rescan_runs_in_the_research_worker_not_in_the_web_process(client, db):
     assert celery_app.conf.task_routes["app.tasks.jobs.scanner_refresh_job"] == {"queue": "learning"}
 
 
+def test_celery_itself_accepts_the_rescan(client, db):
+    # Only the last step, writing to Redis, is replaced. With the whole call replaced nobody saw that Celery refused it.
+    with patch.object(celery_app.amqp, "send_task_message") as send, patch.object(celery_app.backend, "on_task_call"):
+        answer = client.post("/trade-candidates/refresh-jobs", json={"trigger": "manual", "limit": 12})
+    assert (answer.status_code, answer.json()["status"]) == (200, "queued") and send.call_count == 1
+
+
 def test_a_rescan_that_cannot_be_queued_says_so_and_can_be_pressed_again(client, db):
     with patch.object(routes.scanner_refresh_job, "apply_async", side_effect=ConnectionError):
         assert client.post("/trade-candidates/refresh-jobs", json={"trigger": "manual", "limit": 12}).status_code == 503
