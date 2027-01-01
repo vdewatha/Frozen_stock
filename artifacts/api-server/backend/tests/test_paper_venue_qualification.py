@@ -99,6 +99,34 @@ def test_replaying_identical_qualification_evidence_is_idempotent():
     engine.dispose()
 
 
+def test_a_replaced_package_sent_again_says_that_nothing_changes():
+    """One press with the empty form replaced the passing package; the same good evidence then answered
+    "qualified" while the empty one stayed in force."""
+    engine = _db()
+    with Session(engine) as db:
+        db.add(StockPaperAccount(broker=SELECTED_PAPER_PROVIDER, broker_account_id="private-account",
+            currency="USD", cash=1000, buying_power=1000, equity=1000, raw_payload={}))
+        db.flush()
+
+        def send(evidence):
+            row = record_paper_venue_qualification(db, provider=SELECTED_PAPER_PROVIDER, account_id="private-account",
+                                                   evidence=evidence, reviewer="reviewer-a")
+            db.commit()
+            return row
+
+        def in_force():
+            return paper_venue_qualification_status(db, SELECTED_PAPER_PROVIDER)["qualification_status"]
+
+        send(_evidence())
+        assert send({}).status == "blocked" and in_force() == "blocked"
+        with pytest.raises(ValueError, match="newer one has replaced it"):
+            send(_evidence())
+        assert in_force() == "blocked"
+        assert send(_evidence(report_period={"start": "2026-12-01", "end": "2026-12-31"})).status == "qualified"
+        assert in_force() == "qualified"
+    engine.dispose()
+
+
 def test_activation_requires_separate_authorization_and_exact_passing_package():
     engine = _db()
     with Session(engine) as db:
