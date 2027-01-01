@@ -301,3 +301,64 @@ def test_a_trade_that_a_split_distorted_is_kept_out_of_learning(db, name, entry_
     assert learned == [] and trade_attribution.current_attributions(db, share_changes=True) == [row]
     assert shown["summary"]["trades"] == 0
     assert [item["net_return"] for item in shown["set_aside_share_changes"]] == [float(row.net_return)]  # still on show
+
+
+@pytest.mark.parametrize("r, sessions, volatility, cause, moves", [
+    (-0.03, 1, 0.02, "signal_wrong", -1.5),
+    (-0.03, 9, 0.02, "normal_swing", -0.5),  # the same fall over nine sessions is half a usual move
+    (-0.02, 1, 0.02, "signal_wrong", -1.0),  # exactly one usual move still counts
+    (-0.03, 9, None, "signal_wrong", None),  # the usual move is not known
+])
+def test_a_fall_within_the_stocks_usual_movement_says_nothing_about_the_signal(r, sessions, volatility, cause, moves):
+    result = _loss(r, benchmark_return=0.0, held_sessions=sessions, daily_volatility=volatility)
+    assert result["cause"] == cause and result["own_move_in_usual_moves"] == moves
+    assert result["family"] == ("noise" if cause == "normal_swing" else "strategy")
+
+
+def test_the_own_fall_is_what_market_and_sector_leave_over():
+    context = {"benchmark_return": 0.005, "sector_symbol": "XLK", "sector_return": -0.012, "held_sessions": 4}
+    assert _loss(-0.04, daily_volatility=0.02, **context)["own_move_in_usual_moves"] == -0.7  # -2.8% of 4%
+
+
+def test_a_usual_move_does_not_hide_a_cause_that_is_known():
+    usual = {"held_sessions": 9, "daily_volatility": 0.02}
+    assert _loss(benchmark_return=-0.035, **usual)["cause"] == "missed_market_move"
+    assert _loss(benchmark_return=0.0, earnings_in_hold=True, **usual)["cause"] == "missed_earnings"
+    assert _loss(benchmark_return=0.0, news_used=True, news_sentiment=0.5, **usual)["cause"] == "news_wrong"
+
+
+def test_five_losses_on_one_day_are_one_event():
+    one_day = [_detail("s", "missed_market_move", 2, symbol) for symbol in ("AAPL", "ADBE", "META", "KO", "XOM")]
+    assert ld.repeating_failures(one_day) == []
+    two_days = one_day + [_detail("s", "missed_market_move", 3)]
+    assert ld.repeating_failures(two_days) == []
+    found = ld.repeating_failures(two_days + [_detail("s", "missed_market_move", 4)])
+    assert [(item["strategy_type"], item["count"], item["days"]) for item in found] == [("all", 7, 3), ("s", 7, 3)]
+
+
+def test_a_flag_needs_three_days_as_well():
+    rows = [_detail("s", "missed_market_move", day) for day in (2, 3, 4)]
+    for row in rows[:2]:
+        row["diagnosis"]["contributing"] = []
+    rows += [_detail("s", "signal_wrong", 4, symbol) for symbol in ("AAPL", "ADBE")]
+    found = [item for item in ld.repeating_failures(rows) if item["strategy_type"] == "s"]
+    assert [item["cause"] for item in found] == ["missed_market_move"] and found[0]["contributing"] == {}
+
+
+def test_normal_swings_never_become_a_lesson():
+    assert ld.repeating_failures([_detail("s", "normal_swing", day) for day in range(2, 20)]) == []
+
+
+def test_the_usual_move_comes_from_the_closes_before_the_entry(db):  # noqa: F811
+    account, *_ = _book(db)  # AAPL -3.7% within one day
+    day = at(14).date()
+    for back in range(1, 61):  # swings of 5% a day
+        close = 105 if back % 2 else 100
+        db.add(MarketPrice(symbol="AAPL", price_date=day - timedelta(days=back), open=close, high=close, low=close,
+                           close=close, adjusted_close=close, volume=1, source="test"))
+    for symbol in ("SPY", "XLK"):
+        _bar(db, symbol, at(14, 1), 100)
+        _bar(db, symbol, at(18), 100)
+    db.flush()
+    diagnosis = trade_attribution.attribute_round_trips(db, account_id=account.id, earnings_lookup=None)[0].detail["diagnosis"]
+    assert diagnosis["cause"] == "normal_swing" and -0.8 < diagnosis["own_move_in_usual_moves"] < -0.7
