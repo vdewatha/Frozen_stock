@@ -171,6 +171,21 @@ def test_a_signal_counts_as_late_only_after_twenty_minutes_of_its_own_session():
     assert gc._seen_late({"session": DAY.isoformat()}, DAY) is None
 
 
+def test_the_report_fetches_the_missing_prices_of_both_refused_and_taken_buys(monkeypatch, db):  # noqa: F811
+    fetched = []
+    monkeypatch.setattr(gc, "blocked_trades", lambda _rows: [{"symbol": "GONE", "gate": "entry_cap"}])
+    monkeypatch.setattr(gc, "taken_trades", lambda _rows: [{"symbol": "SOLD"}])
+
+    def refresh(_db, trades, **_how):
+        fetched.extend(trade["symbol"] for trade in trades)
+        raise InterruptedError                                       # the rest of the report has its own tests
+
+    monkeypatch.setattr(gc, "refresh_lapsed_prices", refresh)
+    with pytest.raises(InterruptedError):
+        gc.build_gate_costs(db, now=CLOSE + timedelta(hours=2), importer=lambda *_: None)
+    assert fetched == ["GONE", "SOLD"]
+
+
 # --------------------------------------------------------------- forward experiments
 
 def test_every_usual_split_is_recognised_and_nothing_else():

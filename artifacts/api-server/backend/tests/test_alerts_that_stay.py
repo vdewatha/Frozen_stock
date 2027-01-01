@@ -201,6 +201,14 @@ def test_an_open_critical_alert_is_sent_when_the_service_is_back_after_hours(db,
         "Trading halted": "sent", "Solved by itself": "failed", "Only a warning": "failed"}
 
 
+def test_an_open_critical_alert_is_tried_every_half_hour_once_the_quick_tries_failed(db, webhook):  # noqa: F811
+    tries = []
+    create_notification(db, severity="critical", category="system", title="Trading halted", message="m", source="test")
+    db.execute(NotificationDelivery.__table__.update().values(next_attempt_at=NOW, created_at=NOW))
+    _away_for(db, 5, arrived=[], refuse=lambda: tries.append(1) or True)
+    assert settings.alert_max_attempts + 8 <= len(tries) <= settings.alert_max_attempts + 10
+
+
 def test_many_open_critical_alerts_do_not_hold_up_the_job(db, webhook):  # noqa: F811
     for index in range(20):
         create_notification(db, severity="critical", category="system", title=f"Halt {index}", message="m",
