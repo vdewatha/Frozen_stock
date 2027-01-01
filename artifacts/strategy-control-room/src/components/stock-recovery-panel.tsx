@@ -3,6 +3,8 @@ import { RotateCcw, ShieldAlert, ShieldCheck, Square, Waves } from "lucide-react
 
 import { RoleGate } from "@/components/access-control";
 import { HoldingSettlement } from "@/components/holding-settlement";
+
+import { AskFirst } from "./ask-first";
 import { SafetyControlBar } from "@/components/safety-control-bar";
 import {
   ApiError,
@@ -214,6 +216,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
   const [killSwitchEnabled, setKillSwitchEnabled] = useState<boolean | null>(null);
   const [message, setMessage] = useState("Loading recovery state");
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<"none" | "positions" | null>(null);
   const [actionResult, setActionResult] = useState<StockRecoveryActionResult | null>(null);
   const [lostAfter, setLostAfter] = useState<number | null>(null);
 
@@ -402,7 +405,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         <button
           className="focus-ring inline-flex h-9 items-center gap-2 rounded-md bg-coral px-3 text-sm font-semibold text-white disabled:opacity-60"
           disabled={busy}
-          onClick={() => void run(() => cancelStockPaperRecovery("none", "Operator requested atomic cancellation of in-flight stock-paper orders"), "Cancelling every known in-flight paper order")}
+          onClick={() => setAsking("none")}
           type="button"
         >
           <Square size={14} /> Cancel orders
@@ -410,7 +413,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         <button
           className="focus-ring inline-flex h-9 items-center gap-2 rounded-md border border-coral/30 bg-red-50 px-3 text-sm font-semibold text-coral disabled:opacity-60"
           disabled={busy}
-          onClick={() => void run(() => cancelStockPaperRecovery("positions", "Operator requested cancellation and position flattening"), "Cancelling orders and preparing position flattening")}
+          onClick={() => setAsking("positions")}
           type="button"
         >
           <ShieldAlert size={14} /> Cancel and flatten
@@ -423,6 +426,12 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         >
           <RotateCcw size={14} /> Roll back model
         </button>
+        <AskFirst asking={asking} busy={busy} onNo={() => setAsking(null)} onYes={policy => {
+          setAsking(null);
+          void (policy === "positions"
+            ? run(() => cancelStockPaperRecovery("positions", "Operator requested cancellation and position flattening"), "Cancelling orders and preparing position flattening")
+            : run(() => cancelStockPaperRecovery("none", "Operator requested atomic cancellation of in-flight stock-paper orders"), "Cancelling every known in-flight paper order"));
+        }} />
       </RoleGate>
       <div className="flex flex-wrap items-center gap-3 border-t border-line p-4">
         <RoleGate requires="admin" className="flex flex-wrap gap-2">
