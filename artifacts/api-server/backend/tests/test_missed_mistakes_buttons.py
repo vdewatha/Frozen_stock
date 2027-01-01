@@ -255,7 +255,7 @@ def test_a_halt_nobody_explains_raises_one_alert_and_a_resume_closes_it():
     session.commit()
 
     def alerts():
-        rows = session.query(Notification).filter_by(title="Paper halt needs an operator").all()
+        rows = session.query(Notification).filter_by(title="Paper trading paused until its checks are clear").all()
         return [row.status for row in rows]
 
     assert unattended._resume(session, now)["status"] == "needs_operator"
