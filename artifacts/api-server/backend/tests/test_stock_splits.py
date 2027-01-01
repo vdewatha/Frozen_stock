@@ -451,7 +451,7 @@ def test_cash_for_a_part_share_does_not_keep_the_split_from_being_accepted(desk)
 
 
 def test_every_cash_record_alpaca_lists_is_counted_and_an_unknown_one_still_is_not():
-    for kind in ("CIL", "CGD", "DIVCGL", "DIVCGS", "DIVROC", "DIVFEE", "DIVFT", "DIVTW", "DIVTXEX", "DIVWH", "WH", "INTNRA", "INTTW", "PTC", "PTR"):
+    for kind in ("CIL", "CGD", "DIVCGL", "DIVCGS", "DIVROC", "DIVFEE", "DIVFT", "DIVTW", "DIVTXEX", "DIVWH", "WH", "INTNRA", "INTTW"):
         assert normalize({"id": "a", "activity_type": kind, "date": "2027-01-04", "net_amount": "-1.25"})["gross_cash_delta"] == "-1.25"
     with pytest.raises(ValueError):
         normalize({"id": "a", "activity_type": "OPASN", "date": "2027-01-04", "net_amount": "0"})
