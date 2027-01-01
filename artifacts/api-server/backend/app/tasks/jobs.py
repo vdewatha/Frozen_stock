@@ -1281,6 +1281,14 @@ def stock_paper_broker_reconciliation_job() -> dict:
             }
         result = reconcile_stock_paper_account(db)
         try:
+            from app.services.shares_without_stop import tell_shares_without_stop
+
+            tell_shares_without_stop(db)
+            db.commit()
+        except Exception:  # telling must never break reconciliation either
+            db.rollback()
+            logger.exception("shares without a stop could not be named")
+        try:
             from app.services.stock_exit_rearm import rearm_broker_exits
 
             rearm = rearm_broker_exits(db)
