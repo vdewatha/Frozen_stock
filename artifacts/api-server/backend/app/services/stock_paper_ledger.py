@@ -1076,13 +1076,13 @@ def live_exit_orders(db: Session, account_id: int, symbol: str | None = None,
     return rows
 
 
-def broker_stop_coverage(db: Session, account_id: int, symbol: str) -> Decimal:
-    """Position quantity currently protected by a live broker stop-loss leg."""
+def broker_stop_coverage(db: Session, account_id: int, symbol: str, *, without_groups=()) -> Decimal:
+    """Position quantity currently protected by a live broker stop-loss leg (``without_groups``: leave these out)."""
     groups: dict[int, list[StockPaperOrder]] = {}
     for row in live_exit_orders(db, account_id, symbol):
         if row.leg_role == "stop_loss":
             groups.setdefault(row.parent_order_id or row.id, []).append(row)
-    return sum((_exit_group_exposure(db, key, legs) for key, legs in groups.items()), Decimal("0"))
+    return sum((_exit_group_exposure(db, key, legs) for key, legs in groups.items() if key not in without_groups), Decimal("0"))
 
 
 def exit_cancel_targets(orders: list[StockPaperOrder]) -> list[StockPaperOrder]:

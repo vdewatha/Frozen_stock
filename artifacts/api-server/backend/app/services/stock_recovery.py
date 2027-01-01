@@ -51,6 +51,7 @@ from app.services.stock_paper_ledger import (
     _halt,
     _utc,
     broker_limit_price,
+    broker_stop_coverage,
     dispatch_reserved_order,
     exit_cancel_targets,
     reconcile_stock_paper_account,
@@ -1336,15 +1337,33 @@ def _stops_left(db: Session, account_id: int) -> str:
     """Which holdings still have a stop: an earlier "Cancel orders" may have taken every one of them."""
     from app.services.target_weight_book import book_symbols
 
-    stopped = {row.symbol for row in _open_orders(db, account_id)
-               if row.status != "pending_cancel"
-               and (row.leg_role == "stop_loss" or row.order_type in {"stop", "stop_limit"})}
+    orders = _open_orders(db, account_id)
+    ending = {row.parent_order_id or row.id for row in orders if row.status == "pending_cancel"}
+    by_hand = {row.symbol for row in orders if row.source == "broker_import" and row.side == "sell"
+               and row.order_type in {"stop", "stop_limit"}}
     slow_book = book_symbols(db)  # never carries a stop-loss
-    bare = [f"{row.symbol} {_number(row.quantity)}" for row in db.query(StockPaperPosition).filter(
+    bare, only_by_hand, kept = [], [], False
+    for row in db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0,
-    ).order_by(StockPaperPosition.symbol) if row.symbol not in stopped and row.symbol not in slow_book]
-    kept = "Stop-losses are left in place." if stopped else ""
-    return " ".join(part for part in (f"NO stop-loss protects: {', '.join(bare)}." if bare else "", kept) if part)
+    ).order_by(StockPaperPosition.symbol):
+        if row.symbol in slow_book:
+            continue
+        covered = broker_stop_coverage(db, account_id, row.symbol, without_groups=ending)
+        kept = kept or covered > 0
+        # Alpaca takes a stop for whole shares only; the app watches the fraction itself.
+        missing = row.quantity - covered
+        if missing < 1 and covered > 0:
+            continue
+        name = f"{row.symbol} {_number(missing)}" + (f" of {_number(row.quantity)}" if covered > 0 else "")
+        (only_by_hand if row.symbol in by_hand else bare).append(name)
+    parts = []
+    if bare:
+        parts.append(f"NO stop-loss protects: {', '.join(bare)}.")
+    if only_by_hand:
+        parts.append(f"Only a stop placed by hand protects: {', '.join(only_by_hand)}.")
+    if kept:
+        parts.append("Stop-losses are left in place.")
+    return " ".join(parts)
 
 
 def _flatten_refused_for_outside_order(db: Session, account_id: int, outside: str, actor: str,
@@ -1425,7 +1444,9 @@ def _cancel_open_stock_orders(
     An open order placed at the broker by hand is never cancelled here. With
     one open, "Cancel orders" cancels the app's own orders and names it; a
     flatten stops after the pause, before it cancels a stop, because nothing
-    can be sold until the outside order ends.
+    can be sold until the outside order ends. The same goes for an account that
+    cannot be read or has an unexplained difference: nothing can be sold, so
+    only the buys are cancelled and every stop and open sell stays.
     """
     flatten = flatten_policy == "positions"
     state = enter_operator_pause(
@@ -1442,10 +1463,15 @@ def _cancel_open_stock_orders(
         # The ledger can be a reconciliation behind the broker, either way: an
         # outside order placed a minute ago would only be found once every stop
         # was cancelled, and one cancelled a minute ago would still be refused.
-        account_id = account.id
+        account_id, pause_reason = account.id, account.halt_reason
         db.commit()  # the pause stands whatever happens next
         gateway = gateway or active_paper_gateway()
         _reconcile_after_cancel(db, account_id, gateway)
+        account = db.get(StockPaperAccount, account_id, populate_existing=True)
+        if _flatten_account_blocker(account):  # one failed read must not stop a flatten
+            account.halt_reason = pause_reason
+            db.commit()
+            _reconcile_after_cancel(db, account_id, gateway)
         outside = _outside_orders(_open_orders(db, account_id))
         if outside:
             return _flatten_refused_for_outside_order(db, account_id, outside, actor, gateway)
@@ -1454,6 +1480,12 @@ def _cancel_open_stock_orders(
         StockPaperOrder.account_id == account.id,
         StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
     ).with_for_update().all() if order.source != "broker_import"]
+    kept = []
+    if flatten and _flatten_account_blocker(account):
+        buys = {order.id for order in orders if order.side == "buy"}
+        kept = [order for order in orders if order.side == "sell" and order.broker_order_id
+                and order.parent_order_id not in buys]
+        orders = [order for order in orders if order not in kept]
     local_only = []
     broker_orders = []
     for order in orders:
@@ -1561,6 +1593,8 @@ def _cancel_open_stock_orders(
             if row["outcome"] in {"not_sold", "unknown"} or (row["outcome"] == "partly_sold" and not row["order_open"])
         ]
         result["summary"] = _flatten_summary(positions)
+        if kept:
+            result["summary"] += " Stop-losses and open sells were left in place."
         if (unread or holdings_error) and not positions:
             # An empty ledger proves nothing when the broker could not be read.
             result["summary"] = f"Nothing was sold, and the broker's positions could not be confirmed: {unread or holdings_error}."
