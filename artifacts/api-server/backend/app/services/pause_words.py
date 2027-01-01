@@ -6,10 +6,6 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy.orm import Session
-
-from app.services.stock_paper_ledger import active_paper_account
-
 CHECKS = {
     "health.broker": "the paper account could not be checked against Alpaca",
     "health.reconciliation": "the paper account could not be checked against Alpaca",
@@ -27,14 +23,16 @@ STATUS = {"401": "Alpaca does not accept the API keys", "403": "Alpaca does not 
           "429": "Alpaca received too many requests"}
 
 
-def explain_pause(db: Session, reason: str) -> str:
-    """``reason`` in plain words, or unchanged when it names no check that is known here."""
+def explain_pause(reason: str, account_problem: str | None) -> str:
+    """``reason`` in plain words, or unchanged when it names no check that is known here.
+
+    ``account_problem`` is the account's own halt reason.  Read it before the pause: that writes ``reason`` over it.
+    """
     keys = [key for key in re.findall(r"[a-z_]+\.[a-z_]+", reason.partition("monitoring breach:")[2]) if key in CHECKS]
     if not keys:
         return reason
     why = "; ".join(dict.fromkeys(CHECKS[key] for key in keys))
-    account = active_paper_account(db) if BROKER_CHECKS & set(keys) else None
-    halt = str(account.halt_reason or "").strip() if account is not None else ""
+    halt = (account_problem or "").strip() if BROKER_CHECKS & set(keys) else ""
     if halt:
         code = re.search(r"HTTP (\d{3})\b", halt)
         meaning = STATUS.get(code[1]) or ("Alpaca itself has a problem" if code[1] >= "500" else None) if code else None

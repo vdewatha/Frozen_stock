@@ -564,6 +564,8 @@ def _pause_stock_path(db: Session, reasons: list[str], now: datetime) -> dict:
             "deduplicated": True,
         }
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
+    account = active_paper_account(db)
+    told = explain_pause(reason, account.halt_reason if account else None)
     enter_stock_recovery(
         db, reason=reason, actor="stock_monitor", flatten_policy="none",
         # Classification evidence for explained-halt auto-resume: what was
@@ -594,14 +596,14 @@ def _pause_stock_path(db: Session, reasons: list[str], now: datetime) -> dict:
     if notification:
         notification.severity = "critical"
         notification.title = "Stock paper trading paused"
-        notification.message = explain_pause(db, reason)
+        notification.message = told
         notification.payload = payload
         notification.updated_at = now
     else:
         create_notification(
             db, category="stock_monitoring", severity="critical",
             source="stock_monitoring", title="Stock paper trading paused",
-            message=explain_pause(db, reason), entity_type="stock_paper", payload=payload,
+            message=told, entity_type="stock_paper", payload=payload,
         )
     return {
         "action": "pause_stock_path",

@@ -37,6 +37,7 @@ from app.models.stock_paper import (
 from app.services.audit import lock_audit_chain, write_audit_log
 from app.services.intraday_data import feed_status
 from app.services.notifications import close_earlier_notices, create_notification
+from app.services.pause_words import explain_pause
 from app.services.risk_settings import lock_active_risk_rule
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
@@ -402,6 +403,7 @@ def enter_stock_recovery(
     state.updated_by = actor
     state.updated_at = now
     account = active_paper_account(db, for_update=True)
+    told = explain_pause(reason, account.halt_reason if account else None)
     if account:
         _halt(account, reason)
         ledger_event(db, account, "recovery_pause", "halted", reason, {"flatten_policy": flatten_policy})
@@ -416,7 +418,7 @@ def enter_stock_recovery(
     _set_kill_switch(db, True)
     _event(db, action="pause", status="cooldown", actor=actor, reason=reason, payload={"flatten_policy": flatten_policy, "cooldown_until": state.cooldown_until.isoformat(), **(context or {}), "switch_before_pause": switch_before_pause})
     write_audit_log(db, event_type="stock_recovery", action="pause", status="complete", message=reason, entity_type="stock_paper", payload={"flatten_policy": flatten_policy, "cooldown_until": state.cooldown_until.isoformat()})
-    _recovery_entry_alert(db, actor=actor, reason=reason)
+    _recovery_entry_alert(db, actor=actor, reason=told)
     return state
 
 
@@ -446,13 +448,12 @@ def enter_operator_pause(db: Session, **pause) -> StockPaperRecoveryState:
 def _recovery_entry_alert(db: Session, *, actor: str, reason: str) -> None:
     """Every recovery entry reaches the external alert channel (deduplicated)."""
     from app.services.alert_delivery import queue_external_alert
-    from app.services.pause_words import explain_pause
 
     dedupe_key = f"stock_recovery:pause:{actor}"
     if actor == "stock_monitor":
         # The monitor keeps its own in-app notification; only alert externally.
         queue_external_alert(db, severity="critical", title="Stock paper trading paused",
-                             message=explain_pause(db, reason), dedupe_key=dedupe_key)
+                             message=reason, dedupe_key=dedupe_key)
         return
     existing = db.query(Notification).filter(
         Notification.source == "stock_recovery_pause",
