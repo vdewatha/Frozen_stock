@@ -257,18 +257,28 @@ def _owner_buckets(db: Session, account_id: int, symbol: str, position_qty: Deci
     remaining shares is unknown. Those shares are then
     protected as one unattributed lot (``ambiguous``), the same fallback the
     autotrader uses for unattributed SELLs.
+
+    Only the current holding counts (the autotrader's ``_strategy_lots`` rule):
+    once the symbol was sold out, an old sell by hand says nothing about who
+    owns the shares bought since.
     """
     fills = db.query(StockPaperFill).filter_by(account_id=account_id, symbol=symbol).all()
     order_ids = {row.order_id for row in fills if row.order_id is not None}
     orders = {
         row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()
     } if order_ids else {}
+    # Shares held since before the ledger's first fill have no fill of their own.
+    held = max(Decimal("0"), position_qty - sum(
+        ((1 if fill.side == "buy" else -1) * fill.quantity for fill in fills), Decimal("0")))
     net: dict[int | None, Decimal] = {}
-    for fill in fills:
+    for fill in sorted(fills, key=lambda row: (_utc(row.filled_at), row.id)):
         order = orders.get(fill.order_id)
         owner = order.strategy_id if order is not None else None
         sign = Decimal("1") if fill.side == "buy" else Decimal("-1")
         net[owner] = net.get(owner, Decimal("0")) + sign * fill.quantity
+        held += sign * fill.quantity
+        if held <= 0:
+            net, held = {}, Decimal("0")
     positive = sorted(sid for sid, qty in net.items() if sid is not None and qty > 0)
     if len(positive) > 1 and net.get(None, Decimal("0")) < 0:
         return {None: position_qty}, True

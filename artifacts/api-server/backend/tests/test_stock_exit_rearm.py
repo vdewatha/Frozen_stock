@@ -933,7 +933,7 @@ class ExitRearmTests(unittest.TestCase):
         result = self.rearm(db, gateway)
         rows = [row for row in db.query(StockPaperOrder) if row.id not in before and row.leg_role == "stop_loss"]
         self.assertEqual(sorted(p["qty"] for p in gateway.payloads), sorted(str(int(row.quantity)) for row in rows))
-        return {row.strategy_id: (int(row.quantity), str(row.stop_price.normalize())) for row in rows}, result
+        return {row.strategy_id: (int(row.quantity), f"{row.stop_price.normalize():f}") for row in rows}, result
 
     def test_each_strategys_shares_get_their_own_stop(self):
         with Session(self.engine) as db:
@@ -970,6 +970,23 @@ class ExitRearmTests(unittest.TestCase):
                 self.lot(db, None, 2, side="sell")
                 # One holder: a sale with no owner can only have been that strategy's.
                 self.assertEqual(self.sent(db)[0], expected or {first.strategy_id: (10, "95")})
+
+    def test_an_old_sale_by_hand_does_not_hide_who_owns_the_shares_held_now(self):
+        """The old holding was sold out by hand; today's two owners used to get the account's 3% stop, not their own."""
+        with Session(self.engine) as db:
+            self.reset(db)
+            self.set_rules(db, position_take_profit_pct=0)
+            self.lot(db, "old", 5)
+            self.lot(db, None, 5, side="sell")
+            first, second = self.lot(db, "first", 6, stop=0.10), self.lot(db, "second", 4, stop=0.05)
+            self.assertEqual(self.sent(db)[0], {first.strategy_id: (6, "90"), second.strategy_id: (4, "95")})
+        # Shares held since before the first recorded fill keep the holding open through such a sale.
+        with Session(self.engine) as db:
+            self.reset(db)
+            self.set_rules(db, position_take_profit_pct=0)
+            first = self.lot(db, "first", 5, stop=0.05)
+            self.lot(db, None, 5, side="sell")
+            self.assertEqual(self.sent(db)[0], {first.strategy_id: (5, "95"), None: (5, "97")})
 
     def test_a_partial_stop_leaves_only_the_rest_to_cover(self):
         with Session(self.engine) as db:
