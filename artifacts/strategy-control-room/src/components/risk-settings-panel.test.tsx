@@ -27,7 +27,7 @@ test("exit distances are editable risk fields bounded like the API", () => {
 
 test("settings the trial strategies ignore say so, and no others do", () => {
   const labelled = fields.filter((field) => field.hint?.startsWith("Applies only to approved strategies")).map((field) => field.key);
-  assert.deepEqual(labelled, ["max_strategy_drawdown", "max_open_positions_per_strategy", "stop_after_consecutive_losses"]);
+  assert.deepEqual(labelled, ["max_strategy_drawdown", "max_open_positions_per_strategy", "max_risk_per_trade", "stop_after_consecutive_losses"]);
 });
 
 test("form loads saved exit distances and falls back to defaults", () => {
