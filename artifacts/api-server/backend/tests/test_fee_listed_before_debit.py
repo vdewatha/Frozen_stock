@@ -15,7 +15,7 @@ from app.models.stock_paper import StockPaperAccount, StockPaperLedgerEvent
 from app.services import paper_fee_debit
 from app.services.accounting_reconstruction import reconciliation_check
 from app.services.alpaca_paper_cost_contract import execution_policy_status
-from app.services.stock_paper_ledger import reconcile_stock_paper_account
+from app.services.stock_paper_ledger import reconcile_stock_paper_account, stock_paper_status
 from app.services.stock_recovery import classify_recovery_halt
 from tests.test_alpaca_activity_ledger import cash_event, initialize, ledger, report, set_position  # noqa: F401
 from tests.test_cent_rounding_residual import fractional_fill_posted
@@ -56,6 +56,29 @@ def test_two_cents_of_listed_fees_hold_until_they_are_charged(ledger):
     assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
     assert "fees_awaiting_debit" not in report(db) and report(db)["cash_residual"] == "0.00"
     assert fee_events(db) == ["pending", "settled"]
+
+
+def test_the_observed_figure_accepts_what_reconciliation_explained(ledger):
+    """It was withheld as "Cash or inventory does not match" from the first part-share buy on."""
+    db, broker = ledger
+    initialize(db, broker)
+    observed = lambda: stock_paper_status(db)["observed_performance"]  # noqa: E731
+    fractional_fill_posted(broker)
+    reconcile_stock_paper_account(db, broker)
+    assert observed()["status"] == "provisional" and Decimal(observed()["net_change"]) == 0
+    broker.rows += [fee("fee-1")]                               # listed beside it, not charged yet
+    reconcile_stock_paper_account(db, broker)
+    assert observed()["status"] == "provisional" and observed()["reported_fee_expense"] == "0.01"
+    # The explanation covers that difference only, and not a cent more.
+    event = db.query(StockPaperLedgerEvent).filter_by(event_type="activity_reconciliation").order_by(
+        StockPaperLedgerEvent.id.desc()).first()
+    for changed in ({"unrounded_cash_residual": "0.0232"}, {"status": "mismatch"}):
+        original, event.payload = event.payload, {**event.payload, **changed}
+        db.flush()
+        assert observed()["reason"] == "Cash or inventory does not match the observed baseline", changed
+        event.payload = original
+    db.flush()
+    assert observed()["status"] == "provisional"
 
 
 def test_the_fees_may_be_charged_one_at_a_time(ledger):
