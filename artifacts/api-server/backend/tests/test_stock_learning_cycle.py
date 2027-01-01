@@ -139,7 +139,7 @@ def _db() -> Session:
 )
 def test_paper_approval_api_enforces_current_prerequisite_stage(
     stage, status, saved_gates, current_gates, missing_lineage, denial,
-    corruption=None,
+    corruption=None, loss_limits=None,
 ):
     with _db() as db:
         cycle = StockLearningCycle(
@@ -194,6 +194,8 @@ def test_paper_approval_api_enforces_current_prerequisite_stage(
         ))
         db.commit()
         body = {**paper_run_runtime_bounds(cycle), "approving_actors": []}
+        if loss_limits:
+            body["loss_limits"] = loss_limits
         app = FastAPI()
         app.add_middleware(
             AuthenticationMiddleware,
@@ -280,6 +282,14 @@ def test_paper_approval_rejects_corrupted_immutable_trial_artifact(corruption):
     test_paper_approval_api_enforces_current_prerequisite_stage(
         "preflight", "awaiting_preflight", {}, {}, False, "trial_artifact",
         corruption=corruption,
+    )
+
+
+def test_paper_approval_refuses_a_loss_limit_in_dollars():
+    # Read as a fraction, 200 would be a limit that is never reached.
+    test_paper_approval_api_enforces_current_prerequisite_stage(
+        "preflight", "awaiting_preflight", {}, {}, False, "fraction_of_baseline_equity",
+        loss_limits={"max_loss": "200", "unit": "USD", "currency": "USD"},
     )
 
 
