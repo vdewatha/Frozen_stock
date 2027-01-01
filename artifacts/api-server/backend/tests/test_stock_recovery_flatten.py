@@ -34,6 +34,7 @@ from app.services.stock_recovery import (
     _reconcile_after_cancel,
     _unanswered_buys,
     cancel_open_stock_orders,
+    resume_stock_paper_after_revalidation,
 )
 
 LIVE = {"new", "accepted", "partially_filled", "held", "pending_cancel"}
@@ -221,6 +222,68 @@ class RecoveryFlattenTests(unittest.TestCase):
             result = self.cancel(broker)
         self.assertEqual(result["positions_without_stop"], [])
         self.assertNotIn("NO stop-loss", result["summary"])
+
+    # --- an order somebody placed at the broker by hand ----------------------
+    def with_outside_order(self):
+        """SPY and QQQ held with a stop each, one own buy waiting, and a QQQ sell placed on Alpaca's site."""
+        broker = self.account({"SPY": ("2", "100"), "QQQ": ("3", "100")})
+        self.protect(broker, "SPY", "2")
+        self.protect(broker, "QQQ", "3")
+        broker.holdings["AAPL"] = [Decimal("0"), "100"]
+        broker.add_order("own-buy", "sp-own-buy", "AAPL", "1", side="buy")
+        self.db.add(StockPaperOrder(
+            account_id=self.db.query(StockPaperAccount).one().id, client_order_id="sp-own-buy", broker_order_id="own-buy",
+            symbol="AAPL", side="buy", quantity=Decimal("1"), order_type="limit", time_in_force="day",
+            limit_price=Decimal("100"), reserved_cash=Decimal("100"), status="accepted", source="paper_exploration"))
+        self.db.commit()
+        broker.add_order("by-hand", "typed-on-alpaca", "QQQ", "3", limit_price="130")
+        reconcile_stock_paper_account(self.db, broker)
+        self.assertIn("Externally submitted", self.db.query(StockPaperAccount).one().halt_reason)
+        return broker
+
+    def assert_paused_by_the_operator(self):
+        self.db.expire_all()
+        self.assertEqual(self.db.query(StockPaperRecoveryEvent).filter_by(action="pause", actor="operator-test").count(), 1)
+        self.assertEqual(self.db.query(StockPaperAccount).one().status, "halted")
+        self.assertTrue(self.db.query(RiskRule).one().value["kill_switch_enabled"])
+
+    def test_cancel_orders_works_beside_an_outside_order_and_names_it(self):
+        broker = self.with_outside_order()
+        result = self.cancel(broker)
+        self.assertEqual(set(broker.cancelled), {"stop-SPY", "stop-QQQ", "own-buy"})  # never "by-hand"
+        self.assertEqual(broker.book["by-hand"]["status"], "accepted")
+        self.assert_paused_by_the_operator()
+        self.assertIn("Still open, because it was placed outside this app: sell 3 QQQ. Cancel it at Alpaca", result["summary"])
+        self.assertIn("NO stop-loss now: QQQ 3, SPY 2.", result["summary"])
+
+    def test_flatten_pauses_and_keeps_every_stop_while_an_outside_order_is_open(self):
+        broker = self.with_outside_order()
+        result = self.flatten(broker)
+        self.assertEqual((broker.cancelled, broker.payloads), (["own-buy"], []))
+        self.assert_paused_by_the_operator()
+        self.assertEqual((result["status"], result["positions"]), ("failed", []))
+        self.assertIn("Trading is paused, but NO position was sold", result["summary"])
+        self.assertIn("sell 3 QQQ", result["summary"])
+        # Once it is cancelled at Alpaca the next press sells, without waiting for a reconciliation first.
+        broker.book["by-hand"]["status"] = "canceled"
+        result = self.flatten(broker)
+        self.assertEqual(self.outcomes(result), {"QQQ": "sold", "SPY": "sold"})
+        self.assertEqual((broker.sold("QQQ"), broker.sold("SPY")), (Decimal("3"), Decimal("2")))
+
+    def test_a_waiting_buy_the_broker_will_not_cancel_is_named_beside_the_outside_order(self):
+        broker = self.with_outside_order()
+        broker.cancel_refused.add("own-buy")
+        result = self.flatten(broker)
+        self.assertIn("Waiting buys the broker did not cancel: #", result["summary"])
+        self.assertEqual(len(result["failures"]), 2)
+        self.assert_paused_by_the_operator()
+
+    def test_resume_after_an_unfinished_flatten_says_what_to_press(self):
+        broker = self.three()
+        broker.on_submit["MSFT"] = "reject"
+        self.flatten(broker)
+        with self.assertRaisesRegex(StockPaperError, "Press Cancel and flatten again to sell the rest, or Cancel orders"):
+            resume_stock_paper_after_revalidation(self.db, actor="admin", reason="test")
 
     # --- the crash --------------------------------------------------------
     def test_position_is_sold_while_the_account_is_halted_and_the_kill_switch_is_on(self):

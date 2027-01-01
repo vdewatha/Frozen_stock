@@ -40,6 +40,7 @@ from app.services.risk_settings import lock_active_risk_rule
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
     UNCERTAIN_ORDER_HALT_REASONS,
+    UNFILLED_ENTRY_STATUSES,
     UNSUBMITTED_ORDER_GRACE,
     AlpacaPaperGateway,
     StockPaperError,
@@ -924,6 +925,9 @@ def record_stock_watchdog_heartbeat(db: Session, *, status: str, details: dict |
 
 
 FLATTEN_INCOMPLETE_REASON = "Recovery flattening did not complete for every position"
+UNFINISHED_CANCEL_HINT = (
+    "Press Cancel and flatten again to sell the rest, or Cancel orders to keep the positions; "
+    "Resume is available once one of them finishes and the cooldown ends.")
 FLATTEN_WORKING_REASON = "Recovery sells are at the broker and not filled yet; the positions are still held"
 
 
@@ -1235,6 +1239,14 @@ def _flatten_positions(db: Session, account_id: int, gateway: AlpacaPaperGateway
     return rows
 
 
+OUTSIDE_ORDER_ADVICE = "Cancel it at Alpaca if you do not want it: this app does not touch an order it did not place."
+
+
+def _outside_orders(rows: list[StockPaperOrder]) -> str:
+    """Open orders placed at the broker by hand, which no button here cancels."""
+    return ", ".join(f"{row.side} {_number(row.quantity)} {row.symbol}" for row in rows if row.source == "broker_import")
+
+
 def _left_without_stop(db: Session, account_id: int) -> dict:
     """After "Cancel orders": the positions it left with no stop-loss, which nothing else says."""
     from app.services.target_weight_book import book_symbols
@@ -1265,6 +1277,37 @@ def _left_without_stop(db: Session, account_id: int) -> dict:
     return {"summary": summary, "positions_without_stop": [row.symbol for row in bare]}
 
 
+def _flatten_refused_for_outside_order(db: Session, account_id: int, outside: str, actor: str,
+                                       gateway: AlpacaPaperGateway) -> dict:
+    """The pause is in force and the stops stay at the broker. Only the app's own waiting buys are cancelled."""
+    cancelled, failures = [], [{"order_id": None, "symbol": None, "error": f"an outside order is open: {outside}"}]
+    for order in db.query(StockPaperOrder).filter(
+        StockPaperOrder.account_id == account_id, StockPaperOrder.side == "buy",
+        StockPaperOrder.status.in_(UNFILLED_ENTRY_STATUSES), StockPaperOrder.source != "broker_import",
+        StockPaperOrder.leg_role.is_(None), StockPaperOrder.broker_order_id.isnot(None),
+    ).order_by(StockPaperOrder.id).with_for_update().all():
+        try:
+            gateway.cancel_order(order.broker_order_id)
+        except Exception as exc:  # one refused cancel must not keep the rest
+            failures.append({"order_id": order.id, "symbol": order.symbol,
+                             "error": str(exc) if isinstance(exc, StockPaperError) else exc.__class__.__name__})
+            continue
+        order.status = "pending_cancel"
+        cancelled.append(order.id)
+    summary = (f"Trading is paused, but NO position was sold: an order placed outside this app is open: {outside}. "
+               "Stop-losses are left in place. Cancel that order at Alpaca, then press Cancel and flatten again.")
+    if cancelled:
+        summary += f" Waiting buys cancelled: {len(cancelled)}."
+    if len(failures) > 1:
+        refused = ", ".join(f"#{row['order_id']} {row['symbol']}" for row in failures[1:])
+        summary += f" Waiting buys the broker did not cancel: {refused}."
+    _event(db, action="flatten", status="blocked", actor=actor, reason=summary,
+           payload={"outside_orders": outside, "cancelled_order_ids": cancelled, "failures": failures})
+    db.commit()
+    return {"status": "failed", "cancelled_order_ids": cancelled, "flattened_order_ids": [], "positions": [],
+            "summary": summary, "failures": failures}
+
+
 def cancel_open_stock_orders(
     db: Session,
     *,
@@ -1278,7 +1321,12 @@ def cancel_open_stock_orders(
         return result  # its own summary names them, position by position
     try:
         db.expire_all()
-        return result | _left_without_stop(db, active_paper_account(db).id)
+        account_id = active_paper_account(db).id
+        left = _left_without_stop(db, account_id)
+        outside = _outside_orders(_open_orders(db, account_id))
+        if outside:
+            left["summary"] += f" Still open, because it was placed outside this app: {outside}. {OUTSIDE_ORDER_ADVICE}"
+        return result | left
     except Exception as exc:  # the orders are cancelled; a failed read must not report otherwise
         db.rollback()
         logger.warning("positions without a stop could not be listed: %s", exc.__class__.__name__)
@@ -1303,6 +1351,11 @@ def _cancel_open_stock_orders(
     that cannot be (no price, a cancel the broker refused, a rejected or
     unconfirmed sell) is reported in ``positions`` and ``summary`` and never
     stops the others: by then the protective stops are already cancelled.
+
+    An open order placed at the broker by hand is never cancelled here. With
+    one open, "Cancel orders" cancels the app's own orders and names it; a
+    flatten stops after the pause, before it cancels a stop, because nothing
+    can be sold until the outside order ends.
     """
     flatten = flatten_policy == "positions"
     state = enter_operator_pause(
@@ -1315,15 +1368,24 @@ def _cancel_open_stock_orders(
     account = active_paper_account(db, for_update=True)
     if not account:
         raise StockPaperError("Stock paper account is not initialized")
-    orders = db.query(StockPaperOrder).filter(
+    if flatten and _outside_orders(_open_orders(db, account.id)):
+        # The ledger can be a reconciliation behind the broker: look again
+        # before refusing, so pressing it after cancelling that order works.
+        account_id = account.id
+        db.commit()  # the pause stands whatever happens next
+        gateway = gateway or active_paper_gateway()
+        _reconcile_after_cancel(db, account_id, gateway)
+        outside = _outside_orders(_open_orders(db, account_id))
+        if outside:
+            return _flatten_refused_for_outside_order(db, account_id, outside, actor, gateway)
+        account = db.query(StockPaperAccount).filter_by(id=account_id).with_for_update().one()
+    orders = [order for order in db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account.id,
         StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
-    ).with_for_update().all()
+    ).with_for_update().all() if order.source != "broker_import"]
     local_only = []
     broker_orders = []
     for order in orders:
-        if order.source == "broker_import":
-            raise StockPaperError("Externally submitted nonterminal order requires manual broker review")
         if order.broker_order_id:
             order.status = "pending_cancel"
             broker_orders.append(order)
@@ -1693,7 +1755,9 @@ def resume_stock_paper_after_revalidation(
     if actor == AUTOMATIC_RECOVERY_ACTOR:
         raise StockPaperError("Authorized operator revalidation is required before recovery can resume")
     if state.status not in {"cooldown", "revalidation_required", "resumable"}:
-        raise StockPaperError(f"Recovery state {state.status} is not waiting for revalidation")
+        raise StockPaperError(
+            f"Recovery state {state.status} is not waiting for revalidation"
+            + (f" ({state.pause_reason}). {UNFINISHED_CANCEL_HINT}" if state.status == "paused" else ""))
     if state.cooldown_until and _utc(state.cooldown_until) > now:
         raise StockPaperError(f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}")
     account = _account_after_state(db, wait=wait_for_account)
