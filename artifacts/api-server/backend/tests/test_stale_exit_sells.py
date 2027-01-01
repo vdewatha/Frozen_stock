@@ -104,6 +104,16 @@ def test_sells_that_were_never_sent_do_not_use_up_the_retries(db):
     assert autotrader.exit_sells_exhausted(db, 1, "AAPL", NOW)
 
 
+def test_the_backup_job_takes_over_whenever_no_key_is_left(db):
+    """With 25 unsent sells no number was left, and the backup job was told that tries remained."""
+    for n in range(entry_protections.SELL_KEY_LIMIT + 1):
+        assert not autotrader.exit_sells_exhausted(db, 1, "AAPL", NOW)
+        _order(db, f"u{n}", status="cancelled", broker_order_id=None)
+    with pytest.raises(StockPaperError, match="re-issued 24 times"):
+        autotrader._sell_key(db, 1, "AAPL", "scheduled-paper:2026-11-05:AAPL:x:sell", NOW)
+    assert autotrader.exit_sells_exhausted(db, 1, "AAPL", NOW)
+
+
 def test_a_second_stop_after_buying_again_gets_its_own_key(db):
     """Same day, same price: the second stop found the first one's filled order, said "submitted" and sent nothing."""
     base = "scheduled-paper:2026-11-05:AAPL:protective_stop:sell"

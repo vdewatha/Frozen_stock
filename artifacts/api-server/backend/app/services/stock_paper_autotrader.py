@@ -638,10 +638,16 @@ def _session_exit_sells(db: Session, account_id: int, symbol: str, now: datetime
     ).all()
 
 
+def _exit_tries(db: Session, account_id: int, symbol: str, now: datetime) -> tuple[list, int, bool]:
+    """This session's ended exit sells, the next key's number, and whether no further sell may be sent."""
+    ended = _session_exit_sells(db, account_id, symbol, now, EXIT_RETRY_STATUSES)
+    attempt = len(ended) + _filled_before_a_rebuy(db, account_id, symbol, now)
+    return ended, attempt, sum(not _never_sent(row) for row in ended) > SELL_RETRY_LIMIT or attempt > SELL_KEY_LIMIT
+
+
 def exit_sells_exhausted(db: Session, account_id: int, symbol: str, now: datetime) -> bool:
     """Whether the app has used up this session's exit sells for a symbol, so it sends no more today."""
-    ended = _session_exit_sells(db, account_id, symbol, now, EXIT_RETRY_STATUSES)
-    return sum(not _never_sent(row) for row in ended) > SELL_RETRY_LIMIT
+    return _exit_tries(db, account_id, symbol, now)[2]
 
 
 def _filled_before_a_rebuy(db: Session, account_id: int, symbol: str, now: datetime) -> int:
@@ -683,11 +689,10 @@ def _sell_key(db: Session, account_id: int, symbol: str, base: str, now: datetim
     a second stop at the same price that day would otherwise find the first
     one's order and send nothing.
     """
-    ended = _session_exit_sells(db, account_id, symbol, now, EXIT_RETRY_STATUSES)
-    attempt = len(ended) + _filled_before_a_rebuy(db, account_id, symbol, now)
-    if sum(not _never_sent(row) for row in ended) > SELL_RETRY_LIMIT or attempt > SELL_KEY_LIMIT:
+    ended, attempt, used_up = _exit_tries(db, account_id, symbol, now)
+    if used_up:
         raise StockPaperError(
-            f"exit sell for {symbol} was re-issued {SELL_RETRY_LIMIT} times this session without filling; "
+            f"exit sell for {symbol} was re-issued {attempt - 1} times this session without filling; "
             "the broker-side exit re-arm protects it, or sells it if it is already below its stop"
         )
     wait = timedelta(minutes=settings.paper_exit_reject_retry_minutes)
