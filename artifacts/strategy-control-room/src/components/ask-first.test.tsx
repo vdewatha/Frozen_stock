@@ -2,7 +2,7 @@ import React from "react";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AskFirst } from "./stock-recovery-panel";
+import { AskFirst } from "./ask-first";
 
 const render = (asking: "none" | "positions" | null) => renderToStaticMarkup(
   <AskFirst asking={asking} busy={false} onYes={() => {}} onNo={() => {}} />,
