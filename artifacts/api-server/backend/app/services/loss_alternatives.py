@@ -189,8 +189,8 @@ def loss_alternatives_view(db: Session, *, now: Optional[datetime] = None) -> di
     return build_loss_alternatives(rows, report, now=now)
 
 
-def scoreboard_loss_alternatives(db: Session) -> dict:
+def scoreboard_loss_alternatives(db: Session, *, now: Optional[datetime] = None) -> dict:
     """The ``loss_alternatives`` section of the learning scoreboard (no per-loss rows beyond the newest ten)."""
-    view = loss_alternatives_view(db)
+    view = loss_alternatives_view(db, now=now)
     return {key: view.get(key) for key in ("status", "gate_costs_as_of", "window", "totals", "by_gate", "lessons",
                                            "verdict", "method")} | {"recent": (view.get("losses") or [])[:10]}
