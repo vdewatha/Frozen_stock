@@ -40,6 +40,16 @@ def test_a_slip_in_another_alert_setting_does_not_stop_the_app_either(monkeypatc
     assert (read.alert_email_smtp_port, read.alert_min_severity) == (465, "warning")
 
 
+def test_a_pasted_space_or_line_end_is_not_part_of_a_setting(monkeypatch):
+    """The broker library refuses such a key, and the app then said that Alpaca was unavailable."""
+    for name, value in {"PAPER_ALPACA_API_KEY": "PK1\n", "PAPER_ALPACA_API_SECRET": " s\u00a0", "PAPER_BROKER_ACCOUNT_ID": "a1 ",
+                        "PAPER_WORKERS_ENABLED": "true ", "PAPER_EXECUTION_SYMBOLS": ' ["SPY", "QQQ"]\n'}.items():
+        monkeypatch.setenv(name, value)
+    read = Settings(_env_file=None)
+    assert read.paper_broker_credentials() == ("PK1", "s")
+    assert (read.paper_broker_account_id, read.paper_workers_enabled, read.paper_execution_symbols) == ("a1", True, ["QQQ", "SPY"])
+
+
 @pytest.fixture
 def telegram(monkeypatch):
     """A stand-in for api.telegram.org that knows one bot and one chat."""

@@ -737,6 +737,12 @@ class Settings(BaseSettings):
             return value.replace("postgres://", "postgresql+psycopg://", 1)
         return value
 
+    @model_validator(mode="before")
+    @classmethod
+    def trim_pasted_values(cls, values):
+        """A key pasted with a space or line end is refused by the broker library, and ``true `` is no yes or no."""
+        return {name: value.strip() if isinstance(value, str) else value for name, value in values.items()} if isinstance(values, dict) else values
+
     # The owner types these by hand. A slip may cost the alerts, never the start of the app.
     @field_validator("alert_email_to")
     @classmethod
@@ -745,22 +751,16 @@ class Settings(BaseSettings):
         rows = value if isinstance(value, list) else re.split(r"[,;\s]+", value.strip("[] "))
         return [row for row in (str(item).strip(" \"'") for item in rows) if row]
 
-    @field_validator("alert_webhook_url", "alert_telegram_bot_token", "alert_telegram_chat_id", "alert_email_smtp_host",
-                     "alert_email_smtp_username", "alert_email_smtp_password", "alert_email_from", mode="before")
-    @classmethod
-    def trim_alert_setting(cls, value):
-        return value.strip() if isinstance(value, str) else value
-
     @field_validator("alert_email_smtp_port", mode="before")
     @classmethod
     def read_alert_port(cls, value):
-        text = str(value).strip()
+        text = str(value)
         return int(text) if text.isdecimal() and 1 <= int(text) <= 65535 else 587
 
     @field_validator("alert_min_severity")
     @classmethod
     def read_alert_severity(cls, value: str) -> str:
-        return value.strip().lower() if value.strip().lower() in {"info", "warning", "critical"} else "warning"
+        return value.lower() if value.lower() in {"info", "warning", "critical"} else "warning"
 
     @field_validator("auth_identity_roles", "auth_identity_principal_types", mode="before")
     @classmethod
