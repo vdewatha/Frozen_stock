@@ -70,6 +70,7 @@ from app.services.stock_training_jobs import (
 )
 from app.services.stock_forward_trial import (
     create_trial,
+    pause_waits_for_a_person,
     start_trial,
     trial_position_handling_projection,
     validate_trial_artifact,
@@ -2030,6 +2031,12 @@ def start_scheduled_learning_trial(
         cycle.stage, cycle.status = "promotion", "awaiting_forward_evidence"
         cycle.last_reason = "Forward paper trial completed; awaiting immutable readiness evidence"
         return cycle
+    if pause_waits_for_a_person(trial):
+        return _handoff_failure(
+            db, cycle, stage="preflight", status="deferred",
+            reason=f"The paper trial is paused and waits for a person to resume it ({trial.pause_reason})",
+            evidence={"trial_id": trial.id, "pause_reason": trial.pause_reason},
+        )
 
     from app.services.paper_mandate import mandate_withdrawal_reason, mint_paper_run_approval
 

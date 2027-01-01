@@ -1762,8 +1762,8 @@ def test_cycle_review_remains_blocked_without_registered_validation_and_forward_
     db.close()
 
 
-def test_scheduled_handoff_retries_transient_preflight_without_blocking_trial():
-    db = _db()
+def _awaiting_handoff(db):
+    """A cycle with an approved trial that the scheduled hand-off is about to start."""
     snapshot_id = "c" * 64
     model_id = "d" * 64
     cycle_id = "e" * 64
@@ -1810,6 +1810,13 @@ def test_scheduled_handoff_retries_transient_preflight_without_blocking_trial():
     db.flush()
     _approve_paper_cycle(db, cycle)
     db.commit()
+    return cycle, trial
+
+
+def test_scheduled_handoff_retries_transient_preflight_without_blocking_trial():
+    db = _db()
+    cycle, trial = _awaiting_handoff(db)
+    cycle_id = cycle.cycle_id
 
     blocked_preflight = {
         "ready": False, "status": "blocked", "regular_session": False,
@@ -1982,4 +1989,57 @@ def test_scheduled_handoff_defers_unqualified_broker_without_starting_paper_acti
     assert db.query(StockPaperFill).count() == 0
     assert db.query(StockPaperBrokerActivity).count() == 0
     assert db.query(StockPaperEquitySnapshot).count() == 0
+    db.close()
+
+
+@pytest.mark.parametrize("reason, starts", [
+    ("I want this stopped", False),
+    ("drawdown_limit_2_percent", False),
+    ("approved_trial_loss_limit_exceeded", False),
+    ("fresh_complete_feed_required:SPY:stale", True),
+    ("account_uncertainty", True),
+    ("exit_dispatch_uncertain", True),
+])
+def test_the_handoff_restarts_only_a_pause_that_passes_by_itself(reason, starts):
+    """It runs every five minutes and undid a person's Pause and a loss limit's."""
+    from app.models import Notification
+
+    db = _db()
+    cycle, trial = _awaiting_handoff(db)
+    trial.status, trial.pause_reason = "paused", reason
+    db.commit()
+
+    def _start(db, trial_id, actor):
+        row = db.get(StockPaperTrial, trial_id)
+        row.status, row.pause_reason = "running", None
+        return row
+
+    with (
+        patch("app.services.stock_learning_cycle.validate_trial_artifact", return_value={}),
+        patch("app.services.stock_learning_cycle.trial_feed_preflight",
+              return_value={"ready": True, "status": "ready", "regular_session": True, "reason": None}),
+        patch("app.services.stock_learning_cycle.start_trial", side_effect=_start),
+    ):
+        for _ in range(3):
+            start_scheduled_learning_trial(db, cycle.cycle_id)
+            db.commit()
+        assert trial.status == ("running" if starts else "paused")
+        told = db.scalars(select(Notification).where(Notification.status == "open")).all()
+        assert [reason in row.message for row in told] == ([] if starts else [True])
+        # A person's Resume is what starts it again; the hand-off then says so.
+        _start(db, trial.id, "admin")
+        assert start_scheduled_learning_trial(db, cycle.cycle_id).status == "running_forward_trial"
+    db.close()
+
+
+def test_a_passing_cause_does_not_hide_why_a_trial_waits_for_a_person():
+    from app.services.stock_forward_trial import _halt_trial_for_accounting, pause_waits_for_a_person
+
+    db = _db()
+    _, trial = _awaiting_handoff(db)
+    for reason, kept in (("I want this stopped", True), ("fresh_complete_feed_required:SPY", False)):
+        trial.status, trial.pause_reason = "paused", reason
+        assert _halt_trial_for_accounting(db, trial, None) == "account_uncertainty"
+        assert trial.pause_reason == (reason if kept else "account_uncertainty")
+        assert pause_waits_for_a_person(trial) is kept
     db.close()
