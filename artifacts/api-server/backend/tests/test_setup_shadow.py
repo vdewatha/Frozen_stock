@@ -380,6 +380,25 @@ def test_days_that_leave_the_window_stay_in_the_evidence_once(db):  # noqa: F811
     assert next(c for c in record["candidates"] if c["candidate"] == "off")["days_compared"] == 24
 
 
+def test_a_day_at_the_edge_of_the_window_is_counted_once_however_often_the_scores_are_made(db):  # noqa: F811
+    """The paper cycle records during the session, with the session before it: the BUY is entered that same day."""
+    _strategy(db, "channel_breakout")
+    prices = _frame(100 * np.exp(np.cumsum(np.random.default_rng(3).normal(0, 0.015, 90))), start="2026-07-06")
+    kwargs = {"loader": {"AAPL": prices}.get, "policies": {"channel_breakout": BRACKET},
+              "opens": lambda symbol, session: None, "min_trades": 5, "sessions": 20}
+
+    def at(i, hour):
+        return datetime.combine(date.fromisoformat(prices["date"][i]), datetime.min.time(), UTC) + timedelta(hours=hour)
+
+    for i in range(5, 70):
+        _decision_row(db, at(i, 16), [_templated("AAPL", "channel_breakout")])
+        shadow.record_scores(db, now=at(i, 23), **kwargs)
+    shadow.record_scores(db, now=at(69, 23), force=True, **kwargs)
+    kept = [day[0] for day in next(item for item in shadow.latest_scores(db)["evidence_days"]
+                                   if item["candidate"] == "off")["days"]]
+    assert len(kept) == len(set(kept)) > 40
+
+
 # --------------------------------------------------------------- the engine
 
 def _report(decisions, as_of="2026-11-06"):
