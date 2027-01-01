@@ -109,6 +109,45 @@ def test_partial_entry_is_automatically_canceled_then_bounded_cover(automated, m
     assert broker.posts[-1]["qty"] == "1" and broker.posts[-1]["side"] == "buy"
 
 
+@pytest.mark.parametrize("killed", [False, True])
+def test_a_lost_cover_request_is_sent_again_once_the_broker_still_does_not_know_it(automated, monkeypatch, killed):
+    db, broker = automated
+    first = cycle(db, broker)
+    broker.fill(first["order"]["client_order_id"])
+    monkeypatch.setattr(auto, "daily_signal", lambda *a, **kw: signal(cover=True))
+    broker.failure = TimeoutError()  # the request never reached the broker
+    lost_at = OPEN + timedelta(minutes=1)
+    cycle(db, broker, lost_at)
+    broker.failure = None
+    lost = db.query(pilot.PaperShortOrder).filter_by(intent="cover_short").one()
+    if killed:  # the worker died during the request: the row never got past "submitting"
+        lost.status = "submitting"
+        db.commit()
+    for minutes in (1, 5, 14):
+        assert cycle(db, broker, lost_at + timedelta(minutes=minutes))["status"] == "blocked"
+    assert len(broker.posts) == 2
+    again = cycle(db, broker, lost_at + timedelta(minutes=15))
+    assert again["action"] == "cover_short", again
+    assert len(broker.posts) == 3 and broker.posts[-1]["side"] == "buy"
+    assert broker.posts[-1]["client_order_id"] != broker.posts[-2]["client_order_id"]
+
+
+def test_an_order_taken_as_lost_is_adopted_if_the_broker_shows_it_after_all(automated):
+    db, broker = automated
+    broker.failure = TimeoutError()
+    cycle(db, broker)
+    sent = broker.posts[-1]
+    broker.failure = None
+    later = OPEN + timedelta(minutes=15)
+    pilot.reconcile_pilot(db, actor=auto.ACTOR, gateway=broker, now=later)
+    row = db.query(pilot.PaperShortOrder).one()
+    assert (row.status, row.active_slot) == ("blocked", None)
+    broker.submit_order(sent)
+    broker.fill(sent["client_order_id"])
+    result = pilot.reconcile_pilot(db, actor=auto.ACTOR, gateway=broker, now=later + timedelta(minutes=1))
+    assert row.status == "filled" and Decimal(result["positions"]["AAPL"]) < 0
+
+
 @pytest.mark.parametrize("gate", ["kill", "pause", "expiry", "entry_flag"])
 def test_automatic_exits_survive_entry_blocks(automated, monkeypatch, gate):
     db, broker = automated
