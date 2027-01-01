@@ -365,6 +365,11 @@ export function StockTrainingLab() {
     let disposed = false;
     let timer: number | undefined;
     async function refresh() {
+      // A tab nobody looks at asked twice every eight seconds, all day.
+      if (document.visibilityState === "hidden") {
+        timer = window.setTimeout(refresh, 8000);
+        return;
+      }
       try {
         const page = await getStockTrainingJobs();
         const currentBinding = await getActiveStockModelBinding();
