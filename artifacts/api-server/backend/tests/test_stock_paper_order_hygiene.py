@@ -109,6 +109,25 @@ def test_stale_sweep_entry_point_includes_aged_same_session_entries(sqlite_db):
         assert cancel_stale_exit_entries(db, account, NOW, gateway) == [1]
 
 
+def test_one_refused_cancel_does_not_keep_other_old_entries_open(sqlite_db):
+    db = sqlite_db
+    account = _seed_account(db)
+    day = 60 * 24
+    _order(db, account, 1, minutes_ago=day, order_class="bracket")
+    _order(db, account, 2, minutes_ago=day, order_class="bracket")  # the broker refuses this one
+    _order(db, account, 3, minutes_ago=day, order_class="bracket")
+    _order(db, account, 4, minutes_ago=45)                          # today's, unfilled too long
+    db.commit()
+    gateway = _Gateway(fail={"b2"})
+    with patch("app.services.stock_paper_ledger.session_bounds", return_value=BOUNDS), \
+         patch.object(settings, "paper_stale_entry_cancel_minutes", 30):
+        assert cancel_stale_exit_entries(db, account, NOW, gateway) == [1, 3, 4]
+    db.rollback()  # what was cancelled is stored, whatever happens next
+    assert gateway.cancelled == ["b1", "b3", "b4"]
+    assert {row.id: row.status for row in db.query(StockPaperOrder).all()} == {
+        1: "pending_cancel", 2: "accepted", 3: "pending_cancel", 4: "pending_cancel"}
+
+
 def test_repeated_rejects_raise_one_warning_notification(sqlite_db):
     db = sqlite_db
     account = _seed_account(db)
