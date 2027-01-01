@@ -1645,6 +1645,8 @@ def _run_signal_cycle(db: Session) -> dict:
                     results.append(result)
                     continue
                 exploring = _explores(strategy, symbol, lane_admitted)
+                if signal.get("entry_window_missed") and closed_reason is None and (exploring or not research_only):
+                    result["entry_window_missed"] = True  # a BUY it could have sent, but its time for today is over
                 if exploring and signal["signal_action"] in {"BUY", "SELL"}:
                     # Small tagged learning order; never promotion evidence.
                     result["mode"] = "explore"

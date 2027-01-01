@@ -815,6 +815,9 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
     now = now or _now()
     if not settings.paper_auto_resume_enabled:
         return {"status": "disabled"}
+    if db.scalar(select(StockPaperRecoveryState.status).where(StockPaperRecoveryState.id == 1)) not in HALTED_RECOVERY_STATUSES:
+        # Before any lock: on a normal day there is nothing to resume and nothing to wait for.
+        return {"status": "not_halted"}
     state = _state(db)
     try:
         account = _account_after_state(db, wait=False)
@@ -1662,7 +1665,17 @@ def _cancel_open_stock_orders(
                       and (order.leg_role == "stop_loss" or order.order_type in {"stop", "stop_limit"})}
         kept_sells = {order.symbol for order in kept if order.id in still_open} - kept_stops
         if kept_stops:
-            result["summary"] += f" Stop-losses left in place: {', '.join(sorted(kept_stops))}."
+            ending = {row.parent_order_id or row.id for row in open_orders if row.status == "pending_cancel"}
+
+            def how_much(symbol: str) -> str:
+                """A stop over part of the shares must not read as if it covered all of them."""
+                total = sum((row.quantity for row in db.query(StockPaperPosition).filter_by(
+                    account_id=account_id, symbol=symbol)), Decimal("0"))
+                covered = broker_stop_coverage(db, account_id, symbol, without_groups=ending)
+                return symbol if total - covered < 1 else (
+                    f"{symbol} (for {_number(covered)} of {_number(total)} shares; NO stop-loss protects the rest)")
+
+            result["summary"] += f" Stop-losses left in place: {', '.join(how_much(symbol) for symbol in sorted(kept_stops))}."
         if kept_sells:
             result["summary"] += f" Open sells left in place: {', '.join(sorted(kept_sells))}."
         if (unread or holdings_error) and not positions:

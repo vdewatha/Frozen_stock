@@ -981,6 +981,8 @@ class ExitRearmTests(unittest.TestCase):
             result = go()
             self.assertEqual(gateway.cancelled_order_ids, ["b-QQQ"])
             self.assertEqual((result["submitted_count"], [row["symbol"] for row in gateway.payloads]), (1, ["SPY"]))
+            self.assertEqual(result["status"], "failed")  # IWM has no stop: the alert about that must not close
+            self.assertIn("IWM: the rest of a purchase could not be cancelled", result["reason"])
             statuses = dict(db.query(StockPaperOrder.symbol, StockPaperOrder.status).filter_by(side="buy").all())
             self.assertEqual(statuses, {"IWM": "partially_filled", "QQQ": "pending_cancel"})
             for error in (StockPaperUnavailable("no answer"), StockPaperUnavailable("down", status_code=503),

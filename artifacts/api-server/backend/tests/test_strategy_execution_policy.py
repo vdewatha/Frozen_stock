@@ -328,6 +328,17 @@ def _rising_frame():
     return _bars([100.0] * 250 + [95, 94, 96, 99, 104], YESTERDAY)
 
 
+def test_the_cycle_says_which_buys_had_to_wait_until_their_time_was_over():
+    """The warning about a held-back session needs it (held_back_alarm.signal_cycle_nothing_left)."""
+    def late(_db, _symbol, _strategy_type):
+        return {"signal_id": 7, "signal_action": "HOLD", "reference_price": "100", "entry_window_missed": True}
+
+    for signals, expected in ((late, True), (_signal("HOLD"), None)):
+        result, calls, _ = _cycle(_ModelDb([_rsi2()], {}), signals, now=NOW)
+        assert [row.get("entry_window_missed") for row in result["results"]] == [expected]
+        assert calls.reserve.call_count == 0
+
+
 def test_indicator_exit_cancels_live_legs_before_selling():
     entry = datetime(2026, 10, 23, 15, 0, tzinfo=UTC)  # Friday entry, 3 sessions held
     legs = [_leg_row()]
