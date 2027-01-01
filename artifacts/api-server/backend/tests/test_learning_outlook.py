@@ -83,3 +83,20 @@ def test_a_restriction_is_answered_only_by_its_own_verdict(db, monkeypatch, verd
     (made,) = outlook._restrictions(db, NOW, TODAY)
     assert (made["state"], made["answer"], made["since"]) == (state, says, "2026-12-11")
     assert (made["note"] == outlook.UNDECIDED) == (state == "enough")
+
+
+@pytest.mark.parametrize("verdict, says", [("adds_value", "yes, beyond chance"), ("loses_value", "no: they did worse, beyond chance")])
+def test_the_answer_of_the_shadow_book_is_not_turned_round(verdict, says):
+    reading = {"test": {"verdict": verdict, "effective_count": 31.0, "minimum_trades": 30}}
+    made = outlook._calendar_row("Part", "Question?", reading, "2026-12-28", TODAY, 5, 0)
+    assert (made["state"], made["answer"]) == ("answered", says)
+
+
+@pytest.mark.parametrize("lane, state, earliest", [
+    ({"eligible_now": True, "runs": [{"run_session": "2028-04-04"}]}, "date", TODAY.isoformat()),
+    ({"eligible_now": False, "runs": [{"run_session": "2028-04-04"}]}, "date", "2028-04-04"),
+    ({"eligible_now": False, "runs": []}, "out_of_reach", None)])
+def test_the_next_model_is_due_on_the_first_day_that_is_allowed(monkeypatch, lane, state, earliest):
+    monkeypatch.setattr("app.services.training_forecast.training_forecast", lambda _db, now: {"qualified": lane})
+    (made,) = outlook._model(None, NOW, TODAY)
+    assert (made["state"], made["earliest"]) == (state, earliest)

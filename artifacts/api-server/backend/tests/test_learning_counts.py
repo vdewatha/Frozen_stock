@@ -188,3 +188,9 @@ def test_a_book_day_that_is_missing_falls_back_to_the_closes(sleeve_db):  # noqa
     read = defensive_sleeve._book_passive_return
     assert read(sleeve_db, date(2026, 11, 12), date(2026, 11, 11)) == pytest.approx(0.02)
     assert read(sleeve_db, date(2026, 11, 12), date(2026, 11, 10)) is None
+
+
+def test_over_a_weekend_the_book_needs_no_day_in_between(sleeve_db):  # noqa: F811
+    write_audit_log(sleeve_db, event_type="target_weight_book", entity_type="target_weight_book", action="sleeve_daily_pnl",
+                    status="recorded", message="book", payload={"session": "2026-11-16", "passive_arm": {"return": 0.03}})
+    assert defensive_sleeve._book_passive_return(sleeve_db, date(2026, 11, 16), date(2026, 11, 13)) == pytest.approx(0.03)

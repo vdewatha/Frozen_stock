@@ -627,10 +627,10 @@ def test_a_holding_says_how_many_shares_have_no_stop_loss(book):
         return paper_overview(db, now=NOW)["positions"][0]["stop_warning"]
 
     def leg(shares, **values):
-        values = {"order_type": "stop", "leg_role": "stop_loss", "status": "new"} | values
-        row = StockPaperOrder(account_id=account.id, strategy_id=strategy.id, symbol="SPY", side="sell",
-                              client_order_id=f"leg-{db.query(StockPaperOrder).count()}", source="test",
-                              quantity=Decimal(shares), **values)
+        values = {"order_type": "stop", "leg_role": "stop_loss", "status": "new", "side": "sell", "source": "test",
+                  "strategy_id": strategy.id} | values
+        row = StockPaperOrder(account_id=account.id, symbol="SPY", quantity=Decimal(shares),
+                              client_order_id=f"leg-{db.query(StockPaperOrder).count()}", **values)
         db.add(row)
         return row
 
@@ -650,11 +650,17 @@ def test_a_holding_says_how_many_shares_have_no_stop_loss(book):
     stop.status = "held"  # waits at the broker beside the take-profit
     assert warning() is None
     stop.status = "cancelled"
-    sale = leg(10, order_type="limit", leg_role=None)
+    sale = leg(4, order_type="limit", leg_role=None)
     assert warning() is None, "the app is selling it"
     sale.status = "cancelled"
-    leg(10, leg_role=None)
+    by_hand = leg(10, leg_role=None)
     assert warning() is None, "a stop placed by hand at the broker counts too"
+    by_hand.quantity = Decimal(7)
+    assert warning() == "Stop-loss on 7 of 10 shares"
+    # One more share was bought and sold by the cost test: it protects nothing and is not missing one.
+    for side in ("buy", "sell"):
+        leg(1, side=side, source="cost_probe", strategy_id=None, order_type="limit", leg_role=None, status="filled")
+    assert warning() == "Stop-loss on 7 of 10 shares"
 
 
 def test_holdings_that_never_carry_a_stop_get_no_warning(book):
