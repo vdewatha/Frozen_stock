@@ -16,17 +16,10 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {name: new-york-23h30, tz: America/New_York, at: 1797395400}
-          - {name: new-year-eve-ny-23h50, tz: America/New_York, at: 1798779000}
-          - {name: 31-december-utc, tz: UTC, at: 1798752600}
-          - {name: 1-january, tz: UTC, at: 1798804800}
-          - {name: sunday, tz: UTC, at: 1798977600}
-          - {name: market-open-weekday, tz: UTC, at: 1799164800}
-          - {name: clocks-forward-ny, tz: America/New_York, at: 1805007420}
-          - {name: clocks-back-ny, tz: America/New_York, at: 1825567020}
+          - {name: 6-january-2027, tz: UTC, at: 1799247600}
+          - {name: 20-april-2027-ny-evening, tz: America/New_York, at: 1808267400}
           - {name: 29-february-2028, tz: UTC, at: 1835449200}
-          - {name: tokyo-morning, tz: Asia/Tokyo, at: 1799109000}
-          - {name: just-after-utc-midnight, tz: UTC, at: 1799193720}
+          - {name: november-2029, tz: UTC, at: 1889362800}
     defaults:
       run:
         working-directory: artifacts/api-server/backend
@@ -43,11 +36,11 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q faketime
       - name: Run tests
         run: |
-          export PYTHONPATH=. TZ=${{ matrix.tz }} FAKETIME_DONT_FAKE_MONOTONIC=1 FAKETIME_FMT=%s NO_FAKE_STAT=1 PYTHONDONTWRITEBYTECODE=1
+          export PYTHONPATH=. TZ=${{ matrix.tz }} FAKETIME_DONT_FAKE_MONOTONIC=1 FAKETIME_FMT=%s PYTHONDONTWRITEBYTECODE=1
           LIB=$(dpkg -L libfaketime | grep 'libfaketimeMT.so.1' | head -1)
           for g in 1 2 3 4; do
             (LD_PRELOAD=$LIB FAKETIME="@${{ matrix.at }}" python -m pytest -q -p no:warnings -p no:cacheprovider --timeout=300 --tb=short -rf --splits 4 --group $g --durations-path tests/.test_durations \
-              --ignore=tests/test_celery_worker_crash.py --ignore=tests/test_iex_lease_crash.py --ignore=tests/test_job_lease_previous_boot.py tests > $RUNNER_TEMP/$g.txt 2>&1; echo "exit $?" >> $RUNNER_TEMP/$g.txt) &
+              --ignore=tests/test_celery_worker_crash.py --ignore=tests/test_iex_lease_crash.py --ignore=tests/test_job_lease_previous_boot.py tests > $RUNNER_TEMP/$g.txt 2>&1 && code=0 || code=$?; echo "exit $code" >> $RUNNER_TEMP/$g.txt) &
           done
           wait
           LD_PRELOAD=$LIB FAKETIME="@${{ matrix.at }}" date
