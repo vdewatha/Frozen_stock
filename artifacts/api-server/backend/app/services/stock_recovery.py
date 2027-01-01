@@ -811,6 +811,9 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
     now = now or _now()
     if not settings.paper_auto_resume_enabled:
         return {"status": "disabled"}
+    if db.scalar(select(StockPaperRecoveryState.status).where(StockPaperRecoveryState.id == 1)) not in HALTED_RECOVERY_STATUSES:
+        # Before any lock: on a normal day there is nothing to resume and nothing to wait for.
+        return {"status": "not_halted"}
     state = _state(db)
     try:
         account = _account_after_state(db, wait=False)
