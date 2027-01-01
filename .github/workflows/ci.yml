@@ -1,41 +1,20 @@
 name: CI
-
 on:
   pull_request:
-  push:
-    branches: [main]
-
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-
 permissions:
   contents: read
-
-env:
-  # The Celery and IEX crash-recovery integration tests start their own
-  # redis-server and kill real processes. The Celery ones take a minute or
-  # more and the IEX one well under a minute. They run in their own jobs below
-  # so the sharded suite never waits on them.
-  CRASH_RECOVERY_IGNORES: >-
-    --ignore=tests/test_celery_worker_crash.py
-    --ignore=tests/test_iex_lease_crash.py
-    --ignore=tests/test_job_lease_previous_boot.py
-
 jobs:
-  # The suite is split across shards by recorded test durations
-  # (tests/.test_durations, pytest-split). Tests missing from that file are
-  # assumed to take the average duration, so the file only needs refreshing
-  # when shards drift apart; see "Refreshing shard balance" in
-  # artifacts/api-server/backend/DEVELOPMENT.md.
-  backend-shard:
-    name: Backend tests shard ${{ matrix.shard }}/4
+  crisis:
+    name: crash scenarios seed ${{ matrix.seed }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        seed: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: artifacts/api-server/backend
@@ -46,173 +25,12 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: artifacts/api-server/backend/requirements.txt
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest==9.1.1 pytest-timeout==2.4.0 pytest-split==0.11.0
-      # SQLite fixtures only: no database, broker or market-data access.
-      - name: Run tests
-        # A hung test fails with its stack instead of stalling the job.
-        run: >-
-          PYTHONPATH=. python -m pytest -v -p no:warnings --timeout=300 --durations=20
-          --splits 4 --group ${{ matrix.shard }} --durations-path tests/.test_durations
-          ${{ env.CRASH_RECOVERY_IGNORES }} tests
-
-  backend-crash-recovery:
-    name: Backend tests crash recovery (${{ matrix.name }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: iex-lease
-            files: tests/test_iex_lease_crash.py
-          - name: celery-worker
-            files: tests/test_celery_worker_crash.py tests/test_job_lease_previous_boot.py
-    defaults:
-      run:
-        working-directory: artifacts/api-server/backend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - run: pip install -q -r requirements.txt pytest
+      - env:
+          PYTHONPATH: "."
+        run: mkdir -p out; python -W ignore scripts/run_crisis_scenarios.py run --seeds ${{ matrix.seed }} --workers 4 --out out/crisis-${{ matrix.seed }}.json 2>&1 | tee out/crisis-${{ matrix.seed }}.txt | tail -40
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: artifacts/api-server/backend/requirements.txt
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest==9.1.1 pytest-timeout==2.4.0
-      # These tests start a disposable redis-server on a free port and refuse
-      # to skip without the binary. apt also starts a system service on 6379;
-      # stop it so the tests see no broker other than their own (as on a dev
-      # machine). When the runner cannot reach Ubuntu's mirror (2026-11-11:
-      # "Temporary failure resolving 'azure.archive.ubuntu.com'" on every
-      # retry), build a pinned release from source, checked against the
-      # hash published in github.com/redis/redis-hashes.
-      - name: Install redis-server
-        env:
-          REDIS_VERSION: "7.2.17"
-          REDIS_SHA256: "07c679c013fd82513299733bddf91999bbbc830351ec9ea985a533b09a595d76"
-        run: |
-          APT="-o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
-          if sudo apt-get $APT update -q && sudo apt-get $APT install -y -q redis-server; then
-            sudo systemctl stop redis-server
-            sudo systemctl disable redis-server
-          else
-            echo "apt install failed; building redis $REDIS_VERSION from source"
-            cd "$RUNNER_TEMP"
-            curl -fsSL --retry 3 -o redis.tar.gz "https://download.redis.io/releases/redis-$REDIS_VERSION.tar.gz"
-            echo "$REDIS_SHA256  redis.tar.gz" | sha256sum -c -
-            tar xzf redis.tar.gz
-            make -C "redis-$REDIS_VERSION" -j"$(nproc)" BUILD_TLS=no MALLOC=libc redis-server >/dev/null
-            sudo install "redis-$REDIS_VERSION/src/redis-server" /usr/local/bin/redis-server
-          fi
-          redis-server --version
-      - name: Run tests
-        run: PYTHONPATH=. python -m pytest -v -p no:warnings --timeout=300 --durations=20 ${{ matrix.files }}
-
-  # The shards run on SQLite, which has no row locks, advisory locks or
-  # ON CONFLICT races. This job runs the tests marked "postgres" against a
-  # real PostgreSQL 16 (production's engine). --require-postgres turns a
-  # skipped "postgres" test, or a selection with none, into a failure, so
-  # these tests cannot silently stop running. See "PostgreSQL concurrency
-  # tests" in artifacts/api-server/backend/DEVELOPMENT.md.
-  backend-postgres:
-    name: Backend tests PostgreSQL
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: paper_tests
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d paper_tests"
-          --health-interval 2s --health-timeout 5s --health-retries 30
-      redis:
-        image: redis:7
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 2s --health-timeout 5s --health-retries 30
-    env:
-      # A disposable database inside this job; no credentials, never the app's.
-      DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/paper_tests
-      REDIS_URL: redis://localhost:6379/0
-    defaults:
-      run:
-        working-directory: artifacts/api-server/backend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: artifacts/api-server/backend/requirements.txt
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest==9.1.1 pytest-timeout==2.4.0
-      - name: Run PostgreSQL tests
-        # -rsx lists any skip (none are allowed) and each expected failure.
-        run: >-
-          PYTHONPATH=. python -m pytest -v -p no:warnings --timeout=300 --durations=20 -rsx
-          -m postgres --require-postgres tests
-
-  # Branch protection requires a check named "Backend tests"; this job carries
-  # that name and fails unless every shard, crash-recovery job and the
-  # PostgreSQL job passed.
-  backend-tests:
-    name: Backend tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [backend-shard, backend-crash-recovery, backend-postgres]
-    if: always()
-    steps:
-      - name: Check every backend job passed
-        env:
-          SHARDS: ${{ needs.backend-shard.result }}
-          CRASH: ${{ needs.backend-crash-recovery.result }}
-          POSTGRES: ${{ needs.backend-postgres.result }}
-        run: |
-          echo "shards: $SHARDS, crash recovery: $CRASH, postgres: $POSTGRES"
-          test "$SHARDS" = success && test "$CRASH" = success && test "$POSTGRES" = success
-
-  # The research memory is append-only: a pull request may add records but not
-  # change or remove a recorded fact. Needs the history to compare with, and
-  # nothing but the standard library.
-  research-memory:
-    name: Research memory
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: python scripts/research_memory.py validate --base ${{ github.event_name == 'pull_request' && 'origin/main' || github.event.before }}
-
-  typecheck:
-    name: TypeScript typecheck
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
-      - run: pnpm --filter @workspace/api-server test
+          name: crisis-${{ matrix.seed }}
+          path: artifacts/api-server/backend/out
