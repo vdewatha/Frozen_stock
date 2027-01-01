@@ -255,6 +255,7 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.sleeve_guardrail_job": {"queue": LEARNING_FAST_QUEUE},
     "app.tasks.jobs.self_healing_job": {"queue": LEARNING_FAST_QUEUE},
     "app.tasks.jobs.reap_stale_jobs_job": {"queue": LEARNING_FAST_QUEUE},
+    "app.tasks.jobs.signal_retention_job": {"queue": "learning"},
     "app.tasks.jobs.parameter_application_job": {"queue": "learning"},
     # Slow book (target_weight_book.py): the rebalance places paper orders, so
     # it takes the risk lane that every worker layout serves; the after-close
@@ -670,6 +671,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.jobs.reap_stale_jobs_job",
         "schedule": crontab(minute="*/15"),
         "options": {"expires": 10 * 60},
+    },
+    # Deletes old repeated HOLD signals, at most ten minutes a night.
+    "signal-retention": {
+        "task": "app.tasks.jobs.signal_retention_job",
+        "schedule": crontab(minute=40, hour=3),
+        "options": {"expires": 3 * 60 * 60},
     },
     "self-healing": {
         "task": "app.tasks.jobs.self_healing_job",
