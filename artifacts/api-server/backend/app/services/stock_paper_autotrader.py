@@ -1111,12 +1111,15 @@ def _record_buy_outcomes(db: Session, results: list[dict], now: datetime) -> Non
 
     State signals repeat every minute; recording each repeat would flood the
     audit log, so a row is written only when the set of outcomes differs from
-    the previous one. This is the evidence for why signals did not trade.
+    the previous one, and once every session: a BUY held back for the same
+    reason two days running is two withheld BUYs (``gate_cost`` counts days).
+    This is the evidence for why signals did not trade.
     A BUY a strategy's own gate turned into a HOLD (``gated_action``) counts
     as a withheld BUY, so ``gate_cost`` can score what the gate stopped.
     """
     from app.models import AuditLog
     from app.services.audit import write_audit_log
+    from app.services.gate_cost import _observed, _session_date
 
     outcomes = sorted(
         (
@@ -1133,7 +1136,8 @@ def _record_buy_outcomes(db: Session, results: list[dict], now: datetime) -> Non
     previous = db.query(AuditLog).filter(
         AuditLog.event_type == "stock_paper", AuditLog.action == BUY_OUTCOME_ACTION,
     ).order_by(AuditLog.id.desc()).first()
-    if previous is not None and (previous.payload or {}).get("outcomes") == outcomes:
+    if (previous is not None and (previous.payload or {}).get("outcomes") == outcomes
+            and _session_date(_observed(previous)) == _session_date(now)):
         return
     counts: dict[str, int] = {}
     for row in outcomes:
