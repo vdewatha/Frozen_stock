@@ -1757,6 +1757,19 @@ def paper_mandate_expiry_warning_job() -> dict:
 
 
 @celery_app.task
+def database_size_warning_job() -> dict:
+    def work(db):
+        from app.services.database_size import read_size, record_size_warning
+
+        reading = read_size(db)
+        alert = record_size_warning(db, reading, datetime.now(timezone.utc))
+        db.commit()
+        return {"status": "complete", "warned": alert is not None, **(reading or {})}
+
+    return _run_job("database_size_warning_job", work)
+
+
+@celery_app.task
 def live_mandate_job() -> dict:
     """Operate the live pilot inside the standing two-person live mandate.
 

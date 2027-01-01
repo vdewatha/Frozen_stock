@@ -258,6 +258,7 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.alert_delivery_job": {"queue": "risk"},
     "app.tasks.jobs.alert_daily_digest_job": {"queue": "risk"},
     "app.tasks.jobs.paper_mandate_expiry_warning_job": {"queue": "learning"},
+    "app.tasks.jobs.database_size_warning_job": {"queue": LEARNING_FAST_QUEUE},
     "app.tasks.jobs.live_mandate_job": {"queue": "risk"},
     "app.tasks.jobs.paper_graduation_auto_review_job": {"queue": "learning"},
 }
@@ -690,6 +691,10 @@ celery_app.conf.beat_schedule = {
     "paper-mandate-expiry-warning": {
         "task": "app.tasks.jobs.paper_mandate_expiry_warning_job",
         "schedule": crontab(minute=5, hour="*/6"),
+    },
+    "database-size-warning": {
+        "task": "app.tasks.jobs.database_size_warning_job",
+        "schedule": crontab(minute=35, hour="*/6"),
     },
     "stock-forward-trial-reconcile": {
         "task": "app.tasks.jobs.stock_forward_trial_reconcile_job",
