@@ -15,6 +15,7 @@ import pytest
 
 from app.core.config import settings
 from app.models import (
+    ModelPrediction,
     Notification,
     RiskRule,
     StockMonitoringBreach,
@@ -348,3 +349,96 @@ def test_an_old_pause_alert_is_reused_while_it_is_open(run):
     run.go(5)
     alert, = run.db.query(Notification).filter_by(source="stock_monitoring").all()
     assert (alert.severity, alert.title) == ("critical", "Stock paper trading paused")
+
+
+# ---------------------------------------------------------------- the model's forecasts
+
+def _forecasts(desk, recent, before, *, feature=(0.0, 0.0), n_recent=30, n_before=90):
+    """The newest ``n_recent`` forecasts average ``recent``, the ones before ``before``; even older ones must not count."""
+    from datetime import date
+
+    groups = [(n_recent, recent, feature[0]), (n_before, before, feature[1]), (60 if n_recent == 30 and n_before == 90 else 0, 0.99, 99.0)]
+    row = 0
+    for count, mean, level in groups:
+        for k in range(count):
+            swing = 1 if k % 2 else -1  # the feature moves one up, one down around its level
+            desk.db.add(ModelPrediction(symbol=f"S{row}", prediction_date=date(2026, 10, 27) - timedelta(days=row // 10), horizon_days=5,
+                                        probability_up=D(str(mean)), probability_down=1 - D(str(mean)), expected_return=D("0"), source="t",
+                                        features={"deep": {"x": level + swing}, "macro_context": {"y": level * 50}, "note": "text", "flag": True},
+                                        created_at=datetime(2026, 10, 27, 12) - timedelta(minutes=row)))
+            row += 1
+    desk.db.commit()
+    return {check["key"]: check for check in monitor._distribution_drift(desk.db)}
+
+
+@pytest.mark.parametrize("recent,status", [("0.5990", "clear"), ("0.6010", "warning"), ("0.6990", "warning"), ("0.7001", "breach"), ("0.2999", "breach")])
+def test_forecasts_that_lean_another_way_are_noticed(desk, recent, status):
+    check = _forecasts(desk, recent, "0.5000")["model.prediction_distribution"]
+    assert (check["status"], check["action_scope"], check["details"]["evidence"]) == (status, "model", {"key": "2026-10-27"})
+    assert check["value"]["absolute_mean_shift"] == pytest.approx(abs(float(recent) - 0.5))
+
+
+@pytest.mark.parametrize("level,status", [(1.9, "clear"), (2.1, "warning"), (2.9, "warning"), (3.1, "breach"), (-3.1, "breach")])
+def test_inputs_far_from_their_usual_range_are_noticed(desk, level, status):
+    check = _forecasts(desk, "0.5", "0.5", feature=(level, 0.0))["model.input_features"]
+    assert check["status"] == status and list(check["value"]["features"]) == ["deep.x"]
+
+
+@pytest.mark.parametrize("n_recent,n_before,known", [(30, 10, True), (30, 9, False), (9, 0, False)])
+def test_too_few_forecasts_say_nothing(desk, n_recent, n_before, known):
+    checks = _forecasts(desk, "0.9", "0.1", feature=(9.0, 0.0), n_recent=n_recent, n_before=n_before)
+    assert {check["status"] for check in checks.values()} == ({"breach"} if known else {"unknown"})
+
+
+# ---------------------------------------------------------------- prices arriving
+
+@pytest.mark.parametrize("change,bad", [
+    ({}, False), ({"execution_status": "market_closed"}, False), ({"execution_status": "stale"}, True), ({"entitlement_state": "unverified"}, True),
+    ({"exchange_timestamp": None}, True), ({"execution_status": None, "status": "stale"}, True)])
+def test_a_stock_is_ready_only_with_a_fresh_trusted_price(desk, change, bad):
+    from app.models import Asset
+
+    good = {"status": "ready", "execution_status": "ready", "entitlement_state": "verified", "exchange_timestamp": NOON}
+    names = [f"S{k}" for k in range(10)]
+    desk.db.add_all([Asset(symbol=name, asset_type="stock", is_active=True) for name in names])
+    desk.db.commit()
+    for broken, status in ((1, "warning"), (10, "breach")):
+        feed = {name: good | (change if k < broken else {}) for k, name in enumerate(names)}
+        with patch.object(settings, "paper_execution_symbols", names), patch.object(monitor, "feed_statuses", return_value=feed), \
+                patch.object(monitor, "feed_status", side_effect=AssertionError("asked twice")), \
+                patch("app.services.trading_universe.never_ingested_symbols", return_value=[]):
+            check = monitor._freshness_and_provenance(desk.db, NOON)
+        assert check["status"] == (status if bad else "clear"), check
+        assert check["value"]["failed_symbols"] == (names[:broken] if bad else []) and check["action_scope"] == "safety"
+
+
+# ---------------------------------------------------------------- a model that got worse
+
+def test_a_lasting_model_breach_demotes_the_model_in_use_and_never_pauses(run):
+    from app.models import (
+        AuditLog,
+        StockModelLifecycleState,
+        StockPaperBindingState,
+        StockPaperModelBinding,
+    )
+
+    run.checks = [{**LOSS, "key": "model.x", "action_scope": "model"}]
+    found = {StockPaperBindingState: SimpleNamespace(active_binding_id=3), StockPaperModelBinding: SimpleNamespace(model_run_id=8),
+             StockModelLifecycleState: SimpleNamespace(lifecycle_state="champion")}
+    real = run.db.get
+
+    def get(model, key, **options):
+        return found[model] if model in found else real(model, key, **options)
+
+    with patch.object(run.db, "get", side_effect=get), patch.object(monitor, "transition_stock_model_lifecycle") as demote:
+        assert run.go()["actions"] == []
+        assert run.go(5)["actions"] == [{"action": "demote_model", "model_run_id": 8, "reasons": ["model.x"]}]
+        assert (demote.call_args.kwargs["model_run_id"], demote.call_args.kwargs["action"]) == (8, "demote")
+        assert run.db.query(AuditLog).filter_by(action="demote_model").count() == 1
+        found[StockModelLifecycleState] = SimpleNamespace(lifecycle_state="archived")
+        assert run.go(5)["actions"] == []
+        demote.side_effect, found[StockModelLifecycleState] = monitor.StockTrainingError("no"), SimpleNamespace(lifecycle_state="paper_canary")
+        assert run.go(5)["actions"] == []
+        found[StockPaperBindingState] = None
+        assert run.go(5)["actions"] == [] and demote.call_count == 2
+    assert not _paused(run)
