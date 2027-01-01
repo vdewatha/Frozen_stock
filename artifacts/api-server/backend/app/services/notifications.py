@@ -185,7 +185,7 @@ def keep_one_warning(db: Session, source: str, title: str, message: Optional[str
 def tell_about_missing_prices(db: Session, symbols: list[str], *, now: Optional[datetime] = None) -> None:
     """A warning while most stocks lack the previous session's daily price.
 
-    Such a stock is not bought (strategy_execution_policy.stale_signal_bar) and
+    The daily strategies skip it (strategy_execution_policy.stale_signal_bar) and
     nothing else said so: the import ends without an error, and readiness calls
     daily prices stale only after a week.
     """
@@ -198,8 +198,8 @@ def tell_about_missing_prices(db: Session, symbols: list[str], *, now: Optional[
         MarketPrice.symbol.in_(symbols), MarketPrice.price_date >= needed, MarketPrice.source.in_(TRUSTED_SOURCES),
     ).distinct().count()
     keep_one_warning(db, "daily_prices_missing", "Daily prices are missing", None if 2 * there >= len(symbols) else (
-        f"Only {there} of {len(symbols)} stocks have a daily price for {needed.isoformat()}. A stock without it is not "
-        "bought; stops and sales go on. The app tries again at 8:15 and 17:15 New York time, and this warning closes "
+        f"Only {there} of {len(symbols)} stocks have a daily price for {needed.isoformat()}. The daily strategies do "
+        "not buy a stock without it; stops, sales and the fund book go on. The app tries again at 8:15 and 17:15 New York time, and this warning closes "
         "once the prices are there. If it is still open tomorrow, check the price providers."))
 
 
