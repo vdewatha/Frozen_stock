@@ -28,7 +28,7 @@ jobs:
           for file in $(python -c "import json; print(*json.load(open('plan172.json')))"); do
             for j in 0 1 2; do
               k=$(( ${{ matrix.part }} * 3 + j ))
-              PYTHONPATH=. python mist172.py $file out/$k.jsonl $k/18 2>&1 | grep -E "clean run|left out|Error|no function|assert" &
+              PYTHONPATH=.:tests python mist172.py $file out/$k.jsonl $k/18 2>&1 | grep -E -v "Warn|FastAPI" &
             done
             wait
           done
@@ -36,5 +36,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: part-${{ matrix.part }}
+          name: more-${{ matrix.part }}
           path: artifacts/api-server/backend/out
