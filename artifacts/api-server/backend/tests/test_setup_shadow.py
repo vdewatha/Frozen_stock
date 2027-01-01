@@ -413,6 +413,65 @@ def test_verdict_without_a_shadow_ledger_judges_as_before(db, monkeypatch, small
     assert verdict["shadow"]["decisions"] == 0 and verdict["shadow"]["candidates"] == []
 
 
+def test_a_change_watched_longer_than_the_report_keeps_its_first_results(db):  # noqa: F811
+    """A strategy with few BUYs lost its old results faster than it gained new ones, and never got a verdict."""
+    _strategy(db, "channel_breakout")
+    _strategy(db, "ensemble")
+    rising = _frame(100 + np.arange(90) * 0.6, start="2026-07-06")      # ends 2026-11-06
+    at = lambda i: datetime.combine(date.fromisoformat(rising["date"][i]), datetime.min.time(), UTC) + timedelta(hours=15)
+    for i in (10, 12, 30, 50, 60):
+        _decision_row(db, at(i), [_templated("AAPL", "channel_breakout"), _templated("AAPL", "ensemble")],
+                      session=rising["date"][i])
+    kwargs = {"loader": {"AAPL": rising}.get, "policies": {"channel_breakout": BRACKET, "ensemble": BRACKET},
+              "opens": lambda symbol, session: None}
+    shadow.record_scores(db, now=AFTER_CLOSE, sessions=40, **kwargs)
+    days = lambda found: [rising["date"].tolist().index(d["session"]) for d in found]
+    since = at(10) + timedelta(hours=7)                                 # after the close of session 10
+    found = shadow.decisions_since(db, "channel_breakout", since, now=AFTER_CLOSE, **kwargs)
+    assert days(found) == [12, 30, 50, 60] and {d["strategy"] for d in found} == {"channel_breakout"}
+    assert all(d["status"] == "scored" and d["net_return"] for d in found)
+    # A change younger than the report is read from the report: nothing is scored twice.
+    boom = lambda symbol: pytest.fail("scored again")
+    recent = shadow.decisions_since(db, "channel_breakout", at(55), now=AFTER_CLOSE, loader=boom)
+    assert days(recent) == [60]
+
+
+def test_the_judge_of_an_adopted_change_counts_results_older_than_the_report(db, monkeypatch, small_universe):  # noqa: F811
+    from tests.test_experiment_engine import NOW as ENGINE_NOW
+
+    row = _strategy(db, "channel_breakout")
+    _adopt(db, row, monkeypatch, small_universe)
+    first = pd.bdate_range(ENGINE_NOW.date() - timedelta(days=120), periods=220)
+    frame = _frame(100 + np.arange(220) * 0.6, start=first[0].strftime("%Y-%m-%d"))
+    monkeypatch.setattr(shadow.gate_cost, "daily_frame", lambda db, symbol: frame)
+    monkeypatch.setattr(engine, "_spy_frame", lambda db: None)          # a market gate is judged without SPY
+    after = [day for day in frame["date"] if day > shadow.gate_cost.last_completed_session(ENGINE_NOW).isoformat()][1:13]
+    for day in after:
+        at = datetime.combine(date.fromisoformat(day), datetime.min.time(), UTC) + timedelta(hours=15)
+        _decision_row(db, at, [_templated("AAPL", "channel_breakout")], session=day)
+    later = datetime.combine(date.fromisoformat(frame["date"].iloc[-1]), datetime.min.time(), UTC) + timedelta(hours=23)
+    shadow.record_scores(db, now=later, sessions=5)
+    assert shadow.latest_scores(db)["decisions"] == []                  # all twelve are older than the report
+    review = engine.review_changes(db, now=later)
+    judged = (review["pending"] + review["reviewed"])[0]["verdict_e_process"]
+    assert judged["source"] == "shadow_paired" and judged["trades"] > 0
+
+
+def test_a_report_that_dropped_decisions_is_not_trusted_for_a_verdict(db, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(shadow, "MAX_STORED_DECISIONS", 1)
+    _strategy(db, "channel_breakout")
+    rising = _frame(100 + np.arange(90) * 0.6, start="2026-07-06")
+    for i in (50, 55, 60):
+        at = datetime.combine(date.fromisoformat(rising["date"][i]), datetime.min.time(), UTC) + timedelta(hours=15)
+        _decision_row(db, at, [_templated("AAPL", "channel_breakout")], session=rising["date"][i])
+    kwargs = {"loader": {"AAPL": rising}.get, "policies": {"channel_breakout": BRACKET},
+              "opens": lambda symbol, session: None}
+    shadow.record_scores(db, now=AFTER_CLOSE, sessions=80, **kwargs)
+    since = datetime.combine(date.fromisoformat(rising["date"][49]), datetime.min.time(), UTC) + timedelta(hours=22)
+    assert len(shadow.latest_scores(db)["decisions"]) == 1
+    assert len(shadow.decisions_since(db, "channel_breakout", since, now=AFTER_CLOSE, **kwargs)) == 3
+
+
 def test_shadow_beats_adopted_picks_the_largest_gain():
     shadow_record = {"candidates": [
         {"candidate": "sma20", "is_live": True, "beats_live": False},
