@@ -190,6 +190,18 @@ def record_paper_venue_qualification(
     if existing is not None:
         # Qualification packages are immutable. Replaying the same evidence
         # is an idempotent read, not a second insert or a database error.
+        newest = db.scalar(
+            select(StockPaperVenueQualification.id)
+            .where(StockPaperVenueQualification.provider == provider)
+            .order_by(StockPaperVenueQualification.reviewed_at.desc(), StockPaperVenueQualification.id.desc())
+        )
+        if newest != existing.id:
+            # Answering "qualified" here left the newer package in force, and
+            # nothing told the operator why paper trading stayed blocked.
+            raise ValueError(
+                "This exact package was recorded before and a newer one has replaced it. Sending it again changes "
+                "nothing: give a new report period or other new evidence, then activate it again"
+            )
         return existing
     row = StockPaperVenueQualification(
         provider=provider,
