@@ -2475,6 +2475,14 @@ LATE_ACTIVITY_GRACE = timedelta(minutes=90)
 LATE_ACTIVITY_MAX_ORDERS = 10
 
 
+def _settled_roundings(db: Session, account: StockPaperAccount) -> dict:
+    """How earlier matched checks found the broker had rounded each order that can be rounded two ways."""
+    row = db.query(StockPaperLedgerEvent).filter_by(
+        account_id=account.id, event_type="activity_reconciliation",
+    ).order_by(StockPaperLedgerEvent.id.desc()).first()
+    return ((row.payload or {}).get("settled_roundings") or {}) if row else {}
+
+
 def _late_activity_explanation(
     baseline: dict | None,
     raw_fills: list[dict],
@@ -2486,6 +2494,7 @@ def _late_activity_explanation(
     *,
     currency: str,
     broker: str,
+    settled: dict | None = None,
 ) -> dict | None:
     """The pending fills that make the frozen-baseline replay match exactly, or ``None``.
 
@@ -2560,6 +2569,7 @@ def _late_activity_explanation(
 
         if not settings.alpaca_paper_cent_rounding_explained or diagnose(
             baseline, rows, raw_orders, cash, positions, currency=currency, broker=broker, allow_unfinished=True,
+            allow_ambiguous=True, settled=settled,
         )["status"] != "consistent":
             return None
     return {
@@ -2901,11 +2911,19 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     previously_seen_ids=prior_activity_ids,
                 )
                 from app.services.alpaca_cash_precision import diagnose
-                report["cash_precision_diagnostic"] = diagnose(
+                settled = _settled_roundings(db, account)
+                report["cash_precision_diagnostic"] = precision = diagnose(
                     account.activity_baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
-                    currency=account.currency, broker=account.broker, allow_unfinished=True,
+                    currency=account.currency, broker=account.broker, allow_unfinished=True, allow_ambiguous=True,
+                    settled=settled,
                 )
+                # An order still open can take up half a cent, which would make
+                # this choice a guess: it is recorded at the next check without one.
+                if precision["status"] == "consistent" and not precision.get("unfinished_orders"):
+                    settled = settled | precision.get("ambiguous_rounding", {})
+                if settled:  # carried along by every check, also one that does not match
+                    report["settled_roundings"] = settled
                 from app.services.paper_cash_policy import reconcile_with_policy
                 report = reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
                                                broker=account.broker, currency=account.currency)
@@ -2959,7 +2977,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 late_activity = _late_activity_explanation(
                     account.activity_baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
-                    prior_activity_ids, observed, currency=account.currency, broker=account.broker,
+                    prior_activity_ids, observed, currency=account.currency, broker=account.broker, settled=settled,
                 )
                 if late_activity is not None:
                     report["late_activity"] = late_activity

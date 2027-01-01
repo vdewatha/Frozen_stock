@@ -1,5 +1,6 @@
 """Explain cent rounding without treating a matching hypothesis as qualification."""
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import Decimal, ROUND_HALF_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP
+from itertools import product
 
 from app.services.alpaca_activity_v2 import amount, normalize, reconcile_baseline
 
@@ -9,6 +10,18 @@ FINISHED = frozenset({"filled", "canceled", "expired"})
 # Still working at the broker, so its cash is not settled to the cent yet.
 UNFINISHED = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace",
                         "accepted_for_bidding", "held", "stopped", "suspended", "calculated", "done_for_day"})
+# One such order can hide one missing cent until its rounding is recorded, so
+# beyond this many new ones at once nothing is explained.
+MAX_AMBIGUOUS_ORDERS = 5
+
+
+def _possible_cents(values):
+    """Every cent total the broker could have settled for these fills: rounded once, or fill by fill."""
+    totals = set()
+    for rule in (ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_HALF_DOWN):
+        totals.add(sum(values, Decimal(0)).quantize(CENT, rounding=rule))
+        totals.add(sum((value.quantize(CENT, rounding=rule) for value in values), Decimal(0)))
+    return totals
 
 
 def _cent(value):
@@ -17,7 +30,8 @@ def _cent(value):
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
 
 
-def _adjustment(rows, orders, *, allow_unfinished=False):
+def _adjustment(rows, orders, *, allow_unfinished=False, allow_ambiguous=False):
+    """The settled rounding, one line per order, and what each order that can be rounded two ways could add."""
     groups = {}
     seen = set()
     for raw in rows:
@@ -31,6 +45,7 @@ def _adjustment(rows, orders, *, allow_unfinished=False):
         group.append(event)
     adjustment = Decimal(0)
     details = []
+    ambiguous = {}
     for identifier, events in sorted(groups.items()):
         order = orders.get(identifier)
         unfinished = bool(order) and allow_unfinished and order.get("status") in UNFINISHED
@@ -55,9 +70,16 @@ def _adjustment(rows, orders, *, allow_unfinished=False):
                             "unrounded_cash_delta": format(gross, "f"), "rounded_cash_delta": format(so_far, "f"),
                             "rounding_adjustment": format(so_far - gross, "f")})
             continue
+        average = amount(order.get("filled_avg_price"))
+        values = [amount(e["gross_cash_delta"]) for e in events]
+        possible = _possible_cents(values)
+        if allow_ambiguous and len(possible) > 1:
+            if average <= 0 or not _possible_cents([-sign * quantity * average]) & possible:
+                raise ValueError("Order average price does not corroborate fill proceeds")
+            ambiguous[identifier] = sorted(total - gross for total in possible)
+            continue
         per_order = _cent(gross)
         per_fill = sum((_cent(amount(e["gross_cash_delta"])) for e in events), Decimal(0))
-        average = amount(order.get("filled_avg_price"))
         if average <= 0 or _cent(-sign * quantity * average) != per_order:
             raise ValueError("Order average price does not corroborate fill proceeds")
         if per_fill != per_order:
@@ -66,16 +88,40 @@ def _adjustment(rows, orders, *, allow_unfinished=False):
         details.append({"order_id": identifier, "fill_count": len(events),
                         "unrounded_cash_delta": format(gross, "f"), "rounded_cash_delta": format(per_order, "f"),
                         "rounding_adjustment": format(per_order - gross, "f")})
-    return adjustment, details
+    return adjustment, details, ambiguous
 
 
-def diagnose(baseline, activities, orders, cash, positions, *, currency, broker, allow_unfinished=False):
+def _choose(residual, options, unfinished):
+    """One rounding per order that together explain the cash, or None. With no order to choose for, nothing is asked."""
+    if not options:
+        return ()
+    if len(options) > MAX_AMBIGUOUS_ORDERS:
+        return None
+    for chosen in product(*options):
+        left = residual - sum(chosen)
+        # While another order is open its own half cent at most may remain.
+        if left == 0 or (unfinished and left.quantize(CENT, rounding=ROUND_HALF_EVEN) == 0):
+            return chosen
+    return None
+
+
+def diagnose(baseline, activities, orders, cash, positions, *, currency, broker, allow_unfinished=False,
+             allow_ambiguous=False, settled=None):
     """Whether the cash residual is exactly the broker's rounding of each order to the cent.
 
     ``allow_unfinished`` also accepts orders still working at the broker. Every
     fill they report must be in the journal. How the broker rounds an order
     before it ends is not known, so while one is open a remainder of at most
     half a cent is put down to it (``unfinished_rounding``). A whole cent is not.
+
+    ``allow_ambiguous`` also accepts an order whose cents can be rounded two
+    ways: a fill that ends in exactly half a cent, or fills that give another
+    total rounded one by one than together. The cash must then equal one of
+    those roundings exactly, and which one is recorded
+    (``ambiguous_rounding``). Without it one such order leaves the whole
+    account unexplained on every later check. The broker rounds an order once:
+    ``settled`` is what earlier matched checks recorded, and it is not chosen
+    again, so a cent that goes missing later is not put down to that order.
     """
     result = {"policy": POLICY, "qualifying": False, "launch_authorized": False,
               "costs_verified": False, "status": "unavailable"}
@@ -96,16 +142,29 @@ def diagnose(baseline, activities, orders, cash, positions, *, currency, broker,
         if any(amount(order.get("filled_qty")) > 0 and identifier not in represented
                for identifier, order in index.items()):
             raise ValueError("Filled broker order is missing from the activity journal")
-        old, _ = _adjustment(baseline["activities"], index, allow_unfinished=allow_unfinished)
-        new, details = _adjustment(activities, index, allow_unfinished=allow_unfinished)
-        adjustment = new - old
+        allowed = {"allow_unfinished": allow_unfinished, "allow_ambiguous": allow_ambiguous}
+        old, _, before = _adjustment(baseline["activities"], index, **allowed)
+        now, details, ambiguous = _adjustment(activities, index, **allowed)
+        adjustment = now - old
         raw_residual = amount(replay["cash_residual"])
         residual = raw_residual - adjustment
         extra = {}
+        # An order settled before the baseline is in the opening cash already.
+        ambiguous = {identifier: options for identifier, options in ambiguous.items() if identifier not in before}
+        if ambiguous:
+            rounding = {identifier: amount(settled[identifier]) for identifier, options in ambiguous.items()
+                        if identifier in (settled or {}) and amount(settled[identifier]) in options}
+            new = {identifier: options for identifier, options in ambiguous.items() if identifier not in rounding}
+            chosen = _choose(residual - sum(rounding.values()), new.values(), any(row.get("unfinished") for row in details))
+            if chosen is None:
+                raise ValueError("Cash matches no possible rounding of the orders that can be rounded two ways")
+            rounding |= zip(new, chosen)
+            extra["ambiguous_rounding"] = {identifier: format(value, "f") for identifier, value in rounding.items()}
+            adjustment, residual = adjustment + sum(rounding.values()), residual - sum(rounding.values())
         unfinished = [row["order_id"] for row in details if row.get("unfinished")]
         if unfinished:
             cents = residual.quantize(CENT, rounding=ROUND_HALF_EVEN)
-            extra = {"unfinished_orders": unfinished, "unfinished_rounding": format(residual - cents, "f")}
+            extra |= {"unfinished_orders": unfinished, "unfinished_rounding": format(residual - cents, "f")}
             adjustment, residual = adjustment + residual - cents, cents
         consistent = residual == 0 and replay["inventory_equation_matches"] is True
         return {**result, "status": "consistent" if consistent else "mismatch",
