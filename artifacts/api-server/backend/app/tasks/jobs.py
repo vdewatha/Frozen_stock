@@ -1347,6 +1347,18 @@ def stock_monitoring_job() -> dict:
 
 
 @celery_app.task
+def short_pilot_watch_job() -> dict:
+    """Alert when an open short of the short pilot has had no working exit check for ten minutes."""
+    def work(db):
+        from app.services.paper_short_watch import check_short_watch
+
+        result = check_short_watch(db)
+        db.commit()
+        return {"job": "short_pilot_watch_job", **result}
+    return _run_job("short_pilot_watch_job", work)
+
+
+@celery_app.task
 def live_broker_reconciliation_job() -> dict:
     """Continuously reconcile live broker truth; absence of a live account is safe."""
     def work(db):

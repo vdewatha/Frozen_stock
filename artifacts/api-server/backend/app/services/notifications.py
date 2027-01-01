@@ -32,7 +32,10 @@ ORDER_SAFETY_JOB_SOURCES = (
 ACCOUNT_HALT_CATEGORY = "stock_paper_account_halt"
 # One holding that only a person can decide to sell. Stopping the other orders would not help it.
 LEFT_UNSOLD_CATEGORY = "stock_exit_left_unsold"
-NON_BLOCKING_CATEGORIES = ("deployment_monitor", "scanner_refresh", ACCOUNT_HALT_CATEGORY, LEFT_UNSOLD_CATEGORY)
+# The short pilot trades its own account; its alert must not stop the main one.
+SHORT_PILOT_CATEGORY = "short_pilot"
+NON_BLOCKING_CATEGORIES = ("deployment_monitor", "scanner_refresh", ACCOUNT_HALT_CATEGORY, LEFT_UNSOLD_CATEGORY,
+                           SHORT_PILOT_CATEGORY)
 
 
 def trading_blocking_critical_filter():
