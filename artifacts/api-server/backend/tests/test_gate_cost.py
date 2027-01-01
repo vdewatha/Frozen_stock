@@ -750,6 +750,17 @@ def test_prices_are_fetched_for_stocks_that_left_the_daily_import(db):  # noqa: 
     assert gc.refresh_lapsed_prices(db, trades, as_of=DAY, importer=importer) == ["GONE", "NEWS"] == asked
 
 
+def test_a_price_provider_that_hangs_does_not_hold_the_evening_job(db, monkeypatch):  # noqa: F811
+    clock = [0.0]
+    monkeypatch.setattr(gc.time, "monotonic", lambda: clock[0])
+
+    def importer(_db, _symbol):
+        clock[0] += 60.0
+
+    trades = [_trade("2026-11-05", symbol=f"NEWS{letter}") for letter in "ABCDEFGH"]
+    assert len(gc.refresh_lapsed_prices(db, trades, as_of=DAY, importer=importer)) == 4
+
+
 def test_a_stock_whose_prices_ended_stays_in_the_report_at_its_last_price(db, monkeypatch):  # noqa: F811
     from app.models import Asset, MarketPrice
 

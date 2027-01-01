@@ -75,6 +75,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
+import time
 from typing import Any, Callable, Iterable, Mapping, Optional
 from zoneinfo import ZoneInfo
 
@@ -134,6 +135,8 @@ SAME_BASIS = 0.002
 # A news stock leaves the daily price import after a few days, long before its replay can end.  The evening job
 # fetches those itself, at most this many a run, newest trades first.
 MAX_LAPSED_IMPORTS = 40
+# A provider that hangs costs up to a minute a stock; the rest waits for the next evening.
+LAPSED_IMPORT_SECONDS = 180.0
 # Sessions after which every replay is over and the stored bars are enough.
 REPLAY_SESSIONS = DEFAULT_HOLD_SESSIONS + 2
 
@@ -313,8 +316,9 @@ def refresh_lapsed_prices(db: Session, trades: Iterable[Mapping], *, as_of: date
     since = sessions_back(as_of, REPLAY_SESSIONS).isoformat()
     recent = sorted((trade for trade in trades if trade["session"] >= since), key=lambda trade: trade["session"], reverse=True)
     out: list[str] = []
+    started = time.monotonic()
     for symbol in dict.fromkeys(trade["symbol"] for trade in recent):
-        if len(out) >= MAX_LAPSED_IMPORTS:
+        if len(out) >= MAX_LAPSED_IMPORTS or time.monotonic() - started > LAPSED_IMPORT_SECONDS:
             break
         if _active(db, symbol):
             continue
