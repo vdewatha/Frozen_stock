@@ -22,7 +22,7 @@ from email.message import EmailMessage
 from typing import Callable
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -31,6 +31,8 @@ from app.models import Notification, NotificationDelivery
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 UNCONFIGURED_CHANNEL = "unconfigured"
 SEND_TIMEOUT_SECONDS = 10
+# A critical alert that is still open is tried on at this pace after its normal attempts.
+SLOW_RETRY_MINUTES = 30
 
 
 def _now() -> datetime:
@@ -94,9 +96,11 @@ def queue_external_alert(
             NotificationDelivery.severity.in_([name for name, rank in SEVERITY_RANK.items() if rank >= _rank(severity)]),
         )
         if not dedupe_forever:
-            query = query.where(
-                NotificationDelivery.created_at >= now - timedelta(minutes=settings.alert_dedupe_window_minutes)
-            )
+            query = query.where(or_(
+                NotificationDelivery.created_at >= now - timedelta(minutes=settings.alert_dedupe_window_minutes),
+                # Not sent yet: one message is enough when the service is back.
+                NotificationDelivery.status == "pending",
+            ))
         existing = db.scalar(query.order_by(NotificationDelivery.id.desc()))
         if existing is not None:
             existing.suppressed_count = int(existing.suppressed_count or 0) + 1
@@ -208,6 +212,12 @@ def _redacted_error(exc: Exception) -> str:
     return exc.__class__.__name__
 
 
+def _still_open_critical(db: Session, row: NotificationDelivery) -> bool:
+    if row.severity != "critical" or row.notification_id is None:
+        return False
+    return db.scalar(select(Notification.status).where(Notification.id == row.notification_id)) not in {None, "resolved"}
+
+
 def deliver_pending_alerts(
     db: Session,
     *,
@@ -215,7 +225,13 @@ def deliver_pending_alerts(
     senders: dict[str, Callable[[NotificationDelivery], None]] | None = None,
     limit: int = 50,
 ) -> dict:
-    """Send due outbox rows once; failed sends retry with exponential backoff."""
+    """Send due outbox rows once; failed sends retry with exponential backoff.
+
+    After ``alert_max_attempts`` a row is given up, except a critical alert
+    that is still open: the owner must hear of a halt or a missing stop also
+    when the service was away for hours.  Each channel makes at most one failed
+    slow try per run, because a try can take ten seconds.
+    """
     now = now or _now()
     senders = senders or SENDERS
     rows = db.scalars(select(NotificationDelivery).where(
@@ -223,7 +239,11 @@ def deliver_pending_alerts(
         NotificationDelivery.next_attempt_at <= now,
     ).order_by(NotificationDelivery.id).limit(limit)).all()
     sent = failed = retried = 0
+    away: set[str] = set()
     for row in rows:
+        slow = int(row.attempts or 0) >= settings.alert_max_attempts
+        if slow and row.channel in away:
+            continue  # still due; the next run tries it
         sender = senders.get(row.channel)
         row.attempts = int(row.attempts or 0) + 1
         try:
@@ -232,7 +252,12 @@ def deliver_pending_alerts(
             sender(row)
         except Exception as exc:  # delivery failures must never break the job
             row.last_error = _redacted_error(exc)
-            if row.attempts >= settings.alert_max_attempts:
+            if slow:
+                away.add(row.channel)
+            if row.attempts >= settings.alert_max_attempts and _still_open_critical(db, row):
+                row.next_attempt_at = now + timedelta(minutes=SLOW_RETRY_MINUTES)
+                retried += 1
+            elif row.attempts >= settings.alert_max_attempts:
                 row.status = "failed"
                 row.next_attempt_at = None
                 failed += 1
