@@ -87,6 +87,7 @@ class FuzzRun(CrisisRun):
         self.no_stops_by_hand = self.strategies_paused = False
         self.statements_left = None
         self.presses = Counter()
+        self.unfinished, self.tries = None, 0
         super().__init__(*args)
         self.watched = {date.fromisoformat(day) for day in plan["days"]}
 
@@ -214,6 +215,8 @@ class FuzzRun(CrisisRun):
         for e in self.extra:
             if e["kind"] == "press":
                 self._press(db, e["press"], e)
+        if self.unfinished and not any(e["kind"] == "press" for e in self.extra):
+            self._press(db, self.unfinished, {})  # the answer said: press it again once the orders are gone
         if moment.date() == LAST and moment >= at(LAST, "10:00") and moment < at(LAST, "11:55"):
             if self.strategies_paused:
                 self._press(db, "resume_strategies", {})
@@ -256,8 +259,10 @@ class FuzzRun(CrisisRun):
             go(lambda: safety_controls.resume_candidate_strategies(db, who["reason"], actor="operator"))
             self.strategies_paused = self.strategies_paused and said[-1] != "ok"
         elif what in {"cancel_orders", "flatten"}:
-            go(lambda: recovery.cancel_open_stock_orders(db, actor="operator", flatten_policy="positions" if what == "flatten" else "none", gateway=self.broker))
+            out = go(lambda: recovery.cancel_open_stock_orders(db, actor="operator", flatten_policy="positions" if what == "flatten" else "none", gateway=self.broker))
             self.no_stops_by_hand = True
+            self.tries = self.tries + 1 if self.unfinished == what else 1
+            self.unfinished = what if (out or {}).get("status") != "complete" and self.tries < 12 else None
         elif what == "resume":
             go(lambda: recovery.acknowledge_stock_paper_accounting_review(db, **who, confirm_residual_review=True))
             go(lambda: recovery.resume_stock_paper_after_revalidation(db, **who))
