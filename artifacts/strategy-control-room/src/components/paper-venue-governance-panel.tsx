@@ -143,8 +143,8 @@ export function PaperVenueGovernancePanel() {
       <div className="grid gap-4 p-4">
         <div className="grid gap-2 text-sm md:grid-cols-3">
           <div><span className="text-slate-500">Provider</span><strong className="ml-2">{qualification?.provider ?? "alpaca_paper"}</strong></div>
-          <div><span className="text-slate-500">Qualification</span><strong className="ml-2">{qualification?.qualification_status ?? "loading"}</strong></div>
-          <div><span className="text-slate-500">Activation</span><strong className="ml-2">{qualification?.activation_authorized ? "authorized" : "missing"}</strong></div>
+          <div><span className="text-slate-500">Qualification</span><strong className="ml-2">{qualification?.qualification_status ?? "unknown"}</strong></div>
+          <div><span className="text-slate-500">Activation</span><strong className="ml-2">{!qualification ? "unknown" : qualification.activation_authorized ? "authorized" : "missing"}</strong></div>
         </div>
         <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{message}. The server validates every field and never treats this record as live authorization.</p>
         <RoleGate requires="operator">
@@ -163,9 +163,9 @@ export function PaperVenueGovernancePanel() {
         </RoleGate>
         <div className="grid gap-3 border-t border-line pt-4">
           <div className="grid gap-2 text-sm md:grid-cols-3">
-            <div><span className="text-slate-500">Research qualification</span><strong className="ml-2">{researchVenue?.qualification_status ?? "loading"}</strong></div>
-            <div><span className="text-slate-500">Research activation</span><strong className="ml-2">{researchVenue?.activation_authorized ? "authorized" : "missing"}</strong></div>
-            <div><span className="text-slate-500">Research start</span><strong className="ml-2">{researchVenue?.venue_ready_for_research_start ? "ready" : "blocked"}</strong></div>
+            <div><span className="text-slate-500">Research qualification</span><strong className="ml-2">{researchVenue?.qualification_status ?? "unknown"}</strong></div>
+            <div><span className="text-slate-500">Research activation</span><strong className="ml-2">{!researchVenue ? "unknown" : researchVenue.activation_authorized ? "authorized" : "missing"}</strong></div>
+            <div><span className="text-slate-500">Research start</span><strong className="ml-2">{!researchVenue ? "unknown" : researchVenue.venue_ready_for_research_start ? "ready" : "blocked"}</strong></div>
           </div>
           <p className="text-xs text-slate-500">This separate package covers observed paper-research accounting only. It never authorizes execution or live trading.</p>
           <RoleGate requires="operator">

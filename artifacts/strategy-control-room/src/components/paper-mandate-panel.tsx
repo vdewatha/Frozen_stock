@@ -125,7 +125,7 @@ export function PaperMandatePanel() {
           </div>
         </div>
         <span className={`rounded border px-2 py-1 text-xs font-semibold capitalize ${statusClass(current?.status)}`} data-testid="paper-mandate-status">
-          {current ? current.status : "none recorded"}
+          {current ? current.status : mandate ? "none recorded" : "unknown"}
         </span>
       </div>
 
@@ -145,7 +145,7 @@ export function PaperMandatePanel() {
           ) : null}
         </div>
       ) : (
-        <p className="mt-3 text-xs text-slate-600">Without a mandate, each scheduled handoff waits for a manually recorded paper-run approval.</p>
+        <p className="mt-3 text-xs text-slate-600">{mandate ? "" : "The mandate has not been loaded. "}Without a mandate, each scheduled handoff waits for a manually recorded paper-run approval.</p>
       )}
 
       <div className="mt-3 rounded border border-line bg-slate-50 p-2 text-xs" data-testid="paper-mandate-next-mint">
@@ -160,7 +160,7 @@ export function PaperMandatePanel() {
                 : `will defer: ${next.reasons.join("; ")}`}
           </div>
         ) : (
-          <div className="mt-1 text-slate-500">No cycle is currently waiting for a paper handoff.</div>
+          <div className="mt-1 text-slate-500">{mandate ? "No cycle is currently waiting for a paper handoff." : "Not loaded."}</div>
         )}
         {mandate && mandate.minted_approvals.length ? (
           <ul className="mt-2 grid gap-0.5 text-slate-600">

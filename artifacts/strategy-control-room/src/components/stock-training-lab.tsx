@@ -314,9 +314,10 @@ export function StockTrainingLab() {
   const [provider, setProvider] = useState<"yfinance" | "yahoo_chart" | "alpaca_iex_daily">("yfinance");
   const [trigger, setTrigger] = useState<"manual" | "scheduled">("manual");
   const [jobs, setJobs] = useState<StockTrainingJob[]>([]);
+  const [jobsLoaded, setJobsLoaded] = useState(false);
   const [selectedJob, setSelectedJob] = useState<StockTrainingJobDetail | null>(null);
   const [report, setReport] = useState<StockTrainingReport | null>(null);
-  const [binding, setBinding] = useState<StockModelBinding | null>(null);
+  const [binding, setBinding] = useState<StockModelBinding | null | undefined>(undefined);
   const [lifecycle, setLifecycle] = useState<StockModelLifecycle | null>(null);
   const [lifecycleReason, setLifecycleReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -363,6 +364,7 @@ export function StockTrainingLab() {
         const currentBinding = await getActiveStockModelBinding();
         if (disposed) return;
         setJobs(page.items);
+        setJobsLoaded(true);
         setBinding(currentBinding);
         const active = page.items.find(job => ACTIVE_STATUSES.has(job.status.toLowerCase()));
         if (active && (!selectedJobId || String(selectedJobId) === String(active.id))) {
@@ -525,7 +527,7 @@ export function StockTrainingLab() {
           <div className="rounded-md border border-line p-3">
             <div className="flex items-center justify-between gap-2"><div className="flex items-center gap-2 text-sm font-semibold"><Clock3 size={15} className="text-mint" /> Jobs</div><button className="focus-ring rounded border border-line p-1.5" aria-label="Refresh stock training jobs" disabled={busy} onClick={() => setRefreshTick(value => value + 1)} type="button"><RefreshCw size={14} /></button></div>
             <div className="mt-2 grid gap-1">
-              {jobs.length ? jobs.map(job => <button className={`focus-ring rounded border p-2 text-left text-xs ${selectedJobId != null && String(selectedJobId) === String(job.id) ? "border-mint bg-emerald-50" : "border-line bg-panel"}`} key={job.id} onClick={() => void loadJob(job)} type="button"><div className="flex items-center justify-between gap-2"><span className="font-semibold">{job.trigger === "scheduled" ? "Scheduled challenger" : "Manual run"}</span><StatusPill status={job.status} /></div><div className="mt-1 text-slate-500">{formatDate(job.created_at)} · {job.dataset_snapshot_id ?? "snapshot pending"}</div></button>) : <div className="text-xs text-slate-500">No durable jobs returned.</div>}
+              {jobs.length ? jobs.map(job => <button className={`focus-ring rounded border p-2 text-left text-xs ${selectedJobId != null && String(selectedJobId) === String(job.id) ? "border-mint bg-emerald-50" : "border-line bg-panel"}`} key={job.id} onClick={() => void loadJob(job)} type="button"><div className="flex items-center justify-between gap-2"><span className="font-semibold">{job.trigger === "scheduled" ? "Scheduled challenger" : "Manual run"}</span><StatusPill status={job.status} /></div><div className="mt-1 text-slate-500">{formatDate(job.created_at)} · {job.dataset_snapshot_id ?? "snapshot pending"}</div></button>) : <div className="text-xs text-slate-500">{jobsLoaded ? "No durable jobs returned." : "Jobs not loaded."}</div>}
             </div>
           </div>
         </div>
@@ -559,9 +561,9 @@ export function StockTrainingLab() {
           </div> : <div className="rounded-md border border-dashed border-line p-8 text-center text-sm text-slate-500">Select a stock training job to inspect its immutable snapshot, model, report and validation evidence.</div>}
 
           <div className="rounded-md border border-line p-3">
-            <div className="flex items-center justify-between gap-2"><div className="flex items-center gap-2 text-sm font-semibold"><LockKeyhole size={16} className="text-mint" /> Active paper model binding</div><StatusPill status={binding?.active ? "active" : "none"} /></div>
+            <div className="flex items-center justify-between gap-2"><div className="flex items-center gap-2 text-sm font-semibold"><LockKeyhole size={16} className="text-mint" /> Active paper model binding</div><StatusPill status={binding === undefined ? "unknown" : binding?.active ? "active" : "none"} /></div>
             {binding?.integrity_valid === false ? <div role="alert" className="mt-3 rounded border border-red-200 bg-red-50 p-3 text-xs text-coral"><strong>Binding unavailable: artifact integrity failed.</strong><div className="mt-1">{binding.integrity_error ?? "The registered model or snapshot is missing or has changed. This binding is not usable."}</div></div> : null}
-            {binding ? <div className="mt-3 grid gap-1 text-xs text-slate-600"><div>Model <strong className="text-ink">{binding.model_version ?? binding.model_id ?? binding.model_run_id ?? "n/a"}</strong></div><div>Snapshot <strong className="font-mono text-ink">{binding.snapshot_id ?? binding.dataset_snapshot_id ?? "n/a"}</strong></div><div>Mode <strong className="text-mint">{binding.paper_only && binding.live_authorized !== true ? "paper-only · frozen" : "not eligible"}</strong></div><div>Bound {formatDate(binding.bound_at ?? binding.created_at)}{binding.bound_by ? ` by ${binding.bound_by}` : ""}</div><div>Binding hash <strong className="break-all font-mono text-ink">{binding.binding_hash ?? binding.binding_sha256 ?? "n/a"}</strong></div></div> : <div className="mt-2 text-xs text-slate-500">No active paper binding.</div>}
+            {binding ? <div className="mt-3 grid gap-1 text-xs text-slate-600"><div>Model <strong className="text-ink">{binding.model_version ?? binding.model_id ?? binding.model_run_id ?? "n/a"}</strong></div><div>Snapshot <strong className="font-mono text-ink">{binding.snapshot_id ?? binding.dataset_snapshot_id ?? "n/a"}</strong></div><div>Mode <strong className="text-mint">{binding.paper_only && binding.live_authorized !== true ? "paper-only · frozen" : "not eligible"}</strong></div><div>Bound {formatDate(binding.bound_at ?? binding.created_at)}{binding.bound_by ? ` by ${binding.bound_by}` : ""}</div><div>Binding hash <strong className="break-all font-mono text-ink">{binding.binding_hash ?? binding.binding_sha256 ?? "n/a"}</strong></div></div> : <div className="mt-2 text-xs text-slate-500">{binding === undefined ? "Not loaded; whether a model is bound is unknown." : "No active paper binding."}</div>}
              {selectedJob && model?.eligible_for_binding === false ? <div className="mt-3 rounded border border-red-200 bg-red-50 p-3 text-xs text-coral"><div className="font-semibold">Binding disabled by backend eligibility</div><div className="mt-1">This model is research-only and cannot be frozen into the active paper binding.</div>{model.binding_blockers?.length ? <ul className="mt-1 list-disc pl-4">{model.binding_blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul> : null}</div> : null}
             {selectedJob && model && snapshot && snapshot.verified && model.eligible_for_binding !== false && isTerminal(selectedJob.status) ? (
               <RoleGate requires="operator" className="mt-3">

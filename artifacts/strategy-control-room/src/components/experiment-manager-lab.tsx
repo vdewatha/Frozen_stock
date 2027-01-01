@@ -26,9 +26,9 @@ export function ExperimentManagerLab() {
   const [applyPromotions, setApplyPromotions] = useState(false);
   const [status, setStatus] = useState("Ready");
   const [isBusy, setIsBusy] = useState(false);
-  const [experiments, setExperiments] = useState<StrategyExperiment[]>([]);
+  const [experiments, setExperiments] = useState<StrategyExperiment[] | null>(null);
 
-  const latest = useMemo(() => experiments.slice(0, 6), [experiments]);
+  const latest = useMemo(() => (experiments ?? []).slice(0, 6), [experiments]);
 
   async function refreshExperiments() {
     const rows = await getStrategyExperiments(symbol, strategy);
@@ -37,6 +37,7 @@ export function ExperimentManagerLab() {
 
   useEffect(() => {
     let active = true;
+    setExperiments(null);
     getStrategyExperiments(symbol, strategy).then((rows) => {
       if (!active) return;
       setExperiments(rows);
@@ -146,7 +147,7 @@ export function ExperimentManagerLab() {
             </div>
           );
         }) : (
-          <div className="rounded-md border border-line p-4 text-sm text-slate-600 xl:col-span-2">No persisted experiments yet</div>
+          <div className="rounded-md border border-line p-4 text-sm text-slate-600 xl:col-span-2">{experiments ? "No persisted experiments yet" : "Experiments not loaded"}</div>
         )}
       </div>
     </section>

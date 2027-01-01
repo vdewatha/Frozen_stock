@@ -194,9 +194,9 @@ export function PredictionScanner() {
               Scan Result
             </div>
             <div className="mt-2 grid gap-1 text-slate-600">
-              <span>Positive {snapshot?.positive_count ?? 0}</span>
-              <span>Total {snapshot?.candidate_count ?? 0}</span>
-              <span>Status {snapshot?.cache_status ?? "loading"}</span>
+              <span>Positive {snapshot?.positive_count ?? "unknown"}</span>
+              <span>Total {snapshot?.candidate_count ?? "unknown"}</span>
+              <span>Status {snapshot?.cache_status ?? "not loaded"}</span>
               {refreshJob && refreshJob.status !== "complete" ? <span>Refresh {refreshJob.status}</span> : null}
             </div>
           </div>

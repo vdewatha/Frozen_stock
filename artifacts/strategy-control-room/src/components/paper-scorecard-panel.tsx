@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Target } from "lucide-react";
 
 import { getStockPaperScorecard, type PaperScorecard, type PaperScorecardGroup } from "@/lib/api";
+import { asOf, latestOnly, statusLine } from "@/lib/snapshot-state";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const WINDOWS = [7, 30, 90] as const;
@@ -46,16 +47,22 @@ export function PaperScorecardPanel() {
   const [status, setStatus] = useState("Loading scorecard");
   const [busy, setBusy] = useState(true);
 
+  const nextRequest = useRef(latestOnly()).current;
+
   async function refresh(window = days) {
+    const isLatest = nextRequest();
+    // Figures for another window must not stay on screen under this one's name.
+    setCard(shown => shown && shown.days !== window ? null : shown);
     setBusy(true);
     try {
       const data = await getStockPaperScorecard(window);
+      if (!isLatest()) return;
       setCard(data);
-      setStatus(`Updated ${new Date(data.generated_at).toLocaleTimeString()}`);
+      setStatus(`Updated ${asOf(data.generated_at)}`);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Scorecard unavailable");
+      if (isLatest()) setStatus(error instanceof Error ? error.message : "Scorecard unavailable");
     } finally {
-      setBusy(false);
+      if (isLatest()) setBusy(false);
     }
   }
 
@@ -71,7 +78,7 @@ export function PaperScorecardPanel() {
     <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-end md:justify-between">
       <div>
         <div className="flex items-center gap-2"><Target size={19} className="text-mint" /><h2 className="text-base font-semibold">Paper trade scorecard</h2></div>
-        <p className="mt-1 text-sm text-slate-500">{status}. Closed bot trades, net of recorded fees. Read-only.</p>
+        <p className="mt-1 text-sm text-slate-500">{statusLine(status, card?.generated_at)}. Closed bot trades, net of recorded fees. Read-only.</p>
       </div>
       <div className="flex items-center gap-2">
         <div role="group" aria-label="Window" className="inline-flex rounded-md border border-line">

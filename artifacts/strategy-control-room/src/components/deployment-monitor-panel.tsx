@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Cloud, Lock, RefreshCw, TriangleAlert } from "lucide-react";
 
 import { DeploymentMonitorSnapshot, getDeploymentMonitor, getErrorMessage } from "@/lib/api";
+import { asOf, statusLine } from "@/lib/snapshot-state";
 
 function statusClasses(status: string): string {
   if (status === "blocked") {
@@ -51,7 +52,7 @@ export function DeploymentMonitorPanel() {
     try {
       const data = await getDeploymentMonitor();
       setSnapshot(data);
-      setStatus(`Updated ${new Date(data.generated_at).toLocaleTimeString()}`);
+      setStatus(`Updated ${asOf(data.generated_at)}`);
     } catch (error) {
       setStatus(getErrorMessage(error, "Deployment monitor failed"));
     } finally {
@@ -64,7 +65,7 @@ export function DeploymentMonitorPanel() {
     getDeploymentMonitor().then((data) => {
       if (!active) return;
       setSnapshot(data);
-      setStatus(`Updated ${new Date(data.generated_at).toLocaleTimeString()}`);
+      setStatus(`Updated ${asOf(data.generated_at)}`);
     }).catch(error => { if (active) setStatus(getErrorMessage(error, "Deployment monitor failed")); })
       .finally(() => { if (active) setIsBusy(false); });
     return () => { active = false; };
@@ -80,7 +81,7 @@ export function DeploymentMonitorPanel() {
             <Cloud size={19} className={overall === "blocked" ? "text-coral" : overall === "warning" ? "text-amber-600" : "text-mint"} />
             <h2 className="text-base font-semibold">Deployment Monitor</h2>
           </div>
-          <div className="mt-1 text-sm text-slate-500">{status}</div>
+          <div className="mt-1 text-sm text-slate-500">{statusLine(status, snapshot?.generated_at)}</div>
         </div>
         <button className="focus-ring inline-flex h-10 items-center gap-2 rounded-md border border-line px-3 text-sm font-medium" disabled={isBusy} onClick={refresh} type="button">
           <RefreshCw size={16} />
@@ -90,15 +91,15 @@ export function DeploymentMonitorPanel() {
 
       <div className="grid gap-4 p-4 xl:grid-cols-[260px_1fr]">
         <div className={`rounded-md border p-3 text-sm ${statusClasses(overall)}`}>
-          <div className="font-semibold">{snapshot?.deployable ? "Deployable" : "Not deployable"}</div>
+          <div className="font-semibold">{!snapshot ? "Not known yet" : snapshot.deployable ? "Deployable" : "Not deployable"}</div>
           <div className="mt-2 grid gap-1">
             <span>Environment {snapshot?.environment ?? "unknown"}</span>
-            <span>Readiness {snapshot?.readiness_status ?? "loading"}</span>
-            <span>{snapshot?.paper_trading_allowed ? "Paper runs allowed" : "Paper runs gated"}</span>
+            <span>Readiness {snapshot?.readiness_status ?? "unknown"}</span>
+            <span>{!snapshot ? "Paper runs unknown" : snapshot.paper_trading_allowed ? "Paper runs allowed" : "Paper runs gated"}</span>
           </div>
           <div className="mt-3 flex items-center gap-2 font-semibold">
             <Lock size={16} />
-            {snapshot?.live_trading_allowed ? "Live trading enabled" : "Live trading locked"}
+            {!snapshot ? "Live trading unknown" : snapshot.live_trading_allowed ? "Live trading enabled" : "Live trading locked"}
           </div>
         </div>
 
@@ -109,12 +110,12 @@ export function DeploymentMonitorPanel() {
               <div className="mt-2 flex flex-wrap gap-2">
                 {snapshot?.blockers.length ? snapshot.blockers.map((blocker) => (
                   <span className="rounded-md border border-coral/30 bg-red-50 px-2 py-1 text-xs font-semibold text-coral" key={blocker}>{blocker}</span>
-                )) : <span className="text-slate-600">{listText([])}</span>}
+                )) : <span className="text-slate-600">{snapshot ? listText([]) : "Unknown"}</span>}
               </div>
             </div>
             <div className="rounded-md border border-line bg-panel p-3 text-sm">
               <div className="font-semibold">Readiness Blockers</div>
-              <div className="mt-2 text-slate-600">{listText(snapshot?.readiness_blockers ?? [])}</div>
+              <div className="mt-2 text-slate-600">{snapshot ? listText(snapshot.readiness_blockers) : "Unknown"}</div>
             </div>
           </div>
 
@@ -133,7 +134,7 @@ export function DeploymentMonitorPanel() {
                 </div>
                 <div className="mt-2 text-xs text-slate-500">{compactDetails(check.details)}</div>
               </div>
-            )) ?? <div className="text-sm text-slate-600">Loading deployment checks</div>}
+            )) ?? <div className="text-sm text-slate-600">{isBusy ? "Loading deployment checks" : "Deployment checks not loaded"}</div>}
           </div>
         </div>
       </div>
