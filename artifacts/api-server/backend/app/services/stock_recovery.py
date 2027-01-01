@@ -586,6 +586,14 @@ TRANSIENT_PROVIDER_HALT_REASON = "Alpaca paper broker is unavailable or returned
 HALTED_RECOVERY_STATUSES = frozenset({"cooldown", "paused", "revalidation_required"})
 
 
+def _cooldown_text(state: StockPaperRecoveryState) -> str:
+    """For a person: the UTC timestamp shown here read as hours later than it was. Rounded up to the minute."""
+    from app.services.intraday_data import NY
+
+    until = (_utc(state.cooldown_until) + timedelta(seconds=59)).astimezone(NY)
+    return f"Recovery cooldown remains active until {until:%H:%M} ET on {until:%-d %B}"
+
+
 def _ny_date(value: datetime):
     from app.services.intraday_data import NY
 
@@ -825,7 +833,7 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
     if classification.get("waiting"):
         return wait(classification["reason"])
     if state.cooldown_until and _utc(state.cooldown_until) > now:
-        return wait(f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}")
+        return wait(_cooldown_text(state))
     if account is None:
         return wait("Stock paper account is not initialized")
     pause_at = _utc(datetime.fromisoformat(classification["paused_at"])) if classification.get("paused_at") else None
@@ -1916,7 +1924,7 @@ def resume_stock_paper_after_revalidation(
             f"Recovery state {state.status} is not waiting for revalidation"
             + (f" ({state.pause_reason}). {UNFINISHED_CANCEL_HINT}" if state.status == "paused" else ""))
     if state.cooldown_until and _utc(state.cooldown_until) > now:
-        raise StockPaperError(f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}")
+        raise StockPaperError(_cooldown_text(state))
     account = _account_after_state(db, wait=wait_for_account)
     reconciliation_issue = _heartbeat_issue(
         account.last_reconciled_at if account else None,
@@ -2192,7 +2200,7 @@ def attempt_automatic_stock_recovery(
 
     now = _now()
     if state.cooldown_until and _utc(state.cooldown_until) > now:
-        return {"status": "waiting", "reason": f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}"}
+        return {"status": "waiting", "reason": _cooldown_text(state)}
     in_flight = in_flight_orders(db, account, now)
     if in_flight:
         reason = "In-flight orders must be terminal before recovery can resume: " + describe_orders(in_flight)
