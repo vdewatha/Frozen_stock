@@ -79,6 +79,11 @@ test("a halted account is named even though no recovery pause is waiting", () =>
   assert.match(halted, /ends by itself at the first broker check where cash and shares match again/);
   assert.match(halted, /bg-red-50/);
   assert.doesNotMatch(halted, /No halt is waiting/);
+  // A split or a buyout ends only when a person says what became of the shares.
+  const waiting = renderToStaticMarkup(<AutoResumeSection autoResume={autoResume} accountStatus="halted"
+    accountHaltReason="Shares do not match" cashDifference needsYou />);
+  assert.match(waiting, /ends when you say what became of the shares/);
+  assert.doesNotMatch(waiting, /ends by itself/);
   assert.match(renderToStaticMarkup(<AutoResumeSection autoResume={autoResume} accountStatus="reconciled" />), /No halt is waiting for recovery\./);
 });
 

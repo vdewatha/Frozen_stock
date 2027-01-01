@@ -34,8 +34,8 @@ function formatTime(value: string | null): string {
  * Two separate locks stop paper trading: the recovery pause and the account's own halt.
  * Automatic resume only looks after the first, so with no pause it must still name the second.
  */
-export function AutoResumeSection({ autoResume, accountStatus, accountHaltReason, cashDifference }: {
-  autoResume: StockAutoResumeStatus; accountStatus?: string | null; accountHaltReason?: string | null; cashDifference?: boolean;
+export function AutoResumeSection({ autoResume, accountStatus, accountHaltReason, cashDifference, needsYou }: {
+  autoResume: StockAutoResumeStatus; accountStatus?: string | null; accountHaltReason?: string | null; cashDifference?: boolean; needsYou?: boolean;
 }) {
   const current = autoResume.current;
   const accountHalted = !current.halted && accountStatus === "halted";
@@ -54,7 +54,9 @@ export function AutoResumeSection({ autoResume, accountStatus, accountHaltReason
       </div>
       <div className={`rounded-md border p-3 ${tone}`} data-testid="recovery-auto-resume-current">
         {accountHalted
-          ? `Paper trading is halted by the account, not by recovery: ${accountHaltReason ?? "no reason recorded"}. ${cashDifference
+          ? `Paper trading is halted by the account, not by recovery: ${accountHaltReason ?? "no reason recorded"}. ${needsYou
+            ? "Automatic resume does not act on this. It ends when you say what became of the shares, in the form above."
+            : cashDifference
             ? "Automatic resume does not act on this. The halt ends by itself at the first broker check where cash and shares match again; the line-by-line check is under Portfolio, Account rebuild."
             : "Automatic resume does not act on this."}`
           : !current.halted
@@ -300,6 +302,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
   const monitoringPreflight = recovery?.last_monitoring_preflight ?? null;
   const monitoringPreflightCheckedAt = monitoringPreflight?.payload.checked_at ?? monitoringPreflight?.created_at ?? null;
   const monitoringPreflightClear = monitoringPreflight?.status === "clear";
+  const sharesNeedAnAnswer = Boolean(recovery?.split_review?.length || recovery?.settlement_review);
   const killSwitchGuidance = recoveryKillSwitchGuidance(recovery?.status, killSwitchEnabled);
 
   return (
@@ -396,7 +399,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         {recovery?.accounting_review_required ? (
           <div className="w-full rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
             <div className="font-semibold">Automatic accounting review is blocked</div>
-            <p className="mt-1">Paper trading stays halted until the broker's records explain the residual: an exact replay of the account activity, or a later fill with a known commission. Operator confirmation does not bypass this gate.</p>
+            <p className="mt-1">Paper trading stays halted until the broker's records explain the residual: an exact replay of the account activity, or a later fill with a known commission. {sharesNeedAnAnswer ? "For the shares above it also ends when you say what became of them." : "Operator confirmation does not bypass this gate."}</p>
             {recovery.accounting_review_reason ? <p className="mt-2 text-amber-900">{recovery.accounting_review_reason}</p> : null}
           </div>
         ) : null}
@@ -475,7 +478,8 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         ) : null}
       </div>
       {recovery?.auto_resume ? <AutoResumeSection autoResume={recovery.auto_resume} accountStatus={recovery.account_status}
-        accountHaltReason={recovery.account_halt_reason} cashDifference={recovery.accounting_residual} /> : null}
+        accountHaltReason={recovery.account_halt_reason} cashDifference={recovery.accounting_residual}
+        needsYou={sharesNeedAnAnswer} /> : null}
       {recovery?.pause_reason ? <div className="border-t border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"><strong>Recovery reason:</strong> {recovery.pause_reason}</div> : null}
     </section>
   );

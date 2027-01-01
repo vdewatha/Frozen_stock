@@ -6,14 +6,15 @@ import pytest
 
 from app.models import MarketPrice, Strategy
 from app.models.stock_paper import StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition
-from app.services import holding_settlements, stock_splits
+from app.services import holding_settlements, stock_paper_ledger as ledger, stock_splits
 from app.services.paper_overview import paper_overview
 from app.services.paper_trade_scorecard import reconstruct_round_trips
 from app.services.stock_exit_rearm import rearm_broker_exits
 from app.services.stock_paper_autotrader import _strategy_lots
 from app.services.stock_paper_ledger import StockPaperError, reconcile_stock_paper_account
 from app.services.stock_recovery import recovery_status
-from test_stock_splits import BOUGHT, NOW, TODAY, account, desk, halted  # noqa: F401
+from app.services.stock_paper_performance import observed_paper_performance
+from test_stock_splits import BOUGHT, NOW, TODAY, account, desk, halted, second_press  # noqa: F401
 
 
 class After:
@@ -203,3 +204,30 @@ def test_the_endpoint_is_for_admins():
     from app.core.security import required_role
 
     assert required_role("POST", "/stock-paper/recovery/settle-holding") == "admin"
+
+
+@pytest.mark.parametrize("cash", ["1250.00", "0"])
+def test_two_people_settling_at_once_record_it_once(desk, after, monkeypatch, cash):  # noqa: F811
+    db, broker = desk
+    after.gone()
+    if cash != "0":
+        after.pays(cash, "MA")
+    halted(db, broker)
+    assert "no holding is gone" in second_press(monkeypatch, lambda: settle(db, broker, cash=cash))
+    assert db.query(StockPaperLedgerEvent).filter_by(event_type="holding_settled").count() == 1
+    assert settled(db, broker)
+
+
+def test_a_paid_out_or_renamed_holding_gives_its_learning_place_back(desk, after):  # noqa: F811
+    db, broker = desk
+    after.gone()
+    after.holds("NEW", "10", "100")
+    halted(db, broker)
+    settle(db, broker, "became", into_symbol="NEW", into_shares=Decimal("10"))
+    assert ledger._open_exploration_lots(db, account(db)) == 1
+    after.held.clear()
+    after.pays("900.00", "MA", name="NEW")
+    halted(db, broker)
+    settle(db, broker, cash="900", symbol="NEW")
+    assert settled(db, broker) and ledger._open_exploration_lots(db, account(db)) == 0
+    assert observed_paper_performance(db, account(db))["status"] == "provisional"

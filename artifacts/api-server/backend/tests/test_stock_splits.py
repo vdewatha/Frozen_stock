@@ -13,11 +13,13 @@ from app.core.config import settings
 from app.db.base import Base
 from app.models import CorporateAction, Notification, RiskRule, Strategy
 from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition
-from app.services import stock_splits
+from app.services import paper_trade_scorecard as scorecard, stock_paper_ledger as ledger, stock_splits
 from app.services.alpaca_activity_v2 import VERSION, normalize
+from app.services.entry_protections import load_entry_protections
 from app.services.intraday_data import upsert_corporate_actions
 from app.services.stock_exit_rearm import rearm_broker_exits
 from app.services.stock_paper_autotrader import _protective_stop, _strategy_lots
+from app.services.stock_paper_performance import observed_paper_performance
 from app.services.stock_paper_ledger import (
     EXPLORATION_SOURCE, StockPaperError, initialize_stock_paper_account, reconcile_stock_paper_account,
 )
@@ -455,3 +457,97 @@ def test_every_cash_record_alpaca_lists_is_counted_and_an_unknown_one_still_is_n
         assert normalize({"id": "a", "activity_type": kind, "date": "2027-01-04", "net_amount": "-1.25"})["gross_cash_delta"] == "-1.25"
     with pytest.raises(ValueError):
         normalize({"id": "a", "activity_type": "OPASN", "date": "2027-01-04", "net_amount": "0"})
+
+
+# ------------------------------------------- what else reads the old trades
+
+def _accepted(db, broker, new=2, old=1):
+    listed(db, new=new, old=old)
+    broker.split(new, old, applied=True)
+    halted(db, broker)
+    accept(db, broker, shares=str(int(broker.qty)))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+
+
+def _sold_all(db, broker, price):
+    broker.trade("sell", broker.qty, price, NOW - timedelta(seconds=5), "out")
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    db.query(StockPaperOrder).filter_by(broker_order_id="out").one().strategy_id = db.query(Strategy).one().id
+    db.commit()
+
+
+def second_press(monkeypatch, press):
+    """``press`` again by somebody else, whose own account check came before the first was recorded and who gets the lock right after."""
+    real, calls, answer = ledger.reconcile_stock_paper_account, [], []
+
+    def check(db, gateway=None):
+        calls.append(1)
+        if len(calls) == 2:  # the first press is recorded and about to check again
+            try:
+                press()
+                answer.append("accepted")
+            except StockPaperError as exc:
+                answer.append(str(exc))
+        elif len(calls) == 3:
+            return None
+        return real(db, gateway)
+
+    monkeypatch.setattr(ledger, "reconcile_stock_paper_account", check)
+    press()
+    monkeypatch.setattr(ledger, "reconcile_stock_paper_account", real)
+    return answer[0]
+
+
+@pytest.mark.parametrize("typed", [{}, {"new_shares": Decimal(2), "old_shares": Decimal(1), "ex_date": TODAY}], ids=["listed", "typed"])
+def test_two_people_accepting_a_split_at_once_record_it_once(desk, monkeypatch, typed):
+    db, broker = desk
+    if not typed:
+        listed(db)
+    broker.split(2, 1, applied=True)
+    halted(db, broker)
+    assert "nothing is waiting" in second_press(monkeypatch, lambda: accept(db, broker, **typed))
+    assert db.query(StockPaperLedgerEvent).filter_by(event_type=stock_splits.ACCEPTED).count() == 1
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+
+
+def test_an_accepted_split_leaves_the_owner_of_the_shares_known(desk):
+    """Counted in old shares, the owner was unknown, and that refuses every buy of a proven strategy."""
+    db, broker = desk
+    _accepted(db, broker)
+    held = db.query(StockPaperPosition).all()
+    assert ledger._strategy_owned_position_counts(db, account(db), held) == {str(db.query(Strategy).one().id): 1}
+
+
+@pytest.mark.parametrize("new, old", [(2, 1), (1, 5)])
+def test_a_split_is_neither_a_loss_nor_an_open_learning_trade_afterwards(desk, new, old):
+    db, broker = desk
+    _accepted(db, broker, new, old)
+    assert ledger._open_exploration_lots(db, account(db)) == 1
+    _sold_all(db, broker, broker.price)  # bought at 100, sold at the same as 101
+    strategy = db.query(Strategy).one()
+    seen = load_entry_protections(db, account(db), now=datetime.now(UTC), rules={}, type_by_id={strategy.id: strategy.strategy_type})
+    assert [round(float(trade.net_pnl), 2) for trade in seen.trades] == [10]
+    assert ledger._open_exploration_lots(db, account(db)) == 0
+
+
+def test_the_planned_stop_follows_the_split(desk):
+    db, broker = desk
+    entry = db.query(StockPaperOrder).one()
+    entry.stop_price, entry.take_profit_price = Decimal("97"), Decimal("103")
+    db.commit()
+    _accepted(db, broker)
+    strategies = {row.id: row for row in db.query(Strategy)}
+    (lot,) = scorecard.reconstruct_round_trips(db, account(db).id)["lots"]
+    row = scorecard._open_row(lot, strategies, {})
+    assert (row["entry_price"], row["stop_price"], row["take_profit_price"]) == (50, 48.5, 51.5)
+    _sold_all(db, broker, "50.50")
+    (lot,) = scorecard.reconstruct_round_trips(db, account(db).id)["lots"]
+    trade = scorecard._trade_row(lot, strategies, scorecard._EquityCurve([]), None)
+    assert trade["stop_fraction"] == pytest.approx(0.03) and trade["stop_price"] == 48.5
+
+
+def test_the_observed_gain_is_still_shown_after_a_split(desk):
+    db, broker = desk
+    assert observed_paper_performance(db, account(db))["status"] == "provisional"
+    _accepted(db, broker)
+    assert observed_paper_performance(db, account(db))["status"] == "provisional"

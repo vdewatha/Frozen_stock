@@ -141,9 +141,11 @@ def _assess(db, account, *, now=None, transport_review=False, probe_review=False
                     "Persisted order fields differ from broker evidence")
         rows = db.query(StockPaperBrokerActivity).filter_by(account_id=account.id).all()
         raw = [row.raw_payload for row in rows]
-        report = activity.reconcile_baseline(account.activity_baseline, raw, account.cash, {},
+        from app.services.stock_splits import baseline_with_accepted
+        baseline = baseline_with_accepted(db, account)
+        report = activity.reconcile_baseline(baseline, raw, account.cash, {},
                     previously_seen_ids={row.broker_activity_id for row in rows})
-        diagnostic = diagnose(account.activity_baseline, raw, [o.raw_payload for o in orders], account.cash, {},
+        diagnostic = diagnose(baseline, raw, [o.raw_payload for o in orders], account.cash, {},
                               currency=account.currency, broker=account.broker)
         require(diagnostic.get("status") == "consistent", "Orders and activities need unambiguous monetary evidence")
         report = reconcile_with_policy(report, diagnostic, account.cash_policy, broker=account.broker, currency=account.currency)
@@ -167,7 +169,7 @@ def _assess(db, account, *, now=None, transport_review=False, probe_review=False
             commission = activity.amount(row["commission"]) if row.get("commission") is not None else None
             require(fill.fee == commission and fill.cost_known == (commission is not None),
                     "Persisted fill costs differ from reported evidence")
-        costs = evaluate(account.activity_baseline, raw, {}, currency=account.currency)
+        costs = evaluate(baseline, raw, {}, currency=account.currency)
         if costs.get("reason") == "No new executions to evaluate":
             # A recovery/research observation can legitimately contain no new
             # fills. Preserve the modeled-cost contract as a research-only

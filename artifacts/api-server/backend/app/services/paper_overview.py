@@ -30,6 +30,7 @@ from app.services.stock_paper_ledger import (
     _exit_group_exposure,
     _exit_group_key,
     active_paper_account,
+    approved_caps,
 )
 from app.services.stock_splits import in_todays_shares, names_of
 from app.services.strategy_execution_policy import daily_bar_entry_window, exit_policy_for, sessions_held
@@ -564,6 +565,10 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
                 continue
     exposure_limits = approval.exposure_limits if approval else {}
     approved_schedule = approval.schedule if approval else {}
+    if approval and approval.duration_sessions > 1:
+        # Its approval names a number of sessions and one total; the screen showed "no approval" for it.
+        exposure_limits = exposure_limits | approved_caps(exposure_limits)
+        approved_schedule = {"start_at": _iso(trial.started_at), "end_at": None}
 
     admitted = []
     owned_ids = {sid for p in positions for sid in p["strategy_ids"]}

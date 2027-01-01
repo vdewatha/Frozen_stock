@@ -534,6 +534,10 @@ def _refuse_buys(db, account, why):
         account.last_equity = D("125000")
     elif why == "exemption":
         twb.set_exemption(db, active=False, reason="owner revoked")
+    elif why == "splits":
+        from app.services.intraday_data import upsert_corporate_actions
+
+        upsert_corporate_actions(db, "SGOV", [{"type": "forward_split", "ex_date": date.today().isoformat(), "new_rate": 2, "old_rate": 1}])
     elif why == "gross exposure":
         _set_rule(db, max_total_exposure=0.10)
         _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10",   # planned before the cap fell
@@ -544,7 +548,7 @@ def _refuse_buys(db, account, why):
 
 
 @pytest.mark.parametrize("cash", ["85000", "5"])   # the buy can be paid now, or only from the sale
-@pytest.mark.parametrize("why", ["daily drawdown", "exemption", "market data", "gross exposure"])
+@pytest.mark.parametrize("why", ["daily drawdown", "exemption", "market data", "gross exposure", "splits"])
 def test_a_rebalance_holds_its_sells_while_a_buy_would_be_refused(db, why, cash):
     from app.services.held_back_alarm import target_weight_held_back
 

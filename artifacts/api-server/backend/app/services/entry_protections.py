@@ -755,7 +755,7 @@ def load_entry_protections(db, account, *, now: datetime, rules: dict | None,
     BUY); the caller's sell/exit path is unaffected.
     """
     from app.models import StockMonitoringBreach
-    from app.models.stock_paper import StockPaperEquitySnapshot, StockPaperFill, StockPaperOrder
+    from app.models.stock_paper import StockPaperEquitySnapshot, StockPaperOrder
 
     now = _utc(now)
     config = protection_config(rules)
@@ -810,12 +810,9 @@ def load_entry_protections(db, account, *, now: datetime, rules: dict | None,
             ).all()
         ]
         since = now - timedelta(days=HISTORY_DAYS)
-        fills = [
-            row for row in db.query(StockPaperFill).filter(
-                StockPaperFill.account_id == account.id, StockPaperFill.filled_at >= since,
-            ).all()
-            if getattr(row, "filled_at", None) is not None and _utc(row.filled_at) >= since
-        ]
+        from app.services.stock_splits import fills_in_todays_shares
+
+        fills = fills_in_todays_shares(db, account.id, since=since)
         order_ids = {row.order_id for row in fills if getattr(row, "order_id", None) is not None}
         orders = {
             row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()
