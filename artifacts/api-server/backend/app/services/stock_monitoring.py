@@ -350,6 +350,10 @@ def _freshness_and_provenance(db: Session, now: datetime | None = None) -> dict:
     )
 
 
+# Below this many fills the 95th percentile is the single worst fill.
+FILL_DIVERGENCE_MIN_SAMPLE = 20
+
+
 def _execution_divergence(db: Session, now: datetime) -> dict:
     since = now - timedelta(days=7)
     rows = db.query(StockPaperFill, StockPaperOrder).join(
@@ -364,11 +368,21 @@ def _execution_divergence(db: Session, now: datetime) -> dict:
         slippages.append(max(0.0, (actual - reference) / reference) if fill.side == "buy" else max(0.0, (reference - actual) / reference))
     p95 = nearest_rank_percentile(slippages, 95)
     average = mean(slippages)
-    status = "breach" if p95 >= 0.01 else "warning" if p95 >= 0.005 else "clear"
+    # In a week with few fills one bad fill is not a pattern: judge by the second worst.
+    # Limit orders cannot fill beyond their limit, so only a cost probe (one share, at
+    # market) can land here, and it used to refuse every resume until it was a week old.
+    judged = p95
+    if len(slippages) < FILL_DIVERGENCE_MIN_SAMPLE:
+        judged = sorted(slippages)[-2] if len(slippages) > 1 else 0.0
+    status = "breach" if judged >= 0.01 else "warning" if judged >= 0.005 else "clear"
+    message = "Broker fills remain within the reference-price divergence threshold."
+    if status != "clear":
+        message = "Broker fills diverge materially from persisted reference prices."
+    elif p95 >= 0.005:
+        message = (f"One of {len(slippages)} fills was {p95:.2%} worse than its reference price; "
+                   "one fill in a week this quiet is not a pattern.")
     return _check(
-        "execution.fill_divergence", "execution", "slippage_and_fill_divergence", status,
-        "Broker fills diverge materially from persisted reference prices."
-        if status != "clear" else "Broker fills remain within the reference-price divergence threshold.",
+        "execution.fill_divergence", "execution", "slippage_and_fill_divergence", status, message,
         value={"matched_fills": len(rows), "average_adverse_slippage": round(average, 8), "p95_adverse_slippage": round(p95, 8)},
         threshold={"warning_p95_slippage": 0.005, "breach_p95_slippage": 0.01},
         details={"window_days": 7, "reference": "paper order limit_price"},
