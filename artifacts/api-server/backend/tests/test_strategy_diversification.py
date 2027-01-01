@@ -188,6 +188,42 @@ def test_every_window_comes_from_one_read_of_the_signals_and_matches_its_own_bui
     assert windows["60"]["window"] != windows["120"]["window"]
 
 
+def test_the_next_cycle_reads_only_the_days_that_are_new(db):
+    """Every night read every signal of 385 days again, 40 GB after a year, for answers that cannot change."""
+    market(db)
+    reads, started = [], []
+    event.listen(db.get_bind(), "before_cursor_execute", lambda *args: reads.append((args[2], args[3])))
+
+    def since():
+        (only,) = [params for sql, params in reads if "GROUP BY strategy_signals.strategy_id, strategy_signals.symbol" in sql]
+        return str(only[-1])[:10]
+
+    def cycle(day):
+        at, kept = datetime(day.year, day.month, day.day, 22), []
+        reads.clear()
+        windows = audit.build_windows(db, now=at, keep=kept)
+        started.append(since())
+        db.add(ResearchLabReport(session=day, started_at=at, status="completed", stage="experiments", detail={"signal_days": kept}))
+        db.commit()
+        for days in (60, 120):       # the same answer as reading everything
+            assert windows[str(days)] == audit.build(db, now=at, days=days)
+        return kept
+
+    first = cycle(DAYS[-4])
+    assert first[0]["last"] == (DAYS[-4] - timedelta(days=1)).isoformat()      # the day of the cycle is not finished
+    assert DAYS[-5].isoformat() in first[0]["days"] and DAYS[-4].isoformat() not in first[0]["days"]
+    for day in DAYS[-3:]:
+        cycle(day)
+        assert started[-1] == max(d for d in DAYS if d < day).isoformat()      # from the last day not kept yet
+    # A cycle that was missed is caught up, and a signal removed after its day was kept still counts.
+    db.query(ResearchLabReport).filter(ResearchLabReport.session == DAYS[-2]).delete()
+    db.query(StrategySignal).filter(StrategySignal.signal_time < datetime(DAYS[60].year, DAYS[60].month, DAYS[60].day)).delete()
+    db.commit()
+    at = datetime.combine(DAYS[-1], datetime.min.time()) + timedelta(hours=23)
+    again = audit.build_windows(db, now=at)
+    assert again["120"]["window"]["sessions"] == len(DAYS)
+
+
 def test_the_screen_serves_the_overnight_reading_and_waits_rather_than_read_the_full_record(db, monkeypatch):
     """On production one window took 160 s to calculate inside a page request."""
     market(db)
