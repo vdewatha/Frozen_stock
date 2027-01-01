@@ -10,7 +10,7 @@ sleep 5; $B/psql -q -h 127.0.0.1 -p 57441 -U loadtest postgres -c "create databa
 nohup python delayproxy.py 57442 57441 12 > run/proxy.log 2>&1 &
 echo "import sys; sys.path.insert(0, '$SOAK/shim')" > $(python -c "import site;print(site.getsitepackages()[0])")/soak.pth
 P0=$PATH
-up(){ export APP=$1; export PATH=$P0; . ./env.sh; unset PYTHONPATH LOCKTRACE_OUT PAPER_BUILD_ID PAPER_BOOT_ID REDIS_URL; export PORT=5000 NODE_ENV=production CLERK_SECRET_KEY=not-a-key CLERK_PUBLISHABLE_KEY=not-a-key PAPER_EMBEDDED_REDIS=true; cd $APP/artifacts/api-server; nohup node dist/production-server.js > $SOAK/run/gateway-$2.log 2>&1 & GW=$!; cd $SOAK; echo "$(now) gateway $2 started $GW"; }
+up(){ export APP=$1; export PATH=$P0; . ./env.sh; unset PYTHONPATH LOCKTRACE_OUT PAPER_BUILD_ID PAPER_BOOT_ID REDIS_URL; export PORT=5000 NODE_ENV=production ENVIRONMENT=production PAPER_BROKER_ACCOUNT_ID=11111111-soak ALLOW_ANONYMOUS_VIEWER=false CLERK_SECRET_KEY=sk_test_$(printf 'x%.0s' $(seq 40)) CLERK_PUBLISHABLE_KEY=pk_test_$(printf 'example.clerk.accounts.dev$' | base64) PAPER_EMBEDDED_REDIS=true; cd $APP/artifacts/api-server; nohup node dist/production-server.js > $SOAK/run/gateway-$2.log 2>&1 & GW=$!; cd $SOAK; echo "$(now) gateway $2 started $GW"; }
 now(){ LD_PRELOAD=$SOAK/clockshift.so TZ=America/New_York date +"%m-%d %H:%M:%S"; }
 watch(){ (cd $1/artifacts/api-server/backend; PYTHONPATH=. REDIS_URL=redis://127.0.0.1:6380/0 exec python watch_first_hour.py) > run/watch-$2.err 2>&1 & W=$!; }
 rest(){ env -u LD_PRELOAD sleep $1; }
