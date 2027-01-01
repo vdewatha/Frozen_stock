@@ -306,7 +306,7 @@ function HeadlinePanel({ overview }: { overview: PaperOverview }) {
       <div><small>SAME MONEY IN {symbol}</small><strong className={held.tone}>{benchmark ? held.text : "Unknown"}</strong><em>{benchmark ? `${percentage(benchmark.return_pct ?? null)} · ${benchmark.includes_dividends ? "dividends included" : "price only"}` : headline.benchmark?.reason || "No index prices"}</em></div>
       <div><small>DIFFERENCE</small><strong className={gap.tone}>{gap.text}</strong><em>{verdict ?? "No comparison"}{headline.versus_benchmark ? ` · ${percentage(headline.versus_benchmark.return_pct_points).replace("%", " pts")}` : ""}{unpaid ? ` · counts ${money(unpaid.amount)} of unpaid dividends` : ""}</em></div>
     </div>
-    <p className="ov-headline-basis">{headline.basis}{benchmark?.basis ? ` ${benchmark.basis}` : ""}{unpaid ? ` ${unpaid.note} (${unpaid.symbols.join(", ")}).` : ""}</p>
+    <p className="ov-headline-basis">{headline.basis}{benchmark?.basis ? ` ${benchmark.basis}` : ""}{unpaid ? ` ${unpaid.note} (${unpaid.symbols.join(", ")}).` : ""}{headline.invested?.note ? ` ${headline.invested.note}` : ""}</p>
   </section>;
 }
 
@@ -444,9 +444,11 @@ export function DayPanel({ day }: { day?: OverviewDay | null }) {
   const { orders, trades, buys } = day;
   const when = day.is_today ? "Today" : `Last session, ${dateOnly(`${day.session}T12:00:00Z`)}`;
   const placed = orders.buy + orders.sell;
+  const change = day.account ? signedMoney(String(day.account.change)) : null;
   return <section className="ov-headline" aria-label="The day so far">
     <div className="ov-section-head compact"><h2>{when}</h2><Link href="/portfolio/ledger" className="text-link">Orders and fills</Link></div>
     <div className="px-4 py-3 text-sm">
+      {day.account && <p className="mb-2">Whole account <strong className={change?.tone}>{change?.text}</strong> since {dateTime(day.account.from)}{day.account.unpaid_dividends ? `, and ${money(String(day.account.unpaid_dividends))} of dividends the paper broker did not pay` : ""}</p>}
       <p>{placed === 0 ? "No orders" : `${orders.buy} buy and ${orders.sell} sell order${placed === 1 ? "" : "s"}`}{orders.not_filled ? ` (${orders.not_filled} cancelled or refused)` : ""} · {trades.length} filled · {buys.skipped} BUY signal{buys.skipped === 1 ? "" : "s"} not taken</p>
       {trades.length > 0 && <ul className="mt-2 divide-y divide-slate-100" aria-label="Trades of the session">
         {trades.map((trade, index) => <li className="py-2 break-words" key={`${trade.symbol}-${trade.at}-${index}`}>

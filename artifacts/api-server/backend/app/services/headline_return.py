@@ -94,8 +94,26 @@ def _broker_price(db: Session, account, symbol: str, close_day: date) -> Optiona
     return observed, Decimal(row[1])
 
 
-def _external_cash(db: Session, account_id: int, after: date) -> tuple[Decimal, Optional[str]]:
-    """Money paid in (positive) or out since ``after``; a reason when it cannot be classified."""
+def _invested(db: Session, account, equity: Decimal) -> Optional[dict]:
+    """Share of the account in stocks and stock funds, and in the treasury-bill fund, at the broker's prices."""
+    if equity <= 0:
+        return None
+    bills_symbol = str(settings.passive_arm_tbill_symbol or "").upper()
+    stocks = bills = ZERO
+    for symbol, quantity, price in db.execute(select(
+            StockPaperPosition.symbol, StockPaperPosition.quantity, StockPaperPosition.current_price).where(
+            StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0)).all():
+        if price is None:
+            return None
+        if symbol.upper() == bills_symbol:
+            bills += Decimal(quantity) * Decimal(price)
+        else:
+            stocks += Decimal(quantity) * Decimal(price)
+    return {"stocks_pct": round(float(stocks / equity * 100), 1), "bills_pct": round(float(bills / equity * 100), 1)}
+
+
+def _external_cash(db: Session, account_id: int, after: date, through: date = date.max) -> tuple[Decimal, Optional[str]]:
+    """Money paid in (positive) or out since ``after``, up to ``through``; a reason when it cannot be classified."""
     from app.services import alpaca_activity_v2 as activity
 
     rows = db.execute(select(StockPaperBrokerActivity.activity_type, StockPaperBrokerActivity.normalized_payload,
@@ -110,7 +128,7 @@ def _external_cash(db: Session, account_id: int, after: date) -> tuple[Decimal, 
             effective = date.fromisoformat(str(event.get("effective_date"))[:10])
         except (ValueError, KeyError, TypeError):
             return ZERO, "a cash activity could not be read"
-        if effective <= after or not amount:
+        if not after < effective <= through or not amount:
             continue
         if kind in UNCLASSIFIED_CASH_TYPES:
             return ZERO, "a cash journal since the start has not been classified as funding or not"
@@ -118,8 +136,8 @@ def _external_cash(db: Session, account_id: int, after: date) -> tuple[Decimal, 
     return total, None
 
 
-def _unpaid_distributions(db: Session, account_id: int, after: date) -> dict:
-    """Modelled dividends since ``after`` that the paper broker has not paid in cash, per symbol.
+def _unpaid_distributions(db: Session, account_id: int, after: date, through: date = date.max) -> dict:
+    """Modelled dividends since ``after``, up to ``through``, that the paper broker has not paid in cash, per symbol.
 
     A symbol's modelled entries are netted against the broker's own dividend
     credits for it over the same period, so a payment that does arrive is
@@ -137,7 +155,7 @@ def _unpaid_distributions(db: Session, account_id: int, after: date) -> dict:
             amount = Decimal(str(payload["amount"]))
         except (KeyError, TypeError, ValueError, ArithmeticError):
             continue
-        if ex_date <= after or amount <= 0:
+        if not after < ex_date <= through or amount <= 0:
             continue
         modelled[symbol] = modelled.get(symbol, ZERO) + amount
         entries += 1
@@ -192,6 +210,12 @@ def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> 
         "basis": ("Broker-reported paper equity now against the first recorded equity, less money paid in or out. "
                   "Broker charges are included; paper fills can be kinder than real ones."),
     }
+    invested = _invested(db, account, equity)
+    if invested is not None:
+        result["invested"] = invested | {
+            "note": (f"Now {invested['stocks_pct']:g}% of the account is in stocks and {invested['bills_pct']:g}% in "
+                     f"treasury bills, so it falls and rises far less than {symbol} does: being ahead after a fall, or "
+                     "behind after a rise, says little about the strategies." if invested["stocks_pct"] < 50 else None)}
     # The index starts from the start day's own close, or the last one before it;
     # with neither, from the first one after.
     # Both ends come from one provider: two can be adjusted for different dividends.
@@ -235,3 +259,34 @@ def headline_return(db: Session, account, *, now: Optional[datetime] = None) -> 
         "ahead": compared > index_profit,
     }
     return result
+
+
+def account_change(db: Session, start: datetime, end: datetime, account=None) -> Optional[dict]:
+    """The account's gain from its last equity reading at ``start`` to the last one at ``end``; None when not known."""
+    from app.services.stock_paper_ledger import active_paper_account
+
+    account = account or active_paper_account(db)
+    if account is None:
+        return None
+
+    def reading(moment: datetime, *, newest: bool = True):
+        query = select(StockPaperEquitySnapshot.observed_at, StockPaperEquitySnapshot.equity).where(
+            StockPaperEquitySnapshot.account_id == account.id, StockPaperEquitySnapshot.equity > 0)
+        query = (query.where(StockPaperEquitySnapshot.observed_at <= moment)
+                 .order_by(StockPaperEquitySnapshot.observed_at.desc()) if newest
+                 else query.where(StockPaperEquitySnapshot.observed_at > moment)
+                 .order_by(StockPaperEquitySnapshot.observed_at))
+        return db.execute(query.limit(1)).first()
+
+    first, last = reading(start) or reading(start, newest=False), reading(end)
+    if first is None or last is None or last[0] <= first[0]:
+        return None
+    since = _utc(first[0]).astimezone(ET).date()
+    until = _utc(last[0]).astimezone(ET).date()
+    funding, problem = _external_cash(db, account.id, since, until)
+    if problem:
+        return None
+    return {"change": float((Decimal(last[1]) - Decimal(first[1]) - funding).quantize(CENT)),
+            "equity": float(Decimal(last[1]).quantize(CENT)), "from": _utc(first[0]).isoformat(),
+            "to": _utc(last[0]).isoformat(),
+            "unpaid_dividends": float(_unpaid_distributions(db, account.id, since, until)["amount"])}
