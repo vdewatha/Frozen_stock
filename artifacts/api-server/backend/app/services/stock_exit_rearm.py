@@ -47,7 +47,10 @@ Safety contract:
   definite rejection: the row becomes ``rejected`` and the symbol backs off. An
   order that never reached the broker is not one, so it does not back off. Any
   other failure marks the row ``unknown`` and halts the account for
-  reconciliation, which recovers the order by client-id lookup.
+  reconciliation, which recovers the order by client-id lookup. Until then only
+  that symbol waits: an order in one stock says nothing about the shares of
+  another. Everything waiting for one answer once left six stocks without a stop
+  for up to 50 minutes while replies were lost.
 """
 from __future__ import annotations
 
@@ -102,6 +105,9 @@ REARM_CLIENT_PREFIX = "rearm-"
 REARM_SOURCE = "exit_rearm"
 # Recovery states in which resting protective orders are welcome.
 REARM_RECOVERY_STATES = frozenset({"armed", "resumable"})
+# After this many lost answers in a row the broker is most likely not answering at all. Each unclear order
+# also keeps "Cancel and flatten" from selling that stock for some minutes, so the rest waits for the next run.
+LOST_IN_A_ROW = 2
 # A definite broker rejection is not retried for this long per symbol.
 REJECTION_BACKOFF = timedelta(minutes=60)
 # A fresh app-side sell reservation is about to replace exits; give it this long.
@@ -415,6 +421,8 @@ def _symbol_block(db: Session, account_id: int, symbol: str, now: datetime, *, t
     ).all()
     if any(row.source == "broker_import" for row in rows):
         return "externally submitted order is open for this symbol; manual review first"
+    if any(row.status in UNCERTAIN_STATUSES for row in rows):
+        return "the outcome of an order is uncertain for this symbol; reconcile first"
     if any(row.status == "pending_cancel" for row in rows):
         return "a cancellation is pending for this symbol; re-arm after it is confirmed"
     if any(row.side == "buy" for row in rows):
@@ -586,12 +594,6 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
         return base | {"status": "skipped", "reason": "account is halted or the kill switch is on"}
     if not account.source_timestamp or _utc(account.source_timestamp) < now - MAX_BROKER_SNAPSHOT_AGE:
         return base | {"status": "skipped", "reason": "broker snapshot is stale; reconcile first"}
-    uncertain = db.query(StockPaperOrder).filter(
-        StockPaperOrder.account_id == account.id,
-        StockPaperOrder.status.in_(UNCERTAIN_STATUSES),
-    ).count()
-    if uncertain:
-        return base | {"status": "skipped", "reason": "an order submission outcome is uncertain; reconcile first"}
     try:
         broker_rows = gateway.positions()
     except (StockPaperError, StockPaperUnavailable) as exc:
@@ -617,8 +619,10 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     from app.services.stock_splits import report_ignored, splits_before_next_open, stop_basis
 
     splitting = splits_before_next_open(db, [position.symbol for position in positions], now)
+
+    lost_in_a_row = 0
     for position in positions:
-        if halted_now:
+        if lost_in_a_row >= LOST_IN_A_ROW:
             break
         symbol = position.symbol
         entry = {"symbol": symbol, "position_quantity": _fmt(position.quantity)}
@@ -788,8 +792,10 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                                "stop_price": str(stop_price),
                                "take_profit_price": str(take_price) if take_price is not None else None})
             if outcome == "unknown":
-                halted_now = True
+                halted_now, lost_in_a_row = True, lost_in_a_row + 1
+                account = active_paper_account(db, for_update=True)
                 break
+            lost_in_a_row = 0
             if outcome == "rejected":
                 break
             account = active_paper_account(db, for_update=True)

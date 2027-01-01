@@ -760,9 +760,9 @@ class ExitRearmTests(unittest.TestCase):
             row = db.query(StockPaperOrder).filter_by(status="unknown").one()
             db.refresh(account)
             self.assertEqual(account.status, "halted")
-            # Nothing more is armed while the outcome is uncertain.
+            # Nothing more is armed for these shares while the outcome is uncertain.
             blocked = self.rearm(db, RearmGateway(positions=[_position("10")]))
-            self.assertIn("uncertain", blocked["reason"])
+            self.assertIn("uncertain", blocked["results"][0]["reason"])
 
             nested = _oco_root(row.client_order_id)
             gateway = FakeAlpaca(
@@ -1179,6 +1179,58 @@ class ExitRearmTests(unittest.TestCase):
             gateway.submit_order = refuse_the_first
             result = self.rearm(db, gateway)
             self.assertEqual([row["lots"][0]["status"] for row in result["results"]], ["rejected", "submitted"])
+
+    def test_a_lost_answer_holds_up_only_its_own_symbol(self):
+        """Every other stock waited for that one answer, and the next run could lose the next one."""
+        with Session(self.engine) as db:
+            rows = [_position("10", symbol=symbol) for symbol in ("DIA", "QQQ", "SPY")]
+            initialize_stock_paper_account(db, FakeAlpaca(account=_account_row(), positions=rows))
+            db.add(RiskRule(name="rearm", value={"max_open_positions": 10}))
+            db.commit()
+            gateway, sent = RearmGateway(positions=rows), []
+
+            def submit(payload):
+                sent.append(payload["symbol"])
+                if payload["symbol"] == "DIA":
+                    raise TimeoutError("network lost")
+                if payload["symbol"] == "SPY" and sent.count("SPY") == 1:
+                    raise StockPaperUnavailable("not this one", status_code=500)
+                return {"id": f"stop-{payload['symbol']}", "client_order_id": payload["client_order_id"], "symbol": payload["symbol"],
+                        "side": "sell", "qty": payload["qty"], "status": "new", "legs": []}
+
+            gateway.submit_order = submit
+            first = self.rearm(db, gateway)
+            self.assertEqual((sent, first["status"], first["submitted_count"]), (["DIA", "QQQ", "SPY"], "halted", 1))
+            self.assertEqual(db.query(StockPaperAccount).one().status, "halted")
+            # SPY's order turns out never to have arrived; DIA's is still unanswered.
+            db.query(StockPaperOrder).filter_by(symbol="SPY").one().status = "canceled"
+            db.commit()
+            second = self.rearm(db, gateway, now=self.now + timedelta(seconds=30))
+            self.assertEqual(sent, ["DIA", "QQQ", "SPY", "SPY"])
+            self.assertIn("uncertain for this symbol", second["results"][0]["reason"])
+
+    def test_a_run_stops_when_the_broker_answers_nothing(self):
+        """Each unclear order keeps "Cancel and flatten" from selling that stock for some minutes."""
+        for answered, sent in ((set(), ["DIA", "IWM"]), ({"IWM"}, ["DIA", "IWM", "QQQ", "SPY"])):
+            with self.subTest(answered=answered), Session(self.engine) as db:
+                for table in reversed(Base.metadata.sorted_tables):
+                    db.execute(table.delete())
+                rows = [_position("10", symbol=symbol) for symbol in ("DIA", "IWM", "QQQ", "SPY", "XLE")]
+                initialize_stock_paper_account(db, FakeAlpaca(account=_account_row(), positions=rows))
+                db.add(RiskRule(name="rearm", value={"max_open_positions": 10}))
+                db.commit()
+                gateway, tried = RearmGateway(positions=rows), []
+
+                def submit(payload):
+                    tried.append(payload["symbol"])
+                    if payload["symbol"] not in answered:
+                        raise TimeoutError("network lost")
+                    return {"id": "stop-1", "client_order_id": payload["client_order_id"], "symbol": payload["symbol"],
+                            "side": "sell", "qty": payload["qty"], "status": "new", "legs": []}
+
+                gateway.submit_order = submit
+                self.rearm(db, gateway)
+                self.assertEqual(tried, sent)
 
     # ------------------------------------------------------- what counts as halted
     def test_any_sign_of_a_halt_counts_as_one(self):
