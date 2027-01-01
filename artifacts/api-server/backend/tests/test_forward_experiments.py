@@ -1052,3 +1052,31 @@ def test_two_closers_at_once_write_one_close_row_on_postgresql():
         with owner.begin() as conn:
             conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
         owner.dispose()
+
+
+@pytest.mark.parametrize("new, old", [(2, 1), (10, 1), (3, 2), (1, 10)])
+def test_a_split_after_the_trade_does_not_change_the_curve(new, old):
+    """Bars are restated after a split, stored fills are not: a 2-for-1 split turned a 3% loss into a 21% gain."""
+    trades = [_trade("XLK", "2026-11-12", -0.03), _trade("XLF", "2027-02-10", 0.01)]
+    names = ["XLK", "XLF", "XLE"]
+    before = fx.equal_weight_series(trades, _flat_frames(names).get, names, cost_bps=25.0)
+    frames = _flat_frames(names)
+    frames["XLK"][["open", "high", "low", "close"]] *= old / new
+    after = fx.equal_weight_series(trades, frames.get, names, cost_bps=25.0)
+    assert before["return_pct"] < 0 and after["trades_marked"] == before["trades_marked"] == 2
+    assert (after["return_pct"], after["max_drawdown"]) == (before["return_pct"], before["max_drawdown"])
+
+
+def test_a_split_during_the_trade_restates_the_entry_only():
+    trade = _trade("XLK", "2026-11-12", 0.0) | {"exit_price": 50.0}      # bought at 100, sold at 50 after 2-for-1
+    frames = _flat_frames(["XLK"])
+    frames["XLK"][["open", "high", "low", "close"]] /= 2
+    series = fx.equal_weight_series([trade], frames.get, ["XLK"], cost_bps=25.0)
+    assert series["return_pct"] == pytest.approx(-0.25) and series["max_drawdown"] == pytest.approx(0.0025)
+
+
+def test_only_a_price_a_split_explains_is_restated():
+    assert fx.split_factor(100.0, 49.0, 51.0) == 1 / 2 and fx.split_factor(10.0, 99.0, 101.0) == 10.0
+    assert fx.split_factor(100.0, 98.0, 103.0) == 1.0 and fx.split_factor(100.0, 100.5, 102.0) == 1.0   # its own day
+    assert fx.split_factor(100.0, 91.3, 91.4) is None            # no split fits: the price is used as it is
+    assert fx.split_factor(100.0, float("nan"), 50.0) is None    # no range to compare with

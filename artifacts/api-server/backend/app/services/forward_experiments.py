@@ -1046,6 +1046,21 @@ def quarter_record(trades: list[dict], *, cost_bps: float, now: datetime) -> dic
             "positive_fraction": round(positive / len(completed), 4) if completed else None}
 
 
+# What a price is multiplied by after the usual splits (2-for-1: 1/2) and reverse splits.
+SPLIT_FACTORS = tuple(factor for count in (2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40, 50, 100)
+                      for factor in (1 / count, float(count))) + (2 / 3, 3 / 4, 4 / 5, 2 / 5)
+
+
+def split_factor(price: float, low: float, high: float) -> Optional[float]:
+    """What turns a stored fill price into the units of today's bars; None when neither "nothing" nor a split does.
+
+    Bars are restated after a split and fills are not: bought at 100 before a
+    2-for-1 split, a share is worth 50 in the bars.
+    """
+    low, high = 0.99 * low, 1.01 * high
+    return next((factor for factor in (1.0, *SPLIT_FACTORS) if low <= price * factor <= high), None)
+
+
 def equal_weight_series(trades: list[dict], frames: Callable, symbols: Iterable[str], *, cost_bps: float,
                         since: Optional[str] = None) -> dict:
     """Equal-weight daily return across the candidate's universe (0 when flat), its max drawdown and capital in use.
@@ -1065,6 +1080,8 @@ def equal_weight_series(trades: list[dict], frames: Callable, symbols: Iterable[
             continue
         dates = frame["date"].astype(str).to_numpy()
         close = pd.to_numeric(frame["close"], errors="coerce").to_numpy(float)
+        low, high = (pd.to_numeric(frame[side], errors="coerce").to_numpy(float) if side in frame else close
+                     for side in ("low", "high"))
         returns, holding = np.zeros(len(dates)), np.zeros(len(dates), dtype=bool)
         for trade in trades:
             if str(trade["symbol"]).upper() != name or not trade.get("entry_price") or not trade.get("exit_price"):
@@ -1074,6 +1091,9 @@ def equal_weight_series(trades: list[dict], frames: Callable, symbols: Iterable[
             if i >= len(dates) or j >= len(dates) or dates[i] != str(trade["entry_date"]) or j < i:
                 continue
             entry, exit_ = float(trade["entry_price"]), float(trade["exit_price"]) * (1.0 - cost_bps / 10_000.0)
+            at_entry = split_factor(entry, low[i], high[i]) or 1.0
+            entry *= at_entry
+            exit_ *= split_factor(float(trade["exit_price"]), low[j], high[j]) or at_entry
             used += 1
             holding[i:j + 1] = True
             if i == j:
