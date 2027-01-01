@@ -55,6 +55,7 @@ from app.services.stock_paper_ledger import (
     dispatch_reserved_order,
     exit_cancel_targets,
     reconcile_stock_paper_account,
+    regular_session_open,
     release_unsubmitted_reservation,
 )
 from app.services.stock_training_jobs import (
@@ -1445,8 +1446,9 @@ def _cancel_open_stock_orders(
     one open, "Cancel orders" cancels the app's own orders and names it; a
     flatten stops after the pause, before it cancels a stop, because nothing
     can be sold until the outside order ends. The same goes for an account that
-    cannot be read or has an unexplained difference: nothing can be sold, so
-    only the buys are cancelled and every stop and open sell stays.
+    cannot be read or has an unexplained difference, and for a closed market:
+    nothing can be sold, so only the buys are cancelled and every stop and open
+    sell stays.
     """
     flatten = flatten_policy == "positions"
     state = enter_operator_pause(
@@ -1481,7 +1483,7 @@ def _cancel_open_stock_orders(
         StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
     ).with_for_update().all() if order.source != "broker_import"]
     kept = []
-    if flatten and _flatten_account_blocker(account):
+    if flatten and (_flatten_account_blocker(account) or not regular_session_open(_now())):
         buys = {order.id for order in orders if order.side == "buy"}
         kept = [order for order in orders if order.side == "sell" and order.broker_order_id
                 and order.parent_order_id not in buys]
