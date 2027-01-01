@@ -18,7 +18,9 @@ from app.services.alpaca_activity_v2 import VERSION
 from app.services.intraday_data import upsert_corporate_actions
 from app.services.stock_exit_rearm import rearm_broker_exits
 from app.services.stock_paper_autotrader import _protective_stop, _strategy_lots
-from app.services.stock_paper_ledger import StockPaperError, initialize_stock_paper_account, reconcile_stock_paper_account
+from app.services.stock_paper_ledger import (
+    EXPLORATION_SOURCE, StockPaperError, initialize_stock_paper_account, reconcile_stock_paper_account,
+)
 
 ET = ZoneInfo("America/New_York")
 UTC = timezone.utc
@@ -106,7 +108,8 @@ def desk(tmp_path, monkeypatch):
         db.commit()
         broker.trade("buy", "10", "100", BOUGHT, "entry")
         assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
-        db.query(StockPaperOrder).one().strategy_id = strategy.id
+        entry = db.query(StockPaperOrder).one()
+        entry.strategy_id, entry.source = strategy.id, EXPLORATION_SOURCE  # as if the app had sent it
         db.commit()
         yield db, broker
     engine.dispose()
@@ -189,6 +192,22 @@ def test_a_listed_event_alone_does_not_halt_the_account(desk, kind, day):
     upsert_corporate_actions(db, "SPY", [{"type": kind, "ex_date": (TODAY + timedelta(days=day)).isoformat(), "cash": "1.5",
                                           "new_rate": 2, "old_rate": 1}])
     assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+
+
+def test_a_resting_exit_the_broker_repriced_for_a_dividend_does_not_halt(desk):
+    db, broker = desk
+    _rearm(db, broker, NOW)
+    resting = broker.order_rows["sent-1"]
+    assert resting["limit_price"] == "103.00"
+    resting["limit_price"] = "102.25"
+    for _ in range(2):
+        assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    order = db.query(StockPaperOrder).filter_by(broker_order_id="sent-1").one()
+    assert order.limit_price == Decimal("102.25")
+    change = db.query(StockPaperLedgerEvent).filter_by(event_type="exit_leg_repriced").one().payload
+    assert (change["before"], change["after"]) == ("103.00000000", "102.25")
+    resting["side"] = "buy"  # anything else that changes still halts
+    assert reconcile_stock_paper_account(db, broker)["status"] == "halted"
 
 
 # ------------------------------------------------------- around the split's open

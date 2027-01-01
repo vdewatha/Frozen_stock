@@ -1563,10 +1563,18 @@ def _upsert_orders(db: Session, account: StockPaperAccount, rows: list[dict],
                 order = adopted
         if order is not None and order.leg_role:
             # Exit legs: quantity follows the broker (the stop is reduced
-            # after a partial take-profit fill); the rest stays immutable.
-            immutable = (order.symbol, order.side, order.order_type, order.time_in_force, order.limit_price)
-            if immutable != (symbol, side, order_type, tif, limit_price):
+            # after a partial take-profit fill), and so do both prices: Alpaca
+            # adjusts a resting limit for a dividend or a split. The order stays
+            # in the history, so refusing the new price halted the account for
+            # good. The rest stays immutable.
+            immutable = (order.symbol, order.side, order.order_type, order.time_in_force, order.limit_price is None)
+            if immutable != (symbol, side, order_type, tif, limit_price is None):
                 raise StockPaperError("Broker exit leg immutable fields changed; refusing corrupted evidence")
+            if order.limit_price != limit_price:
+                _event(db, account, "exit_leg_repriced", "recorded", f"The broker changed the limit of a resting {symbol} exit",
+                       {"order_id": order.id, "broker_order_id": broker_order_id, "symbol": symbol,
+                        "before": str(order.limit_price), "after": str(limit_price)})
+                order.limit_price = limit_price
             order.broker_order_id = broker_order_id
             order.quantity = quantity
             if order.strategy_id is None and order.parent_order_id:
