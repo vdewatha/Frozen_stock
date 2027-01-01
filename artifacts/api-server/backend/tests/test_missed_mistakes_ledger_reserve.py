@@ -356,6 +356,14 @@ def test_a_trials_amounts_are_checked_again_when_sending(trial, symbol, quantity
     assert bound in str(event.payload)
 
 
+def test_shares_already_held_count_towards_a_trials_total_when_sending(trial):
+    trial.account.equity = D("1000000")
+    trial.holds("AAA", "5")
+    assert trial.send(trial.order("NEW", "500", status="reserved", quantity=D("5"), trial_id="t1")).status == "accepted"
+    with refused("aggregate exposure cap"):
+        trial.send(trial.order("QQQ", "1", status="reserved", quantity=D("0.01"), trial_id="t1"))
+
+
 @pytest.mark.parametrize("start,end", [(1, 60), (-60, 0)])
 def test_a_trial_buys_only_during_its_approved_hours(trial, start, end):
     trial.holds("AAA", "5")
@@ -416,7 +424,7 @@ def idea(sqlite_db):  # noqa: F811
         db.commit()
         return ledger._validate_signal_buy(db, account, "SPY", signal_id, D(quantity), D("100"), rules, NOON)
 
-    with patch.object(ledger, "_book_symbols_or_empty", return_value={"VOO"}), patch.object(ledger, "_refuse_closed_forward_experiment"):
+    with patch.object(ledger, "_book_symbols_or_empty", return_value={"VOO", "BIL"}), patch.object(ledger, "_refuse_closed_forward_experiment"):
         yield SimpleNamespace(db=db, account=account, strategy=strategy, evidence=evidence, signal=signal, ask=ask)
 
 
@@ -469,6 +477,7 @@ def _asked(idea, symbol, key, **values):
 def test_holdings_and_open_buys_fill_the_places_but_not_the_slow_books(idea):
     idea.db.add(Strategy(id=52, name="t", strategy_type="rsi_mean_reversion", parameters={}))
     _bought(idea, "VOO", "slow", source=ledger.TARGET_WEIGHT_SOURCE)
+    _bought(idea, "BIL", "slow-too", source=ledger.TARGET_WEIGHT_SOURCE)
     _asked(idea, "SGOV", "slow-open", source=ledger.TARGET_WEIGHT_SOURCE)
     _asked(idea, "SPY", "itself", signal_id=7)  # the order being sent
     _asked(idea, "DIA", "over", status="canceled")
@@ -477,6 +486,21 @@ def test_holdings_and_open_buys_fill_the_places_but_not_the_slow_books(idea):
     _asked(idea, "BBB", "two")
     with refused("too many open positions"):
         idea.ask()
+
+
+def test_a_stock_already_at_its_share_of_the_account_is_not_bought_again(idea):
+    _bought(idea, "SPY", "held", strategy_id=51)
+    row = idea.db.query(StockPaperPosition).one()
+    row.market_value = D("999")
+    assert idea.ask()
+    row.market_value = D("1000")
+    with refused("Symbol exposure"):
+        idea.ask()
+
+
+def test_on_a_first_day_there_is_no_loss_to_compare(idea):
+    idea.account.last_equity = None
+    assert idea.ask()
 
 
 def test_one_strategy_has_its_own_number_of_places(idea):
