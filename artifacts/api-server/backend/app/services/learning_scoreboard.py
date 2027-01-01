@@ -119,7 +119,9 @@ def _progress(rows: list, now: datetime) -> dict:
         by_week[_week(row.closed_at)].append(row)
     weeks = []
     for offset in range(WEEKS - 1, -1, -1):
-        key = _week(now - timedelta(weeks=offset))
+        # Counted back on the New York clock: in UTC a clock change moved an
+        # early Monday into the week before and one week fell out of the list.
+        key = _week(_utc(now).astimezone(ET) - timedelta(weeks=offset))
         weeks.append({"week": key, **totals(by_week.get(key, []))})
     by_strategy: dict[str, list] = defaultdict(list)
     for row in rows:
