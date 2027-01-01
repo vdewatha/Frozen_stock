@@ -354,18 +354,30 @@ def _freshness_and_provenance(db: Session, now: datetime | None = None) -> dict:
 FILL_DIVERGENCE_MIN_SAMPLE = 20
 
 
+def _last_resume_by_a_person(db: Session) -> datetime | None:
+    from app.services.auto_revalidation import AUTO_REVALIDATION_ACTOR
+
+    return _aware(db.scalar(select(StockPaperRecoveryEvent.created_at).where(
+        StockPaperRecoveryEvent.action == "resume", StockPaperRecoveryEvent.actor != AUTO_REVALIDATION_ACTOR,
+    ).order_by(StockPaperRecoveryEvent.id.desc()).limit(1)))
+
+
 def _execution_divergence(db: Session, now: datetime) -> dict:
-    since = now - timedelta(days=7)
+    # Fills a person has seen and resumed after do not pause trading a second time.
+    since = max(now - timedelta(days=7), _last_resume_by_a_person(db) or now - timedelta(days=7))
     rows = db.query(StockPaperFill, StockPaperOrder).join(
         StockPaperOrder, StockPaperOrder.id == StockPaperFill.order_id
     ).filter(StockPaperFill.filled_at >= since, StockPaperOrder.limit_price.is_not(None)).all()
     if not rows:
         return _check("execution.fill_divergence", "execution", "slippage_and_fill_divergence", "unknown", "Fill divergence is unavailable because no broker fills have a matched paper reference price.", threshold={"warning_p95_slippage": 0.005, "breach_p95_slippage": 0.01}, action_scope="safety")
-    slippages = []
+    slippages, worst = [], None
     for fill, order in rows:
         reference = float(order.limit_price)
         actual = float(fill.price)
         slippages.append(max(0.0, (actual - reference) / reference) if fill.side == "buy" else max(0.0, (reference - actual) / reference))
+        if slippages[-1] == max(slippages):
+            worst = {"order_id": order.id, "symbol": fill.symbol, "side": fill.side, "quantity": float(fill.quantity),
+                     "expected": reference, "filled": actual, "filled_at": _aware(fill.filled_at).isoformat()}
     p95 = nearest_rank_percentile(slippages, 95)
     average = mean(slippages)
     # In a week with few fills one bad fill is not a pattern: judge by the second worst.
@@ -377,7 +389,8 @@ def _execution_divergence(db: Session, now: datetime) -> dict:
     status = "breach" if judged >= 0.01 else "warning" if judged >= 0.005 else "clear"
     message = "Broker fills remain within the reference-price divergence threshold."
     if status != "clear":
-        message = "Broker fills diverge materially from persisted reference prices."
+        message = ("Broker fills diverge materially from persisted reference prices. Worst: "
+                   f"{worst['side']} {worst['quantity']:g} {worst['symbol']} at {worst['filled']:g}, expected {worst['expected']:g}.")
     elif p95 >= 0.005:
         message = (f"One of {len(slippages)} fills was {p95:.2%} worse than its reference price; "
                    "one fill in a week this quiet is not a pattern.")
@@ -385,7 +398,7 @@ def _execution_divergence(db: Session, now: datetime) -> dict:
         "execution.fill_divergence", "execution", "slippage_and_fill_divergence", status, message,
         value={"matched_fills": len(rows), "average_adverse_slippage": round(average, 8), "p95_adverse_slippage": round(p95, 8)},
         threshold={"warning_p95_slippage": 0.005, "breach_p95_slippage": 0.01},
-        details={"window_days": 7, "reference": "paper order limit_price"},
+        details={"window_days": 7, "since": since.isoformat(), "reference": "paper order limit_price", "worst_fill": worst},
         action_scope="safety",
     )
 
