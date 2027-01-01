@@ -108,6 +108,19 @@ def test_a_paused_trading_row_is_still_read_from_its_round_trips(db):  # noqa: F
     assert fx.candidate_trades(db, _registration(strategy), now=NOW)["sample_source"] == "closed_round_trips"
 
 
+def test_a_closed_shadow_experiment_keeps_its_sample_after_its_row_is_retired(db):  # noqa: F811
+    strategy, prices = _ibs(db), _frame(rows=100, start="2026-07-01")
+    _signal(db, strategy, "AAA", prices["date"][10])
+    db.commit()
+    registration = _registration(strategy) | {"sweep_id": "test:closed-shadow", "candidate": 9}
+    fx.close_candidate(db, registration, reason_kind="stop_rule", reasons=["t -2.40 <= -2"], now=NOW)
+    strategy.current_status = "retired"
+    db.commit()
+    closure = fx.closures(db)[str(registration["sweep_id"])]
+    out = fx.candidate_trades(db, registration, now=NOW, loader=lambda *_a, **_k: prices, closure=closure)
+    assert (closure["row_status_at_closure"], out["sample_source"], len(out["trades"])) == ("shadow", "shadow_signals_scored", 1)
+
+
 # ------------------------------------------------------- part-filled learning buys
 
 def _buy(db, account, number, status, filled):  # noqa: F811
