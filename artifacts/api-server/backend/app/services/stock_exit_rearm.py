@@ -167,9 +167,10 @@ def _alert_left_unsold(db: Session, account, unsold: dict[str, str]) -> None:
     for symbol in sorted(still):
         create_notification(
             db, category=LEFT_UNSOLD_CATEGORY, severity="critical", source="stock_exit_rearm",
-            title=f"{symbol} is far below its stop and will not be sold automatically",
+            title=f"{symbol} is far below its stop and is not sold during the pause",
             message=(f"{unsold[symbol]}. If the company split its stock, the broker's share count is out of date and "
-                     f"nothing is lost. If the fall is real, close {symbol} under Portfolio as soon as trading is on again."),
+                     f"nothing is lost: look before you press Resume, because the app's own stop can sell it from then on. "
+                     "If the fall is real, that is what should happen."),
             entity_type="stock_paper_account", entity_id=account.id, payload={"symbol": symbol})
 
 
