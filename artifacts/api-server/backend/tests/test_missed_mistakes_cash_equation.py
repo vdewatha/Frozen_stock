@@ -124,6 +124,16 @@ def test_a_fill_or_activity_of_another_account_is_refused(books):
         books.take(FILL)
 
 
+def test_a_fill_does_not_move_to_another_order(books):
+    books.take(FILL)
+    books.db.flush()
+    other = books.bought("o2", books.mine)
+    books.order.broker_order_id, other.broker_order_id = "o-old", "o"
+    books.db.flush()
+    with pytest.raises(StockPaperError, match="order link conflicts"):
+        books.take(FILL)
+
+
 def test_a_fill_finds_its_order_later(books):
     early = FILL | {"id": "early", "order_id": "late-order"}
     books.take(early)

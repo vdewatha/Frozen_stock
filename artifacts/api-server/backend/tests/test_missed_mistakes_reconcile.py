@@ -247,4 +247,5 @@ def test_only_labels_stored_with_the_same_event_are_put_back(book):
     rows = [{"id": name, "qty": "1"} for name in ("known", "plain", "changed", "new")] + [{"qty": "1"}, {"id": "known", "qty": "1", "commission": "0.03"}]
     assert ledger_service._with_stored_stream_labels(book.db, rows)[1:5] == rows[1:5]
     assert ledger_service._with_stored_stream_labels(book.db, rows[:1]) == [{"id": "known", "qty": "1"} | stream]
+    assert ledger_service._with_stored_stream_labels(book.db, [rows[0] | {"commission": "0.02"}]) == [{"id": "known", "qty": "1"} | stream]
     assert ledger_service._with_stored_stream_labels(book.db, rows[-1:]) == rows[-1:]  # another fee than the one stored
