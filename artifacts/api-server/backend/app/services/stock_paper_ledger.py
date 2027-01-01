@@ -3431,6 +3431,16 @@ def target_weight_buy_refusals(db: Session, account: StockPaperAccount, buys: li
     return refusals
 
 
+def _symbols_held_or_being_bought(db: Session, account_id: int) -> set[str]:
+    """Every stock that takes up an open-position slot: shares held, or a buy that may still fill."""
+    held = db.query(StockPaperPosition.symbol).filter(
+        StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0)
+    buying = db.query(StockPaperOrder.symbol).filter(
+        StockPaperOrder.account_id == account_id, StockPaperOrder.side == "buy",
+        StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES))
+    return {row.symbol for row in (*held.all(), *buying.all())}
+
+
 def _book_symbols_or_empty(db: Session) -> set[str]:
     """The slow book's symbols; they sit outside the slot caps (empty when unreadable)."""
     try:
@@ -4045,9 +4055,7 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
         # The slow book's holdings sit outside the slot system: they never
         # count toward, or are blocked by, the open-position cap.
         target_book = _book_symbols_or_empty(db)
-        held = [row.symbol for row in db.query(StockPaperPosition.symbol).filter(
-            StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0
-        ).all() if row.symbol not in target_book]
+        held = _symbols_held_or_being_bought(db, account.id) - target_book
         # Exploration-lane positions (exploration_universe.py) have their own
         # slots and never count toward, or are blocked by, the core cap.
         book = _lane_book(db)
@@ -4056,9 +4064,9 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
         elif symbol in book:
             if source != EXPLORATION_SOURCE:
                 raise StockPaperError("Exploration-lane names take learning-sized exploration entries only")
-            if current is None and sum(1 for held_symbol in held if held_symbol in book) >= settings.exploration_max_open:
+            if symbol not in held and sum(1 for held_symbol in held if held_symbol in book) >= settings.exploration_max_open:
                 raise StockPaperError("Exploration lane slots are full")
-        elif current is None and sum(1 for held_symbol in held if held_symbol not in book) >= int(
+        elif symbol not in held and sum(1 for held_symbol in held if held_symbol not in book) >= int(
                 rules.get("max_open_positions", 1)):
             raise StockPaperError("Order exceeds the configured open-position risk limit")
     order = StockPaperOrder(account_id=account.id, client_order_id=client_order_id, symbol=symbol, side=side, quantity=quantity,
