@@ -12,6 +12,7 @@ import os
 import sys
 from collections import Counter
 
+import pytest
 from sqlalchemy import event
 
 from app.services.market_simulator import crisis, evidence
@@ -118,6 +119,7 @@ def _entries(run) -> Counter:
                    for order in run.broker.order_book.values() if order.side == "buy")
 
 
+@pytest.mark.timeout(900)   # two simulated weeks: 160 s on GitHub, over its usual 300 on a slow day
 def test_dying_once_at_every_kind_of_step_loses_and_doubles_nothing(monkeypatch):
     with monkeypatch.context() as patch:
         undisturbed, _ = _play(patch, kill=False)

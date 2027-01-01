@@ -777,3 +777,11 @@ def test_a_stock_whose_prices_ended_stays_in_the_report_at_its_last_price(db, mo
     db.add(Asset(symbol="GONE", name="Gone", asset_type="stock", is_active=True))
     db.flush()
     assert gc.report_frame(db, "GONE") is None                    # an active stock with old prices is a broken feed
+
+
+def test_the_stock_whose_replays_end_soonest_gets_its_prices_first(db, monkeypatch):  # noqa: F811
+    """Newest first left the oldest without prices every evening once there were too many, so they stayed open for good."""
+    monkeypatch.setattr(gc, "MAX_LAPSED_IMPORTS", 2)
+    trades = [_trade(day, symbol=symbol) for day, symbol in (
+        ("2026-10-28", "FIRST"), ("2026-10-29", "SECOND"), ("2026-11-04", "THIRD"), ("2026-10-27", "THIRD"))]
+    assert gc.refresh_lapsed_prices(db, trades, as_of=DAY, importer=lambda *_: None) == ["FIRST", "SECOND"]
