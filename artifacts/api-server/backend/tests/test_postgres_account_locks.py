@@ -212,7 +212,12 @@ def test_a_scheduled_resume_check_gets_its_turn_after_the_reconciliation(ledger,
         finally:
             gateway.release.set()
         assert result_or_fail(reconciliation, "Broker reconciliation") == "reconciled"
-        assert result_or_fail(check, job)["status"] in {"not_paused", "not_halted", "resumed"}
+        # It got its turn: never "busy". Between the reconciliation's two saves it still finds the pause, and then
+        # this ledger's unknown costs block it; after them there is nothing left to resume.
+        assert result_or_fail(check, job)["status"] in {"not_paused", "not_halted", "resumed", "blocked"}
+    with Session(engine) as db:
+        assert db.query(StockPaperRecoveryState).one().status == "resumable"
+        assert db.query(StockPaperAccount).one().status == "reconciled"
 
 
 def test_reconciliation_watchdog_and_resume_check_never_deadlock(ledger):
