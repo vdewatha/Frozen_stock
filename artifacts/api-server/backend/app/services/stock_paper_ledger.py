@@ -3919,6 +3919,9 @@ def _stock_paper_signal_result(signal: StrategySignal, strategy_slug: str, obser
         # A BUY the strategy's own gate (VIX, regime) turned into a HOLD: the
         # cycle records it as a withheld BUY so the gate's cost is measurable.
         result.update({"gated_action": gated, "gate_reason": signal.reason})
+    timing = (signal.features or {}).get("entry_timing") or {}
+    if timing.get("withheld_action") == "BUY" and not timing.get("in_window", True):
+        result["entry_window_missed"] = True
     return result
 
 
