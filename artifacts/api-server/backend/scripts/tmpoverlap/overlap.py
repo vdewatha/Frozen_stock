@@ -27,6 +27,7 @@ from sqlalchemy.orm import sessionmaker
 from app.db.session import OneRowScalarSession
 from app.services.market_simulator import crisis, engine as sim_engine
 from app.services.market_simulator.crisis_market import make_market
+from app.services.market_simulator.clock import SimClock
 from app.tasks import jobs
 jobs.REDIS_LOCKED_JOBS = frozenset()  # each copy has a Redis of its own, so that lock never meets the other copy
 rng = random.Random(SEED * 7 + COPIES)
@@ -51,7 +52,11 @@ def watchdog():
     with SessionLocal() as db:
         try: return run_stock_watchdog(db)
         except Exception: db.rollback(); raise
-WORK = [["stock_paper_broker_reconciliation_job", watchdog, "explained_halt_auto_resume_job", "paper_auto_revalidation_job"],
+class RunningClock(SimClock):
+    """Inside one copy the clock runs on with real time, as it does in production."""
+    @property
+    def now(self): return self._now + _real.timedelta(seconds=time.perf_counter() - self.__dict__.get("since", time.perf_counter()))
+WORK = [["stock_paper_broker_reconciliation_job", "explained_halt_auto_resume_job", "paper_auto_revalidation_job"],
         ["paper_trading_signal_job", "stock_monitoring_job", "paper_trading_signal_job"]]
 
 class Proxy:
@@ -104,13 +109,18 @@ class Run(crisis.CrisisRun):
         pick = random.Random(SEED * 100 + number); mine = threading.local()
         self.database.engine.dispose(close=False)
         self.broker = Proxy(self.broker, lambda: mine.pipe, pick)
+        for name, module in list(sys.modules.items()):
+            if name.startswith("app.") and hasattr(module, "active_paper_gateway"): module.active_paper_gateway = lambda *a, **k: self.broker
+        self.clock.__class__ = RunningClock; before = None
         while True:
-            try: moment = pickle.loads(command.recv())
+            try: moment, settle = pickle.loads(command.recv())
             except EOFError: traceback.print_exc(); sys.stderr.flush(); return
-            self.clock.advance_to(moment); said = []
+            self.clock._now = moment; self.clock.__dict__["since"] = time.perf_counter(); said = []
+            watched = before is not None and (moment - before).total_seconds() <= 300; before = moment
             def lane(index):
                 mine.pipe = calls[index]; order = list(WORK[index])
                 if pick.random() < 0.5: order.reverse()
+                if watched and index == 0: order.insert(pick.randrange(len(order) + 1), watchdog)
                 for job in order:
                     time.sleep(pick.random() * 0.25)
                     name = job if isinstance(job, str) else job.__name__
@@ -118,29 +128,38 @@ class Run(crisis.CrisisRun):
                     except BaseException as exc: said.append((name, "ERROR", f"{type(exc).__name__}: {exc}"[:400])); continue
                     result = result if isinstance(result, dict) else {}
                     said.append((name, str(result.get("status")), str(result.get("reason"))[:120] if result.get("status") in ("skipped", "failed") else ""))
+            if settle:  # hours passed since the last step: production never stops checking, so catch up first
+                mine.pipe = calls[0]
+                for job in ("stock_paper_broker_reconciliation_job", "stock_monitoring_job"):
+                    try: getattr(jobs, job)()
+                    except BaseException as exc: said.append((job, "ERROR", f"{type(exc).__name__}: {exc}"[:400]))
+                command.send(dumps(said)); continue
             lanes = [threading.Thread(target=lane, args=(i,)) for i in (0, 1)]
             [t.start() for t in lanes]; [t.join() for t in lanes]
             command.send(dumps(said))
+    def _hear(self, number, moment):
+        one, waited = self.copies[number], time.time()
+        while one["alive"]:
+            if one["command"].poll(1):
+                try: said = pickle.loads(one["command"].recv())
+                except EOFError: raise RuntimeError(f"copy {number} died at {moment}, status {os.waitpid(one['pid'], 0)[1]}")
+                for name, status, reason in said:
+                    self.log[f"{name} {status} {reason}".strip()] += 1
+                    if status == "ERROR": self.errors.append((str(moment), number, name, reason))
+                return
+            if time.time() - waited > 150: raise RuntimeError(f"copy {number} hangs at {moment}")
     def _work(self, db, moment):
         if not self.copies: self._start(); self.steps = 0
         self.notes.counts["steps"] += 1; self._partial_seen = []; self.waiting_for = []
         db.commit(); self.steps += 1
-        for one in self.copies.values():
-            if one["alive"]: one["command"].send(dumps(moment))
+        alive = [n for n, one in self.copies.items() if one["alive"]]
+        if self.last_step is None or (moment - self.last_step).total_seconds() > 300:
+            self.copies[alive[0]]["command"].send(dumps((moment, True))); self._hear(alive[0], moment)
+        for number in alive: self.copies[number]["command"].send(dumps((moment, False)))
         if self.kill_at is not None and self.steps == self.kill_at and COPIES > 1:
             time.sleep(rng.random() * 2.5); victim = self.copies[0]
             os.kill(victim["pid"], signal.SIGKILL); os.waitpid(victim["pid"], 0); victim["alive"] = False; self.killed = str(moment)
-        for number, one in self.copies.items():
-            waited = time.time()
-            while one["alive"]:
-                if one["command"].poll(1):
-                    try: said = pickle.loads(one["command"].recv())
-                    except EOFError: one["alive"] = False; raise RuntimeError(f"copy {number} died at {moment}, status {os.waitpid(one['pid'], 0)[1]}")
-                    for name, status, reason in said:
-                        self.log[f"{name} {status} {reason}".strip()] += 1
-                        if status == "ERROR": self.errors.append((str(moment), number, name, reason))
-                    break
-                if time.time() - waited > 150: raise RuntimeError(f"copy {number} hangs at {moment}")
+        for number in list(self.copies): self._hear(number, moment)
         if self.spec.get("drop_stops") and moment == crisis.at(self.shock, self.spec["drop_stops"]) + crisis.timedelta(minutes=1):
             self.notes.counts["stops_dropped"] = self.broker.drop_stops()
         db.expire_all(); self._check(db, moment, {})
