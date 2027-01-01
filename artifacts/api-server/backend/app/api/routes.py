@@ -965,6 +965,14 @@ def get_notification_delivery_status(db: Session = Depends(get_db)) -> dict:
     return alert_delivery_status(db)
 
 
+@router.post("/notifications/test-delivery")
+def send_test_notification(db: Session = Depends(get_db)) -> dict:
+    """One message through every external channel, sent at once, with what went wrong in plain words."""
+    from app.services.alert_delivery import send_test_alert
+
+    return send_test_alert(db)
+
+
 @router.post("/notifications/{notification_id}/acknowledge", response_model=NotificationRead)
 def acknowledge_notification_route(notification_id: int, db: Session = Depends(get_db)):
     try:
