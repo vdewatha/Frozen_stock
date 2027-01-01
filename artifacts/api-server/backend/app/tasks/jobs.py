@@ -1688,10 +1688,10 @@ def explained_halt_auto_resume_job() -> dict:
     """Auto-resume explained technical halts; unexplained halts stay operator-only."""
     def work(db):
         from app.services.risk_actions import reset_drawdown_kill_switch_after_window
-        from app.services.stock_recovery import attempt_explained_halt_auto_resume
+        from app.services.stock_recovery import attempt_explained_halt_auto_resume, retry_while_account_busy
 
         risk_reset = reset_drawdown_kill_switch_after_window(db)
-        recovery = attempt_explained_halt_auto_resume(db)
+        recovery = retry_while_account_busy(db, lambda: attempt_explained_halt_auto_resume(db))
         return {"status": recovery.get("status"), "job": "explained_halt_auto_resume_job",
                 "recovery": recovery, "risk_kill_switch": risk_reset, "paper_only": True,
                 "live_authorized": False}
@@ -1818,8 +1818,9 @@ def paper_auto_revalidation_job() -> dict:
     """Re-arm paper trading once a system pause has cleared every gate."""
     def work(db):
         from app.services.auto_revalidation import run_auto_revalidation
+        from app.services.stock_recovery import retry_while_account_busy
 
-        return run_auto_revalidation(db)
+        return retry_while_account_busy(db, lambda: run_auto_revalidation(db))
 
     return _run_job("paper_auto_revalidation_job", work)
 
