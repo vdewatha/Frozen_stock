@@ -254,6 +254,18 @@ class AlpacaPaperClient:
             raise StockPaperUnavailable("Alpaca paper positions response is invalid")
         return result
 
+    def position(self, symbol: str) -> dict | None:
+        """One holding; None only when the broker says that it holds none (HTTP 404)."""
+        try:
+            result = self._request("GET", f"/v2/positions/{symbol.strip().upper()}")
+        except StockPaperUnavailable as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        if not isinstance(result, dict) or str(result.get("symbol") or "").upper() != symbol.strip().upper():
+            raise StockPaperUnavailable("Alpaca paper position response is invalid")
+        return result
+
     def _activity_pages(self, params: dict[str, str]) -> list[dict]:
         """Backfill activities with Alpaca's last-activity-ID cursor.
 
