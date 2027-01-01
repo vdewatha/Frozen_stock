@@ -18,7 +18,10 @@ cp watch.py $OLD/artifacts/api-server/backend/watch_first_hour.py; cp watch.py $
 (export APP=$OLD; . ./env.sh; exec python server.py 57080) > run/server.log 2>&1 &
 sleep 3
 (export APP=$OLD; . ./env.sh; cd $BE; python -m alembic upgrade head > $SOAK/run/alembic.log 2>&1; python $SOAK/setup.py 2>&1 | tail -6 | cut -c1-600)
-up $OLD old; rest 30; watch $OLD old
+up $OLD old; rest 20; watch $OLD old
+ok=; for i in $(seq 1 36); do rest 10; grep -q '"account": \[' run/watch.jsonl 2>/dev/null && grep -q '"worker_alive": true' run/watch.jsonl && { ok=1; break; }; done
+echo "$(now) up after $((i*10+20)) s"; tail -2 run/watch.jsonl | cut -c1-1500
+[ -n "$ok" ] || { echo "NOT UP"; tail -5 run/alembic.log; tail -20 run/watch-old.err; tail -5 run/server.log; tail -c 6000 run/gateway-old.log; kill -9 $GW; pkill -9 -f celery_app; exit 1; }
 for i in $(seq 1 ${MORNING:-9}); do rest 240; now; tail -1 run/watch.jsonl | cut -c1-500; done
 python bulk.py 2>&1 | tee run/bulk.txt
 env -u LD_PRELOAD python clock.py "2027-01-03T09:20:00"; echo "$(now) weekend"
