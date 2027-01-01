@@ -1,0 +1,38 @@
+name: Gateway mistakes
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: One mistake at a time
+        run: |
+          mkdir out
+          for j in 0 1 2; do
+            cp -r artifacts/api-server artifacts/api-server-$j
+            ( cd artifacts/api-server-$j; export SHARD=$(( ${{ matrix.part }} * 3 + j ))/24
+              node mut.cjs src/production-server.ts ../../out/ps-${{ matrix.part }}-$j.jsonl production-server
+              node mut.cjs src/redis-supervisor.ts ../../out/rs-${{ matrix.part }}-$j.jsonl production-server ) &
+          done
+          wait
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gateway-${{ matrix.part }}
+          path: out
