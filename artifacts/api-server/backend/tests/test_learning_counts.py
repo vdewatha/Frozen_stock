@@ -108,6 +108,19 @@ def test_a_paused_trading_row_is_still_read_from_its_round_trips(db):  # noqa: F
     assert fx.candidate_trades(db, _registration(strategy), now=NOW)["sample_source"] == "closed_round_trips"
 
 
+def test_a_closed_shadow_experiment_keeps_its_sample_after_its_row_is_retired(db):  # noqa: F811
+    strategy, prices = _ibs(db), _frame(rows=100, start="2026-07-01")
+    _signal(db, strategy, "AAA", prices["date"][10])
+    db.commit()
+    registration = _registration(strategy) | {"sweep_id": "test:closed-shadow", "candidate": 9}
+    fx.close_candidate(db, registration, reason_kind="stop_rule", reasons=["t -2.40 <= -2"], now=NOW)
+    strategy.current_status = "retired"
+    db.commit()
+    closure = fx.closures(db)[str(registration["sweep_id"])]
+    out = fx.candidate_trades(db, registration, now=NOW, loader=lambda *_a, **_k: prices, closure=closure)
+    assert (closure["row_status_at_closure"], out["sample_source"], len(out["trades"])) == ("shadow", "shadow_signals_scored", 1)
+
+
 # ------------------------------------------------------- part-filled learning buys
 
 def _buy(db, account, number, status, filled):  # noqa: F811
@@ -188,3 +201,9 @@ def test_a_book_day_that_is_missing_falls_back_to_the_closes(sleeve_db):  # noqa
     read = defensive_sleeve._book_passive_return
     assert read(sleeve_db, date(2026, 11, 12), date(2026, 11, 11)) == pytest.approx(0.02)
     assert read(sleeve_db, date(2026, 11, 12), date(2026, 11, 10)) is None
+
+
+def test_over_a_weekend_the_book_needs_no_day_in_between(sleeve_db):  # noqa: F811
+    write_audit_log(sleeve_db, event_type="target_weight_book", entity_type="target_weight_book", action="sleeve_daily_pnl",
+                    status="recorded", message="book", payload={"session": "2026-11-16", "passive_arm": {"return": 0.03}})
+    assert defensive_sleeve._book_passive_return(sleeve_db, date(2026, 11, 16), date(2026, 11, 13)) == pytest.approx(0.03)
