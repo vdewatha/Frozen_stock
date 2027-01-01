@@ -24,8 +24,8 @@ class Run(FuzzRun):
         if not self.stops or self.stops[-1][1:] != row: self.stops.append((str(moment)[5:16], *row))
 fuzz.FuzzRun = Run
 for BUTTON in sys.argv[1:]:
-    events = [{"n": 0, "day": "2023-03-13", "minute": 1, "kind": "stock_halt", "length": 300, "pick": [0], "names": ["KO", "HD"]},
-              {"n": 1, "day": "2023-03-14", "minute": 91, "kind": "drop_stops", "pick": [0], "names": ["AAPL", "XLE"]}]
+    events = [{"n": 0, "day": "2023-03-13", "minute": 1, "kind": "stock_halt", "length": 300, "pick": [0], "names": ["AAPL", "UNH"]},
+              {"n": 1, "day": "2023-03-14", "minute": 91, "kind": "drop_stops", "pick": [0], "names": ["JPM", "XLE"]}]
     if BUTTON != "none": events.append({"n": 2, "day": "2023-03-13", "minute": 36, "kind": "press", "press": BUTTON, "pick": [0]})
     plan = {"seed": 1, "market": {"text": "b", "shape": "none", "size": 0}, "days": ["2023-03-13", "2023-03-14"], "minutes": list(range(1, 390, 15)), "slow": False,
             "activity_delay": 0, "clock_error": 0, "slow_book": False, "events": events}

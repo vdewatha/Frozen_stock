@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [before, after, kill]
+        what: [buttons, tests]
     defaults:
       run:
         working-directory: artifacts/api-server/backend
@@ -32,9 +32,10 @@ jobs:
         run: |
           mkdir -p out; P="python -W ignore scripts/tmpfuzz"
           case ${{ matrix.what }} in
-            before|after) if [ ${{ matrix.what }} = after ]; then (cd ../../.. && git apply artifacts/api-server/backend/scripts/tmpfuzz/fix.patch); fi
-              for s in 10048 20011 14033 14044; do ($P/why.py $s > out/$s.txt 2>&1 || true) & done ;;
-            kill) cp scripts/tmpfuzz/test_killed_at_every_step.py tests/; ($P/why3.py > out/kill.txt 2>&1 || true) & ;;
+            buttons) for b in none halt kill_on pause_strategies cancel_orders flatten; do ($P/buttons.py $b > out/$b.txt 2>&1 || true) & done ;;
+            tests) cp scripts/tmpfuzz/test_*.py tests/; (python -m pytest -q tests/test_killed_at_every_step.py > out/kill.txt 2>&1 || true) &
+              python -m pytest -q tests/test_stale_exit_sells.py > out/before.txt 2>&1 || true
+              (cd ../../.. && git apply artifacts/api-server/backend/scripts/tmpfuzz/fix.patch); python -m pytest -q tests/test_stale_exit_sells.py > out/after.txt 2>&1 || true ;;
           esac
           wait; wc -l out/*
       - uses: actions/upload-artifact@v4

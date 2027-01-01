@@ -43,7 +43,7 @@ def _play(monkeypatch, *, kill: bool):
     class Run(crisis.CrisisRun):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
-            self.job = ""
+            self.job, self.morning_owed = "", False
             event.listen(self.database.engine, "before_cursor_execute", lambda *_a: self._alive())
             session_class = self.database.sessions.class_
             real_commit = session_class.commit
@@ -91,9 +91,11 @@ def _play(monkeypatch, *, kill: bool):
                 self._alive()  # a handler that swallowed the kill does not bring the process back
 
         def step(self, moment, first):
+            first, self.morning_owed = first or self.morning_owed, False
             try:
                 super().step(moment, first)
             except Killed:
+                self.morning_owed = first  # the day's prices are still to be loaded, by the next process
                 dead[0] = False
                 evidence.clear_live_caches()  # what the process kept in memory
 
