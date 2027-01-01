@@ -369,24 +369,29 @@ def normalise_frame(prices: pd.DataFrame) -> Optional[pd.DataFrame]:
 CONSOLIDATED_FEED_CLASSES = ("sip", "sip_delayed")
 
 
-def intraday_open(db: Session, symbol: str, session: date) -> Optional[float]:
-    """The first consolidated minute bar's open of ``session`` where SIP 1m bars exist (the real opening print)."""
+def intraday_opens(db: Session, session: date) -> dict[str, float]:
+    """Each symbol's first consolidated minute bar's open of ``session``, where SIP 1m bars exist (the real opening print)."""
     bounds = session_bounds(session)
     if bounds is None:
-        return None
+        return {}
     opened = _utc(bounds[0])
     try:
-        row = db.query(IntradayBar).filter(
-            IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m",
-            IntradayBar.feed_class.in_(CONSOLIDATED_FEED_CLASSES),
+        rows = db.query(IntradayBar.symbol, IntradayBar.open).filter(
+            IntradayBar.timeframe == "1m", IntradayBar.feed_class.in_(CONSOLIDATED_FEED_CLASSES),
             IntradayBar.opened_at >= opened, IntradayBar.opened_at < opened + timedelta(minutes=5),
-        ).order_by(IntradayBar.opened_at).first()
+        ).order_by(IntradayBar.opened_at).all()
     except Exception:
         db.rollback()
-        return None
-    if row is None or row.open is None or float(row.open) <= 0:
-        return None
-    return float(row.open)
+        return {}
+    first: dict[str, Any] = {}
+    for symbol, price in rows:
+        first.setdefault(symbol, price)
+    return {symbol: float(price) for symbol, price in first.items() if price is not None and float(price) > 0}
+
+
+def intraday_open(db: Session, symbol: str, session: date) -> Optional[float]:
+    """``intraday_opens`` for one symbol."""
+    return intraday_opens(db, session).get(symbol)
 
 
 def _minutes(db: Session, symbol: str, start: datetime, end: datetime) -> list[IntradayBar]:
@@ -413,9 +418,9 @@ def _basis(minutes: list[IntradayBar], end: datetime, daily_close: float) -> Opt
     return 1.0 if abs(ratio - 1) <= SAME_BASIS else ratio
 
 
-def adjusted_open(db: Session, symbol: str, session: date, daily_close: float) -> Optional[float]:
-    """``intraday_open`` in the daily bars' basis; ``None`` (the daily open stands) when that cannot be told."""
-    raw, bounds = intraday_open(db, symbol, session), session_bounds(session)
+def adjusted_open(db: Session, symbol: str, session: date, daily_close: float, raw: Optional[float]) -> Optional[float]:
+    """The opening print ``raw`` in the daily bars' basis; ``None`` (the daily open stands) when that cannot be told."""
+    bounds = session_bounds(session)
     if raw is None or bounds is None:
         return None
     end = _utc(bounds[1])
@@ -593,7 +598,14 @@ def score_trades(db: Session, trades: list[dict], *, loader: Optional[Callable] 
                  seen: Optional[Callable] = None) -> list[dict]:
     """Score every blocked trade; bars are loaded once per symbol, exits once per (symbol, strategy)."""
     loader = loader or (lambda symbol: daily_frame(db, symbol))
-    opens = opens or (lambda symbol, session: adjusted_open(db, symbol, session, closes(symbol, session)))
+    prints: dict[date, dict[str, float]] = {}  # one question a session, not one a trade
+
+    def opening(symbol: str, session: date) -> Optional[float]:
+        if session not in prints:
+            prints[session] = intraday_opens(db, session)
+        return adjusted_open(db, symbol, session, closes(symbol, session), prints[session].get(symbol))
+
+    opens = opens or opening
     seen = seen or (lambda symbol, session, at: seen_bar(db, symbol, session, at, closes(symbol, session)))
     rows = _row_by_type(db)
     policies = dict(policies) if policies is not None else _policy_by_type(rows)
