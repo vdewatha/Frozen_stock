@@ -427,20 +427,17 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
     positions = [_position(r, [f for f in fills if f.symbol == r.symbol], orders, strategies, lots, now, verified) for r in rows]
 
     # Latest persisted signal per strategy. The table gains rows every cycle
-    # and is never trimmed, so both signal reads on this page look only at the
-    # newest RECENT_SIGNAL_ROWS rows (a primary-key range, no table scan). A
-    # strategy with nothing that recent shows no latest signal.
+    # and is never trimmed, so neither signal read on this page looks past the
+    # newest RECENT_SIGNAL_ROWS rows. A strategy with nothing that recent shows
+    # no latest signal. Each strategy's newest row comes straight from the
+    # (strategy_id, signal_time) index; ranking the recent rows read all
+    # 200,000 of them, about 280 MB, on every load of the page.
     newest_signal_id = db.scalar(select(func.max(StrategySignal.id))) or 0
     recent_signals = StrategySignal.id > newest_signal_id - RECENT_SIGNAL_ROWS
-    ranked = select(
-        StrategySignal.id,
-        func.row_number().over(
-            partition_by=StrategySignal.strategy_id,
-            order_by=(StrategySignal.signal_time.desc(), StrategySignal.id.desc()),
-        ).label("rank"),
-    ).where(recent_signals).subquery()
-    latest_ids = select(ranked.c.id).where(ranked.c.rank == 1)
-    signals = {s.strategy_id: s for s in db.scalars(select(StrategySignal).where(StrategySignal.id.in_(latest_ids)))}
+    newest_of = select(StrategySignal.id).where(StrategySignal.strategy_id == Strategy.id).order_by(
+        StrategySignal.signal_time.desc(), StrategySignal.id.desc()).limit(1).correlate(Strategy).scalar_subquery()
+    signals = {s.strategy_id: s for s in db.scalars(
+        select(StrategySignal).where(StrategySignal.id.in_(select(newest_of).select_from(Strategy)), recent_signals))}
     risk = db.query(RiskRule).first()
     limits = risk.value or {} if risk else {}
     kill = limits.get("kill_switch_enabled")

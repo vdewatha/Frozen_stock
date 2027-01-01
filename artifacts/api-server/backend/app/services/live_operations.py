@@ -29,7 +29,7 @@ from app.models import (
     RiskRule,
     StockMonitoringSnapshot,
 )
-from app.services.intraday_data import feed_status
+from app.services.intraday_data import feed_status, feed_statuses
 from app.services.live_safety import evaluate_live_safety
 from app.services.operational_hardening import operational_hardening_snapshot
 from app.services.readiness import _scheduler_health
@@ -276,9 +276,15 @@ def _data_feed(db: Session, now: datetime) -> dict:
         return _component("unknown", "No active stock data universe is configured.", symbols={})
     symbols: dict[str, dict] = {}
     statuses: list[str] = []
+    # Every symbol in three queries instead of three each; a symbol the batch
+    # leaves out (or a failed batch) is asked for individually, as before.
+    try:
+        read = feed_statuses(db, [asset.symbol for asset in assets])
+    except Exception:
+        read = {}
     for asset in assets:
         try:
-            value = feed_status(db, asset.symbol)
+            value = read.get(asset.symbol) or feed_status(db, asset.symbol)
             status = _status_from_feed(value)
             statuses.append(status)
             symbols[asset.symbol] = {
