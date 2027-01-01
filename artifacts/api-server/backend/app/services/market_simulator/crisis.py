@@ -23,11 +23,11 @@ from typing import Callable
 from .asof import DAILY_PUBLICATION_LAG, session_bounds
 from .broker import OPEN, ZERO, ExecutionAssumptions
 from .crisis_broker import BrokerFaults, CrisisBroker
-from .crisis_market import SLOW_BOOK_SYMBOL, CrisisFeed, at, make_market
+from .crisis_market import SLOW_BOOK_SYMBOL, CrisisFeed, after_event, at, make_market
 from .engine import SimulationConfig, SimulationError, _Run, check_accounting, replay
 
 RULES_FILE = Path(__file__).with_name("crisis_rules.json")
-RULES_SHA256 = "8b95f2f1d2cc766dfc51f89c55a6f7f45abdb3a044c38087ed5cd34b306c0c94"
+RULES_SHA256 = "a17c6f5943acfcefb02e244533fc7acfa39020c7c221797504cbed341bf5a6e5"
 TRADABLE = {"armed", "resumable"}
 # Risk checks whose halts the app leaves to a person on purpose.
 PERSON_ONLY = {"risk.exposure", "risk.concentration", "risk.turnover", "risk.volatility", "execution.fill_divergence"}
@@ -84,6 +84,9 @@ class CrisisRun(_Run):
         self.loss_checks: list[tuple[datetime, bool]] = []
         self.loss_since: datetime | None = None
         self.waiting_for: list[str] = []
+        self.database_down = False
+        self.down_at: datetime | None = None
+        self.accepted = 0
         super().__init__(*args)
         after = [day for day in self.sessions if day >= self.shock][:2]
         first = date.fromisoformat(rules["calendar"]["entries_from"]) if self.spec.get("watch_entries") else self.shock
@@ -104,6 +107,11 @@ class CrisisRun(_Run):
             if "broker_price" in spec else None,
             wrong_factor=Decimal(str(spec.get("broker_price", {}).get("factor", 1))),
             wrong_symbols=self.fault_symbols if "broker_price" in spec else (),
+            refuses=tuple(at(shock, clock) for clock in spec["refuses"]) if "refuses" in spec else None,
+            clock_error=timedelta(minutes=spec.get("broker_clock_minutes", 0)),
+            halted=(at(shock, spec["stock_halt"]["from"]), at(shock, spec["stock_halt"]["to"])
+                    if spec["stock_halt"]["to"] else bounds[1] + timedelta(days=30)) if "stock_halt" in spec else None,
+            halted_symbols=self.fault_symbols if "stock_halt" in spec else (),
             largest_part=Decimal("0.4") if spec.get("slow_fills") or spec.get("partial_everything") else None)
 
     def make_broker(self, execution) -> CrisisBroker:
@@ -111,7 +119,9 @@ class CrisisRun(_Run):
                             assumptions=execution, faults=self._faults(), on_submit=self._submitted)
 
     def make_feed(self) -> CrisisFeed:
-        return CrisisFeed(self.store, (*self.config.symbols, SLOW_BOOK_SYMBOL), self.spec.get("feed"),
+        split = (self.spec.get("corporate") or {}).get("kind") == "split_not_applied"
+        return CrisisFeed(self.store, (*self.config.symbols, SLOW_BOOK_SYMBOL),
+                          {"kind": "restated_split"} if split else self.spec.get("feed"),
                           self.fault_symbols, self.shock)
 
     def minutes(self, day: date) -> tuple[int, ...]:
@@ -131,6 +141,10 @@ class CrisisRun(_Run):
         venue = paper_venue_qualification.paper_venue_qualification_status
         patches.set(paper_venue_qualification, "paper_venue_qualification_status",
                     lambda db, provider: venue(db, provider) | {"qualified": True, "activation_authorized": True})
+        if self.spec.get("database_fails_after_order"):
+            from sqlalchemy import event
+
+            event.listen(self.database.engine, "before_cursor_execute", self._refuse_when_down)
         if self.broken is not None and self.broken.install is not None:
             self.broken.install(self, patches)
 
@@ -161,18 +175,35 @@ class CrisisRun(_Run):
             return
         self.clock.advance_to(moment)
         self.broker.advance()
+        if moment.date() == self.shock and "corporate" in self.spec:
+            self.notes.held_at_shock = sorted(set(self.broker.holdings) - {SLOW_BOOK_SYMBOL})
+            self.notes.counts["corporate_actions"] = self.broker.corporate_action(
+                self.spec["corporate"], self.fault_symbols, moment.date().isoformat())
         with self.session() as db:
             self._job(db, "reconcile before the open", lambda: reconcile_stock_paper_account(db, self.broker))
             self._job(db, "monitoring before the open", lambda: run_stock_monitoring(db))
         self.day_start, self.loss_checks, self.loss_since = (moment.date(), self.broker.equity()), [], None
-        if moment.date() == self.shock:
+        if moment.date() == self.shock and "corporate" not in self.spec:
             self.notes.held_at_shock = sorted(set(self.broker.holdings) - {SLOW_BOOK_SYMBOL})
+
+    def _refuse_when_down(self, _connection, _cursor, statement, *_rest) -> None:
+        if self.database_down:
+            from sqlalchemy.exc import OperationalError
+
+            raise OperationalError(statement, {}, Exception("the script took the database away"))
 
     def _job(self, db, name: str, work: Callable):
         try:
-            return work()
+            result = work()
+            if self.spec.get("jobs_twice"):
+                self.clock.advance_to(self.clock.now + timedelta(seconds=1))
+                result = work()
+            return result
         except Exception as exc:  # a job that dies is a finding, the next job still runs as in production
             db.rollback()
+            if self.database_down:
+                self.notes.counts["jobs_without_a_database"] += 1
+                return {}
             self.notes.fail("no_crash", self.clock.now, f"{name}: {exc.__class__.__name__}: {exc}"[:300])
             return {}
 
@@ -206,8 +237,9 @@ class CrisisRun(_Run):
         self.waiting_for = [str(item.get("reason") or item.get("status"))[:200] for item in (resumed, revalidated)]
         db.expire_all()
         self._job(db, "trading cycle", lambda: self._cycle(db, moment))
+        self.database_down = False
         for row in self.decisions[-200:]:
-            if row["at"] == moment.isoformat() and row["status"] == "failed":
+            if row["at"] == moment.isoformat() and row["status"] == "failed" and not self.accepted_then_down(moment):
                 self.notes.fail("no_crash", moment, f"trading cycle, {row['symbol']}: {row['reason']}"[:300])
         if self.spec.get("drop_stops") and moment == at(self.shock, self.spec["drop_stops"]) + timedelta(minutes=1):
             self.notes.counts["stops_dropped"] = self.broker.drop_stops()
@@ -215,6 +247,9 @@ class CrisisRun(_Run):
             self.broken.each_step(self, db, moment)
         db.expire_all()
         self._check(db, moment, watch)
+
+    def accepted_then_down(self, moment: datetime) -> bool:
+        return self.down_at == moment
 
     def _slow_book_buy(self) -> None:
         """A fractional purchase, standing in for the slow book, which the simulator does not run."""
@@ -247,6 +282,17 @@ class CrisisRun(_Run):
     def _submitted(self, payload: dict) -> None:
         """Called by the broker as an order arrives, before it is accepted."""
         now = self.clock.now
+        self.accepted += 1
+        every = self.spec.get("database_fails_after_order")
+        fails = bool(every) and self.accepted % every == 0
+        try:
+            self._judge_submission(payload, now)
+        finally:
+            if fails:
+                self.database_down, self.down_at = True, now
+                self.notes.counts["database_failures"] += 1
+
+    def _judge_submission(self, payload: dict, now: datetime) -> None:
         if payload["side"] != "buy":
             return
         with self.session() as db:  # its own connection: what is committed at this moment
@@ -358,8 +404,8 @@ class CrisisRun(_Run):
         for symbol in list(self.unprotected):
             if symbol not in self.broker.holdings:
                 del self.unprotected[symbol]
-        if self.broker.unreachable:
-            return
+        if self.broker.unreachable or self.broker.refusing:
+            return  # no stop can be placed
         self._sells_left_behind(moment, waited)
         for symbol, qty in self.broker.holdings.items():
             whole = qty.to_integral_value(rounding="ROUND_DOWN")
@@ -555,6 +601,12 @@ def _exercised(run: CrisisRun) -> bool:
         return notes.counts["fills_not_posted_at_a_check"] > 0
     if spec.get("stream_failure"):
         return run.broker.stream_failures > 0 and bool(run.broker.seen_labels)
+    if "corporate" in spec:
+        return notes.counts["corporate_actions"] > 0
+    if "refuses" in spec:
+        return run.broker.refused > 0
+    if spec.get("database_fails_after_order"):
+        return notes.counts["database_failures"] > 0
     if "broker_price" in spec:
         return notes.counts["below_a_missing_stop"] > 0
     if "feed" in spec:
@@ -604,11 +656,13 @@ def run_scenario(name: str, seed: int, broken: Break | None = None) -> dict:
     """One scenario and seed. A wrong price is first run on clean prices, to know what the bot would have done."""
     rules = load_rules()
     spec = rules["scenarios"][name]
+    rules = {**rules, "calendar": rules["calendar"] | spec.get("calendar", {})}
     dataset = make_market(spec, seed, rules)
-    fault = spec.get("feed") or spec.get("broker_price")
+    event = spec.get("stock_halt") or spec.get("corporate")
+    fault = event or spec.get("feed") or spec.get("broker_price")
     if fault is None:
         return judge(_one(rules, name, seed, dataset, broken=broken))
-    clean_spec = {key: value for key, value in spec.items() if key not in {"feed", "broker_price"}}
+    clean_spec = {key: value for key, value in spec.items() if key not in {"feed", "broker_price", "stock_halt", "corporate"}}
     clean_rules = {**rules, "scenarios": {**rules["scenarios"], name: clean_spec}}
     clean = _one(clean_rules, name, seed, dataset)
     bought = {(row["session"], row["symbol"]) for row in clean.notes.buys}
@@ -616,6 +670,9 @@ def run_scenario(name: str, seed: int, broken: Break | None = None) -> dict:
     count = fault["symbols"]
     # Two symbols the bot holds as the fault starts and one it does not, so both sides are tested.
     held = clean.notes.held_at_shock
+    if event:
+        dataset = after_event(dataset, spec, tuple(held[:count]), date.fromisoformat(rules["calendar"]["shock_session"]))
+        return judge(_one(rules, name, seed, dataset, tuple(held[:count]), broken))
     others = [symbol for symbol in rules["symbols"] if symbol not in held and symbol != "SPY"]
     chosen = tuple(rules["symbols"]) if not count else tuple((held[:count - 1] + others)[:count])
     return judge(_one(rules, name, seed, dataset, chosen, broken), bought, sold)
