@@ -57,6 +57,8 @@ RECONCILIATION_OVERLAP = timedelta(minutes=10)
 # explicit "no such order" for an entry that never got a broker id is final.
 UNSUBMITTED_ORDER_GRACE = timedelta(minutes=5)
 ORDER_NEVER_ARRIVED = "order_resolution"  # ledger event: closed as "rejected", but the broker never received it
+# The broker could not be read. The next reconciliation that matches in full clears it.
+PROVIDER_UNAVAILABLE_REASON = "Alpaca paper broker is unavailable or returned invalid data"
 # Halts that only mean "an order outcome was uncertain"; a reconciliation that
 # accounts for every order clears them.
 UNCERTAIN_ORDER_HALT_REASONS = frozenset({
@@ -157,11 +159,24 @@ class BrokerEvidenceChanged(StockPaperError):
 
 
 class StockPaperUnavailable(StockPaperError):
-    def __init__(self, message: str, *, status_code: int | None = None, names_client_order_id: bool = False):
+    def __init__(self, message: str, *, status_code: int | None = None, names_client_order_id: bool = False,
+                 needs_a_person: bool = False):
         super().__init__(message)
         self.status_code = status_code
+        # Not a passing fault of the broker: it says something about the setup or the records.
+        self.needs_a_person = needs_a_person
         # The broker's error is about the client order id itself.
         self.names_client_order_id = names_client_order_id
+
+
+def _broker_busy(exc: Exception) -> bool:
+    """The broker was busy, down, or sent something that is not the answer (no status code here).
+
+    A refusal such as 401 or 403 is none of these.
+    """
+    if not isinstance(exc, StockPaperUnavailable) or exc.needs_a_person:
+        return False
+    return exc.status_code is None or exc.status_code == 429 or exc.status_code >= 500
 
 
 # Session-scoped reuse of launch-admission gates within one signal cycle.
@@ -212,7 +227,7 @@ class AlpacaPaperClient:
             )
         key, secret = settings.paper_broker_credentials()
         if not key or not secret:
-            raise StockPaperUnavailable("Alpaca paper credentials are not configured")
+            raise StockPaperUnavailable("Alpaca paper credentials are not configured", needs_a_person=True)
         return {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "Accept": "application/json"}
 
     @contextmanager
@@ -268,13 +283,16 @@ class AlpacaPaperClient:
         except StockPaperUnavailable:
             raise
         except (httpx.HTTPError, ValueError) as exc:
-            raise StockPaperUnavailable("Alpaca paper broker is unavailable or returned invalid data") from exc
+            raise StockPaperUnavailable(PROVIDER_UNAVAILABLE_REASON) from exc
 
     def _request(self, method: str, path: str, *, params: dict | None = None, payload: dict | None = None) -> Any:
         return self._request_response(method, path, params=params, payload=payload)[0]
 
     def account(self) -> dict:
-        return self._request("GET", "/v2/account")
+        result = self._request("GET", "/v2/account")
+        if not isinstance(result, dict) or not result.get("id"):
+            raise StockPaperUnavailable("Alpaca paper account response is invalid")
+        return result
 
     def positions(self) -> list[dict]:
         result = self._request("GET", "/v2/positions")
@@ -330,7 +348,8 @@ class AlpacaPaperClient:
                     raise StockPaperUnavailable("Alpaca paper activity lacks an identifier")
                 page_ids.append(ident)
                 if ident in seen and seen[ident] != row:
-                    raise StockPaperUnavailable("Alpaca paper activity history contains conflicting duplicate evidence")
+                    raise StockPaperUnavailable("Alpaca paper activity history contains conflicting duplicate evidence",
+                                                needs_a_person=True)
                 if ident not in seen:
                     rows.append(row)
                     seen[ident] = row
@@ -3264,7 +3283,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             transient_provider_halt = (
                 account.status == "halted"
                 and (
-                    account.halt_reason == "Alpaca paper broker is unavailable or returned invalid data"
+                    account.halt_reason == PROVIDER_UNAVAILABLE_REASON
                     # Every order is accounted for in this snapshot, so an
                     # uncertain-order halt has been answered.
                     or account.halt_reason in UNCERTAIN_ORDER_HALT_REASONS
@@ -3338,10 +3357,15 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
         account = active_paper_account(db, for_update=True)
         if account is None:
             raise StockPaperError("Stock paper account is not initialized")
-        _halt(account, str(exc))
-        changed = isinstance(exc, BrokerEvidenceChanged)
-        _event(db, account, "reconcile", "unavailable", str(exc),
-               {"broker_activity_id": exc.activity_id} if changed else None)
+        reason, changed = str(exc), isinstance(exc, BrokerEvidenceChanged)
+        payload = {"broker_activity_id": exc.activity_id} if changed else None
+        if account.broker == LEGACY_BROKER and _broker_busy(exc):
+            # Busy, down or not an answer says no more about the account than a
+            # timeout does, so it is the same halt and the same clean
+            # reconciliation ends it.
+            reason, payload = PROVIDER_UNAVAILABLE_REASON, {"http_status": exc.status_code, "error": str(exc)}
+        _halt(account, reason)
+        _event(db, account, "reconcile", "unavailable", reason, payload)
         db.commit()
         if changed:
             try:
