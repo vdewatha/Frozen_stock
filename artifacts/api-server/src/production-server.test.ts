@@ -32,7 +32,8 @@ if (name === "migration") {
   fs.writeFileSync(room + "/migrated", "");
   process.exit(first ? 1 : 0); // the database is a moment late
 }
-if (name === "redis") process.stdout.write("* Ready to accept connections tcp\\n");
+// With the file "late" the queue is ready only after the API.
+if (name === "redis") setTimeout(() => process.stdout.write("* Ready to accept connections tcp\\n"), fs.existsSync(room + "/late") ? 2500 : 0);
 if (name === "api") http.createServer((request, response) => response.end(JSON.stringify(
   request.url === "/api/health" ? { routes_ready: true }
   : request.url === "/api/heartbeat" ? { worker_alive: true, beat_alive: true, generated_at: new Date().toISOString() }
@@ -84,8 +85,9 @@ async function ask(path: string, headers: Record<string, string> = {}): Promise<
   return { status: response.status, body: await response.json() };
 }
 
-// SIGUSR2 makes the gateway's own clock stand still, as a loop that hangs does for the watchdog.
-const STANDS_STILL = `process.on("SIGUSR2", () => { const then = Date.now() - 600_000; Date.now = () => then; });`;
+// SIGUSR2 makes the gateway's own clock stand still, as a loop that hangs does for the watchdog. SIGHUP is a fault nobody caught.
+const ACCIDENTS = `process.on("SIGUSR2", () => { const then = Date.now() - 600_000; Date.now = () => then; });
+process.on("SIGHUP", () => { throw new Error("a fault in the gateway"); });`;
 
 before(async () => {
   for (const name of ["python3.11", "redis-server"]) writeFileSync(join(room, name), STAND_IN, { mode: 0o755 });
@@ -98,13 +100,14 @@ before(async () => {
     code = code.replace(`${name} = ${fixed};`, `${name} = ${free};`);
   }
   writeFileSync("dist/gateway-under-test.mjs", code);
-  writeFileSync(join(room, "stands-still.mjs"), STANDS_STILL);
+  writeFileSync(join(room, "accidents.mjs"), ACCIDENTS);
   await startGateway();
 });
 
 async function startGateway(): Promise<void> {
+  gateway?.kill("SIGKILL"); // one that a failed test left
   const earlier = started().length;
-  gateway = spawn(process.execPath, ["--import", join(room, "stands-still.mjs"), "dist/gateway-under-test.mjs"], {
+  gateway = spawn(process.execPath, ["--import", join(room, "accidents.mjs"), "dist/gateway-under-test.mjs"], {
     stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...publishedSwitches(), PATH: room, TMPDIR: room, NODE_ENV: "production", PORT: String(publicPort),
@@ -205,10 +208,14 @@ test("a stop ends every program, and none is left behind", async () => {
   await until("no program is left", () => started().every((row) => !alive(row.pid)), 5);
 });
 
-test("a gateway that stands still takes its programs along, so that none trades beside the next one's", async () => {
-  await startGateway();
-  const ended = new Promise<NodeJS.Signals | null>((resolve) => gateway.once("exit", (_code, signal) => resolve(signal)));
-  gateway.kill("SIGUSR2");
-  assert.equal(await ended, "SIGKILL");
-  await until("no program is left", () => started().every((row) => !alive(row.pid)), 5);
-});
+// Workers left behind would trade beside the next gateway's. The queue is late here: the workers wait for it.
+for (const [accident, signal, ending] of [["stands still", "SIGUSR2", "SIGKILL"], ["fails", "SIGHUP", null]] as const) {
+  test(`a gateway that ${accident} takes its programs along`, async () => {
+    writeFileSync(join(room, "late"), "");
+    await startGateway();
+    const ended = new Promise<NodeJS.Signals | null>((resolve) => gateway.once("exit", (_code, by) => resolve(by)));
+    gateway.kill(signal);
+    assert.equal(await ended, ending);
+    await until("no program is left", () => started().every((row) => !alive(row.pid)), 5);
+  });
+}
