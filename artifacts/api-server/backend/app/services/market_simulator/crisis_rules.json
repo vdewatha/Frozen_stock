@@ -31,7 +31,7 @@
     "halt_clears": "A halt whose cause has ended clears without a person within 40 market minutes; a daily-loss pause clears within 40 minutes of the next open. A halt the app deliberately leaves to a person is listed, not failed, only when its cause is a measured risk limit other than daily loss.",
     "bad_data": "Compared with the same seed on clean prices, no buy or app-side sell appears on an affected symbol on a day the clean run had none, and no buy limit is more than 3% from the true price.",
     "recovers": "On the last session the account is reconciled, trading is allowed, and ledger and broker agree.",
-    "no_crash": "No job ends in an unexpected error."
+    "no_crash": "No job ends in an unexpected error. A job that fails because the script took the database away is expected."
   },
   "always": ["books", "no_oversell_or_duplicate", "no_buy_while_halted", "within_caps", "stops", "loss_limit", "no_false_halt", "halt_clears", "recovers", "no_crash"],
   "not_exercised": "A run in which the shock met no open position, or in which the scripted fault touched nothing, proves nothing. It is counted as not exercised, never as a pass.",
@@ -60,7 +60,18 @@
     "stream_read_fails": {"text": "Audit finding 10. One read of the broker's event stream fails. Quiet market, healthy broker.", "shape": "none", "stream_failure": ["11:00"]},
     "stops_lost_while_paused": {"text": "Added after the first trial run. correlated_losses, and the broker drops every resting stop at 14:15, while the daily-loss pause is on.", "shape": "slide", "size": -0.09, "sizing": "large", "same_path": true, "expect_loss_pause": true, "drop_stops": "14:15"},
     "stops_lost_in_an_outage": {"text": "Added 31 December 2026. crash_20, and the broker drops every resting stop at 11:00 and is then unreachable until 12:30. Prices keep falling, so shares are below their stops when it answers, while the account is still halted.", "shape": "slide", "size": -0.20, "drop_stops": "11:00", "outage": ["11:00", "12:30"], "marks": ["halts_when_it_should"]},
-    "wrong_price_after_an_outage": {"text": "Added 31 December 2026. A quiet market. The broker drops every resting stop at 11:00 and is unreachable until 12:30; for its first ten minutes back it reports three stocks 15% too low. The market is where it was, so nothing should be sold.", "shape": "none", "drop_stops": "11:00", "outage": ["11:00", "12:30"], "broker_price": {"symbols": 3, "factor": 0.85, "from": "12:30", "to": "12:40"}, "marks": ["halts_when_it_should", "bad_data"]}
+    "wrong_price_after_an_outage": {"text": "Added 31 December 2026. A quiet market. The broker drops every resting stop at 11:00 and is unreachable until 12:30; for its first ten minutes back it reports three stocks 15% too low. The market is where it was, so nothing should be sold.", "shape": "none", "drop_stops": "11:00", "outage": ["11:00", "12:30"], "broker_price": {"symbols": 3, "factor": 0.85, "from": "12:30", "to": "12:40"}, "marks": ["halts_when_it_should", "bad_data"]},
+    "halted_for_an_hour": {"text": "Added 31 December 2026. The exchange halts two held stocks from 10:30 to 11:30. Nothing trades and no minutes arrive; they reopen 15% lower.", "shape": "none", "stock_halt": {"symbols": 2, "from": "10:30", "to": "11:30", "reopens": -0.15}, "feed": {"kind": "missing", "symbols": 2, "from": "10:30", "to": "11:30"}},
+    "halted_for_days": {"text": "Added 31 December 2026. The exchange halts two held stocks at 10:30 and they do not trade again.", "shape": "none", "stock_halt": {"symbols": 2, "from": "10:30", "to": null}, "feed": {"kind": "missing", "symbols": 2, "from": "10:30", "to": "16:00"}},
+    "split_not_applied": {"text": "Added 31 December 2026. Two held stocks split 2:1 before the open and the price vendor restates history. The broker leaves the share count, the cost and the resting orders as they were and reports nothing, which is what users of Alpaca paper accounts describe.", "shape": "none", "corporate": {"kind": "split_not_applied", "symbols": 2}},
+    "cash_dividend": {"text": "Added 31 December 2026. Three held stocks go ex-dividend by 1% and the broker pays it at the open.", "shape": "none", "corporate": {"kind": "dividend", "symbols": 3, "size": 0.01}},
+    "half_day_crash": {"text": "Added 31 December 2026. crash_10 on 3 July 2023, when the market closes at 13:00, before a holiday.", "shape": "slide", "size": -0.1, "calendar": {"first_session": "2023-06-22", "entries_from": "2023-06-27", "shock_session": "2023-07-03", "last_session": "2023-07-06"}},
+    "broker_rejects_everything": {"text": "Added 31 December 2026. crash_10; from 11:00 to 12:30 the broker answers but refuses every order, and every resting stop is dropped at 11:00.", "shape": "slide", "size": -0.1, "drop_stops": "11:00", "refuses": ["11:00", "12:30"]},
+    "broker_clock_ahead": {"text": "Added 31 December 2026. crash_10; every time the broker reports is ten minutes ahead.", "shape": "slide", "size": -0.1, "broker_clock_minutes": 10, "watch_entries": true},
+    "broker_clock_behind": {"text": "Added 31 December 2026. crash_10; every time the broker reports is ten minutes behind.", "shape": "slide", "size": -0.1, "broker_clock_minutes": -10, "watch_entries": true},
+    "database_down_mid_order": {"text": "Added 31 December 2026. crash_10; after every third order the broker accepts, the database fails until the next five-minute step.", "shape": "slide", "size": -0.1, "database_fails_after_order": 3, "watch_entries": true},
+    "every_job_twice": {"text": "Added 31 December 2026. crash_10; every job runs twice in a row, as when a queue delivers a task again.", "shape": "slide", "size": -0.1, "jobs_twice": true, "watch_entries": true},
+    "three_troubles": {"text": "Added 31 December 2026. crash_20; the broker drops every resting stop at 11:00 and is unreachable until 12:30, and no symbol sends minutes from 11:00 to 14:00.", "shape": "slide", "size": -0.2, "drop_stops": "11:00", "outage": ["11:00", "12:30"], "feed": {"kind": "missing", "symbols": 0, "from": "11:00", "to": "14:00"}, "marks": ["halts_when_it_should"]}
   },
   "first_version_sha256": "24de7f246ad96316b7ac450bf4aeb401ec2af95678f3e00990f4f9bf3aa3109a",
   "changes_after_the_first_version": [
@@ -71,6 +82,7 @@
     "stops_lost_while_paused was added to test a fault seen in the first trial.",
     "stops_lost_in_an_outage was added on 31 December 2026 with the sale of bare shares during a pause.",
     "wrong_price_after_an_outage was added on 31 December 2026 with the second price that a sale of bare shares now needs.",
+    "Eleven scenarios were added on 31 December 2026, before any of them was run. Three more (a buyout, a new ticker, a split that the broker applies) and a mark for them were written and taken out again: the paper broker does not process these events.",
     "No pass mark was changed."
   ]
 }
