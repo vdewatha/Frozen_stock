@@ -332,3 +332,10 @@ test("before the open the day panel names the earlier session, and a quiet one r
   assert.doesNotMatch(quiet, /Not counted as missed/);
   assert.equal(renderToStaticMarkup(<DayPanel day={null} />), "");
 });
+
+test("the comparison with the index says how little of the account is in stocks", () => {
+  const headline = { status: "ok" as const, benchmark_symbol: "VOO", profit: "-369.69", return_pct: -0.3697, basis: "Broker-reported paper equity." };
+  const note = "Now 19% of the account is in stocks and 75% in treasury bills, so it falls and rises far less than VOO does.";
+  assert.match(render({ ...overview, headline: { ...headline, invested: { stocks_pct: 19, bills_pct: 75, note } } }), /Now 19% of the account is in stocks/);
+  assert.doesNotMatch(render({ ...overview, headline: { ...headline, invested: { stocks_pct: 90, bills_pct: 0, note: null } } }), /of the account is in stocks|null/);
+});

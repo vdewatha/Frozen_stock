@@ -41,6 +41,26 @@ function GroupTable({ title, rows, name }: { title: string; rows: PaperScorecard
   </div>;
 }
 
+/** The strategies' trades beside the slow book, which holds most of the money, and beside the same money in the index. */
+export function ScorecardMoney({ card }: { card: PaperScorecard }) {
+  const same = card.benchmark?.same_days;
+  const slow = card.books?.slow_book;
+  const open = card.open_mark_to_market?.strategy_trades;
+  const tests = card.by_source?.find(row => row.key === "probe");
+  return <div className="grid gap-4 border-b border-line p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+    <div><span className="text-xs text-slate-500">These trades against {same?.symbol ?? "SPY"}, same money on the same days</span>
+      {same?.trades ? <><div className="font-medium"><span className={tone(same.bot_pnl)}>{formatUsd(same.bot_pnl)}</span> trades · <span className={tone(same.benchmark_pnl)}>{formatUsd(same.benchmark_pnl)}</span> {same.symbol}</div>
+        <div className="text-xs text-slate-500">{same.trades} trades compared{same.trades_without_a_price ? `, ${same.trades_without_a_price} without an index price` : ""}</div></>
+        : <div className="font-medium">No trade to compare</div>}</div>
+    <div><span className="text-xs text-slate-500">Open strategy trades (not in the figures above)</span><div className="font-medium">{open ? <>{open.positions} open · <span className={tone(open.unrealized_pnl)}>{formatUsd(open.unrealized_pnl)}</span></> : "n/a"}</div></div>
+    <div><span className="text-xs text-slate-500">Slow book, index fund and treasury bills (separate)</span>
+      {slow?.status === "available" && slow.since_start && slow.window ? <><div className="font-medium"><span className={tone(slow.window.pnl)}>{formatUsd(slow.window.pnl)}</span> in {card.days} days · <span className={tone(slow.since_start.pnl)}>{formatUsd(slow.since_start.pnl)}</span> since {slow.first_session}</div>
+        <div className="text-xs text-slate-500">holds {formatUsd(slow.value)}{slow.since_start.distributions ? ` · ${formatUsd(slow.since_start.distributions)} of dividends counted, paid by the paper broker or not` : ""}</div></>
+        : <div className="font-medium">{slow?.reason ?? "n/a"}</div>}</div>
+    <div><span className="text-xs text-slate-500">Small test purchases (separate)</span><div className="font-medium">{tests ? <>{tests.trades} closed · <span className={tone(tests.total_pnl)}>{formatUsd(tests.total_pnl)}</span></> : "none"}</div></div>
+  </div>;
+}
+
 export function PaperScorecardPanel() {
   const [days, setDays] = useState<number>(30);
   const [card, setCard] = useState<PaperScorecard | null>(null);
@@ -71,8 +91,6 @@ export function PaperScorecardPanel() {
   const head = card?.headline;
   const goal = card?.goal;
   const winRate = head?.win_rate ?? null;
-  const bench = card?.benchmark;
-  const mtm = card?.open_mark_to_market;
 
   return <section aria-label="Paper trade scorecard" className="rounded-md border border-line bg-white">
     <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-end md:justify-between">
@@ -108,16 +126,13 @@ export function PaperScorecardPanel() {
         <div>
           <dt className="text-xs text-slate-500">Last {goal.window} trades</dt>
           <dd className="mt-1 text-2xl font-semibold">{goal.last_window_wins}/{goal.last_window_trades}</dd>
-          <dd className={`mt-1 text-xs ${goal.met_last_window ? "text-mint" : "text-slate-500"}`}>{goal.met_last_window ? "Goal met: profitable after costs" : `Net ${formatUsd(goal.last_window_pnl)}`}</dd>
+          <dd className="mt-1 text-xs text-slate-500">won · net <span className={tone(goal.last_window_pnl)}>{formatUsd(goal.last_window_pnl)}</span> · too few to judge by</dd>
         </div>
       </dl>
       <div className="grid gap-4 border-b border-line p-4 text-sm sm:grid-cols-3">
         {Object.entries(goal.rolling).map(([key, row]) => <div key={key}><span className="text-xs text-slate-500">{label(key)}{row.complete ? "" : ` (${row.trades} so far)`}</span><div className="font-medium">{formatPct(row.win_rate)} · <span className={tone(row.expectancy)}>{formatUsd(row.expectancy)}</span>/trade</div></div>)}
       </div>
-      <div className="grid gap-4 border-b border-line p-4 text-sm sm:grid-cols-2">
-        <div><span className="text-xs text-slate-500">SPY buy-and-hold, same window</span><div className="font-medium">{bench?.status === "available" ? <>{formatPct(bench.benchmark_return)} SPY vs {formatPct(bench.bot_return_on_equity)} bot (realized)</> : bench?.reason ?? "n/a"}</div></div>
-        <div><span className="text-xs text-slate-500">Open positions, mark-to-market (not in stats)</span><div className="font-medium">{mtm ? <>{mtm.positions} open · <span className={tone(mtm.unrealized_pnl)}>{formatUsd(mtm.unrealized_pnl)}</span></> : "n/a"}</div></div>
-      </div>
+      <ScorecardMoney card={card} />
       <div className="grid gap-6 p-4 lg:grid-cols-2">
         <GroupTable title="By strategy" rows={card.by_strategy ?? []} name="Strategy" />
         <GroupTable title="By exit reason" rows={card.by_exit_reason ?? []} name="Exit" />

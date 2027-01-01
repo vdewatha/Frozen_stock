@@ -57,3 +57,10 @@ test("a fresh deploy shows waiting checks and no invented results", () => {
   assert.match(html, /No repeating failure yet/);
   assert.match(html, /No discovery run yet/);
 });
+
+test("the profit says when the broker reported no costs for it", () => {
+  const overall = { ...some, net_pnl: -439.43, costs_unknown: 61 };
+  const html = renderToStaticMarkup(<LearningScoreboardView board={{ ...board, progress: { ...board.progress, overall } }} />);
+  assert.match(html, /-\$439\.43<small>before costs on 61 trades: the broker reports none per trade/);
+  assert.match(renderToStaticMarkup(<LearningScoreboardView board={board} />), /-\$295\.00<small>after costs/);
+});

@@ -306,7 +306,7 @@ function HeadlinePanel({ overview }: { overview: PaperOverview }) {
       <div><small>SAME MONEY IN {symbol}</small><strong className={held.tone}>{benchmark ? held.text : "Unknown"}</strong><em>{benchmark ? `${percentage(benchmark.return_pct ?? null)} · ${benchmark.includes_dividends ? "dividends included" : "price only"}` : headline.benchmark?.reason || "No index prices"}</em></div>
       <div><small>DIFFERENCE</small><strong className={gap.tone}>{gap.text}</strong><em>{verdict ?? "No comparison"}{headline.versus_benchmark ? ` · ${percentage(headline.versus_benchmark.return_pct_points).replace("%", " pts")}` : ""}{unpaid ? ` · counts ${money(unpaid.amount)} of unpaid dividends` : ""}</em></div>
     </div>
-    <p className="ov-headline-basis">{headline.basis}{benchmark?.basis ? ` ${benchmark.basis}` : ""}{unpaid ? ` ${unpaid.note} (${unpaid.symbols.join(", ")}).` : ""}</p>
+    <p className="ov-headline-basis">{headline.basis}{benchmark?.basis ? ` ${benchmark.basis}` : ""}{unpaid ? ` ${unpaid.note} (${unpaid.symbols.join(", ")}).` : ""}{headline.invested?.note ? ` ${headline.invested.note}` : ""}</p>
   </section>;
 }
 
