@@ -68,7 +68,7 @@ including after restart. Turning off the separate automation flag stops the
 whole scheduler. The stop is monitored by the app, not a guaranteed broker-side
 stop fill; gaps, missing feeds, downtime, limit nonfills, and borrow availability
 still matter. A 24/7 host/process supervisor is required for 24/7 operation.
-Nothing here establishes profitability or makes the fixed
+Nothing here deploys the worker, establishes profitability, or makes the fixed
 strategy self-modifying. Live and production gates are unchanged.
 
 `short_pilot_watch_job` runs every five minutes in another process. If an open
