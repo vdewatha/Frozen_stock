@@ -477,6 +477,19 @@ def test_pausing_every_strategy_keeps_the_exits_of_what_is_held():
     signals.assert_not_called()  # nothing is asked for a new entry
 
 
+@pytest.mark.parametrize("feed, used", [({"close": 99.5}, "99.5"), (ValueError("the feed is stale"), "104")])
+def test_a_paused_exit_uses_the_minute_price_and_the_broker_mark_only_without_one(feed, used):
+    """A sell at the broker's older mark (104) would rest unfilled while the price is at 99.50."""
+    entry = datetime(2026, 10, 23, 15, 0, tzinfo=UTC)
+    db = _PausedDb([_rsi2()], {"StockPaperPosition": [
+        SimpleNamespace(symbol="SPY", current_price=Decimal("104"), observed_at=NOW, **vars(_position()))]})
+    with patch("app.services.trusted_data.trusted_intraday_observation", side_effect=[feed]):
+        _result, calls, _ = _cycle(db, _signal("BUY"), symbols=("SPY",), holdings={"rsi2_pullback": Decimal("2")},
+                                   lots={"opened_at": {"rsi2_pullback": entry}, "buyers": {"rsi2_pullback"}},
+                                   frame=_rising_frame(), now=NOW)
+    assert calls.reserve.call_args.kwargs["reference_price"] == Decimal(used)
+
+
 def test_pausing_every_strategy_with_nothing_held_still_skips():
     result, calls, _ = _cycle(_PausedDb([_rsi2()], {}), _signal("BUY"), now=NOW)
     assert result["status"] == "skipped" and result["reason"] == "no strategies are approved for paper trading"
