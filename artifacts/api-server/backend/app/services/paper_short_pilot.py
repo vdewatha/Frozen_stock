@@ -32,6 +32,9 @@ from app.services.stock_paper_ledger import (
 UTC = timezone.utc
 SHORT_RULE = ShortSimulationConfig()  # the rule paper_short_automation trades
 TERMINAL = frozenset({"filled", "canceled", "expired", "rejected"})
+# A sent order Alpaca still does not know after this long never arrived there. The
+# main account's ledger uses five minutes (stock_paper_ledger.UNSUBMITTED_ORDER_GRACE).
+NEVER_ARRIVED_AFTER = timedelta(minutes=15)
 OPEN = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel",
                   "pending_replace", "accepted_for_bidding", "stopped", "suspended",
                   "calculated", "held", "done_for_day"})
@@ -195,6 +198,39 @@ def _observe(row: PaperShortOrder, raw: dict, now: datetime) -> None:
         "status", "type", "limit_price", "time_in_force", "position_intent", "updated_at")}
 
 
+def _cover_by_hand(rows, raw: dict, pilot, submitted: datetime, now: datetime) -> PaperShortOrder | None:
+    """A finished buy made in the broker's own screen that only bought back owned short shares.
+
+    That is the advised way out when the app cannot cover. Recorded like a
+    cover of the pilot, so its ledger stays equal to the broker's position,
+    which is compared right after. Anything else stays a foreign order.
+    """
+    client_id, symbol = raw.get("client_order_id"), raw.get("symbol")
+    if (raw.get("side") != "buy" or raw.get("status") != "filled" or raw.get("order_class") not in (None, "", "simple")
+            or raw.get("legs") or not isinstance(client_id, str) or not 0 < len(client_id) <= 64):
+        return None
+    filled = _decimal(raw.get("filled_qty"), "filled quantity")
+    price = _decimal(raw.get("filled_avg_price"), "average fill price")
+    owned = sum((row.filled_quantity if row.intent == "open_short" else -row.filled_quantity
+                 for row in rows if row.symbol == symbol), Decimal("0"))
+    if not 0 < filled <= owned or filled != filled.to_integral_value() or price <= 0:
+        return None
+    return PaperShortOrder(
+        client_order_id=client_id, account_sha256=pilot.account_sha256, symbol=symbol, intent="cover_short",
+        quantity=filled, limit_price=price, filled_quantity=filled, filled_avg_price=price,
+        broker_order_id=str(raw["id"]), status="filled", active_slot=None, actor="broker-dashboard",
+        created_at=submitted, observed_at=now,
+        broker_evidence={key: raw.get(key) for key in (
+            "id", "client_order_id", "symbol", "side", "qty", "filled_qty", "filled_avg_price", "status", "type")})
+
+
+def _bought_back_nothing(rows, raw: dict) -> bool:
+    """A first try at buying back by hand that was cancelled or ran out without a single share."""
+    return (raw.get("side") == "buy" and raw.get("status") in TERMINAL and not raw.get("legs")
+            and raw.get("symbol") in {row.symbol for row in rows if row.intent == "open_short"}
+            and _decimal(raw.get("filled_qty") or "0", "filled quantity") == 0)
+
+
 def _inventory(db, gateway, pilot, now):
     """Read a complete broker order snapshot; reject foreign orders and position drift."""
     rows = _orders(db)
@@ -202,7 +238,7 @@ def _inventory(db, gateway, pilot, now):
     history = gateway.orders()
     if not isinstance(history, list):
         raise StockPaperError("Broker order history is invalid")
-    seen = set()
+    seen, foreign = set(), []
     for raw in history:
         if not isinstance(raw, dict) or not raw.get("id") or raw["id"] in seen:
             raise StockPaperError("Broker order history is incomplete or duplicated")
@@ -211,13 +247,24 @@ def _inventory(db, gateway, pilot, now):
         if row is not None:
             if row.account_sha256 != pilot.account_sha256:
                 raise StockPaperError("Pilot order belongs to another account")
-            _observe(row, raw, now)
+            if row.actor != "broker-dashboard":  # not sent by this app, and already finished
+                _observe(row, raw, now)
         else:
             if raw.get("status") not in TERMINAL:
                 raise StockPaperError("Foreign open broker order; exclusive pilot ownership lost")
             submitted = _timestamp(raw.get("submitted_at"))
             if submitted >= _utc(pilot.authorized_at):
-                raise StockPaperError("Foreign broker order after pilot authorization")
+                foreign.append((submitted, raw))
+    # After the loop, so the fills of the pilot's own orders are known whatever the order of the history.
+    for submitted, raw in sorted(foreign, key=lambda item: item[0]):
+        if _bought_back_nothing(rows, raw):
+            continue
+        by_hand = _cover_by_hand(rows, raw, pilot, submitted, now)
+        if by_hand is None:
+            raise StockPaperError("Foreign broker order after pilot authorization")
+        db.add(by_hand)
+        rows.append(by_hand)
+        _audit(db, "cover_by_hand", "broker-dashboard", {**by_hand.broker_evidence})
     for row in rows:
         # An intent closed without a broker id was never sent ("blocked") or was
         # refused outright ("rejected"): the broker has nothing under it, and the
@@ -227,10 +274,17 @@ def _inventory(db, gateway, pilot, now):
         if row.broker_order_id is None and row.status in {"blocked", "rejected"}:
             continue
         if row.broker_order_id not in seen:
-            # A missing lookup never proves a timed-out POST was not accepted.
+            # Right after a timed-out POST a missing lookup proves nothing. After
+            # NEVER_ARRIVED_AFTER it does: waiting longer left every open short
+            # without a cover for good, because one unresolved order blocks them all.
             raw = gateway.order_by_client_id(row.client_order_id)
             if raw is not None:
                 _observe(row, raw, now)
+            elif (row.status in {"uncertain", "submitting"} and row.broker_order_id is None
+                  and now - _utc(row.created_at) >= NEVER_ARRIVED_AFTER):
+                # "blocked", not "rejected": should it appear after all, _observe still adopts it.
+                row.status, row.active_slot = "blocked", None
+                _audit(db, "submission_never_arrived", "broker-lookup", {"client_order_id": row.client_order_id})
             elif row.status not in {"blocked", "rejected"}:
                 raise StockPaperError("Unresolved short submission; broker lookup required, never resubmit")
     expected = {}

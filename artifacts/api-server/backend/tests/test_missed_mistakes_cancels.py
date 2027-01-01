@@ -128,16 +128,19 @@ def test_an_order_waiting_too_long_today_is_cancelled(desk, sweep, side, setting
     stuck = desk.order("stuck", side=side, submitted_at=OPEN)
     desk.alpaca.refuses.add("b-stuck")
     for name, values in {"young": {"submitted_at": ten + timedelta(seconds=1)}, "yesterday": {"submitted_at": OPEN - timedelta(seconds=1)},
-                         "never-sent": {"submitted_at": None}, "no-id": {"broker_order_id": None}, "part": {"status": "partially_filled"},
+                         "never-sent": {"submitted_at": None}, "no-id": {"broker_order_id": None},
                          "manual": {"source": "manual_control_room"}, "leg": {"leg_role": "stop_loss", "parent_order_id": parent.id},
                          "theirs": {"account_id": desk.other.id}, "other-side": {"side": "buy" if side == "sell" else "sell"}}.items():
         desk.order(name, **{"side": side, "submitted_at": ten} | values)
+    # The rest of a part-filled sale has no stop, so it is sent again like a sale that did not fill. A part-filled buy stays.
+    part = desk.order("part", side=side, submitted_at=ten, status="partially_filled")
+    also = [part.id] if side == "sell" else []
     with patch.object(settings, setting, 0):
         assert go() == []
     with patch.object(settings, setting, 10):
         with patch.object(ledger, "session_bounds", return_value=None):
             assert go() == []
-        assert go() == [late.id] and desk.alpaca.cancelled == ["b-late"]
+        assert go() == [late.id, *also] and desk.alpaca.cancelled == ["b-late", *["b-part" for _ in also]]
         assert (late.status, stuck.status) == ("pending_cancel", "new")  # a refused cancel does not stop the others
         desk.alpaca.refuses.clear()
         assert go() == [stuck.id]  # from exactly the opening on

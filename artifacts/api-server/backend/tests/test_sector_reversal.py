@@ -250,7 +250,7 @@ def test_the_signal_batch_records_rank_and_value_for_a_ranked_strategy(monkeypat
                                features={})
     persisted = []
     monkeypatch.setattr(batch.ledger, "_resolve_signal_strategies", lambda db, wanted: [row for _ in wanted])
-    monkeypatch.setattr(batch, "_prefetch_inputs", lambda db, symbols: {s: (frames[s], "test", {"close": 1}) for s in symbols})
+    monkeypatch.setattr(batch, "_prefetch_inputs", lambda db, symbols: {s: (frames[s], "test", {"close": frames[s]["close"].iloc[-1]}) for s in symbols})
     monkeypatch.setattr(batch, "_generate", lambda *args: StrategySignalResult(**{**buy.__dict__, "features": {}}))
     monkeypatch.setattr(batch, "symbol_scope_for", lambda row: None)
     monkeypatch.setattr(batch, "daily_bar_execution", lambda row: False)

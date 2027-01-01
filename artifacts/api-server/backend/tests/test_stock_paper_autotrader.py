@@ -260,9 +260,9 @@ def test_strategy_holdings_nets_fills_by_strategy_type():
     from app.services.stock_paper_autotrader import _strategy_holdings
 
     fills = [
-        SimpleNamespace(order_id=1, side="buy", quantity=Decimal("5")),
-        SimpleNamespace(order_id=2, side="buy", quantity=Decimal("3")),
-        SimpleNamespace(order_id=3, side="sell", quantity=Decimal("1")),
+        SimpleNamespace(order_id=1, symbol="SPY", side="buy", quantity=Decimal("5")),
+        SimpleNamespace(order_id=2, symbol="SPY", side="buy", quantity=Decimal("3")),
+        SimpleNamespace(order_id=3, symbol="SPY", side="sell", quantity=Decimal("1")),
     ]
     orders = [SimpleNamespace(id=1, strategy_id=1), SimpleNamespace(id=2, strategy_id=3),
               SimpleNamespace(id=3, strategy_id=3)]
@@ -271,7 +271,7 @@ def test_strategy_holdings_nets_fills_by_strategy_type():
     assert attributed is True
     assert holdings == {"moving_average_crossover": Decimal("5"), "macd_momentum": Decimal("2")}
 
-    fills.append(SimpleNamespace(order_id=None, side="buy", quantity=Decimal("1")))
+    fills.append(SimpleNamespace(order_id=None, symbol="SPY", side="buy", quantity=Decimal("1")))
     _holdings, attributed = _strategy_holdings(db, 1, "SPY", {1: "moving_average_crossover", 3: "macd_momentum"})
     assert attributed is False
 

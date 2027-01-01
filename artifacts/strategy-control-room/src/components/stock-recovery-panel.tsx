@@ -2,9 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { RotateCcw, ShieldAlert, ShieldCheck, Square, Waves } from "lucide-react";
 
 import { RoleGate } from "@/components/access-control";
+import { HoldingSettlement } from "@/components/holding-settlement";
+
+import { AskFirst } from "./ask-first";
 import { SafetyControlBar } from "@/components/safety-control-bar";
 import {
   ApiError,
+  acceptStockSplit,
   acknowledgeStockPaperAccountingReview,
   cancelStockPaperRecovery,
   getErrorMessage,
@@ -12,9 +16,11 @@ import {
   getStockPaperRecovery,
   resumeStockPaperAccount,
   rollbackStockPaperToLastKnownGood,
+  settleStockHolding,
   type StockAutoResumeStatus,
   type StockPaperRecoveryStatus,
   type StockRecoveryActionResult,
+  type StockSplitReview,
 } from "@/lib/api";
 import { pollWhileVisible } from "@/lib/poll-while-visible";
 
@@ -28,8 +34,8 @@ function formatTime(value: string | null): string {
  * Two separate locks stop paper trading: the recovery pause and the account's own halt.
  * Automatic resume only looks after the first, so with no pause it must still name the second.
  */
-export function AutoResumeSection({ autoResume, accountStatus, accountHaltReason, cashDifference }: {
-  autoResume: StockAutoResumeStatus; accountStatus?: string | null; accountHaltReason?: string | null; cashDifference?: boolean;
+export function AutoResumeSection({ autoResume, accountStatus, accountHaltReason, cashDifference, needsYou }: {
+  autoResume: StockAutoResumeStatus; accountStatus?: string | null; accountHaltReason?: string | null; cashDifference?: boolean; needsYou?: boolean;
 }) {
   const current = autoResume.current;
   const accountHalted = !current.halted && accountStatus === "halted";
@@ -48,7 +54,9 @@ export function AutoResumeSection({ autoResume, accountStatus, accountHaltReason
       </div>
       <div className={`rounded-md border p-3 ${tone}`} data-testid="recovery-auto-resume-current">
         {accountHalted
-          ? `Paper trading is halted by the account, not by recovery: ${accountHaltReason ?? "no reason recorded"}. ${cashDifference
+          ? `Paper trading is halted by the account, not by recovery: ${accountHaltReason ?? "no reason recorded"}. ${needsYou
+            ? "Automatic resume does not act on this. It ends when you say what became of the shares, in the form above."
+            : cashDifference
             ? "Automatic resume does not act on this. The halt ends by itself at the first broker check where cash and shares match again; the line-by-line check is under Portfolio, Account rebuild."
             : "Automatic resume does not act on this."}`
           : !current.halted
@@ -164,11 +172,57 @@ export function LostAnswerNotice() {
   );
 }
 
+/** A holding whose share count changed at Alpaca: a person checks it and accepts it. Nothing is accepted without this. */
+export function SplitReview({ row, busy, onAccept }: {
+  row: StockSplitReview; busy: boolean; onAccept: (request: Parameters<typeof acceptStockSplit>[0]) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [newShares, setNewShares] = useState("");
+  const [oldShares, setOldShares] = useState("");
+  const [day, setDay] = useState("");
+  const typed = !row.explained && row.cash_matches;
+  const ready = row.cash_matches && reason.trim().length >= 3 && (row.explained || (Number(newShares) > 0 && Number(oldShares) > 0 && day !== ""));
+  const input = "focus-ring h-9 rounded-md border border-amber-300 bg-white px-2 text-sm";
+  return (
+    <div className="grid w-full gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid={`split-review-${row.symbol}`}>
+      <div className="font-semibold">{row.symbol}: Alpaca shows {row.broker_shares} shares, the recorded trades give {row.expected_shares}</div>
+      <p>
+        {row.listed_split ? `Alpaca lists a ${row.listed_split} split on ${row.ex_date}. ` : ""}
+        {row.cash_matches ? `${row.why[0].toUpperCase()}${row.why.slice(1)}.` : "Cash does not match either, so a split cannot be the whole reason. It cannot be accepted here."}
+      </p>
+      {row.cash_matches ? (
+        <RoleGate requires="admin" className="flex flex-wrap items-end gap-2">
+          {typed ? (
+            <>
+              <label className="grid gap-1">New shares<input className={`${input} w-20`} inputMode="decimal" onChange={(event) => setNewShares(event.target.value)} value={newShares} /></label>
+              <label className="grid gap-1">for old shares<input className={`${input} w-20`} inputMode="decimal" onChange={(event) => setOldShares(event.target.value)} value={oldShares} /></label>
+              <label className="grid gap-1">First day at the new price<input className={input} onChange={(event) => setDay(event.target.value)} type="date" value={day} /></label>
+            </>
+          ) : null}
+          <label className="grid flex-1 gap-1">Why you accept it<input className={`${input} w-full`} maxLength={500} onChange={(event) => setReason(event.target.value)} value={reason} /></label>
+          <button
+            className="focus-ring h-9 rounded-md border border-amber-400 bg-white px-3 text-sm font-semibold disabled:opacity-60"
+            disabled={busy || !ready}
+            onClick={() => onAccept({
+              symbol: row.symbol, broker_shares: row.broker_shares, reason: reason.trim(),
+              ...(typed ? { new_shares: newShares, old_shares: oldShares, ex_date: day } : {}),
+            })}
+            type="button"
+          >
+            Accept {row.broker_shares} shares
+          </button>
+        </RoleGate>
+      ) : null}
+    </div>
+  );
+}
+
 export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?: () => void } = {}) {
   const [recovery, setRecovery] = useState<StockPaperRecoveryStatus | null>(null);
   const [killSwitchEnabled, setKillSwitchEnabled] = useState<boolean | null>(null);
   const [message, setMessage] = useState("Loading recovery state");
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<"none" | "positions" | null>(null);
   const [actionResult, setActionResult] = useState<StockRecoveryActionResult | null>(null);
   const [lostAfter, setLostAfter] = useState<number | null>(null);
 
@@ -248,6 +302,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
   const monitoringPreflight = recovery?.last_monitoring_preflight ?? null;
   const monitoringPreflightCheckedAt = monitoringPreflight?.payload.checked_at ?? monitoringPreflight?.created_at ?? null;
   const monitoringPreflightClear = monitoringPreflight?.status === "clear";
+  const sharesNeedAnAnswer = Boolean(recovery?.split_review?.length || recovery?.settlement_review);
   const killSwitchGuidance = recoveryKillSwitchGuidance(recovery?.status, killSwitchEnabled);
 
   return (
@@ -301,6 +356,28 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
           </div>
         </div>
       ) : null}
+      {recovery?.split_review?.length ? (
+        <div className="grid gap-2 border-t border-line p-4">
+          {recovery.split_review.map((row) => (
+            <SplitReview
+              busy={busy}
+              key={`${row.symbol}-${row.broker_shares}`}
+              onAccept={(request) => void run(() => acceptStockSplit(request), `Accepting ${row.broker_shares} shares of ${row.symbol}`)}
+              row={row}
+            />
+          ))}
+        </div>
+      ) : null}
+      {recovery?.settlement_review ? (
+        <div className="grid gap-2 border-t border-line p-4">
+          <HoldingSettlement
+            busy={busy}
+            key={JSON.stringify(recovery.settlement_review)}
+            onSettle={(request) => void run(() => settleStockHolding(request), `Settling ${request.symbol}`)}
+            review={recovery.settlement_review}
+          />
+        </div>
+      ) : null}
       <RoleGate requires="operator" className="flex flex-wrap gap-2 border-t border-line p-4">
         {monitoringPreflight ? (
           <div
@@ -322,7 +399,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         {recovery?.accounting_review_required ? (
           <div className="w-full rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
             <div className="font-semibold">Automatic accounting review is blocked</div>
-            <p className="mt-1">Paper trading stays halted until the broker's records explain the residual: an exact replay of the account activity, or a later fill with a known commission. Operator confirmation does not bypass this gate.</p>
+            <p className="mt-1">Paper trading stays halted until the broker's records explain the residual: an exact replay of the account activity, or a later fill with a known commission. {sharesNeedAnAnswer ? "For the shares above it also ends when you say what became of them." : "Operator confirmation does not bypass this gate."}</p>
             {recovery.accounting_review_reason ? <p className="mt-2 text-amber-900">{recovery.accounting_review_reason}</p> : null}
           </div>
         ) : null}
@@ -336,7 +413,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         <button
           className="focus-ring inline-flex h-9 items-center gap-2 rounded-md bg-coral px-3 text-sm font-semibold text-white disabled:opacity-60"
           disabled={busy}
-          onClick={() => void run(() => cancelStockPaperRecovery("none", "Operator requested atomic cancellation of in-flight stock-paper orders"), "Cancelling every known in-flight paper order")}
+          onClick={() => setAsking("none")}
           type="button"
         >
           <Square size={14} /> Cancel orders
@@ -344,7 +421,7 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         <button
           className="focus-ring inline-flex h-9 items-center gap-2 rounded-md border border-coral/30 bg-red-50 px-3 text-sm font-semibold text-coral disabled:opacity-60"
           disabled={busy}
-          onClick={() => void run(() => cancelStockPaperRecovery("positions", "Operator requested cancellation and position flattening"), "Cancelling orders and preparing position flattening")}
+          onClick={() => setAsking("positions")}
           type="button"
         >
           <ShieldAlert size={14} /> Cancel and flatten
@@ -357,6 +434,12 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         >
           <RotateCcw size={14} /> Roll back model
         </button>
+        <AskFirst asking={asking} busy={busy} onNo={() => setAsking(null)} onYes={policy => {
+          setAsking(null);
+          void (policy === "positions"
+            ? run(() => cancelStockPaperRecovery("positions", "Operator requested cancellation and position flattening"), "Cancelling orders and preparing position flattening")
+            : run(() => cancelStockPaperRecovery("none", "Operator requested atomic cancellation of in-flight stock-paper orders"), "Cancelling every known in-flight paper order"));
+        }} />
       </RoleGate>
       <div className="flex flex-wrap items-center gap-3 border-t border-line p-4">
         <RoleGate requires="admin" className="flex flex-wrap gap-2">
@@ -395,7 +478,8 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
         ) : null}
       </div>
       {recovery?.auto_resume ? <AutoResumeSection autoResume={recovery.auto_resume} accountStatus={recovery.account_status}
-        accountHaltReason={recovery.account_halt_reason} cashDifference={recovery.accounting_residual} /> : null}
+        accountHaltReason={recovery.account_halt_reason} cashDifference={recovery.accounting_residual}
+        needsYou={sharesNeedAnAnswer} /> : null}
       {recovery?.pause_reason ? <div className="border-t border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"><strong>Recovery reason:</strong> {recovery.pause_reason}</div> : null}
     </section>
   );

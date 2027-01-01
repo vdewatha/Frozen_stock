@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 import app.models  # noqa: F401
 import math_reference as ref
 from app.db.base import Base
-from app.models import MarketPrice, StockPaperAccount, StockPaperEquitySnapshot, Strategy
+from app.models import MarketPrice, ModelPrediction, StockPaperAccount, StockPaperEquitySnapshot, Strategy
 
 UTC = timezone.utc
 
@@ -390,22 +390,56 @@ class Rows:
         return self.rows
 
 
-def test_one_slightly_different_rsi_reading_is_not_a_drift_breach():
+def test_one_slightly_different_rsi_reading_is_not_a_drift_breach(db):
     from app.services.stock_monitoring import _distribution_drift
 
-    rows = [SimpleNamespace(probability_up=0.55, features={"rsi_14": value, "x": 0.1})
-            for value in [4.8] + [5.0] * 119]
-    check = next(item for item in _distribution_drift(Rows(rows)) if "input" in item["key"])
-    assert check["status"] == "clear"
+    for day in range(13):
+        for stock in range(10):
+            rsi = 4.8 if (day, stock) == (12, 0) else 5.0
+            db.add(ModelPrediction(symbol=f"S{stock}", prediction_date=date(2026, 11, 2) + timedelta(days=day),
+                                   horizon_days=1, source="x", probability_up=Decimal("0.55"),
+                                   probability_down=Decimal("0.45"), expected_return=Decimal("0"),
+                                   features={"rsi_14": rsi, "x": 0.1}, is_realized=False))
+    db.commit()
+    check = next(item for item in _distribution_drift(db) if "input" in item["key"])
+    assert check["status"] == "clear" and check["details"]["recent_count"] == 30
 
 
-def test_the_95th_percentile_of_ten_fills_is_the_worst_one():
+def test_the_95th_percentile_of_ten_fills_is_the_worst_one(monkeypatch):
+    from app.services import stock_monitoring
     from app.services.stock_monitoring import _execution_divergence
 
-    rows = [(SimpleNamespace(price=100 * (1 + slip), side="buy"), SimpleNamespace(limit_price=100))
-            for slip in [0.0] * 9 + [0.05]]
-    out = _execution_divergence(Rows(rows), datetime(2026, 1, 5, tzinfo=UTC))
+    monkeypatch.setattr(stock_monitoring, "_last_resume_by_a_person", lambda db: None)
+
+    now = datetime(2026, 1, 5, tzinfo=UTC)
+    rows = [(SimpleNamespace(price=100 * (1 + slip), side="buy", symbol="AAPL", quantity=1, filled_at=now),
+             SimpleNamespace(id=number, limit_price=100)) for number, slip in enumerate([0.0] * 9 + [0.05])]
+    out = _execution_divergence(Rows(rows), now)
+    assert out["details"]["worst_fill"]["order_id"] == 9
     assert out["value"]["p95_adverse_slippage"] == pytest.approx(0.05)
+
+
+@pytest.mark.parametrize("slips, status", [
+    ([0.05], "clear"),                     # one fill all week
+    ([0.0] * 9 + [0.05], "clear"),         # one bad probe among ten
+    ([0.0] * 8 + [0.006, 0.05], "warning"),
+    ([0.0] * 8 + [0.01, 0.05], "breach"),
+    ([0.0] * 18 + [0.05], "clear"),        # 19 fills
+    ([0.0] * 18 + [0.006, 0.05], "warning"),  # 20 fills: the ordinary 95th percentile, unchanged
+    ([0.0] * 19 + [0.05], "clear"),
+    ([0.0] * 30 + [0.02] * 2, "breach"),
+])
+def test_one_bad_fill_in_a_quiet_week_is_named_but_is_not_a_pattern(slips, status, monkeypatch):
+    from app.services.stock_monitoring import _execution_divergence
+
+    now = datetime(2026, 1, 5, tzinfo=UTC)
+    rows = [(SimpleNamespace(price=100 * (1 + slip), side="buy", symbol="AAPL", quantity=1, filled_at=now),
+             SimpleNamespace(id=1, limit_price=100)) for slip in slips]
+    monkeypatch.setattr("app.services.stock_monitoring._last_resume_by_a_person", lambda db: None)
+    out = _execution_divergence(Rows(rows), now)
+    assert out["status"] == status
+    if status == "clear" and max(slips) and len(slips) < 20:
+        assert out["message"].startswith(f"One of {len(slips)} fills was 5.00% worse")
 
 
 def test_the_latest_prediction_is_for_the_latest_bar():

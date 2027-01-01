@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from app.models import AuditLog, StrategySignal
-from app.services import stock_paper_autotrader as cycle
+from app.services import stock_paper_autotrader as cycle, stock_paper_ledger as ledger
 from tests.test_loss_feedback_loop import _strategy, db  # noqa: F401  (fixture)
 
 NOW = datetime(2027, 1, 4, 16, 0, tzinfo=timezone.utc)
@@ -115,7 +115,7 @@ def test_only_a_stock_with_shares_comes_back_into_the_round():
     for name, price in (("AAA", D("50")), ("BBB", None), ("CCC", None), ("DDD", None)):
         found = cycle._exit_fallback_price(_held(AAA=D("2"), BBB=D("0"), CCC=None, DDD=D("-1")), account, name, NOW)
         assert found == (price, None)
-    edge = cycle.EXIT_FALLBACK_PRICE_MAX_AGE
+    edge = ledger.EXIT_BROKER_MARK_MAX_AGE
     assert cycle._exit_fallback_price(_held(AAA=D("2")), account, "AAA", NOW + edge)[0] == D("50")
     assert cycle._exit_fallback_price(_held(AAA=D("2")), account, "AAA", NOW + edge + timedelta(seconds=1))[0] is None
 

@@ -5,6 +5,7 @@ import json
 import threading
 import time
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 import redis
 from sqlalchemy import func, or_
@@ -19,6 +20,7 @@ from app.services.intraday_data import (
     feed_statuses,
     MARKET_DATA_PROVIDER,
     MARKET_DATA_FEED_CLASS,
+    session_bounds,
 )
 from app.services.portfolio_risk import portfolio_risk_snapshot
 from app.services.trading_universe import (
@@ -29,6 +31,8 @@ from app.services.trading_universe import (
 )
 from app.tasks.celery_app import celery_app
 from app.services.trusted_data import daily_history_checks, validate_intraday_readiness, UntrustedMarketData, TRUSTED_SOURCES
+
+NEW_YORK = ZoneInfo("America/New_York")
 
 # The snapshot the API process last built, shared through Redis so the
 # deployment monitor does not build a second one.  On 2026-11-11 the snapshot
@@ -313,6 +317,26 @@ def _intraday_warning(blocked: set[str], quiet: set[str]) -> str:
     return " ".join(parts)
 
 
+def _open_day_hours(since: datetime, now: datetime) -> float:
+    """Hours from ``since`` to ``now`` (both UTC without a zone), leaving out days the market is closed.
+
+    The weekend runs refresh Friday's predictions and keep the time they were first written, so by the plain
+    clock the models looked too old every Monday.
+    """
+    hours = (now - since).total_seconds() / 3600
+    if hours <= 48 or hours > 24 * 14:  # fresh anyway, or old by any clock
+        return hours
+    start, end = (value.replace(tzinfo=timezone.utc).astimezone(NEW_YORK) for value in (since, now))
+    hours, day = 0.0, start.date()
+    while day <= end.date():
+        if session_bounds(day) is not None:
+            midnight = datetime.combine(day, datetime.min.time(), NEW_YORK)
+            next_midnight = datetime.combine(day + timedelta(days=1), datetime.min.time(), NEW_YORK)
+            hours += (min(end, next_midnight).timestamp() - max(start, midnight).timestamp()) / 3600
+        day += timedelta(days=1)
+    return hours
+
+
 def readiness_snapshot(db: Session) -> dict:
     checks = _TimedChecks()
     today = date.today()
@@ -517,7 +541,7 @@ def readiness_snapshot(db: Session) -> dict:
     latest_model = db.query(func.max(ModelPrediction.created_at)).filter(
         ModelPrediction.source.in_(list(TRUSTED_SOURCES) + [f"database:{source}" for source in TRUSTED_SOURCES])
     ).scalar()
-    model_age_hours = ((datetime.utcnow() - latest_model).total_seconds() / 3600) if latest_model else None
+    model_age_hours = _open_day_hours(latest_model, datetime.utcnow()) if latest_model else None
     checks.append(
         _check(
             "Model freshness",

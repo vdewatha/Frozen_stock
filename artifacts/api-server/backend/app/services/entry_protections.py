@@ -153,6 +153,9 @@ def protective_stop_idempotency_key(session_key: str, symbol: str) -> str:
 # never accepts a client order id twice); bounded so a falling price cannot
 # be chased all session and so attribution can enumerate every variant.
 SELL_RETRY_LIMIT = 8
+# The highest number an exit key can carry in a session.  Above the retry limit
+# because a sell never sent, or a filled one before a re-entry, takes a number too.
+SELL_KEY_LIMIT = 24
 
 
 def sell_retry_key(base: str, attempt: int) -> str:
@@ -160,7 +163,7 @@ def sell_retry_key(base: str, attempt: int) -> str:
 
 
 def sell_key_variants(base: str) -> list[str]:
-    return [sell_retry_key(base, attempt) for attempt in range(SELL_RETRY_LIMIT + 1)]
+    return [sell_retry_key(base, attempt) for attempt in range(SELL_KEY_LIMIT + 1)]
 
 
 def _client_order_id(idempotency_key: str) -> str:
@@ -752,7 +755,7 @@ def load_entry_protections(db, account, *, now: datetime, rules: dict | None,
     BUY); the caller's sell/exit path is unaffected.
     """
     from app.models import StockMonitoringBreach
-    from app.models.stock_paper import StockPaperEquitySnapshot, StockPaperFill, StockPaperOrder
+    from app.models.stock_paper import StockPaperEquitySnapshot, StockPaperOrder
 
     now = _utc(now)
     config = protection_config(rules)
@@ -807,12 +810,9 @@ def load_entry_protections(db, account, *, now: datetime, rules: dict | None,
             ).all()
         ]
         since = now - timedelta(days=HISTORY_DAYS)
-        fills = [
-            row for row in db.query(StockPaperFill).filter(
-                StockPaperFill.account_id == account.id, StockPaperFill.filled_at >= since,
-            ).all()
-            if getattr(row, "filled_at", None) is not None and _utc(row.filled_at) >= since
-        ]
+        from app.services.stock_splits import fills_in_todays_shares
+
+        fills = fills_in_todays_shares(db, account.id, since=since)
         order_ids = {row.order_id for row in fills if getattr(row, "order_id", None) is not None}
         orders = {
             row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()

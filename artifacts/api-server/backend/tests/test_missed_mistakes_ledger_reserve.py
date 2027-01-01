@@ -294,7 +294,7 @@ LIMITS = {"max_order_notional": "500", "max_symbol_notional": "700", "max_aggreg
 
 
 def _approval(start=-60, end=60, limits=LIMITS, pending="cancel", remaining="hold"):
-    return (SimpleNamespace(id="t1"), SimpleNamespace(
+    return (SimpleNamespace(id="t1"), SimpleNamespace(duration_sessions=1,
         schedule={"start_at": (NOON + timedelta(minutes=start)).isoformat(), "end_at": (NOON + timedelta(minutes=end)).isoformat()},
         exposure_limits=limits, pending_order_treatment=pending, remaining_position_policy=remaining))
 

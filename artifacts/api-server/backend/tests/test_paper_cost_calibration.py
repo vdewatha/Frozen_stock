@@ -153,7 +153,7 @@ def test_shrinkage_needs_twenty_fills_and_is_capped():
 
 def _usable(symbol_class, bucket, realised, modelled=5.0, n=1):
     return [{"symbol_class": symbol_class, "time_bucket": bucket, "slippage_bps": realised,
-             "modelled_slippage_bps": modelled, "usable": True} for _ in range(n)]
+             "execution_slippage_bps": realised, "modelled_slippage_bps": modelled, "usable": True} for _ in range(n)]
 
 
 def test_cells_are_fitted_with_enough_fills_and_fall_back_to_coarser_ones():
@@ -161,7 +161,7 @@ def test_cells_are_fitted_with_enough_fills_and_fall_back_to_coarser_ones():
             + _usable("index_etf", "midday", 2.5, n=10)     # too few: unfitted
             + _usable("single_stock", "close", 15.0, n=4)
             + [{"symbol_class": "single_stock", "time_bucket": "open", "slippage_bps": 99.0,
-                "modelled_slippage_bps": 5.0, "usable": False}])   # not priced: ignored
+                "execution_slippage_bps": 99.0, "modelled_slippage_bps": 5.0, "usable": False}])   # not priced: ignored
     cells = {(c["symbol_class"], c["time_bucket"]): c for c in pcc.fit_cells(rows)}
     assert cells[("index_etf", "open")] == {"symbol_class": "index_etf", "time_bucket": "open", "fills": 25,
                                             "raw": 2.0, "multiplier": pytest.approx((25 * 2 + 20) / 45, abs=1e-4), "fitted": True}
@@ -259,10 +259,37 @@ def _seed_fills(db, *, symbol="SPY", count=25, spread_bps=12.0, start_day=SESSIO
     return account, fills
 
 
+def _minute_prices(monkeypatch, fills, price=100.0):
+    """Every fill's own minute traded at ``price`` on the consolidated tape."""
+    references = {fill.id: {"price": price, "kind": "minute", "minute_bar": {"open": price, "vwap": price}} for fill in fills}
+    monkeypatch.setattr(pcc.feed_hygiene, "sip_references", lambda db, since=None: references)
+
+
+def test_a_market_that_moved_before_the_fill_is_not_a_trading_cost(db, monkeypatch):  # noqa: F811
+    """Filled at the going price, 20 bps above where the order was decided: the cost is nothing, not four times the model."""
+    _account, fills = _seed_fills(db, count=40, spread_bps=20.0)
+    _minute_prices(monkeypatch, fills, price=100.2)
+    frame = _frame(np.full(120, 100.0))
+    report = pcc.build_calibration(db, now=NOW, loader=lambda symbol: frame)
+    cell = next(c for c in report["cells"] if (c["symbol_class"], c["time_bucket"]) == ("index_etf", "open"))
+    assert (cell["fills"], cell["raw"], cell["multiplier"]) == (40, 0.0, 0.5)
+    drifted = pcc.observe_fill(_Fill(price=100.2), _Order(limit_price=Decimal("100")), frame)
+    assert drifted["slippage_bps"] == pytest.approx(20.0) and drifted["usable"] and not pcc.fits(drifted)   # no minute price
+
+
+def test_a_stop_that_gaps_through_its_level_is_left_to_the_replay():
+    frame = _frame(np.full(60, 100.0))
+    stop = _Order(order_type="stop", leg_role="stop_loss", stop_price=Decimal("97"))
+    row = pcc.observe_fill(_Fill(side="sell", price=96.0), stop, frame,
+                           sip={"price": 96.0, "kind": "minute", "minute_bar": {"open": 96.0, "vwap": 96.0}})
+    assert row["order_kind"] == "protective_stop" and row["slippage_bps"] > 100 and row["usable"]
+    assert not pcc.fits(row) and not any(cell["fills"] for cell in pcc.fit_cells([row] * 30))
+
+
 def test_calibration_is_recorded_once_per_session_as_an_audit_row_and_feeds_the_views(db, monkeypatch):  # noqa: F811
     monkeypatch.setattr(settings, "paper_cost_calibration_lookback_sessions", 60)
     monkeypatch.setattr(settings, "paper_cost_calibration_min_fills", 20)
-    _seed_fills(db, count=25, spread_bps=12.0)       # 12 bps realised against a 5 bps flat-volatility model
+    _minute_prices(monkeypatch, _seed_fills(db, count=25, spread_bps=12.0)[1])       # 12 bps realised against a 5 bps flat-volatility model
     frame = _frame(np.full(120, 100.0))               # zero volatility: the model charges its 5 bps floor
     loader = lambda symbol: frame  # noqa: E731
 
@@ -325,7 +352,7 @@ def test_no_fills_means_a_recorded_identity_calibration_and_the_published_model(
 # ------------------------------------------------------------ the loader
 
 def test_loader_reads_the_latest_calibration_and_the_replay_uses_it(db, monkeypatch):  # noqa: F811
-    _seed_fills(db, count=40, spread_bps=10.0)      # raw 2.0 against the 5 bps floor
+    _minute_prices(monkeypatch, _seed_fills(db, count=40, spread_bps=10.0)[1])      # raw 2.0 against the 5 bps floor
     frame = _frame(np.full(120, 100.0))
     pcc.record_calibration(db, now=NOW, loader=lambda symbol: frame)
     calibration = gate_replay.cost_calibration(db)

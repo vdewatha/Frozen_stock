@@ -100,8 +100,8 @@ def check_short_watch(db: Session, *, now: datetime | None = None) -> dict:
             title="An open short has no working stop",
             message=(f"The short pilot could not check its exit for {shares} in the last ten minutes. It has no stop at "
                      f"the broker. Last reason: {reason} If this alert stays open, buy the shares back in Alpaca's "
-                     "dashboard for the short paper account. Buy them once only: the pilot does not count a purchase "
-                     "it did not make, so this alert then stays open."),
+                     "dashboard for the short paper account. The pilot then records that purchase and "
+                     "this alert closes once its worker runs again."),
             entity_type="paper_short_pilot", payload={"symbols": unwatched, "reason": reason, "dedupe_key": f"{SOURCE}:{','.join(unwatched)}"},
         )
     return {"status": "unwatched", "short_symbols": unwatched, "reason": reason}

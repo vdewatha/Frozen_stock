@@ -23,7 +23,6 @@ from app.core.config import settings
 from app.models import RiskRule, Strategy, StrategySignal
 from app.models.stock_paper import StockPaperFill, StockPaperOrder, StockPaperPosition
 from app.services.stock_paper_ledger import (
-    EXIT_BROKER_MARK_MAX_AGE,
     NONTERMINAL_ORDER_STATUSES,
     StockPaperError,
     active_paper_account,
@@ -36,8 +35,10 @@ from app.services.stock_paper_ledger import (
     cancel_aged_open_exits,
     cancel_stale_exit_entries,
     dispatch_reserved_order,
+    exit_mark_refusal,
     live_exit_orders,
     release_unsubmitted_reservation,
+    reread_together,
     reserve_stock_paper_order,
 )
 from app.services.earnings_calendar import earnings_blackout, earnings_known, strategy_blackout_sessions
@@ -53,6 +54,7 @@ from app.services.exploration_budget import (
 from app.services.market_events import cached_events, event_blackout
 from app.services.market_gauges import breadth_gate_min, entry_context, gauge_size_scale, latest_gauges
 from app.services.entry_protections import (
+    SELL_KEY_LIMIT,
     SELL_RETRY_LIMIT,
     load_entry_protections,
     load_exploration_date_caps,
@@ -65,6 +67,7 @@ from app.services.position_sizing import sizing_parameters
 from app.services.sector_ranking import order_symbols
 from app.services.tie_break import shuffle_symbols
 from app.services.stock_paper_signal_batch import CYCLE_FRAMES, generate_cycle_signals
+from app.services.stock_splits import holding_fills, in_todays_shares, stop_basis
 from app.services.strategy_execution_policy import (
     evaluate_policy_exit,
     exit_leg_percentages,
@@ -318,6 +321,7 @@ def _cycle_reads(db: Session, account_id: int) -> dict | None:
             StockPaperFill.order_id, StockPaperFill.symbol, StockPaperFill.side, StockPaperFill.quantity,
             StockPaperFill.filled_at,
         ).filter_by(account_id=account_id).order_by(StockPaperFill.id).all()
+        fills = in_todays_shares(db, account_id, fills)
         order_ids = {row.order_id for row in fills if row.order_id is not None}
         orders = {row.id: row for row in db.query(StockPaperOrder.id, StockPaperOrder.strategy_id)
                   .filter(StockPaperOrder.id.in_(order_ids)).all()} if order_ids else {}
@@ -399,7 +403,7 @@ def _strategy_lots(db: Session, account_id: int, symbol: str, type_by_id: dict) 
         fills = reads["fills"].get(symbol, [])
         orders = reads["orders"]
     else:
-        fills = db.query(StockPaperFill).filter_by(account_id=account_id, symbol=symbol).all()
+        fills = holding_fills(db, account_id, symbol)
         order_ids = {row.order_id for row in fills if row.order_id is not None}
         orders = {
             row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()
@@ -624,6 +628,51 @@ def _aware(value: datetime) -> datetime:
 EXIT_RETRY_STATUSES = CANCELLED_ORDER_STATUSES | {"rejected"}
 
 
+def _session_exit_sells(db: Session, account_id: int, symbol: str, now: datetime, statuses) -> list:
+    day_start = datetime.combine(now.astimezone(ET).date(), datetime.min.time(), tzinfo=ET).astimezone(UTC)
+    return db.query(StockPaperOrder).filter(
+        StockPaperOrder.account_id == account_id,
+        StockPaperOrder.symbol == symbol,
+        StockPaperOrder.side == "sell",
+        StockPaperOrder.leg_role.is_(None),
+        StockPaperOrder.source.in_({SCHEDULED_SOURCE, EXPLORATION_SOURCE}),
+        StockPaperOrder.status.in_(statuses),
+        StockPaperOrder.created_at >= day_start,
+    ).all()
+
+
+def _exit_tries(db: Session, account_id: int, symbol: str, now: datetime) -> tuple[list, int, bool]:
+    """This session's ended exit sells, the next key's number, and whether no further sell may be sent."""
+    ended = _session_exit_sells(db, account_id, symbol, now, EXIT_RETRY_STATUSES)
+    attempt = len(ended) + _filled_before_a_rebuy(db, account_id, symbol, now)
+    return ended, attempt, sum(not _never_sent(row) for row in ended) > SELL_RETRY_LIMIT or attempt > SELL_KEY_LIMIT
+
+
+def exit_sells_exhausted(db: Session, account_id: int, symbol: str, now: datetime) -> bool:
+    """Whether the app has used up this session's exit sells for a symbol, so it sends no more today."""
+    return _exit_tries(db, account_id, symbol, now)[2]
+
+
+def _filled_before_a_rebuy(db: Session, account_id: int, symbol: str, now: datetime) -> int:
+    """This session's filled exit sells that a later BUY fill followed: their keys are spent.
+
+    Only a BUY after the sale proves these are new shares.  A sale the broker
+    filled while the position still shows its shares keeps its key, so the
+    same shares cannot be sold twice.
+    """
+    filled = [row.id for row in _session_exit_sells(db, account_id, symbol, now, {"filled"})]
+    if not filled:
+        return 0
+    fills = db.query(StockPaperFill.order_id, StockPaperFill.side, StockPaperFill.filled_at).filter(
+        StockPaperFill.account_id == account_id, StockPaperFill.symbol == symbol).all()
+    bought = max((_aware(at) for _, side, at in fills if side == "buy" and at), default=None)
+    sold: dict[int, datetime] = {}
+    for order_id, _, at in fills:
+        if order_id in filled and at:
+            sold[order_id] = max(sold.get(order_id, _aware(at)), _aware(at))
+    return sum(1 for at in sold.values() if bought is not None and bought > at)
+
+
 def _sell_key(db: Session, account_id: int, symbol: str, base: str, now: datetime) -> str:
     """The idempotency key for this session's next app-side exit sell.
 
@@ -638,23 +687,16 @@ def _sell_key(db: Session, account_id: int, symbol: str, base: str, now: datetim
     every cycle until the close: a QQQ protective stop rejected at 10:36 ET on
     2026-11-17 could not be re-sent all afternoon. A rejection now advances
     the key after ``paper_exit_reject_retry_minutes``, inside the same
-    ``SELL_RETRY_LIMIT``.
+    ``SELL_RETRY_LIMIT``.  A sell that was never sent moves the key on without
+    using up a try, and so does a filled one once the symbol was bought again:
+    a second stop at the same price that day would otherwise find the first
+    one's order and send nothing.
     """
-    day_start = datetime.combine(now.astimezone(ET).date(), datetime.min.time(), tzinfo=ET).astimezone(UTC)
-    ended = db.query(StockPaperOrder).filter(
-        StockPaperOrder.account_id == account_id,
-        StockPaperOrder.symbol == symbol,
-        StockPaperOrder.side == "sell",
-        StockPaperOrder.leg_role.is_(None),
-        StockPaperOrder.source.in_({SCHEDULED_SOURCE, EXPLORATION_SOURCE}),
-        StockPaperOrder.status.in_(EXIT_RETRY_STATUSES),
-        StockPaperOrder.created_at >= day_start,
-    ).all()
-    attempt = len(ended)
-    if attempt > SELL_RETRY_LIMIT:
+    ended, attempt, used_up = _exit_tries(db, account_id, symbol, now)
+    if used_up:
         raise StockPaperError(
-            f"exit sell for {symbol} was re-issued {SELL_RETRY_LIMIT} times this session without filling; "
-            "the broker-side exit re-arm keeps protecting it"
+            f"exit sell for {symbol} was re-issued {attempt - 1} times this session without filling; "
+            "the broker-side exit re-arm protects it, or sells it if it is already below its stop"
         )
     wait = timedelta(minutes=settings.paper_exit_reject_retry_minutes)
     rejected = [_aware(row.updated_at or row.created_at) for row in ended if row.status == "rejected"]
@@ -699,6 +741,10 @@ def _stop_price_doubt(db: Session, account, position, price: Decimal, stop: Deci
     return reason
 
 
+# No holding gains this much in a day or two; a reverse split the broker ignored looks like it.
+SPLIT_SIZED_RISE = Decimal("1.3")
+
+
 def _protective_stop(db: Session, account, symbol: str, price: Decimal | None,
                      rules: dict, session_key: str, type_by_id: dict | None = None, *,
                      broker_price_only: bool = False) -> dict | None:
@@ -719,6 +765,10 @@ def _protective_stop(db: Session, account, symbol: str, price: Decimal | None,
     if not position or position.quantity <= 0 or not entry or entry <= 0:
         return None
     loss = (entry - price) / entry
+    if loss >= stop_pct or price > entry * SPLIT_SIZED_RISE:
+        # Only now is the list of splits read: this runs every minute for every holding.
+        entry = stop_basis(db, account.id, symbol, position.quantity, entry, price, datetime.now(UTC))
+        loss = (entry - price) / entry
     if loss < stop_pct:
         return None
     result = {"symbol": symbol, "strategy": "protective_stop", "signal_action": "SELL",
@@ -1164,9 +1214,6 @@ def _is_sleeve(row) -> bool:
     return is_sleeve(row)
 
 
-EXIT_FALLBACK_PRICE_MAX_AGE = EXIT_BROKER_MARK_MAX_AGE  # the reservation accepts the same price
-
-
 def _held_outside_cycle(db: Session, account, symbols: set[str], target_book) -> set[str]:
     """Held slot symbols that today's lists left out of the cycle.
 
@@ -1216,10 +1263,9 @@ def _exit_fallback_price(db: Session, account, symbol: str, now: datetime) -> tu
     price, observed = getattr(position, "current_price", None), getattr(position, "observed_at", None)
     if price is None or price <= 0 or observed is None:
         return None, "held position has no trusted price this cycle and no broker mark; exits retry next cycle"
-    if observed.tzinfo is None:
-        observed = observed.replace(tzinfo=UTC)
-    if now - observed > EXIT_FALLBACK_PRICE_MAX_AGE:
-        return None, "held position has no trusted price this cycle and its broker mark is stale; exits retry next cycle"
+    refusal = exit_mark_refusal(observed, now)
+    if refusal:
+        return None, f"held position has no trusted price this cycle and its broker mark is {refusal}; exits retry next cycle"
     return Decimal(str(price)), None
 
 
@@ -1428,7 +1474,7 @@ def _run_signal_cycle(db: Session) -> dict:
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
     rules = rule.value if rule else {}
     session_key = now.astimezone(ET).date().isoformat()
-    strategy_rows = db.query(Strategy).order_by(Strategy.id).all()
+    strategy_rows = stored_strategies = db.query(Strategy).order_by(Strategy.id).all()
     # Paper loss feedback loop: governed parameter overlays (never in-place
     # edits), per-strategy meta-label enforce and session allocation weights.
     feedback = _loss_feedback_context(db, strategies, now)
@@ -1537,6 +1583,7 @@ def _run_signal_cycle(db: Session) -> dict:
     base["entry_protections"] = protections.summary()
     results: list[dict] = []
     for symbol in symbols:
+        reread_together(db, stored_strategies)  # every order commits, and that expires all of them
         # Phase 1: observe every strategy for this symbol before acting, so
         # opposing signals from different strategies are resolved
         # deterministically instead of by strategy id order.
@@ -1933,8 +1980,9 @@ def _run_signal_cycle(db: Session) -> dict:
                         )
                 finally:
                     order_ms["reserve"] += (time.perf_counter() - reserve_started) * 1000
+                order_id = order.id
                 if side == "buy":
-                    unsent_buy_id = order.id
+                    unsent_buy_id = order_id
                 if side == "sell" and exit_orders:
                     cancel = cancel_broker_exit_orders(db, exit_orders)
                     result["cancelled_exit_order_ids"] = cancel["cancelled_order_ids"]
@@ -1955,7 +2003,7 @@ def _run_signal_cycle(db: Session) -> dict:
                         continue
                 dispatch_started = time.perf_counter()
                 try:
-                    submitted = dispatch_reserved_order(db, order.id)
+                    submitted = dispatch_reserved_order(db, order_id)
                 finally:
                     order_ms["dispatch"] += (time.perf_counter() - dispatch_started) * 1000
                 order_status = str(submitted.status)

@@ -47,7 +47,10 @@ Safety contract:
   definite rejection: the row becomes ``rejected`` and the symbol backs off. An
   order that never reached the broker is not one, so it does not back off. Any
   other failure marks the row ``unknown`` and halts the account for
-  reconciliation, which recovers the order by client-id lookup.
+  reconciliation, which recovers the order by client-id lookup. Until then only
+  that symbol waits: an order in one stock says nothing about the shares of
+  another. Everything waiting for one answer once left six stocks without a stop
+  for up to 50 minutes while replies were lost.
 """
 from __future__ import annotations
 
@@ -87,6 +90,7 @@ from app.services.stock_paper_ledger import (
     active_paper_gateway,
     broker_stop_coverage,
     build_exit_plan,
+    cancel_broker_exit_orders,
     ledger_status,
     live_exit_orders,
 )
@@ -103,6 +107,9 @@ REARM_CLIENT_PREFIX = "rearm-"
 REARM_SOURCE = "exit_rearm"
 # Recovery states in which resting protective orders are welcome.
 REARM_RECOVERY_STATES = frozenset({"armed", "resumable"})
+# After this many lost answers in a row the broker is most likely not answering at all. Each unclear order
+# also keeps "Cancel and flatten" from selling that stock for some minutes, so the rest waits for the next run.
+LOST_IN_A_ROW = 2
 # A definite broker rejection is not retried for this long per symbol.
 REJECTION_BACKOFF = timedelta(minutes=60)
 # A fresh app-side sell reservation is about to replace exits; give it this long.
@@ -151,14 +158,18 @@ def recent_minute_closes(db: Session, symbol: str, now: datetime) -> list:
     ).order_by(IntradayBar.opened_at.desc()).limit(2).all()
 
 
-def split_like_fall(db: Session, symbol: str, price: Decimal, average: Decimal, now: datetime) -> Decimal | None:
-    """What the shares were worth (cost or last close), when ``price`` is so far under it that it looks like a split."""
+def split_like_fall(db: Session, symbol: str, price: Decimal, average: Decimal, now: datetime,
+                    ratio: Decimal = Decimal("1")) -> Decimal | None:
+    """What the shares were worth (cost or last close), when ``price`` is so far under it that it looks like a split.
+
+    ``ratio`` is that of a listed split ``average`` already counts: the close is then put in new shares too.
+    """
     today = now.astimezone(ET).date()
     close = db.query(MarketPrice.close).filter(
         MarketPrice.symbol == symbol, MarketPrice.price_date < today,
         MarketPrice.price_date >= today - timedelta(days=7), MarketPrice.close > 0,
     ).order_by(MarketPrice.price_date.desc(), MarketPrice.id.desc()).first()
-    usual = max(average, close[0] if close else average)
+    usual = max(average, close[0] / ratio if close else average)
     return usual if price < usual * (1 - LARGEST_CREDIBLE_FALL) else None
 
 
@@ -183,7 +194,8 @@ def _alert_left_unsold(db: Session, account, unsold: dict[str, str]) -> None:
 
 
 def unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, stop: Decimal, now: datetime,
-                       *, read_at: datetime | None = None, average: Decimal | None = None) -> str | None:
+                       *, read_at: datetime | None = None, average: Decimal | None = None,
+                       ratio: Decimal = Decimal("1")) -> str | None:
     """Why ``price`` alone does not prove that the stop was passed; ``None`` when a second reading agrees.
 
     ``price`` is one number in one broker reply. A single wrong print there would
@@ -194,9 +206,10 @@ def unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, stop: 
     when the broker gave ``price`` (now, unless it was stored): one stored price
     looked at twice is still one reading. The app's ordinary stop asks the same
     question when the broker's price is all it has.
-    With ``average``, a fall the size of a stock split is never confirmed.
+    With ``average``, a fall the size of a stock split is never confirmed, unless
+    ``ratio`` gives the ratio of a listed one: then yesterday's close counts in new shares.
     """
-    usual = None if average is None else split_like_fall(db, symbol, price, average, now)
+    usual = None if average is None else split_like_fall(db, symbol, price, average, now, ratio)
     split = usual is not None
     read_at = _utc(read_at or now)
     bars = recent_minute_closes(db, symbol, now)
@@ -271,7 +284,9 @@ def _owner_buckets(db: Session, account_id: int, symbol: str, position_qty: Deci
     once the symbol was sold out, an old sell by hand says nothing about who
     owns the shares bought since.
     """
-    fills = db.query(StockPaperFill).filter_by(account_id=account_id, symbol=symbol).all()
+    from app.services.stock_splits import holding_fills
+
+    fills = holding_fills(db, account_id, symbol)
     order_ids = {row.order_id for row in fills if row.order_id is not None}
     orders = {
         row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()
@@ -307,9 +322,11 @@ def _anchor_order(db: Session, account_id: int, symbol: str, strategy_id: int | 
     """The newest filled entry of a lot; its source/trial/evidence tag the exit."""
     if strategy_id is None:
         return None
+    from app.services.stock_splits import names_of
+
     rows = db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account_id,
-        StockPaperOrder.symbol == symbol,
+        StockPaperOrder.symbol.in_(names_of(db, account_id, symbol)),
         StockPaperOrder.side == "buy",
         StockPaperOrder.strategy_id == strategy_id,
         StockPaperOrder.status.in_({"filled", "partially_filled", "canceled", "cancelled", "expired"}),
@@ -417,6 +434,8 @@ def _symbol_block(db: Session, account_id: int, symbol: str, now: datetime, *, t
     ).all()
     if any(row.source == "broker_import" for row in rows):
         return "externally submitted order is open for this symbol; manual review first"
+    if any(row.status in UNCERTAIN_STATUSES for row in rows):
+        return "the outcome of an order is uncertain for this symbol; reconcile first"
     if any(row.status == "pending_cancel" for row in rows):
         return "a cancellation is pending for this symbol; re-arm after it is confirmed"
     if any(row.side == "buy" for row in rows):
@@ -494,7 +513,7 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
         except StockPaperError:
             legs = []  # reconciliation adopts the child by client-id lookup
     _event(db, account, "exit_rearm", "submitted",
-           "Shares with no stop, already below it, sold at the market during a pause"
+           "Shares with no stop, already below it, sold at the market"
            if order.order_type == "market" else "Broker-side protective exit re-armed",
            {"order_id": order_id, "client_order_id": order.client_order_id, "broker_order_id": broker_id,
             "symbol": order.symbol, "quantity": str(order.quantity), "order_class": order.order_class,
@@ -551,6 +570,20 @@ def _uncertain(db: Session, account_id: int, order_id: int) -> str:
     return "unknown"
 
 
+def _pull_exits_before_split(db: Session, account, gateway, symbol: str, day) -> dict:
+    """Cancel a holding's resting exits while the market is closed before a split; the next run in the session replaces them."""
+    resting = [row for row in live_exit_orders(db, account.id, symbol) if row.broker_order_id]
+    out = {"status": "skipped", "reason": f"splits on {day.isoformat()}: the stop goes back at the adjusted price after the open"}
+    if not resting:
+        return out
+    try:
+        outcome = cancel_broker_exit_orders(db, resting, gateway)
+    except (StockPaperError, StockPaperUnavailable) as exc:
+        db.rollback()
+        return out | {"reason": f"splits on {day.isoformat()}, but its resting exits could not be cancelled yet: {exc}"}
+    return out | {"cancelled_order_ids": outcome["cancelled_order_ids"]}
+
+
 def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None) -> dict:
     """Place broker exits for uncovered whole shares of every long position."""
     now = _utc(now or datetime.now(UTC))
@@ -574,12 +607,6 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
         return base | {"status": "skipped", "reason": "account is halted or the kill switch is on"}
     if not account.source_timestamp or _utc(account.source_timestamp) < now - MAX_BROKER_SNAPSHOT_AGE:
         return base | {"status": "skipped", "reason": "broker snapshot is stale; reconcile first"}
-    uncertain = db.query(StockPaperOrder).filter(
-        StockPaperOrder.account_id == account.id,
-        StockPaperOrder.status.in_(UNCERTAIN_STATUSES),
-    ).count()
-    if uncertain:
-        return base | {"status": "skipped", "reason": "an order submission outcome is uncertain; reconcile first"}
     try:
         broker_rows = gateway.positions()
     except (StockPaperError, StockPaperUnavailable) as exc:
@@ -600,10 +627,16 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
 
     target_book = book_symbols(db)
     from app.services.cost_probes import open_probe_symbols
+    from app.services.stock_paper_autotrader import exit_sells_exhausted
 
     probe_held = open_probe_symbols(db)
+    from app.services.stock_splits import report_ignored, splits_before_next_open, stop_basis
+
+    splitting = splits_before_next_open(db, [position.symbol for position in positions], now)
+
+    lost_in_a_row = 0
     for position in positions:
-        if halted_now:
+        if lost_in_a_row >= LOST_IN_A_ROW:
             break
         symbol = position.symbol
         entry = {"symbol": symbol, "position_quantity": _fmt(position.quantity)}
@@ -616,6 +649,11 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
             # A cost probe sells its share itself after a short hold; resting
             # exits would commit the share and block that sell.
             results.append(entry | {"status": "skipped", "reason": "open cost probe; it sells its own share"})
+            continue
+        if symbol in splitting:
+            # At that open the old stop is about double the price and would sell at once.
+            results.append(entry | _pull_exits_before_split(db, account, gateway, symbol, splitting[symbol]))
+            account = active_paper_account(db, for_update=True)  # the cancel ended the account lock
             continue
         raw = broker.get(symbol)
         broker_qty = _dec(raw.get("qty")) if raw else None
@@ -630,6 +668,11 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
             results.append(entry | {"status": "skipped",
                                     "reason": "broker did not report available quantity, price and entry price"})
             continue
+        basis = stop_basis(db, account.id, symbol, position.quantity, average, price, now)
+        if basis != average:
+            report_ignored(db, symbol, position.quantity, average, basis)
+            entry["split_adjusted_entry"] = str(basis)
+        ratio, average = average / basis, basis
         block = _symbol_block(db, account.id, symbol, now, trading_enabled=trading_enabled)
         if block:
             if block == BACKING_OFF and position.quantity - broker_stop_coverage(db, account.id, symbol) >= WHOLE_SHARE:
@@ -717,15 +760,19 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                 continue
             stop_price, take_price = plan["stop_price"], plan["take_profit_price"]
             breached = price <= stop_price
-            if breached and not ((halted or paused) and settings.paper_sell_below_stop_while_paused
-                                 and _session_open(now)):
+            # The app's own stop sells these, unless it is off (a pause) or has
+            # used up its tries for the day and left them to this job.
+            app_stop_off = ((halted or paused) and settings.paper_sell_below_stop_while_paused) or (
+                breached and exit_sells_exhausted(db, account.id, symbol, now))
+            if breached and not (app_stop_off and _session_open(now)):
                 lots.append(lot | {"status": "skipped", "stop_price": str(stop_price), "reason": (
                     "price is already at or beyond the stop; the app-side protective stop exits it"
                     + (" once trading resumes" if halted or paused else ""))})
                 continue
-            doubt = unconfirmed_breach(db, account, symbol, price, stop_price, now, average=average) if breached else None
+            doubt = unconfirmed_breach(db, account, symbol, price, stop_price, now, average=average,
+                                       ratio=ratio) if breached else None
             if doubt:
-                if split_like_fall(db, symbol, price, average, now):
+                if split_like_fall(db, symbol, price, average, now, ratio):
                     unsold[symbol] = doubt
                 lots.append(lot | {"status": "skipped", "stop_price": str(stop_price), "unconfirmed": True,
                                    "reason": doubt})
@@ -761,8 +808,11 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                                "stop_price": str(stop_price),
                                "take_profit_price": str(take_price) if take_price is not None else None})
             if outcome == "unknown":
-                halted_now = True
+                halted_now, lost_in_a_row = True, lost_in_a_row + 1
+                account = active_paper_account(db, for_update=True)
                 break
+            lost_in_a_row = 0
+
             account = active_paper_account(db, for_update=True)  # also for the next stock after a refusal
             if outcome == "rejected":
                 refused_stops.append(symbol)

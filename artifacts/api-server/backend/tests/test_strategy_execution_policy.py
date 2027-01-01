@@ -586,9 +586,9 @@ def test_evaluate_policy_exit_needs_the_completed_entry_bar():
 def test_strategy_lots_restart_attribution_after_flat():
     t0 = datetime(2026, 10, 1, 15, tzinfo=UTC)
     fills = [
-        SimpleNamespace(order_id=1, side="buy", quantity=Decimal("5"), filled_at=t0),
-        SimpleNamespace(order_id=None, side="sell", quantity=Decimal("5"), filled_at=t0 + timedelta(days=1)),
-        SimpleNamespace(order_id=2, side="buy", quantity=Decimal("2"), filled_at=t0 + timedelta(days=5)),
+        SimpleNamespace(order_id=1, symbol="SPY", side="buy", quantity=Decimal("5"), filled_at=t0),
+        SimpleNamespace(order_id=None, symbol="SPY", side="sell", quantity=Decimal("5"), filled_at=t0 + timedelta(days=1)),
+        SimpleNamespace(order_id=2, symbol="SPY", side="buy", quantity=Decimal("2"), filled_at=t0 + timedelta(days=5)),
     ]
     orders = [SimpleNamespace(id=1, strategy_id=1), SimpleNamespace(id=2, strategy_id=21)]
     db = _ModelDb([], {"StockPaperFill": fills, "StockPaperOrder": orders})
@@ -598,7 +598,7 @@ def test_strategy_lots_restart_attribution_after_flat():
     assert lots["opened_at"] == {"rsi2_pullback": t0 + timedelta(days=5)}
     assert lots["buyers"] == {"rsi2_pullback"}
     # An unattributed partial sell inside the open episode marks it unattributed.
-    fills.append(SimpleNamespace(order_id=None, side="sell", quantity=Decimal("1"), filled_at=t0 + timedelta(days=6)))
+    fills.append(SimpleNamespace(order_id=None, symbol="SPY", side="sell", quantity=Decimal("1"), filled_at=t0 + timedelta(days=6)))
     lots = _strategy_lots(db, 1, "SPY", {1: "moving_average_crossover", 21: "rsi2_pullback"})
     assert lots["attributed"] is False and lots["buyers"] == {"rsi2_pullback"}
 

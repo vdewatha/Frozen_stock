@@ -608,8 +608,10 @@ class ExplorationPlan:
     """One cycle's allotment of the session's learning budget."""
 
     def __init__(self, *, session: str, budget: Decimal, spent_before: Decimal, decisions: dict[tuple[str, str], dict],
-                 evidence: Optional[dict] = None, degraded: Optional[str] = None, weekly: Optional[dict] = None):
+                 evidence: Optional[dict] = None, degraded: Optional[str] = None, weekly: Optional[dict] = None,
+                 buildable: bool = True):
         self.session = session
+        self.buildable = buildable
         self.budget = Decimal(str(budget))
         self.spent_before = Decimal(str(spent_before))
         self.decisions = decisions
@@ -619,6 +621,9 @@ class ExplorationPlan:
 
     def decide(self, symbol: str, strategy_type: str) -> dict:
         found = self.decisions.get((str(symbol), strategy_type))
+        if found is None and not self.buildable:
+            return {"status": "skipped", "multiplier": 1.0, "reason": self.degraded, "priority": None,
+                    "trades_needed": None, "items": [], "estimated_notional": None, "session": self.session}
         if found is None:
             # Not a learning BUY the plan saw (a policy exit, a late signal): learning size, no lift.
             return {"status": "taken", "multiplier": 1.0, "reason": "not ranked this cycle", "priority": None,
@@ -718,18 +723,19 @@ def plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies:
     they would spend it on an order that is never placed.
 
     Every read degrades explicitly: without the map each strategy needs its
-    full minimum, without the ledger nothing was spent yet.  The plan never
+    full minimum, without the ledger the budget counts as spent.  The plan never
     raises into the cycle: when it cannot be built at all, every learning
-    BUY is taken at learning size, as before the budget existed.
+    BUY is skipped until a later cycle can build it.
     """
     try:
         return _plan_exploration(db, account, signal_outcomes, strategies, news_admitted, now=now,
                                  lane_admitted=lane_admitted, refused=refused)
     except Exception as exc:
-        logger.warning("exploration budget: plan unavailable, learning BUYs taken unranked: %s", exc.__class__.__name__)
+        logger.warning("exploration budget: plan unavailable, no learning BUYs this cycle: %s", exc.__class__.__name__)
         return ExplorationPlan(session=_utc(now).astimezone(ET).date().isoformat(), budget=Decimal("0"),
                                spent_before=Decimal("0"), decisions={},
-                               degraded=f"plan unavailable ({exc.__class__.__name__}); learning BUYs taken unranked")
+                               degraded=f"plan unavailable ({exc.__class__.__name__}); no learning BUYs this cycle",
+                               buildable=False)
 
 
 def _plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies: Iterable,
@@ -771,8 +777,9 @@ def _plan_exploration(db: Session, account, signal_outcomes: Mapping, strategies
             for row in learning_strategies(db, strategies)], "paper_only": True}
     spent = _guarded(db, lambda: spent_today(db, account, now), None, "session spend")
     if spent is None:
-        degraded.append("session spend unreadable; assumed nothing spent")
-        spent = Decimal("0")
+        # As for the week below: unreadable history must not open the tap.
+        degraded.append("session spend unreadable; no further learning lots this cycle")
+        spent = budget
     # Lots bought on neighbouring days are one bet on the market: a single
     # drop stopped out sixteen of them on 2026-11-05 and ten more two weeks
     # later.  The weekly budget bounds how many can be open from one stretch.

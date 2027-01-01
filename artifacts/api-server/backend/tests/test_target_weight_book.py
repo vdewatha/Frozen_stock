@@ -20,7 +20,7 @@ from app.core.config import settings
 from app.db.base import Base
 from app.models import AuditLog, IntradayBar, MarketPrice, Notification, RiskRule, Strategy, StrategySignal
 from app.models.stock_paper import (
-    StockPaperAccount, StockPaperFill, StockPaperOrder, StockPaperPosition, StockPaperStrategyEvidence,
+    StockPaperAccount, StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition, StockPaperStrategyEvidence,
 )
 from app.services import seed as seed_module
 from app.services import target_weight_book as twb
@@ -534,6 +534,10 @@ def _refuse_buys(db, account, why):
         account.last_equity = D("125000")
     elif why == "exemption":
         twb.set_exemption(db, active=False, reason="owner revoked")
+    elif why == "splits":
+        from app.services.intraday_data import upsert_corporate_actions
+
+        upsert_corporate_actions(db, "SGOV", [{"type": "forward_split", "ex_date": date.today().isoformat(), "new_rate": 2, "old_rate": 1}])
     elif why == "gross exposure":
         _set_rule(db, max_total_exposure=0.10)
         _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10",   # planned before the cap fell
@@ -544,7 +548,7 @@ def _refuse_buys(db, account, why):
 
 
 @pytest.mark.parametrize("cash", ["85000", "5"])   # the buy can be paid now, or only from the sale
-@pytest.mark.parametrize("why", ["daily drawdown", "exemption", "market data", "gross exposure"])
+@pytest.mark.parametrize("why", ["daily drawdown", "exemption", "market data", "gross exposure", "splits"])
 def test_a_rebalance_holds_its_sells_while_a_buy_would_be_refused(db, why, cash):
     from app.services.held_back_alarm import target_weight_held_back
 
@@ -1078,6 +1082,22 @@ def test_every_session_of_a_three_week_absence_is_booked(db):
     assert twb.record_daily_pnl(db, account, date(2026, 11, 24))["recorded"] == []
 
 
+def test_the_plans_of_an_earlier_paper_account_do_not_count_for_the_new_one(db):
+    old = _account(db)
+    arm = _arm(db)
+    _rebalance_row(db, cycle="2026-10", tranche=2, executed_on="2026-10-13",
+                   sleeves={str(arm.id): {"VOO": "10"}}, prices={"VOO": "500"})
+    assert twb.tranche_states(twb.tranche_rows(db)).keys() == {2}
+    for row in db.query(AuditLog).filter_by(event_type=twb.EVENT):
+        row.created_at = datetime(2026, 10, 13, 15, 30)
+    old.archived_at = datetime(2026, 11, 2, 14, 0, tzinfo=UTC)
+    db.commit()
+    assert twb.tranche_rows(db) == []
+    _rebalance_row(db, cycle="2026-11", tranche=1, executed_on="2026-11-03",
+                   sleeves={str(arm.id): {"VOO": "3"}}, prices={"VOO": "500"})
+    assert twb.tranche_states(twb.tranche_rows(db)).keys() == {1}
+
+
 def test_daily_job_benchmarks_fills_against_delayed_sip_and_checks_the_tranche(db):
     account = _account(db)
     arm = _arm(db)
@@ -1140,6 +1160,42 @@ def test_an_automatic_pause_of_every_strategy_leaves_the_sleeve_to_the_kill_swit
     assert arm.current_status == twb.SLEEVE_ACTIVE
     audit = db.query(AuditLog).filter_by(action="pause_all_strategies").one()
     assert audit.payload["sleeves_left_to_the_kill_switch"] == [arm.id]
+
+
+def test_an_accepted_split_sells_nothing_and_leaves_the_books_figures_alone(db):
+    account, arm = _account(db), _arm(db)
+    for tranche, day in ((3, "2026-10-20"), (4, "2026-10-27"), (1, "2026-11-03"), (2, "2026-11-10")):
+        _rebalance_row(db, cycle=day[:7], tranche=tranche, executed_on=day, sleeves={str(arm.id): {"VOO": "9", "SGOV": "180"}},
+                       prices={"VOO": "500", "SGOV": "100"})
+    bought = datetime(2026, 11, 10, 15, 40, tzinfo=UTC)
+    for symbol, quantity, price in (("VOO", "36", "500"), ("SGOV", "720", "100")):
+        _fill(db, account, symbol, "buy", quantity, price, bought)
+        db.add(StockPaperPosition(account_id=account.id, symbol=symbol, quantity=D(quantity) * (2 if symbol == "VOO" else 1), observed_at=bought, raw_payload={}))
+    # VOO splits 2 for 1 on 12 November and a person accepts the 72 shares.
+    db.add(StockPaperLedgerEvent(account_id=account.id, event_type="split_accepted", status="recorded", reason="", payload={
+        "symbol": "VOO", "shares_before": "36", "shares_after": "72", "ex_date": "2026-11-12", "effective_at": "2026-11-12T05:00:00+00:00"}))
+    now, orders = datetime(2026, 11, 13, 15, 30, tzinfo=UTC), Recorder()
+    for symbol, price in (("VOO", "250"), ("SGOV", "100")):
+        _bar(db, symbol, price, at=now)
+    result = twb.run_rebalance(db, now=now, executor=orders, gateway=Gateway())
+    assert orders.calls == [] and result["nothing_to_send"]
+    assert twb.book_target(twb.tranche_states(twb.tranche_rows(db))) == {"VOO": D("72"), "SGOV": D("720")}
+    for symbol, price in (("VOO", "250"), ("SGOV", "100")):
+        for day in (date(2026, 11, 11), date(2026, 11, 12)):
+            db.add(MarketPrice(symbol=symbol, price_date=day, close=D(price), source="yfinance"))
+    db.commit()
+    day = twb.daily_pnl(db, account, date(2026, 11, 12))
+    assert D(day["symbols"]["VOO"]["shares"]) == 72 and D(day["symbols"]["VOO"]["intended"]) == 72 and D(day["symbols"]["VOO"]["pnl"]) == 0
+
+
+def test_a_settled_buyout_or_spin_off_leaves_the_books_plans_as_they_are(db):
+    account, arm = _account(db), _arm(db)
+    _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10", sleeves={str(arm.id): {"VOO": "9"}}, prices={"VOO": "500"})
+    for symbol, kind, before, after in (("VOO", "paid", "9", "0"), ("NEW", "received", "0", "3")):
+        db.add(StockPaperLedgerEvent(account_id=account.id, event_type="holding_settled", status="recorded", reason="", payload={
+            "symbol": symbol, "kind": kind, "shares_before": before, "shares_after": after, "ex_date": "2026-11-12"}))
+    db.commit()
+    assert twb.book_target(twb.tranche_states(twb.tranche_rows(db))) == {"VOO": D("9")}
 
 
 def test_the_view_says_what_keeps_a_running_book_from_trading(db):

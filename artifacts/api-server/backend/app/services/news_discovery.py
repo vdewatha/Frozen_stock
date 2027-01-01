@@ -24,6 +24,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterable
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy.orm import Session
@@ -36,11 +37,16 @@ from app.services.news_sentiment import score_headline_sentiment
 
 logger = logging.getLogger(__name__)
 UTC = timezone.utc
+ET = ZoneInfo("America/New_York")
 EVENT_TYPE = "news_symbol_discovery"
 SOURCE = "alpaca_news"
 NEWS_PATH = "/v1beta1/news"
 # Roundups name many tickers; their tone is not about any one company.
 MAX_SYMBOLS_PER_ARTICLE = 3
+# New companies checked in one run; each check imports daily prices. The next run takes the next ones.
+MAX_SCREENS_PER_RUN = 15
+# The check itself failed and says nothing about the company, so the next run asks again.
+SCREEN_FAILURES = ("asset lookup failed", "daily history unavailable", "daily import failed")
 LISTED_EXCHANGES = frozenset({"NYSE", "NASDAQ", "ARCA", "AMEX", "BATS"})
 _SYMBOL = re.compile(r"[A-Z]{1,5}")
 _CACHE_SECONDS = 60.0
@@ -68,8 +74,16 @@ def _parse(value) -> datetime | None:
         return None
 
 
-def fetch_alpaca_news(start: datetime, end: datetime, *, max_pages: int = 6, client=None) -> list[dict]:
-    """Every Alpaca news item published in [start, end], newest first."""
+# Alpaca sends at most 50 stories a page. A weekday has about 2,700 (September
+# and October 2026), 4,200 on the busiest day; 200 pages leave room for twice that.
+MAX_NEWS_PAGES = 200
+NEWS_PAGE_PAUSE = 0.3  # seconds; the data limit of 200 requests a minute is shared with the price import
+NEWS_BUSY_RETRIES = 3
+
+
+def fetch_alpaca_news(start: datetime, end: datetime, *, max_pages: int = MAX_NEWS_PAGES, client=None,
+                      sleep: Callable[[float], None] = time.sleep) -> list[dict]:
+    """Every Alpaca news item published in [start, end], newest first; never only a part of them."""
     key, secret = settings.research_alpaca_credentials()
     if not key or not secret:
         raise NewsUnavailable("Alpaca market-data credentials are not configured")
@@ -77,7 +91,7 @@ def fetch_alpaca_news(start: datetime, end: datetime, *, max_pages: int = 6, cli
     client = client or httpx.Client(base_url=settings.alpaca_data_url, timeout=20.0, headers={
         "APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "Accept": "application/json"})
     articles: list[dict] = []
-    token = None
+    token, busy = None, 0
     try:
         for _ in range(max_pages):
             params = {"start": _iso(start), "end": _iso(end), "limit": 50, "sort": "desc",
@@ -85,19 +99,32 @@ def fetch_alpaca_news(start: datetime, end: datetime, *, max_pages: int = 6, cli
             if token:
                 params["page_token"] = token
             response = client.get(NEWS_PATH, params=params)
+            while response.status_code == 429 and busy < NEWS_BUSY_RETRIES:
+                busy += 1
+                sleep(_retry_after(response, default=5.0 * busy))
+                response = client.get(NEWS_PATH, params=params)
             if response.status_code != 200:
                 raise NewsUnavailable(f"Alpaca news returned HTTP {response.status_code}")
             payload = response.json()
             articles.extend(item for item in payload.get("news") or [] if isinstance(item, dict))
             token = payload.get("next_page_token")
             if not token:
-                break
+                return articles
+            sleep(NEWS_PAGE_PAUSE)
     except httpx.HTTPError as exc:
         raise NewsUnavailable(f"Alpaca news request failed: {exc.__class__.__name__}") from exc
     finally:
         if owned:
             client.close()
-    return articles
+    raise NewsUnavailable(f"more than {max_pages} pages of Alpaca news; the rest of the window was not read")
+
+
+def _retry_after(response, *, default: float) -> float:
+    """Seconds the broker asks to wait, at most 30."""
+    try:
+        return min(30.0, max(0.0, float(response.headers.get("Retry-After"))))
+    except (TypeError, ValueError):
+        return default
 
 
 def _article_symbols(article: dict) -> list[str]:
@@ -173,9 +200,12 @@ def store_articles(db: Session, articles: Iterable[dict]) -> int:
         rows.extend((symbol, headline, published, article, len(symbols)) for symbol in symbols)
     if not rows:
         return 0
+    # Only stories as recent as these can be the same story; the table keeps every day's.
+    oldest = min(row[2] for row in rows).astimezone(UTC).replace(tzinfo=None)
     existing = {
         (symbol, title) for symbol, title in db.query(NewsArticle.symbol, NewsArticle.title).filter(
             NewsArticle.source == SOURCE, NewsArticle.symbol.in_({row[0] for row in rows}),
+            NewsArticle.published_at >= oldest,
         ).all()
     }
     stored = 0
@@ -465,7 +495,12 @@ def run_news_discovery(db: Session, *, now: datetime | None = None,
         expires = _parse(row.get("expires_at"))
         if symbol not in core and expires is not None and expires > now:
             admitted[symbol] = row
-    rejected = []
+    # A company screened out today is not screened again until tomorrow: each
+    # screen imports its daily prices, and nothing it reads changes in a day.
+    today = now.astimezone(ET).date().isoformat()
+    screened_out = {row["symbol"]: row for row in state.get("screened_out") or []} \
+        if state.get("screened_out_on") == today else {}
+    rejected, screens = [], 0
     for candidate in ranked:
         symbol = candidate["symbol"]
         evidence = {key: candidate[key] for key in ("articles", "avg_sentiment", "positive", "negative",
@@ -475,13 +510,16 @@ def run_news_discovery(db: Session, *, now: datetime | None = None,
             admitted[symbol] = admitted[symbol] | evidence | {"expires_at": expiry.isoformat(),
                                                               "refreshed_at": now.isoformat()}
             continue
-        if len(admitted) >= cap:
+        if len(admitted) >= cap or symbol in screened_out or screens >= MAX_SCREENS_PER_RUN:
             continue
+        screens += 1
         screen = screen_symbol(db, symbol, max_price=max_price, lookup_asset=lookup_asset,
                                import_prices=import_prices)
         if not screen["admitted"]:
             rejected.append({"symbol": symbol, "reason": screen["reason"], "articles": candidate["articles"],
                              "avg_sentiment": candidate["avg_sentiment"]})
+            if not str(screen["reason"]).startswith(SCREEN_FAILURES):
+                screened_out[symbol] = {"symbol": symbol, "reason": screen["reason"]}
             continue
         if _activate(db, symbol, screen.get("name")):
             managed.add(symbol)
@@ -507,6 +545,7 @@ def run_news_discovery(db: Session, *, now: datetime | None = None,
         "error": error,
         "articles_fetched": len(articles),
         "articles_stored": stored,
+        "read_back_to": min((str(item["created_at"]) for item in articles if item.get("created_at")), default=None),
         "history": history,
         "cap": cap,
         "admitted": sorted(admitted.values(), key=lambda row: row["symbol"]),
@@ -515,6 +554,8 @@ def run_news_discovery(db: Session, *, now: datetime | None = None,
         "holding": sorted(holding),
         "managed": sorted(managed),
         "rejected": rejected[:20],
+        "screened_out_on": today,
+        "screened_out": list(screened_out.values()),
         "top_candidates": [{key: row[key] for key in ("symbol", "articles", "avg_sentiment", "score")}
                            for row in ranked[:10]],
         "paper_only": True,

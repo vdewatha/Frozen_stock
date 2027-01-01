@@ -17,6 +17,7 @@ from app.db.base import Base
 from app.models import Strategy, StrategySignal
 from app.services import stock_paper_signal_batch as batch
 from app.services.strategies.base import StrategySignalResult
+from app.services.reason_codes import reason_code
 from app.services.strategy_execution_policy import daily_bar_entry_window, gate_daily_bar_entry
 from tests.test_stock_paper_signal_batch import _DataDouble
 
@@ -221,6 +222,32 @@ def test_a_buy_on_an_older_bar_is_withheld_with_the_reason():
     assert "newest daily bar is 2026-10-26" in gated.reason
 
 
+@pytest.mark.parametrize("lost,withheld", [
+    ("2026-10-22", "2026-10-22"), ("2026-10-15", "2026-10-15"), ("2026-10-08", None), (None, None)])
+def test_a_buy_is_withheld_when_a_recent_session_has_no_daily_bar(lost, withheld):
+    """A lost up day turns three down days into four; only the newest bar was checked."""
+    import pandas as pd
+
+    days = [day for day in pd.bdate_range("2026-10-01", "2026-10-28").strftime("%Y-%m-%d") if day != lost]
+    bars = pd.DataFrame({"date": pd.to_datetime(days, utc=True), "close": 100.0})
+    gated = gate_daily_bar_entry(_buy(), OPEN + timedelta(minutes=20), bars)
+    if withheld is None:
+        assert gated.action == "BUY" and "missing_daily_bars" not in gated.features["entry_timing"]
+    else:
+        assert gated.action == "HOLD" and gated.features["entry_timing"]["withheld_action"] == "BUY"
+        assert f"no daily bar for {withheld}" in gated.reason
+
+
+def test_a_holiday_is_not_a_lost_day():
+    import pandas as pd
+
+    from app.services.strategy_execution_policy import missing_signal_bars
+
+    days = [day for day in pd.bdate_range("2026-11-16", "2026-12-02").strftime("%Y-%m-%d") if day != "2026-11-26"]
+    assert missing_signal_bars(pd.DataFrame({"date": pd.to_datetime(days, utc=True)})) is None
+    assert missing_signal_bars(None) is None
+
+
 def test_the_previous_session_skips_weekends_and_an_unknown_bar_is_not_refused():
     from app.services.strategy_execution_policy import previous_session, stale_signal_bar
     from datetime import date
@@ -230,3 +257,47 @@ def test_the_previous_session_skips_weekends_and_an_unknown_bar_is_not_refused()
     assert stale_signal_bar("2026-10-30", monday) is None
     assert stale_signal_bar("2026-10-29", monday) is not None
     assert stale_signal_bar(None, monday) is None
+
+
+# ------------------------------------------- prices that cannot all be right
+
+def _closes(*last, steady=30):
+    import pandas as pd
+
+    return pd.DataFrame({"close": [100.0] * steady + list(last)})
+
+
+@pytest.mark.parametrize("last, live, believed", [
+    ((), 100, True), ((), 80, True), ((), 79, False), ((), 125, True), ((), 126, False),
+    ((70,), 100, False),                      # yesterday's row is wrong: the dip that the rules wait for
+    ((50,), 50, False), ((200,), 200, False),  # half of the rows are adjusted for a split
+    ((61, 61), 61, True), ((164,), 164, True),  # a very bad and a very good day, still possible
+    ((10_000, 100), 100, False), ((), None, True), ((0,), 100, False), ((float("nan"),), 100, False),
+])
+def test_a_buy_needs_prices_that_fit_each_other_and_the_live_price(last, live, believed):
+    from app.services.strategy_execution_policy import refuse_unbelievable_prices
+
+    out = refuse_unbelievable_prices(_buy(), _closes(*last), live)
+    assert (out.action == "BUY") is believed
+    if not believed:
+        assert out.reason.startswith("BUY withheld: price check failed") and out.features["price_check"]["problem"]
+        assert reason_code(out.reason) == "price_check"
+
+
+def test_an_old_jump_and_other_signals_pass_the_price_check():
+    from app.services.strategy_execution_policy import refuse_unbelievable_prices
+
+    assert refuse_unbelievable_prices(_buy(), _closes(*[200.0] * 21), 200).action == "BUY"
+    sell = _buy()
+    sell.action = "SELL"
+    assert refuse_unbelievable_prices(sell, _closes(50), 100) is sell
+
+
+def test_the_cycle_withholds_every_strategys_buy_when_the_live_price_does_not_fit(monkeypatch):
+    honest = batch._prefetch_inputs
+    monkeypatch.setattr(batch, "_prefetch_inputs", lambda db, symbols: {
+        symbol: (prices, source, {**observation, "close": observation["close"] / 2})
+        for symbol, (prices, source, observation) in honest(db, symbols).items()})
+    outcomes, features = _run_batch(OPEN + timedelta(minutes=10))
+    assert {row["signal_action"] for row in outcomes.values()} == {"HOLD"}
+    assert all(row["price_check"]["withheld_action"] == "BUY" for row in features.values())

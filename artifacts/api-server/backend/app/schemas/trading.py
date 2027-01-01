@@ -413,6 +413,8 @@ class StockPaperInitializeRequest(BaseModel):
 
 class StockPaperAccountTransitionRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
+    # Leave behind what the old account holds: only for one that no longer exists at the broker.
+    abandon_holdings: bool = False
 
 
 class StockPaperHaltRequest(BaseModel):
@@ -446,6 +448,29 @@ class StockPaperRecoveryRequest(BaseModel):
 class StockPaperAccountingReviewRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
     confirm_residual_review: bool
+
+
+class StockPaperSplitAcceptRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=16)
+    broker_shares: Decimal = Field(gt=0)
+    reason: str = Field(min_length=3, max_length=500)
+    # Needed only when Alpaca's list does not have the split.
+    new_shares: Optional[Decimal] = Field(default=None, gt=0)
+    old_shares: Optional[Decimal] = Field(default=None, gt=0)
+    ex_date: Optional[date] = None
+
+
+class StockPaperSettleHoldingRequest(BaseModel):
+    outcome: Literal["paid", "became", "received"]
+    symbol: str = Field(min_length=1, max_length=16)
+    cash_received: Decimal = Field(ge=0)
+    effective_date: date
+    reason: str = Field(min_length=3, max_length=500)
+    into_symbol: Optional[str] = Field(default=None, max_length=16)
+    into_shares: Optional[Decimal] = Field(default=None, gt=0)
+    # Only when it was not one new share for each old one.
+    new_shares: Optional[Decimal] = Field(default=None, gt=0)
+    old_shares: Optional[Decimal] = Field(default=None, gt=0)
 
 
 class StockPaperRollbackRequest(BaseModel):

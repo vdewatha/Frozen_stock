@@ -46,6 +46,7 @@ const CAUSE_NAMES: Record<string, string> = {
   missed_earnings: "Held through earnings",
   news_wrong: "The news call was wrong",
   noise: "Noise (under 0.5%)",
+  normal_swing: "Normal movement for this stock",
   unknown_context: "Not enough data to tell",
   edge: "Win the strategy earned",
   market_tailwind: "Win the market carried",
