@@ -428,9 +428,10 @@ def record_weekly_report(db: Session, *, now: Optional[datetime] = None) -> dict
                     message=f"Weekly paper performance report {week}", payload={"report": report})
     db.commit()
     try:
-        from app.services.notifications import create_notification
+        from app.services.notifications import close_earlier_notices, create_notification
 
         totals = report["all_time"]
+        close_earlier_notices(db, "weekly_report")
         create_notification(
             db, category="weekly_performance_report", severity="info", source="weekly_report",
             title=f"Weekly paper report {week}",

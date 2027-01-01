@@ -12,7 +12,7 @@ from decimal import Decimal
 from statistics import mean
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -505,8 +505,9 @@ def _alerts(db: Session, components: dict, now: datetime) -> list[dict]:
     alerts: list[dict] = []
     notifications = (
         db.query(Notification)
-        .filter(Notification.status != "resolved")
-        .order_by(Notification.created_at.desc())
+        # Good news (a resume, the weekly report) is no alert.
+        .filter(Notification.status != "resolved", Notification.severity != "info")
+        .order_by(case((Notification.severity == "critical", 0), else_=1), Notification.created_at.desc())
         .limit(MAX_ITEMS)
         .all()
     )
@@ -538,6 +539,9 @@ def _alerts(db: Session, components: dict, now: datetime) -> list[dict]:
                 "source": "live_operations_projection",
             }
         )
+    # The page shows the first few, so the worst come first: eight newer
+    # notices used to push an open critical alert off it.
+    alerts.sort(key=lambda alert: alert["severity"] != "critical")
     return alerts[:MAX_ITEMS]
 
 

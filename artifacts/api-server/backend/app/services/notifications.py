@@ -162,6 +162,15 @@ def resolve_successful_job_notifications(db: Session, source: str) -> int:
     return len(notifications)
 
 
+def close_earlier_notices(db: Session, source: str) -> None:
+    """A new info notice of this source takes the place of the open ones before it. The caller commits."""
+    now = datetime.utcnow()
+    for row in db.query(Notification).filter(
+        Notification.source == source, Notification.severity == "info", Notification.status != "resolved",
+    ).all():
+        row.status, row.resolved_at, row.updated_at = "resolved", now, now
+
+
 LEARNING_SCOPE_SOURCE_PREFIX = "strategy_learning_scope_job:"
 
 

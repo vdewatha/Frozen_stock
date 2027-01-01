@@ -35,7 +35,7 @@ from app.models.stock_paper import (
 )
 from app.services.audit import lock_audit_chain, write_audit_log
 from app.services.intraday_data import feed_status
-from app.services.notifications import create_notification
+from app.services.notifications import close_earlier_notices, create_notification
 from app.services.risk_settings import lock_active_risk_rule
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
@@ -866,6 +866,7 @@ def attempt_explained_halt_auto_resume(db: Session, *, now: datetime | None = No
         notification.status = "resolved"
         notification.resolved_at = now.replace(tzinfo=None)
         notification.updated_at = now.replace(tzinfo=None)
+    close_earlier_notices(db, "stock_explained_halt_resume")
     create_notification(
         db, category="stock_recovery", severity="info", source="stock_explained_halt_resume",
         title="Paper trading auto-resumed", message=reason, entity_type="stock_paper", payload=evidence,

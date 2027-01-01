@@ -1195,12 +1195,15 @@ def scanner_refresh_job(job_id: int) -> dict:
 @celery_app.task
 def paper_trading_signal_job() -> dict:
     def work(db):
-        from app.services.held_back_alarm import record_held_back, signal_cycle_held_back
+        from app.services.held_back_alarm import record_held_back, record_settled, signal_cycle_held_back
         from app.services.stock_paper_autotrader import run_stock_paper_signal_cycle
 
         result = run_stock_paper_signal_cycle(db)
         count, reason = signal_cycle_held_back(result)
         record_held_back("signals", reason, count=count)
+        if not count and result.get("status") == "complete":
+            # Every strategy was asked and no gate refused: what still wanted to trade has been sent.
+            record_settled("signals")
         return result
 
     return _run_job("paper_trading_signal_job", work)
