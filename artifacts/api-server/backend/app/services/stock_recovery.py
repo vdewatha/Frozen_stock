@@ -1090,6 +1090,44 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
     }
 
 
+def _vanished_holdings(db: Session, account_id: int, gateway: AlpacaPaperGateway, *, skip: set[str]) -> list[dict]:
+    """Holdings the broker's list left out before the sells began, which the ledger now shows as zero.
+
+    Nothing can be sold while the account has this difference, but the stops
+    are cancelled by now, so a holding that is still there must be named. The
+    fills say what should be held; the broker is asked about each one.
+    """
+    account = db.get(StockPaperAccount, account_id)
+    if not account.unexplained_residual:
+        db.commit()
+        return []
+    # What the app started with, and every fill since.
+    baseline = account.activity_baseline if isinstance(account.activity_baseline, dict) else {}
+    counted = {str(row.get("id")) for row in baseline.get("activities") or []}
+    owned = {symbol: Decimal(str(quantity)) for symbol, quantity in (baseline.get("positions") or {}).items()}
+    for fill in db.query(StockPaperFill).filter_by(account_id=account_id):
+        if fill.broker_activity_id not in counted:
+            owned[fill.symbol] = owned.get(fill.symbol, Decimal("0")) + (fill.quantity if fill.side == "buy" else -fill.quantity)
+    listed = {row.symbol for row in db.query(StockPaperPosition).filter(
+        StockPaperPosition.account_id == account_id, StockPaperPosition.quantity != 0)}
+    db.commit()  # no transaction while the broker answers
+    rows = []
+    for symbol, quantity in sorted(owned.items()):
+        if quantity <= 0 or symbol in listed or symbol in skip:
+            continue
+        try:
+            held = _holding_left_out(gateway, symbol)
+            if held == 0:
+                continue  # the broker confirms it: gone, not forgotten
+            quantity, reason = held, "the broker's list of holdings leaves it out, but asked about it the broker still holds it"
+        except Exception as exc:
+            reason = ("the broker's list of holdings leaves it out, and asking about it failed: "
+                      + (str(exc) if isinstance(exc, StockPaperError) else exc.__class__.__name__))
+        rows.append({"symbol": symbol, "quantity": quantity, "order_id": None, "client_order_id": None, "sent": False,
+                     "order_status": None, "reason": reason, "broker_held": None, "unanswered_buys": []})
+    return rows
+
+
 def _flatten_outcome(row: dict, gateway: AlpacaPaperGateway) -> None:
     """Add what the broker now says about one position's sell. Read-only."""
     sold = Decimal("0")
@@ -1240,6 +1278,7 @@ def _flatten_positions(db: Session, account_id: int, gateway: AlpacaPaperGateway
         StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0,
     ).order_by(StockPaperPosition.symbol).all()]
     rows = [row for row in (_flatten_position(db, account_id, symbol, gateway) for symbol in symbols) if row]
+    rows += _vanished_holdings(db, account_id, gateway, skip=set(symbols))
     for row in rows:
         _flatten_outcome(row, gateway)
         # A stop whose cancel was only requested is not protection to rely on.
