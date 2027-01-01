@@ -1,6 +1,6 @@
 """Make the tables as long as on the live site: copies of the rows there are, further back in time."""
 import psycopg, sys
-WANT={"strategy_signals":800000,"stock_monitoring_snapshots":60000,"job_runs":150000,"intraday_bars":700000,"strategy_experiments":60000,"stock_paper_equity_snapshots":40000,"notifications":1500}
+WANT={"strategy_signals":800000,"stock_monitoring_snapshots":60000,"intraday_bars":700000,"strategy_experiments":60000,"stock_paper_equity_snapshots":40000,"notifications":1500}
 with psycopg.connect("host=127.0.0.1 port=57441 user=loadtest dbname=soak",autocommit=True) as c:
     c.execute("set session_replication_role=replica"); c.execute("set statement_timeout='300s'")
     for t,want in WANT.items():

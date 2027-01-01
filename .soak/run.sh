@@ -38,6 +38,6 @@ kill -TERM $GW; rest 20
 Q="$B/psql -h 127.0.0.1 -p 57441 -U loadtest soak -Atc"
 $Q "select created_at,resolved_at,severity,status,source,title,left(message,400) from notifications where created_at>'2026-12-31' order by created_at" > run/alerts.txt 2>&1
 $Q "select created_at,action,status,actor,left(reason,300) from stock_paper_recovery_events where created_at>'2026-12-31' order by id" > run/recovery.txt 2>&1
-$Q "select job_name,status,count(*),round(max(extract(epoch from finished_at-started_at))::numeric,1),max(left(error_message,200)) from job_runs where started_at>'2027-01-03' group by 1,2 order by 1,2" > run/jobs.txt 2>&1
+$Q "select event_type,action,status,count(*),min(created_at),max(created_at),max(left(message,160)) from audit_logs where created_at>'2027-01-03' group by 1,2,3 order by 1,2,3" > run/jobs.txt 2>&1
 $Q "select created_at,symbol,side,quantity,coalesce(leg_role,''),status,source from stock_paper_orders order by id" > run/orders.txt 2>&1
 gzip -9 run/gateway-*.log; ls -la run; exit 0
