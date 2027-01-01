@@ -180,6 +180,75 @@ def test_a_short_stays_inside_every_limit(setup, monkeypatch, changes, allowed):
         assert broker.posts == []
 
 
+@pytest.mark.parametrize("quantity,allowed", [(2, True), (3, False)])
+def test_the_largest_order_counts_every_share(setup, quantity, allowed):
+    db, broker = setup
+    authorize(db, broker)                                                           # $250 an order, $100 a share
+    if allowed:
+        assert submit(db, broker, order(quantity=quantity))["status"] == "new"
+    else:
+        with pytest.raises(StockPaperError, match="bounds"):
+            submit(db, broker, order(quantity=quantity))
+        assert broker.posts == []
+
+
+@pytest.mark.parametrize("moment,stale,allowed", [
+    (timedelta(0), 5, True), (timedelta(0), 6, False),             # the broker's clock may be five seconds off
+    (timedelta(hours=5) - timedelta(seconds=1), 0, True), (timedelta(hours=5), 0, False), (timedelta(hours=-2), 0, False)])
+def test_a_short_needs_the_exchange_to_be_open_by_both_clocks(setup, moment, stale, allowed):
+    db, broker = setup
+    authorize(db, broker, expires_at=NOW + timedelta(hours=8))
+    now = NOW + moment                                                              # 11:00; the session is 9:30 to 16:00
+    broker.raw_clock = {"timestamp": (now - timedelta(seconds=stale)).isoformat(), "is_open": True}
+    send = lambda: pilot.submit_pilot_order(db, order(), actor="operator:test", gateway=broker, now=now)  # noqa: E731
+    if allowed:
+        assert send()["status"] == "new"
+    else:
+        with pytest.raises(StockPaperError, match="during the regular session"):
+            send()
+        assert broker.posts == []
+
+
+def test_the_grant_cannot_be_renewed_while_an_order_is_unresolved(setup):
+    db, broker = setup
+    authorize(db, broker)
+    sent = db.get(pilot.PaperShortOrder, submit(db, broker)["client_order_id"])
+    broker.book[sent.client_order_id]["status"] = "canceled"                       # the broker is done with it ...
+    with patch.object(pilot, "_inventory"), pytest.raises(StockPaperError, match="Unresolved short order"):
+        authorize(db, broker)                                                       # ... but the app has not seen that
+    sent.active_slot = None
+    db.commit()
+    assert authorize(db, broker)["pilot"]["status"] == "active"
+
+
+@pytest.mark.parametrize("grant,switch,actor,allowed", [
+    (True, True, "paper-short-scheduler", True), (False, True, "paper-short-scheduler", False),
+    (True, False, "paper-short-scheduler", False), (True, True, "operator:test", False)])
+def test_the_schedule_shorts_only_with_its_own_grant_switch_and_name(setup, monkeypatch, grant, switch, actor, allowed):
+    db, broker = setup
+    authorize(db, broker, automated=grant)
+    monkeypatch.setattr(pilot.settings, "dev_paper_shorts_automation_enabled", switch)
+    db.info["short_automation"] = True
+    row = db.get(pilot.PaperShortPilot, 1)
+    if allowed:
+        pilot._entry_risk(db, row, actor, NOW)
+    else:
+        with pytest.raises(StockPaperError, match="Standing paper automation authority"):
+            pilot._entry_risk(db, row, actor, NOW)
+
+
+def test_an_order_without_a_grant_for_this_account_is_refused(setup):
+    db, broker = setup
+    with pytest.raises(StockPaperError, match="No account-specific short pilot authorization"):
+        submit(db, broker)
+    authorize(db, broker)
+    db.get(pilot.PaperShortPilot, 1).account_sha256 = "another"
+    db.commit()
+    with pytest.raises(StockPaperError, match="No account-specific short pilot authorization"):
+        submit(db, broker)
+    assert broker.posts == []
+
+
 # --- a trial's largest loss, marked at each close.  The trial bought $1,000 of AAA and $500 of BBB on
 # Monday; AAA closed 10% lower and BBB was sold $10 lower, so it was $110 down. On Tuesday it ended up $70.
 
