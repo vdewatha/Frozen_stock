@@ -613,6 +613,9 @@ def decisions_since(db: Session, strategy_type: str, since: datetime, *, now: Op
     if latest.get("decisions_truncated") or str(window.get("first_session") or first) > first:
         now = _utc(now or datetime.now(UTC))
         recorded = recorded_decisions(_decision_rows(db, _utc(since), now))
+        # The usual year of bars plus the time watched: a decision whose bars are gone cannot be scored again.
+        bars = gate_cost.HISTORY_BARS + max((now - _utc(since)).days, 0)
+        kwargs.setdefault("loader", lambda symbol: gate_cost.daily_frame(db, symbol, bars=bars))
         return score_decisions(db, [d for d in recorded if d["strategy"] == strategy_type and d["session"] > first], **kwargs)
     return [d for d in latest.get("decisions") or [] if d.get("strategy") == strategy_type and str(d.get("session")) > first]
 

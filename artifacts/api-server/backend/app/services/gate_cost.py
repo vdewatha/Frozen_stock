@@ -256,12 +256,12 @@ def barrier_for(policy: Any) -> BarrierConfig:
     )
 
 
-def daily_frame(db: Session, symbol: str) -> Optional[pd.DataFrame]:
+def daily_frame(db: Session, symbol: str, bars: int = HISTORY_BARS) -> Optional[pd.DataFrame]:
     """Trusted completed daily bars (``trusted_history`` over ``market_prices``), oldest first."""
     from app.services.trusted_data import UntrustedMarketData, trusted_history
 
     try:
-        prices, _source = trusted_history(db, symbol, limit=HISTORY_BARS, require_active=False)
+        prices, _source = trusted_history(db, symbol, limit=bars, require_active=False)
     except UntrustedMarketData as exc:
         logger.info("gate cost: no trusted daily bars for %s: %s", symbol, exc)
         return None
