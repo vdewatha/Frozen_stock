@@ -1145,3 +1145,13 @@ def test_an_accepted_split_sells_nothing_and_leaves_the_books_figures_alone(db):
     db.commit()
     day = twb.daily_pnl(db, account, date(2026, 11, 12))
     assert D(day["symbols"]["VOO"]["shares"]) == 72 and D(day["symbols"]["VOO"]["intended"]) == 72 and D(day["symbols"]["VOO"]["pnl"]) == 0
+
+
+def test_a_settled_buyout_or_spin_off_leaves_the_books_plans_as_they_are(db):
+    account, arm = _account(db), _arm(db)
+    _rebalance_row(db, cycle="2026-11", tranche=2, executed_on="2026-11-10", sleeves={str(arm.id): {"VOO": "9"}}, prices={"VOO": "500"})
+    for symbol, kind, before, after in (("VOO", "paid", "9", "0"), ("NEW", "received", "0", "3")):
+        db.add(StockPaperLedgerEvent(account_id=account.id, event_type="holding_settled", status="recorded", reason="", payload={
+            "symbol": symbol, "kind": kind, "shares_before": before, "shares_after": after, "ex_date": "2026-11-12"}))
+    db.commit()
+    assert twb.book_target(twb.tranche_states(twb.tranche_rows(db))) == {"VOO": D("9")}

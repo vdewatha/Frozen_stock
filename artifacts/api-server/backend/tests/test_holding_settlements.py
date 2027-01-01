@@ -59,7 +59,7 @@ def settled(db, broker):
     return reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
 
 
-@pytest.mark.parametrize("kind", ["MA", None], ids=["with a record", "without any record"])
+@pytest.mark.parametrize("kind", ["MA", "REO", "VOF", None], ids=["a merger", "a reorganisation", "a tender", "without any record"])
 def test_a_buyout_for_cash_waits_for_a_person_and_then_ends_the_trade_at_its_price(desk, after, kind):  # noqa: F811
     db, broker = desk
     after.gone()

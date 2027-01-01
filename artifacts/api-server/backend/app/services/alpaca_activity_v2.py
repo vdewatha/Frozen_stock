@@ -22,7 +22,7 @@ CASH_TYPES = frozenset({
 SPLIT_TYPES = frozenset({"SPLIT", "SSP"})
 # Buyouts, renames, reorganisations and spin-offs: the cash they report counts,
 # the shares wait for a person (``holding_settlements``) like those of a split.
-REORGANISATION_TYPES = frozenset({"MA", "NC", "SC", "REORG", "SPIN", "SSO"})
+REORGANISATION_TYPES = frozenset({"MA", "NC", "SC", "REO", "REORG", "SPIN", "SSO", "VOF"})
 SHARE_TYPES = SPLIT_TYPES | REORGANISATION_TYPES
 
 

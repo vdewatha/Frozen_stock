@@ -244,6 +244,8 @@ def plans_in_todays_shares(db: Session, rows: list) -> list:
 
     account = active_paper_account(db) if rows else None
     for change in accepted_changes(db, account.id) if account is not None else []:
+        if change.get("kind"):
+            continue  # a buyout, rename or spin-off: no ratio to restate a plan with
         symbol, factor = change["symbol"], Decimal(change["shares_after"]) / Decimal(change["shares_before"])
         for place, row in enumerate(rows):
             plan = row.payload or {}
