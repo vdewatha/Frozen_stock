@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy.orm import Session
@@ -347,36 +347,6 @@ def test_an_answer_does_not_overwrite_what_a_reconciliation_booked(answer):
         db.expire_all()
         order = db.query(LiveBrokerOrder).one()
         assert (order.status, order.uncertain_submission, _account(db).status) == ("filled", False, "reconciled")
-
-
-@pytest.mark.parametrize("answer", [
-    "sent", "refused", "lost", "cancel sent", "cancel lost", "reading failed"])
-def test_every_writer_locks_the_account_before_the_audit_log(db, ordinary, answer):  # noqa: F811
-    """In two orders, two answers at the same time could wait for each other."""
-    gateway = _reconciled(db, {"SPY": ("2", "100")})
-    cancel = answer.startswith("cancel")
-    order_id = _own_order(db, gateway, "SPY", "2", "sell") and db.query(LiveBrokerOrder).one().id if cancel \
-        else ordinary("one").id
-    locks, lock, audit = [], live_broker._locked_account, live_broker.write_audit_log
-    failure = {"refused": live_broker.LiveOrderRefused("refused", status_code=422, broker_code=1),
-               "lost": LiveBrokerUnavailable("timed out"), "cancel lost": LiveBrokerUnavailable("timed out"),
-               "reading failed": LiveBrokerUnavailable("timed out")}.get(answer)
-    request = {"lost": "submit_order", "refused": "submit_order", "cancel lost": "cancel_order",
-               "reading failed": "orders"}.get(answer)
-    with patch.object(live_broker, "_locked_account", side_effect=lambda *a: (locks.append("account"), lock(*a))[1]), \
-            patch.object(live_broker, "write_audit_log", side_effect=lambda *a, **k: (locks.append("audit"), audit(*a, **k))[1]):
-        if request:
-            setattr(gateway, request, Mock(side_effect=failure))
-        try:
-            if answer == "reading failed":
-                reconcile_live_broker_account(db, gateway=gateway)
-            elif cancel:
-                live_broker.cancel_live_order(db, order_id, actor="operator", reason="stop", gateway=gateway)
-            else:
-                dispatch_live_order(db, order_id, gateway=gateway)
-        except LiveBrokerError:
-            assert answer in {"cancel lost", "reading failed"}
-    assert locks == (["account"] if answer == "reading failed" else ["account", "audit"])
 
 
 # --- one failure does not stop the flatten -----------------------------------

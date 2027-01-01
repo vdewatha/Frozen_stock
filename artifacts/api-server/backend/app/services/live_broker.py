@@ -787,10 +787,21 @@ def _locked_account(db: Session, account_id: int) -> LiveBrokerAccount | None:
     A halt is written only where it changes the row. Set on values read before
     another reconciliation cleared the account, the same halt would be lost.
 
-    Take it before the audit log's lock and before reading the order: every
-    writer uses that order, and a reconciliation may have booked the order.
+    Every writer takes the account first, or two of them could wait for each
+    other: before an order, a position, a ledger event (its foreign key needs
+    the account) and the audit log. After an audit entry, commit before you
+    take the account.
     """
     return db.query(LiveBrokerAccount).filter_by(id=account_id).populate_existing().with_for_update().one_or_none()
+
+
+def _locked_order(db: Session, order_id: int) -> tuple[LiveBrokerOrder, LiveBrokerAccount]:
+    """The order as committed, held together with its account, which is taken first."""
+    account_id = db.query(LiveBrokerOrder.account_id).filter_by(id=order_id).scalar()
+    if account_id is None:
+        raise LiveBrokerError("Live order does not exist")
+    account = _locked_account(db, account_id)
+    return db.query(LiveBrokerOrder).filter_by(id=order_id).populate_existing().with_for_update().one(), account
 
 
 def _turned_up_after_all(db: Session, account: LiveBrokerAccount, broker_client_ids: set[str]) -> list[str]:
@@ -1403,10 +1414,10 @@ def dispatch_live_order(
             holdings = _broker_holdings(gateway)
     # Another request may cancel or send the order during the wait for the lock,
     # and a session keeps the values it already has unless told otherwise.
-    order = db.query(LiveBrokerOrder).filter_by(id=order_id).populate_existing().with_for_update().one()
+    order, account = _locked_order(db, order_id)
     if order.status != "reserved":
+        db.commit()
         return order
-    account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).populate_existing().with_for_update().one()
     safety = live_order_decision(db)
     recovery_order = order.source == FLATTEN_SOURCE and order.side == "sell"
     recovery_mode = safety.get("mode") == "emergency-stop"
@@ -1485,12 +1496,20 @@ def dispatch_live_order(
         db.rollback()
         account = _locked_account(db, order.account_id)
         order = db.get(LiveBrokerOrder, order_id, populate_existing=True)
-        order.status, order.reserved_cash, order.uncertain_submission = "rejected", Decimal("0"), False
-        message = "Live broker refused the order; nothing was accepted"
+        # When it was answered: a sell after this one waits for a newer reading.
+        order.submitted_at = datetime.now(UTC)
+        if order.status == "submitting":
+            order.status, order.reserved_cash, order.uncertain_submission = "rejected", Decimal("0"), False
+            message = "Live broker refused the order; nothing was accepted"
+        else:
+            # A reconciliation found the refused order at the broker. Its state
+            # stays, and the account halts: the two answers contradict each other.
+            message = f"Live broker refused an order it also reports as {order.status}"
+            _halt(account, UNCERTAIN_SUBMISSION_REASON)
         refusal = {"http_status": exc.status_code, "broker_code": exc.broker_code}
-        _event(db, account, "order_submission", "rejected", message, {
+        _event(db, account, "order_submission", order.status, message, {
             "order_id": order.id, "client_order_id": order.client_order_id, **refusal})
-        write_audit_log(db, event_type="live_broker", entity_type="live_order", entity_id=order.id, action="submit", status="rejected",
+        write_audit_log(db, event_type="live_broker", entity_type="live_order", entity_id=order.id, action="submit", status=order.status,
                         message=message, payload={"request_id": order.request_id, **refusal})
         db.commit()
     except Exception as exc:
@@ -1515,13 +1534,13 @@ def _release_unsent_flatten(db: Session, order_id: int, reason: str) -> None:
 
     Left reserved, it would be missing at the broker in the next reconciliation
     (which halts the account), and could be sent later at an old price.
-    Dispatch locks the order row first too, so an order is either released
-    here or sent there, never both.
+    Dispatch takes the same locks, so an order is either released here or sent
+    there, never both.
     """
-    order = db.query(LiveBrokerOrder).filter_by(id=order_id).populate_existing().with_for_update().one()
+    order, account = _locked_order(db, order_id)
     if order.status == "reserved" and order.submission_attempted_at is None:
         order.status = "canceled"
-        _event(db, db.get(LiveBrokerAccount, order.account_id), "order_reservation", "released", reason,
+        _event(db, account, "order_reservation", "released", reason,
                {"order_id": order.id, "client_order_id": order.client_order_id})
     db.commit()
 
@@ -1853,6 +1872,10 @@ def flatten_live_positions(
             reason=reason,
             evidence={"action": "flatten_live_positions"},
         )
+        # The stop stands on its own, also if nothing can be sold below. And it
+        # wrote an audit entry, whose lock must not be held while the account is
+        # awaited: the answer to an order takes them the other way round.
+        db.commit()
     elif safety_state.mode != "emergency-stop":
         raise LiveBrokerError("Live flatten requires canary-live, approved-live, or emergency-stop mode")
     account = db.query(LiveBrokerAccount).filter_by(broker=LIVE_BROKER).with_for_update().one_or_none()
@@ -1919,7 +1942,7 @@ def flatten_live_positions(
 def cancel_live_order(db: Session, order_id: int, *, actor: str, reason: str, gateway: LiveBrokerGateway | None = None) -> LiveBrokerOrder:
     if len(reason.strip()) < 3:
         raise LiveBrokerError("Live cancellation requires a non-empty reason")
-    order = db.query(LiveBrokerOrder).filter_by(id=order_id).with_for_update().one()
+    order, account = _locked_order(db, order_id)
     if order.status in TERMINAL:
         return order
     if order.status == "pending_cancel":
@@ -1932,7 +1955,6 @@ def cancel_live_order(db: Session, order_id: int, *, actor: str, reason: str, ga
         order.status = "canceled"
         db.commit()
         return order
-    account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).with_for_update().one()
     order.status = "pending_cancel"
     _event(db, account, "order_cancel", "pending", reason, {"order_id": order.id, "actor": actor})
     db.commit()
@@ -1984,13 +2006,12 @@ def settle_unreceived_live_order(
     if not actor or len(reason) < 3:
         raise LiveBrokerError("Settling a live order requires an explicit actor and reason")
     _require_second_person(actor, secondary_actor, "Declaring a live order never received")
-    order = db.query(LiveBrokerOrder).filter_by(id=order_id).with_for_update().one_or_none()
+    order, account = _locked_order(db, order_id)
     if (
-        order is None or order.status not in {"unknown", "submitting"} or order.broker_order_id
+        order.status not in {"unknown", "submitting"} or order.broker_order_id
         or order.source == "broker_import" or order.submission_attempted_at is None
     ):
         raise LiveBrokerError("Only a submitted live order without an answer can be declared never received")
-    account = db.query(LiveBrokerAccount).filter_by(id=order.account_id).with_for_update().one()
     latest = _latest_reconciliation(db, account)
     if latest is None or order.client_order_id not in (latest.payload or {}).get("orders_not_found", []):
         raise LiveBrokerError("The latest reconciliation did not succeed or did not miss this live order")
