@@ -203,3 +203,48 @@ def test_a_buy_learns_its_number_together_with_its_stop(protected, known_as, our
     parents = ledger_service._exit_leg_parents(protected.db, protected.account(),
                                                [protected.row | {"id": "sent", "client_order_id": "client-sent"}, {"id": "nameless"}], {"sent-stop": "sent", "x": "unheard-of"})
     assert parents == ({"sent-stop": sent} if ours else {})
+
+
+def test_a_stop_first_seen_as_a_strangers_is_taken_in_once_its_buy_is_known(protected):
+    assert protected.take(_leg("late"))["late"].source == "broker_import"
+    taken = protected.take(_leg("late"), hints={"late": "entry"})["late"]
+    assert (taken.parent_order_id, taken.leg_role, taken.source, taken.uncertain_submission) == (protected.entry.id, "stop_loss", "scheduled_paper_signal", False)
+    assert protected.take(_leg("late"))["late"].parent_order_id == protected.entry.id
+
+
+def test_our_own_sale_is_not_turned_into_a_stop_of_a_buy(protected):
+    sale = StockPaperOrder(account_id=protected.entry.account_id, client_order_id="alpaca-sale", broker_order_id="sale", symbol="SPY", side="sell",
+                           quantity=D("5"), order_type="stop", stop_price=D("90"), time_in_force="gtc", status="new", source="scheduled_paper_signal")
+    protected.db.add(sale)
+    protected.db.commit()
+    protected.take(_leg("sale"), hints={"sale": "entry"})
+    assert (sale.parent_order_id, sale.leg_role) == (None, None)
+
+
+@pytest.mark.parametrize("sent,kept", [({"order_class": "OTO", "status": "held"}, ("oto", "held")), ({"order_class": "", "status": None}, ("simple", "unknown"))])
+def test_a_strangers_order_is_kept_as_alpaca_describes_it(protected, sent, kept):
+    row = protected.take(_leg("outside", **sent))["outside"]
+    assert (row.order_class, row.status) == kept and (row.stop_price, row.reserved_cash, row.source) == (90, 0, "broker_import")
+
+
+@pytest.mark.parametrize("first,second,same", [
+    ({"id": "a", "qty": "1"}, {"id": "a", "qty": "1", "activity_event_id": "9", "net_amount": "5"}, True), ({"id": "a", "qty": "1"}, {"id": "a", "qty": "2"}, False),
+    ({"activity_type": "FEE", "net_amount": "-1.0"}, {"activity_type": "FEE", "net_amount": "-1", "activity_source": "x"}, True),
+    ({"activity_type": "FEE", "net_amount": "-1"}, {"activity_type": "FEE", "net_amount": "-2"}, False),
+    ({"activity_type": "FEE", "net_amount": "odd"}, {"activity_type": "FEE", "net_amount": "odd"}, False)])
+def test_two_reports_of_one_event_are_the_same_only_with_the_same_amounts(first, second, same):
+    assert ledger_service._same_activity(first, second) is same
+
+
+def test_only_labels_stored_with_the_same_event_are_put_back(book):
+    from app.models.stock_paper import StockPaperBrokerActivity
+
+    stream = {"activity_source": ledger_service.STREAM_SOURCE, "activity_event_id": "7", "commission": "0.02"}
+    for name, kept in (("known", stream), ("plain", {}), ("changed", stream | {"qty": "9"})):
+        book.db.add(StockPaperBrokerActivity(account_id=book.account().id, broker_activity_id=name, activity_type="FILL", occurred_at=NOW,
+                                             raw_payload={"id": name, "qty": "1"} | kept))
+    book.db.commit()
+    rows = [{"id": name, "qty": "1"} for name in ("known", "plain", "changed", "new")] + [{"qty": "1"}, {"id": "known", "qty": "1", "commission": "0.03"}]
+    assert ledger_service._with_stored_stream_labels(book.db, rows)[1:5] == rows[1:5]
+    assert ledger_service._with_stored_stream_labels(book.db, rows[:1]) == [{"id": "known", "qty": "1"} | stream]
+    assert ledger_service._with_stored_stream_labels(book.db, rows[-1:]) == rows[-1:]  # another fee than the one stored
