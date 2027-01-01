@@ -6,7 +6,7 @@ import pytest
 
 from test_paper_short_automation import OPEN, automated, bar, cycle, signal  # noqa: F401  (fixture)
 from test_paper_short_pilot import setup  # noqa: F401  (fixture)
-from app.models import Notification
+from app.models import Notification, NotificationDelivery
 from app.models.paper_short_pilot import PaperShortOrder
 from app.services import paper_short_automation as auto, paper_short_pilot as pilot
 from app.services.notifications import trading_blocking_critical_filter
@@ -81,6 +81,24 @@ def test_an_entry_the_broker_never_confirmed_counts_as_an_open_short(automated):
     for minute in range(1, 12):
         cycle(db, broker, ENTRY + timedelta(minutes=minute))
     assert watch(db, ENTRY + timedelta(minutes=12)) == "unwatched"
+
+
+def test_a_second_short_without_a_check_gets_its_own_message(held):
+    db, _ = held
+    assert watch(db, ENTRY + timedelta(minutes=12)) == "unwatched"
+    first = db.query(PaperShortOrder).one()
+    db.add(PaperShortOrder(**{column.name: getattr(first, column.name) for column in PaperShortOrder.__table__.columns
+                              if column.name not in {"id", "client_order_id", "broker_order_id", "active_slot", "symbol"}},
+                           client_order_id="second", symbol="MSFT", active_slot=None))
+    db.query(PaperShortOrder).filter_by(symbol="MSFT").one().filled_quantity = 2
+    db.commit()
+    for minute in (13, 18):
+        assert watch(db, ENTRY + timedelta(minutes=minute)) == "unwatched"
+    assert alerts(db) == [("resolved", "critical"), ("open", "critical")]
+    message = db.query(Notification).filter_by(source="paper_short_watch", status="open").one().message
+    assert "AAPL (2 shares), MSFT (2 shares)" in message
+    sent = [row.message for row in db.query(NotificationDelivery)]
+    assert len(sent) == 2 and "MSFT" in sent[1]  # not held back as a repeat of the first
 
 
 def test_outside_the_session_and_without_a_short_nothing_is_raised(held):
