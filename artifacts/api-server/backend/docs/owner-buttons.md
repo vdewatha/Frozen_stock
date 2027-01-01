@@ -41,6 +41,20 @@ Do not publish between 09:25 and 16:05.
 | Not halted, but no buys, and a critical alert is open | Read the alert, then Resolve |
 | You want out of everything | Cancel and flatten, until it reports nothing left |
 
+## If you sell at Alpaca's own website
+
+The bot does not take a sale by hand as "stay out". Played with a simulated broker, app running or off:
+
+| You did at Alpaca | The bot |
+|---|---|
+| Sold one stock | books it, goes on, and may buy the same stock again after 30 minutes |
+| Sold part of a stock | puts a stop on the shares that are left |
+| Cancelled stops | puts them back within minutes |
+| Sold everything, VOO and SGOV too | pauses itself when over half of the account changed hands in 24 hours. **The next day it resumes by itself and buys again**, VOO and SGOV at once |
+
+- To stay out, use **Cancel and flatten** here, or press **Kill Switch** before or after selling at Alpaca. Press it also when it is already on: only your own press holds.
+- To start again, press Resume paper recovery. It refuses while over a quarter of the account changed hands in the last 24 hours ("risk.turnover").
+
 ## Where the screens say less than they should
 
 - Halt account does not say that due sales wait until you resume.

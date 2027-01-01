@@ -250,6 +250,26 @@ def test_unexplained_halts_stay_with_operator(actor, payload, account_reason, re
     assert db.query(Notification).filter_by(source=recovery.AUTO_RESUME_ACTOR).count() == 1
 
 
+@pytest.mark.parametrize("actor,residual,enabled,by_itself", [
+    ("stock_monitor", False, True, True),
+    ("stock_monitor", False, False, False),
+    ("stock_monitor", True, True, False),
+    ("admin", False, True, False),
+])
+def test_the_alert_says_whether_the_pause_ends_by_itself(monkeypatch, actor, residual, enabled, by_itself):
+    """A turnover pause said "needs an operator" and then lifted itself a day later, buying again."""
+    db = _db()
+    now = datetime(2026, 10, 30, 15, 0, tzinfo=UTC)
+    _account(db, now, halt_reason="pause").unexplained_residual = residual
+    _paused(db, now, actor=actor, payload={"monitor_breach_keys": ["risk.turnover"]} if actor == "stock_monitor" else {})
+    db.commit()
+    monkeypatch.setattr(settings, "paper_auto_revalidation_enabled", enabled)
+    assert _resume(db, now)["status"] == "needs_operator"
+    alert = db.query(Notification).filter_by(source=recovery.AUTO_RESUME_ACTOR).one()
+    assert ("resumes by itself" in alert.message and "press Kill Switch" in alert.message) is by_itself
+    assert (alert.title == "Paper halt needs an operator") is not by_itself
+
+
 def test_legacy_pause_without_prior_context_fails_closed():
     db = _db()
     now = datetime(2026, 10, 30, 15, 0, tzinfo=UTC)
