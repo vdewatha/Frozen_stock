@@ -18,6 +18,7 @@ from app.tasks.celery_app import (
 )
 
 LAUNCHER = Path(__file__).resolve().parents[1] / "scripts" / "run_local_stack.sh"
+GATEWAY = Path(__file__).resolve().parents[2] / "src" / "production-server.ts"
 
 
 def _declared_queues() -> set[str]:
@@ -83,3 +84,15 @@ def test_local_launcher_gives_learning_to_the_research_worker_only():
     assert [literal for literal in literals if "learning" in literal.split(",")] == ["learning"]
     for general in re.findall(r'^\s*general_queues="([a-z_,]+)"$', source, flags=re.MULTILINE):
         assert "learning" not in general.split(",")
+
+
+def test_the_published_gateway_has_a_worker_for_every_queue():
+    source = GATEWAY.read_text()
+    start = source.index("if (compactPaperWorker) {")
+    compact, separate = source[start:].split("    return;\n  }\n", 1)
+    for workers in (compact, separate):
+        served = {queue for literal in re.findall(r"--queues=([a-z_,]+)", workers) for queue in literal.split(",")}
+        assert served == _declared_queues()
+    # Research must not share a worker with trading, risk, monitoring or the broker.
+    lanes = [set(literal.split(",")) for literal in re.findall(r"--queues=([a-z_,]+)", compact)]
+    assert [lane for lane in lanes if "learning" in lane] == [{"learning"}]

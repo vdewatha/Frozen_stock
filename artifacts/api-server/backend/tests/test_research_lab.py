@@ -329,7 +329,8 @@ def test_finished_days_of_signals_are_kept_with_the_report_and_survive_a_second_
     assert again[0] == first[0] and sorted({day for part in again for day in part["days"]})[:2] == ["2026-12-08", "2026-12-09"]
     lab.run_cycle(db, now=NOW + timedelta(days=1))
     latest = db.execute(select(ResearchLabReport).order_by(ResearchLabReport.session.desc()).limit(1)).scalar_one()
-    assert all("2026-12-08" not in part["days"] for part in latest.detail["signal_days"])   # only the new day
+    assert latest.session.isoformat() == "2026-12-11"
+    assert latest.detail["signal_days"] == []   # every finished day is kept with the report before; none is read twice
 
 
 def test_readiness_follows_the_trading_cycles_own_rule(db):
