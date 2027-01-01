@@ -586,3 +586,48 @@ def test_equity_curve_spans_the_whole_history_not_the_newest_365_snapshots(book)
     days = {p[0].date() for p in points if p[0] < NOW - timedelta(days=2)}
     assert len(days) >= 38  # one end-of-day point per older day
     assert len(points) < 300  # 15-minute buckets for the last two days, not every snapshot
+
+
+def test_a_holding_says_how_many_shares_have_no_stop_loss(book):
+    """A holding whose stop was gone showed only its planned exit ("Horizon exit")."""
+    db, account, strategy = book
+    _, entry = add_holding(db, account, strategy)
+
+    def warning():
+        db.commit()
+        return paper_overview(db, now=NOW)["positions"][0]["stop_warning"]
+
+    def leg(shares, **values):
+        values = {"order_type": "stop", "leg_role": "stop_loss", "status": "new"} | values
+        row = StockPaperOrder(account_id=account.id, strategy_id=strategy.id, symbol="SPY", side="sell",
+                              client_order_id=f"leg-{db.query(StockPaperOrder).count()}", source="test",
+                              quantity=Decimal(shares), **values)
+        db.add(row)
+        return row
+
+    assert warning() == "No stop-loss"
+    target = leg(10, order_type="limit", leg_role="take_profit", parent_order_id=entry.id)
+    assert warning() == "No stop-loss", "a take-profit does not stop a loss"
+    stop = leg(4, parent_order_id=entry.id)
+    assert warning() == "Stop-loss on 4 of 10 shares"
+    stop.quantity = Decimal(10)
+    assert warning() is None
+    stop.status = target.status = "cancelled"
+    assert warning() == "No stop-loss"
+    sale = leg(10, order_type="limit", leg_role=None)
+    assert warning() is None, "the app is selling it"
+    sale.status = "cancelled"
+    leg(10, leg_role=None)
+    assert warning() is None, "a stop placed by hand at the broker counts too"
+
+
+def test_holdings_that_never_carry_a_stop_get_no_warning(book):
+    db, account, strategy = book
+    strategy.strategy_type, strategy.current_status = PASSIVE_ARM_TYPE, "target_weight_active"
+    _, order = add_holding(db, account, strategy)
+    with patch("app.services.target_weight_book.book_symbols", return_value=frozenset({"SPY"})):
+        db.commit()
+        assert paper_overview(db, now=NOW)["positions"][0]["stop_warning"] is None
+    order.source, order.strategy_id = "cost_probe", None
+    db.commit()
+    assert paper_overview(db, now=NOW)["positions"][0]["stop_warning"] is None

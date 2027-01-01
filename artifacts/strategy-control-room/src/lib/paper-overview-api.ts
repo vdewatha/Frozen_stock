@@ -49,6 +49,8 @@ export type OverviewPosition = {
   horizon_source?: "lot" | "lots" | "strategy_time_stop" | "target_weight" | "cost_probe" | null;
   exit_intent: string | null;
   stop_price: string | null;
+  /** Shares without a working stop-loss ("No stop-loss"); empty when all are covered or none is due. */
+  stop_warning?: string | null;
 };
 export type OverviewStrategy = {
   id: number; name: string; status: string;
