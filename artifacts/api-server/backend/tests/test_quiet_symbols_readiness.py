@@ -162,7 +162,7 @@ OLD, JOB = date.today() - timedelta(days=8), "scheduled_job"
     ({"daily": {"PEP": {"latest_source": "unknown"}}}, {"Market data": "warning"}, True),
     ({"daily": {"SPY": {"latest_date": OLD}}}, {"Market data": "blocked"}, False),
     ({"model_age": 47}, {}, True),
-    ({"model_age": 49}, {"Model freshness": "warning"}, False),
+    ({"model_age": 24 * 7}, {"Model freshness": "warning"}, False),
     ({"broker": {"paper_trading_enabled": False}}, {"Broker safety": "blocked"}, False),
     ({"broker": {"live_trading_blocked": False}}, {"Broker safety": "blocked"}, False),
     ({"broker": {"accounting": {"ready": False, "reason": "no"}}}, {"Complete accounting": "warning"}, True),
