@@ -309,6 +309,21 @@ def test_a_stop_in_doubt_adds_nothing_and_holds_back_no_other_exit():
     recorded.assert_called_once()
 
 
+def test_a_stop_in_doubt_alone_blocks_a_buy():
+    """Without another exit beside it, only the doubt itself can hold the buy back."""
+    held = _stop_position("110")
+    held.symbol, held.current_price, held.observed_at = "SPY", Decimal("109"), datetime.now(timezone.utc)
+    db = _ModelDb([_MA], {"StockPaperPosition": [held]})
+    db.commit = lambda: None
+    with patch("app.services.stock_exit_rearm.record_unconfirmed"), \
+         patch("app.services.stock_exit_rearm.recent_minute_closes", return_value=[]):
+        result, reserve = _run(db, {"moving_average_crossover": "BUY"}, {})
+    by_strategy = {row["strategy"]: row for row in result["results"]}
+    assert by_strategy["protective_stop"]["status"] == "deferred"
+    assert by_strategy["moving_average_crossover"]["status"] == "skipped"
+    reserve.assert_not_called()
+
+
 def test_protective_stop_runs_even_when_no_signal_is_actionable():
     db = _ModelDb([_MA], {"StockPaperPosition": [_stop_position("110")]})
     _result, reserve = _run(db, {"moving_average_crossover": "HOLD"}, {})

@@ -124,3 +124,29 @@ def test_a_tie_made_by_the_rounded_average_alone_is_not_a_tie():
     baseline, rows, orders = split_order("20.0001", quantities=("49.9", "0.1"), prices=("20", "20.03"))
     orders[0]["filled_qty"] = "50"
     assert run(baseline, rows, orders, cash="99000", positions={"SGOV": "50"})["status"] == "consistent"
+
+
+def half_cent_order(identifier, *, average="1.005"):
+    """One share for $1.005: the broker may have taken $1.00 or $1.01."""
+    return ({"id": identifier, "activity_type": "FILL", "symbol": "SPY", "order_id": identifier, "side": "buy",
+             "qty": "1", "price": "1.005", "transaction_time": "2026-09-29T19:07:49Z"},
+            {"id": identifier, "symbol": "SPY", "side": "buy", "status": "filled",
+             "filled_qty": "1", "filled_avg_price": average})
+
+
+@pytest.mark.parametrize("cash,status", [("99998.99", "consistent"), ("99998.98", "mismatch"), ("99999.00", "mismatch")])
+def test_an_order_from_before_the_baseline_is_in_the_opening_cash_and_explains_nothing(cash, status):
+    row, order = half_cent_order("old")
+    baseline = observed_baseline([row], "99998.99", {"SPY": "1"}, "2026-09-29T19:07:49Z")
+    report = diagnose(baseline, [row], [order], cash, {"SPY": "1"}, currency="USD", broker="alpaca_paper", allow_ambiguous=True)
+    assert report["status"] == status, report
+    assert "ambiguous_rounding" not in report
+
+
+@pytest.mark.parametrize("average,status", [("1.005", "consistent"), ("1.05", "unavailable"), ("0", "unavailable"),
+                                            ("-1.005", "unavailable")])
+def test_an_order_that_rounds_two_ways_still_needs_its_own_average_price(average, status):
+    row, order = half_cent_order("new", average=average)
+    baseline = observed_baseline([], "100000", {}, "2026-09-29T19:00:00Z")
+    report = diagnose(baseline, [row], [order], "99998.99", {"SPY": "1"}, currency="USD", broker="alpaca_paper", allow_ambiguous=True)
+    assert report["status"] == status, report

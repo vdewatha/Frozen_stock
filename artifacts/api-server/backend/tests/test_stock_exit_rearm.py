@@ -455,6 +455,20 @@ class ExitRearmTests(unittest.TestCase):
             db.commit()
             self.doubt(db, minute=None, later=5)
 
+    def test_a_doubtful_price_is_kept_for_the_next_run_and_noted_once_in_three_minutes(self):
+        def kept(db):
+            db.rollback()  # what the next run, in another process, can see
+            return db.query(StockPaperLedgerEvent).filter_by(status="below_stop_unconfirmed").count()
+
+        with Session(self.engine) as db:
+            self.reset(db)
+            self.pause(db, "stock_monitor")
+            for later, count in ((0, 1), (1, 1), (2, 1)):
+                self.doubt(db, minute=None, later=later)
+                self.assertEqual(kept(db), count, f"{later} minutes later")
+            self.doubt(db, minute="105", later=4)
+            self.assertEqual(kept(db), 2)
+
     def test_only_a_usable_minute_price_confirms(self):
         for name, price, options in (
             ("too old", "96", {"age": 11}), ("from before the open", "96", {"age": 9}), ("zero", "0", {}),
@@ -695,6 +709,8 @@ class ExitRearmTests(unittest.TestCase):
             self.assertEqual(result["results"][0]["lots"][0]["status"], "rejected")
             db.refresh(account)
             self.assertEqual(account.status, "reconciled")
+            db.rollback()
+            self.assertEqual(db.query(StockPaperLedgerEvent).filter_by(event_type="exit_rearm", status="rejected").count(), 1)
             again = self.rearm(db, gateway)
             self.assertEqual(gateway.calls, 1)
             self.assertIn("backing off", again["results"][0]["reason"])
