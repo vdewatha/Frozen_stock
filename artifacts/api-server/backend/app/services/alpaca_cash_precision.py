@@ -6,6 +6,7 @@ from app.services.alpaca_activity_v2 import amount, normalize, reconcile_baselin
 
 POLICY = "alpaca-usd-cent-diagnostic-v1"
 CENT = Decimal("0.01")
+AVERAGE_STEP = Decimal("0.0001")  # A shorter average is read as one whose last zeros were left out.
 FINISHED = frozenset({"filled", "canceled", "expired"})
 # Still working at the broker, so its cash is not settled to the cent yet.
 UNFINISHED = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace",
@@ -22,6 +23,18 @@ def _possible_cents(values):
         totals.add(sum(values, Decimal(0)).quantize(CENT, rounding=rule))
         totals.add(sum((value.quantize(CENT, rounding=rule) for value in values), Decimal(0)))
     return totals
+
+
+def _average_fits(average, quantity, gross):
+    """Whether the broker's average price belongs to these fills, as far as its own decimals go.
+
+    The broker rounds the average it reports. Over 193 shares an average with
+    four decimals leaves about a cent open, so an exact comparison refused
+    honest orders and the account stayed halted. This only says which fills the
+    average belongs to: the cash itself still has to match to the cent.
+    """
+    step = min(Decimal(1).scaleb(average.as_tuple().exponent), AVERAGE_STEP)
+    return average > 0 and abs(quantity * average - abs(gross)) <= quantity * step
 
 
 def _cent(value):
@@ -74,13 +87,14 @@ def _adjustment(rows, orders, *, allow_unfinished=False, allow_ambiguous=False):
         values = [amount(e["gross_cash_delta"]) for e in events]
         possible = _possible_cents(values)
         if allow_ambiguous and len(possible) > 1:
-            if average <= 0 or not _possible_cents([-sign * quantity * average]) & possible:
+            if average <= 0 or not (_average_fits(average, quantity, gross)
+                                    or _possible_cents([-sign * quantity * average]) & possible):
                 raise ValueError("Order average price does not corroborate fill proceeds")
             ambiguous[identifier] = sorted(total - gross for total in possible)
             continue
         per_order = _cent(gross)
         per_fill = sum((_cent(amount(e["gross_cash_delta"])) for e in events), Decimal(0))
-        if average <= 0 or _cent(-sign * quantity * average) != per_order:
+        if average <= 0 or not (_average_fits(average, quantity, gross) or _cent(-sign * quantity * average) == per_order):
             raise ValueError("Order average price does not corroborate fill proceeds")
         if per_fill != per_order:
             raise ValueError("Per-fill and per-order rounding disagree")
