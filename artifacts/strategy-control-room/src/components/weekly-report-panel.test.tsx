@@ -26,6 +26,9 @@ test("weekly report shows paper results next to the backtest and the blocked rea
   assert.match(html, /on track with its backtest/);
   assert.match(html, /earnings on &lt;date&gt;/);
   assert.match(html, /costs unverified/);
+  assert.doesNotMatch(html, /app off/);
+  const off = renderToStaticMarkup(<WeeklyReportView report={{ ...report, missed_sessions: ["2026-11-05", "2026-11-06"] }} stored />);
+  assert.match(off, /app off on 2 trading days/);
 });
 
 test("an empty account shows no invented trades", () => {
