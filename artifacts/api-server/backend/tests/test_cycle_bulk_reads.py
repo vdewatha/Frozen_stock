@@ -73,7 +73,7 @@ def test_inside_a_cycle_the_reads_do_not_grow_with_symbols(db):
     db.info[autotrader.CYCLE_READS] = {}
     cached = _queries(db, lambda: _every_symbol(db))
     assert uncached >= 5 * len(SYMBOLS)  # position + fills + orders, twice over, per symbol
-    assert cached == 3  # positions, fills, orders: once each
+    assert cached == 4  # positions, fills, accepted share counts, orders: once each
 
 
 def test_the_cache_is_dropped_after_the_cycle(db, monkeypatch):
