@@ -1184,6 +1184,31 @@ def paper_trade_reconciliation_job() -> dict:
     return _run_job("paper_trade_reconciliation_job", work)
 
 
+STOP_REPAIR_SOURCE = "stock_exit_rearm"
+
+
+def _tell_stop_repair(db, rearm: dict) -> None:
+    """One open alert while putting missing stops back fails; the next run that gets through closes it. Blocks nothing."""
+    try:
+        if rearm.get("status") in ("complete", "halted"):  # a skipped run put nothing back
+            resolve_successful_job_notifications(db, STOP_REPAIR_SOURCE)
+        elif rearm.get("status") == "failed" and not db.query(Notification.id).filter(
+            # By category too: an alert about one holding far below its stop has the same source.
+            Notification.category == "scheduled_job", Notification.source == STOP_REPAIR_SOURCE,
+            Notification.status.in_(("open", "acknowledged")),
+        ).first():
+            create_notification(
+                db, category="scheduled_job", severity="critical", source=STOP_REPAIR_SOURCE,
+                title="Missing stops are not being put back",
+                message=("The check that puts a missing stop-loss back at Alpaca failed, so a holding may be without one. "
+                         f"It tries again every five minutes. Error: {rearm.get('reason')}"),
+                entity_type="job", payload={"job": "stock_paper_broker_reconciliation_job", "error": rearm.get("reason")})
+        db.commit()
+    except Exception as exc:  # telling must never break reconciliation either
+        db.rollback()
+        logger.error("stop repair alert unavailable: %s", type(exc).__name__)
+
+
 @celery_app.task
 def stock_paper_broker_reconciliation_job() -> dict:
     """Refresh the broker-observed stock-paper ledger, then re-arm broker exits.
@@ -1223,6 +1248,8 @@ def stock_paper_broker_reconciliation_job() -> dict:
         except Exception as exc:  # re-arm must never break reconciliation
             db.rollback()
             rearm = {"status": "failed", "reason": f"{exc.__class__.__name__}: {exc}"}
+            logger.exception("missing stops could not be checked or put back")
+        _tell_stop_repair(db, rearm)
         return {
             "status": "complete",
             "job": "stock_paper_broker_reconciliation_job",

@@ -23,6 +23,8 @@ stop normally wait for the app-side stop. That one does not run while the
 account is halted or recovery is paused, and the shares then had no protection
 at all until the resume. In that case only, in the regular session, their
 uncovered whole shares are sold at the market (``paper_sell_below_stop_while_paused``).
+The broker's price alone never triggers it (``unconfirmed_breach``): a second,
+independent reading must also be at or below the stop.
 
 Safety contract:
 
@@ -59,9 +61,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import RiskRule, StockPaperRecoveryState, Strategy
+from app.models import IntradayBar, MarketPrice, Notification, RiskRule, StockPaperRecoveryState, Strategy
 from app.models.stock_paper import StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition
 from app.services.exchange_sessions import session_bounds
+from app.services.intraday_data import MARKET_DATA_PROVIDER
+from app.services.notifications import LEFT_UNSOLD_CATEGORY, create_notification
 from app.services.stock_paper_ledger import (
     ENTRY_EXIT_ORDER_CLASSES,
     MAX_BROKER_SNAPSHOT_AGE,
@@ -81,6 +85,7 @@ from app.services.stock_paper_ledger import (
     active_paper_broker_name,
     active_paper_gateway,
     build_exit_plan,
+    ledger_status,
     live_exit_orders,
 )
 from app.services.strategy_execution_policy import exit_leg_percentages, exit_policy_for
@@ -100,7 +105,17 @@ REARM_RECOVERY_STATES = frozenset({"armed", "resumable"})
 REJECTION_BACKOFF = timedelta(minutes=60)
 # A fresh app-side sell reservation is about to replace exits; give it this long.
 RESERVED_SELL_GRACE = timedelta(minutes=10)
+# What confirms that a price really is below its stop before shares are sold for it.
+CONFIRMING_BAR_MAX_AGE = timedelta(minutes=10)
+SECOND_READING_AFTER, SECOND_READING_WITHIN = timedelta(minutes=3), timedelta(minutes=20)
+# A larger fall looks like a split the broker's share count does not show yet (3:2 is a third off).
+LARGEST_CREDIBLE_FALL = Decimal("0.30")
+BREACH_UNCONFIRMED = "below_stop_unconfirmed"
 UNCERTAIN_STATUSES = frozenset({"unknown", "submitting"})
+# 4xx answers that refuse nothing (timeout, conflict, too early, too many
+# requests). As for every other order, the broker is asked whether it has the
+# order; counted as a rejection, one left the shares without a stop for an hour.
+NOT_A_REFUSAL = frozenset({408, 409, 425, 429})
 ET = ZoneInfo("America/New_York")
 
 
@@ -121,6 +136,103 @@ def _fmt(value: Decimal) -> str:
 def _session_open(now: datetime) -> bool:
     bounds = session_bounds(now.astimezone(ET).date())
     return bounds is not None and _utc(bounds[0]) <= now < _utc(bounds[1])
+
+
+def recent_minute_closes(db: Session, symbol: str, now: datetime) -> list:
+    """``(opened_at, close)`` of the newest two minute bars of this session, newest first; none older than ten minutes."""
+    session = session_bounds(now.astimezone(ET).date())
+    return db.query(IntradayBar.opened_at, IntradayBar.close).filter(
+        IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m", IntradayBar.provider == MARKET_DATA_PROVIDER,
+        IntradayBar.opened_at >= max(now - CONFIRMING_BAR_MAX_AGE, _utc(session[0]) if session else now),
+        IntradayBar.opened_at <= now, IntradayBar.close > 0,
+    ).order_by(IntradayBar.opened_at.desc()).limit(2).all()
+
+
+def split_like_fall(db: Session, symbol: str, price: Decimal, average: Decimal, now: datetime) -> Decimal | None:
+    """What the shares were worth (cost or last close), when ``price`` is so far under it that it looks like a split."""
+    today = now.astimezone(ET).date()
+    close = db.query(MarketPrice.close).filter(
+        MarketPrice.symbol == symbol, MarketPrice.price_date < today,
+        MarketPrice.price_date >= today - timedelta(days=7), MarketPrice.close > 0,
+    ).order_by(MarketPrice.price_date.desc(), MarketPrice.id.desc()).first()
+    usual = max(average, close[0] if close else average)
+    return usual if price < usual * (1 - LARGEST_CREDIBLE_FALL) else None
+
+
+def _alert_left_unsold(db: Session, account, unsold: dict[str, str]) -> None:
+    """One critical alert for each holding that nothing sells until a person looks; closed once that is over."""
+    still = set(unsold)
+    for row in db.query(Notification).filter(Notification.category == LEFT_UNSOLD_CATEGORY,
+                                             Notification.status != "resolved").all():
+        symbol = (row.payload or {}).get("symbol")
+        if symbol in still:
+            still.discard(symbol)
+        else:
+            row.status, row.resolved_at = "resolved", datetime.utcnow()
+    for symbol in sorted(still):
+        create_notification(
+            db, category=LEFT_UNSOLD_CATEGORY, severity="critical", source="stock_exit_rearm",
+            title=f"{symbol} is far below its stop and is not sold during the pause",
+            message=(f"{unsold[symbol]}. If the company split its stock, the broker's share count is out of date and "
+                     f"nothing is lost: look before you press Resume, because the app's own stop can sell it from then on. "
+                     "If the fall is real, that is what should happen."),
+            entity_type="stock_paper_account", entity_id=account.id, payload={"symbol": symbol})
+
+
+def unconfirmed_breach(db: Session, account, symbol: str, price: Decimal, stop: Decimal, now: datetime,
+                       *, read_at: datetime | None = None, average: Decimal | None = None) -> str | None:
+    """Why ``price`` alone does not prove that the stop was passed; ``None`` when a second reading agrees.
+
+    ``price`` is one number in one broker reply. A single wrong print there would
+    sell a healthy holding, and nothing can undo that. The second reading is the
+    app's own newest minute bar or, when the last ten minutes have none, the
+    broker's price from an earlier run. Each reading that is not enough yet is
+    recorded, so the next run (five minutes later) can count it. ``read_at`` is
+    when the broker gave ``price`` (now, unless it was stored): one stored price
+    looked at twice is still one reading. The app's ordinary stop asks the same
+    question when the broker's price is all it has.
+    With ``average``, a fall the size of a stock split is never confirmed.
+    """
+    usual = None if average is None else split_like_fall(db, symbol, price, average, now)
+    split = usual is not None
+    read_at = _utc(read_at or now)
+    bars = recent_minute_closes(db, symbol, now)
+    bar = bars[0].close if bars else None
+    if not split and bar is not None and bar <= stop:
+        return None
+    if not split and bar is None:
+        if any(SECOND_READING_AFTER <= read_at - earlier <= SECOND_READING_WITHIN
+               for earlier in _unconfirmed_readings(db, account, symbol)):
+            return None
+    reason = (f"price {_fmt(price)} is more than {LARGEST_CREDIBLE_FALL:.0%} under {_fmt(usual)}, as after a stock split; "
+              "a person should look before anything is sold"
+              if split else
+              f"the broker's price {_fmt(price)} is below the stop but the newest minute price {_fmt(bar)} is not"
+              if bar is not None else
+              f"the broker's price {_fmt(price)} is below the stop and no recent minute price confirms it; "
+              "a second reading is needed")
+    record_unconfirmed(db, account, symbol, price, stop, bar, read_at, reason)
+    return reason
+
+
+def _unconfirmed_readings(db: Session, account, symbol: str) -> list[datetime]:
+    """When the prices that were not enough to sell ``symbol`` were read, newest first."""
+    rows = db.query(StockPaperLedgerEvent.payload).filter(
+        StockPaperLedgerEvent.account_id == account.id, StockPaperLedgerEvent.event_type == "exit_rearm",
+        StockPaperLedgerEvent.status == BREACH_UNCONFIRMED,
+    ).order_by(StockPaperLedgerEvent.id.desc()).limit(200).all()
+    return [datetime.fromisoformat(payload["read_at"]) for (payload,) in rows if payload["symbol"] == symbol]
+
+
+def record_unconfirmed(db: Session, account, symbol: str, price: Decimal, stop: Decimal, other: Decimal | None,
+                       read_at: datetime, reason: str) -> None:
+    """Keep the reading, at most one every three minutes per symbol: the trading cycle asks every minute."""
+    if any(timedelta(0) <= read_at - earlier < SECOND_READING_AFTER
+           for earlier in _unconfirmed_readings(db, account, symbol)[:1]):
+        return
+    _event(db, account, "exit_rearm", BREACH_UNCONFIRMED, f"{symbol} was not sold: {reason}",
+           {"symbol": symbol, "price": str(price), "stop_price": str(stop), "read_at": read_at.isoformat(),
+            "other_price": str(other) if other is not None else None})
 
 
 def is_rearm_order(order: StockPaperOrder) -> bool:
@@ -334,21 +446,22 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
             raise StockPaperUnavailable("Broker accepted an order without an identifier")
     except StockPaperUnavailable as exc:
         db.rollback()
-        if exc.status_code is not None and 400 <= exc.status_code < 500 and exc.status_code != 408:
-            order = db.get(StockPaperOrder, order_id)
+        code = exc.status_code
+        if code is not None and 400 <= code < 500 and code not in NOT_A_REFUSAL and not exc.names_client_order_id:
+            account, order = _account_then_order(db, account_id, order_id)
             order.status = "rejected"
-            _event(db, db.get(type(account), account_id), "exit_rearm", "rejected",
+            _event(db, account, "exit_rearm", "rejected",
                    f"Broker rejected the protective exit (HTTP {exc.status_code})",
                    {"order_id": order_id, "client_order_id": order.client_order_id, "symbol": order.symbol})
             db.commit()
             return "rejected"
-        return _uncertain(db, account, order_id)
+        return _uncertain(db, account_id, order_id)
     except Exception:
         db.rollback()
-        return _uncertain(db, account, order_id)
+        return _uncertain(db, account_id, order_id)
     account, order = _account_then_order(db, account_id, order_id)
     order.broker_order_id = broker_id
-    order.status = str(raw.get("status") or "accepted")
+    order.status = ledger_status(raw, "accepted")
     order.submitted_at = datetime.now(UTC)
     order.raw_payload = raw
     legs = []
@@ -405,9 +518,8 @@ def _withdraw_if_cancelled(db: Session, gateway, account_id: int, order_id: int)
     return True
 
 
-def _uncertain(db: Session, account, order_id: int) -> str:
-    order = db.get(StockPaperOrder, order_id)
-    account = db.get(type(account), account.id)
+def _uncertain(db: Session, account_id: int, order_id: int) -> str:
+    account, order = _account_then_order(db, account_id, order_id)
     order.status, order.uncertain_submission = "unknown", True
     _halt(account, "Order submission outcome is uncertain; read-only broker lookup/reconciliation required")
     _event(db, account, "order_submission", "unknown", account.halt_reason,
@@ -455,6 +567,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
     trading_enabled = not halted and not kill_switch
     strategies = {row.id: row for row in db.query(Strategy).all()}
     results: list[dict] = []
+    unsold: dict[str, str] = {}
     halted_now = False
     positions = db.query(StockPaperPosition).filter(
         StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0,
@@ -584,6 +697,13 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                     "price is already at or beyond the stop; the app-side protective stop exits it"
                     + (" once trading resumes" if halted or paused else ""))})
                 continue
+            doubt = unconfirmed_breach(db, account, symbol, price, stop_price, now, average=average) if breached else None
+            if doubt:
+                if split_like_fall(db, symbol, price, average, now):
+                    unsold[symbol] = doubt
+                lots.append(lot | {"status": "skipped", "stop_price": str(stop_price), "unconfirmed": True,
+                                   "reason": doubt})
+                continue
             if breached or (take_price is not None and price >= take_price):
                 take_price = None  # a take-profit below the market would sell at once
             # Each submission ends the account lock, so an operator's Cancel
@@ -621,6 +741,9 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                 break
             account = active_paper_account(db, for_update=True)
         results.append(entry | {"status": "evaluated", "lots": lots})
+    if _session_open(now):
+        _alert_left_unsold(db, account, unsold)
+    db.commit()  # keeps the readings that were not enough yet
     submitted = sum(1 for item in results for lot in item.get("lots", []) if lot.get("status") == "submitted")
     return base | {
         "status": "halted" if halted_now else "complete",

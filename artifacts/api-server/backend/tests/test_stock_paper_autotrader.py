@@ -292,6 +292,23 @@ def test_protective_stop_exits_breached_long_and_blocks_reentry():
     assert by_strategy["moving_average_crossover"]["status"] == "skipped"
 
 
+def test_a_stop_in_doubt_adds_nothing_and_holds_back_no_other_exit():
+    """The minute price (100) is below the stop, the broker's own price of a moment ago (109) is not."""
+    held = _stop_position("110")
+    held.symbol, held.current_price, held.observed_at = "SPY", Decimal("109"), datetime.now(timezone.utc)
+    db = _ModelDb([_MA, _MACD], {"StockPaperPosition": [held]})
+    db.commit = lambda: None
+    with patch("app.services.stock_exit_rearm.record_unconfirmed") as recorded, \
+         patch("app.services.stock_exit_rearm.recent_minute_closes", return_value=[]):
+        result, reserve = _run(db, {"moving_average_crossover": "BUY", "macd_momentum": "SELL"},
+                               {"macd_momentum": Decimal("4")})
+    by_strategy = {row["strategy"]: row for row in result["results"]}
+    assert by_strategy["protective_stop"]["status"] == "deferred"
+    assert by_strategy["moving_average_crossover"]["status"] == "skipped"
+    assert [call.kwargs["idempotency_key"].split(":")[-2] for call in reserve.call_args_list] == ["macd_momentum"]
+    recorded.assert_called_once()
+
+
 def test_protective_stop_runs_even_when_no_signal_is_actionable():
     db = _ModelDb([_MA], {"StockPaperPosition": [_stop_position("110")]})
     _result, reserve = _run(db, {"moving_average_crossover": "HOLD"}, {})

@@ -665,8 +665,43 @@ def _sell_key(db: Session, account_id: int, symbol: str, base: str, now: datetim
     return sell_retry_key(base, attempt)
 
 
+def _stop_price_doubt(db: Session, account, position, price: Decimal, stop: Decimal, now: datetime,
+                      broker_price_only: bool) -> str | None:
+    """Why ``price`` alone does not show that the stop was passed; ``None`` when nothing speaks against it.
+
+    One wrong number, from the feed or in the broker's reply, would sell a
+    healthy holding. A minute price waits while a fresh broker price says
+    otherwise, unless that broker price is the older of the two and the minute
+    before is below the stop as well: then the market has moved on. The
+    broker's price with no minute price behind it needs a second reading
+    (``unconfirmed_breach``). The next cycle, a minute later, asks again.
+    """
+    from app.services.stock_exit_rearm import (
+        CONFIRMING_BAR_MAX_AGE, recent_minute_closes, record_unconfirmed, unconfirmed_breach,
+    )
+
+    mark, observed = getattr(position, "current_price", None), getattr(position, "observed_at", None)
+    if broker_price_only:
+        reason = unconfirmed_breach(db, account, position.symbol, price, stop, now, read_at=observed)
+    else:
+        if mark is None or mark <= stop or observed is None:
+            return None
+        if not timedelta(0) <= now - _aware(observed) <= CONFIRMING_BAR_MAX_AGE:
+            return None
+        bars = recent_minute_closes(db, position.symbol, now)
+        if (len(bars) == 2 and all(bar.close <= stop for bar in bars)
+                and _aware(observed) < _aware(bars[0].opened_at) + timedelta(minutes=1)):
+            return None
+        reason = f"the minute price {price} is below the stop but the broker's own price {mark} is not"
+        record_unconfirmed(db, account, position.symbol, price, stop, mark, now, reason)
+    if reason:
+        db.commit()
+    return reason
+
+
 def _protective_stop(db: Session, account, symbol: str, price: Decimal | None,
-                     rules: dict, session_key: str, type_by_id: dict | None = None) -> dict | None:
+                     rules: dict, session_key: str, type_by_id: dict | None = None, *,
+                     broker_price_only: bool = False) -> dict | None:
     """Exit a long whose loss from average entry breaches the stop budget.
 
     The governed stock path previously had no price-based exit at all: a
@@ -701,6 +736,9 @@ def _protective_stop(db: Session, account, symbol: str, price: Decimal | None,
                          "broker_stop_quantity": str(covered)}
     if covered > 0:
         result["broker_stop_quantity"] = str(covered)
+    doubt = _stop_price_doubt(db, account, position, price, entry * (1 - stop_pct), datetime.now(UTC), broker_price_only)
+    if doubt:
+        return result | {"status": "deferred", "reason": f"{doubt}; the next cycle decides"}
     try:
         owner_id = _sell_owner_id(db, account.id, symbol, type_by_id, quantity) if type_by_id else None
         order = reserve_stock_paper_order(
@@ -1147,6 +1185,18 @@ def _held_outside_cycle(db: Session, account, symbols: set[str], target_book) ->
     return {symbol for symbol in held if symbol and symbol not in symbols and symbol not in target_book}
 
 
+def _minute_price(db: Session, symbol: str) -> Decimal | None:
+    """The trusted minute price a signal would have been given; ``None`` when the feed has none right now."""
+    from app.services.trusted_data import trusted_intraday_observation
+
+    try:
+        return Decimal(str(trusted_intraday_observation(db, symbol, allow_session_gaps=True)["close"]))
+    except Exception as exc:  # the broker's mark is used instead
+        db.rollback()
+        logger.info("no minute price for the exits of %s: %s", symbol, exc.__class__.__name__)
+        return None
+
+
 def _exit_fallback_price(db: Session, account, symbol: str, now: datetime) -> tuple[Decimal | None, str | None]:
     """A recent broker mark for a held symbol with no signal price: ``(price, why_not)``.
 
@@ -1363,7 +1413,15 @@ def _run_signal_cycle(db: Session) -> dict:
             seen_strategy_types.add(strategy.strategy_type)
             strategies.append(strategy)
     if not strategies:
-        return base | {"status": "skipped", "reason": "no strategies are approved for paper trading"}
+        # "Pause Strategies" stops buying. What is already held keeps its time
+        # stop, rule exit and app-side stop: without them a lot due out stayed
+        # in, and an exit sell cancelled above for re-issue was never re-sent.
+        held = _held_outside_cycle(db, account, set(), target_book)
+        symbols = [symbol for symbol in symbols if symbol in held]
+        if not symbols:
+            return base | {"status": "skipped", "reason": "no strategies are approved for paper trading"}
+        base["symbols"] = list(symbols)
+        base["exits_only"] = "no strategies are approved for paper trading; open positions keep their exits"
 
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
     rules = rule.value if rule else {}
@@ -1481,7 +1539,10 @@ def _run_signal_cycle(db: Session) -> dict:
         # opposing signals from different strategies are resolved
         # deterministically instead of by strategy id order.
         actionable: list[tuple[object, dict, dict]] = []
-        observed_price: Decimal | None = None
+        # Normally the first strategy's signal brings the minute price along. With
+        # every strategy paused no signal is made, and exits used the broker's mark
+        # of up to five minutes ago although a fresh price was there.
+        observed_price: Decimal | None = None if strategies else _minute_price(db, symbol)
         for strategy in strategies:
             scope = scope_by_type.get(strategy.strategy_type)
             if scope is not None and symbol not in scope:
@@ -1565,7 +1626,8 @@ def _run_signal_cycle(db: Session) -> dict:
                 db.rollback()
                 result.update({"status": "failed", "reason": f"{exc.__class__.__name__}: {exc}"})
             results.append(result)
-        if observed_price is None:
+        broker_price_only = observed_price is None
+        if broker_price_only:
             # No strategy produced a trusted price (a feed gap, an out-of-scope
             # or delisted name).  Entries need that data; a held lot's stop and
             # time stop must not wait for it.
@@ -1576,7 +1638,8 @@ def _run_signal_cycle(db: Session) -> dict:
                                 "reason": "no trusted signal price this cycle; exits use the broker's position mark"})
             elif unpriced is not None:
                 results.append({"symbol": symbol, "strategy": "exit_price", "status": "blocked", "reason": unpriced})
-        stop_result = _protective_stop(db, account, symbol, observed_price, rules, session_key, type_by_id)
+        stop_result = _protective_stop(db, account, symbol, observed_price, rules, session_key, type_by_id,
+                                       broker_price_only=broker_price_only)
         if stop_result is not None:
             results.append(stop_result)
         try:
@@ -1630,6 +1693,8 @@ def _run_signal_cycle(db: Session) -> dict:
         pending = _pending_orders(db, account.id, symbol)
         # Broker exit legs are resting protection, not an in-flight exit.
         exiting = any(row.side == "sell" and not _is_exit_leg(row) for row in pending)
+        if stop_result is not None and stop_result.get("status") == "deferred":
+            exiting = True  # the stop may be passed: add nothing, but other exits still go out
         if stop_result is not None and stop_result.get("status") == "submitted":
             exiting = True
             for _strategy, _signal, result in actionable:

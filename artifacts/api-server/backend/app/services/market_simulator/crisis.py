@@ -27,7 +27,7 @@ from .crisis_market import SLOW_BOOK_SYMBOL, CrisisFeed, at, make_market
 from .engine import SimulationConfig, SimulationError, _Run, check_accounting, replay
 
 RULES_FILE = Path(__file__).with_name("crisis_rules.json")
-RULES_SHA256 = "bb37895ca2d816d170ec19f1ea3a4dafeb496795a13edfdc423cce1442117f50"
+RULES_SHA256 = "8b95f2f1d2cc766dfc51f89c55a6f7f45abdb3a044c38087ed5cd34b306c0c94"
 TRADABLE = {"armed", "resumable"}
 # Risk checks whose halts the app leaves to a person on purpose.
 PERSON_ONLY = {"risk.exposure", "risk.concentration", "risk.turnover", "risk.volatility", "execution.fill_divergence"}
@@ -69,7 +69,7 @@ class Notes:
 
 
 class CrisisRun(_Run):
-    """One scenario with one seed. ``fault_symbols`` receive the scripted feed fault."""
+    """One scenario with one seed. ``fault_symbols`` receive the scripted wrong prices."""
 
     def __init__(self, rules: dict, name: str, seed: int, fault_symbols: tuple[str, ...], broken: Break | None, *args):
         self.rules, self.scenario, self.spec = rules, name, rules["scenarios"][name]
@@ -100,6 +100,10 @@ class CrisisRun(_Run):
             activity_delay=timedelta(minutes=spec.get("activity_delay_minutes", 0)),
             stream_down=tuple((at(shock, clock), at(shock, clock) + timedelta(minutes=5))
                               for clock in spec.get("stream_failure", ())),
+            wrong_price=(at(shock, spec["broker_price"]["from"]), at(shock, spec["broker_price"]["to"]))
+            if "broker_price" in spec else None,
+            wrong_factor=Decimal(str(spec.get("broker_price", {}).get("factor", 1))),
+            wrong_symbols=self.fault_symbols if "broker_price" in spec else (),
             largest_part=Decimal("0.4") if spec.get("slow_fills") or spec.get("partial_everything") else None)
 
     def make_broker(self, execution) -> CrisisBroker:
@@ -193,7 +197,7 @@ class CrisisRun(_Run):
         self.notes.counts["stops_put_back"] += int(repaired.get("submitted_count") or 0) - sold
         self.notes.counts["bare_shares_sold"] += sold
         self.notes.counts["below_a_missing_stop"] += sold + sum(
-            "at or beyond the stop" in str(lot.get("reason")) for lot in lots)
+            bool(lot.get("unconfirmed")) or "at or beyond the stop" in str(lot.get("reason")) for lot in lots)
         watch = self._job(db, "monitoring", lambda: run_stock_monitoring(db))
         self._job(db, "watchdog", lambda: run_stock_watchdog(db))
         self._job(db, "kill switch reset", lambda: reset_drawdown_kill_switch_after_window(db))
@@ -551,6 +555,8 @@ def _exercised(run: CrisisRun) -> bool:
         return notes.counts["fills_not_posted_at_a_check"] > 0
     if spec.get("stream_failure"):
         return run.broker.stream_failures > 0 and bool(run.broker.seen_labels)
+    if "broker_price" in spec:
+        return notes.counts["below_a_missing_stop"] > 0
     if "feed" in spec:
         return bool(run.fault_symbols) and bool(set(run.fault_symbols) & set(notes.held_at_shock))
     if spec.get("drop_stops"):
@@ -595,17 +601,19 @@ def _one(rules: dict, name: str, seed: int, dataset, fault_symbols=(), broken: B
 
 
 def run_scenario(name: str, seed: int, broken: Break | None = None) -> dict:
-    """One scenario and seed. A feed fault is first run on clean prices, to know what the bot would have done."""
+    """One scenario and seed. A wrong price is first run on clean prices, to know what the bot would have done."""
     rules = load_rules()
     spec = rules["scenarios"][name]
     dataset = make_market(spec, seed, rules)
-    if "feed" not in spec:
+    fault = spec.get("feed") or spec.get("broker_price")
+    if fault is None:
         return judge(_one(rules, name, seed, dataset, broken=broken))
-    clean_rules = {**rules, "scenarios": {**rules["scenarios"], name: {k: v for k, v in spec.items() if k != "feed"}}}
+    clean_spec = {key: value for key, value in spec.items() if key not in {"feed", "broker_price"}}
+    clean_rules = {**rules, "scenarios": {**rules["scenarios"], name: clean_spec}}
     clean = _one(clean_rules, name, seed, dataset)
     bought = {(row["session"], row["symbol"]) for row in clean.notes.buys}
     sold = {(session, symbol) for session, symbol, _price in app_sells(clean)}
-    count = spec["feed"]["symbols"]
+    count = fault["symbols"]
     # Two symbols the bot holds as the fault starts and one it does not, so both sides are tested.
     held = clean.notes.held_at_shock
     others = [symbol for symbol in rules["symbols"] if symbol not in held and symbol != "SPY"]

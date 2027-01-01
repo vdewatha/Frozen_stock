@@ -162,7 +162,7 @@ PYTHONPATH=. python scripts/run_crisis_scenarios.py breaks --out /tmp/breaks.jso
 - **More of the app runs than in a replay.** Every step also runs missing-stop repair, monitoring, the watchdog,
   automatic resume and automatic revalidation, in that order, every five minutes around the shock.
 - **The broker misbehaves as scripted** (`crisis_broker.py`): unreachable, lost replies, part fills, late activity, a
-  failed event stream, dropped stops. It never rejects an order at random.
+  failed event stream, dropped stops, a wrong price for a holding. It never rejects an order at random.
 - **`breaks`** switches off one protection at a time. Every pass mark must catch its break, or the command fails.
 - **"Met trouble"** in the table counts the runs in which the scripted fault touched something. A run that met nothing
   is not a pass.

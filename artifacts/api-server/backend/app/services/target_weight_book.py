@@ -968,7 +968,11 @@ def run_rebalance(db: Session, *, now: Optional[datetime] = None, executor: Opti
                         message=(f"Tranche {tranche} of {cycle}: {tranche_capital:.2f} of capital planned "
                                  f"({'first funding' if funding else 'monthly rebalance'}, band {band})"),
                         payload=payload)
-        db.flush()
+        # The plan's audit row holds the lock every audit writer needs, the
+        # kill switch included, and the first order below can wait over a
+        # minute for an account a reconciliation holds. That order's own
+        # commit used to put the plan on record; put it there now.
+        db.commit()
         rows = tranche_rows(db)
         base["planned"] = True
     states = tranche_states(rows)

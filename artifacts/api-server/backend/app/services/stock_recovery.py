@@ -40,6 +40,7 @@ from app.services.risk_settings import lock_active_risk_rule
 from app.services.stock_paper_ledger import (
     NONTERMINAL_ORDER_STATUSES,
     UNCERTAIN_ORDER_HALT_REASONS,
+    UNFILLED_ENTRY_STATUSES,
     UNSUBMITTED_ORDER_GRACE,
     AlpacaPaperGateway,
     StockPaperError,
@@ -50,9 +51,11 @@ from app.services.stock_paper_ledger import (
     _halt,
     _utc,
     broker_limit_price,
+    broker_stop_coverage,
     dispatch_reserved_order,
     exit_cancel_targets,
     reconcile_stock_paper_account,
+    regular_session_open,
     release_unsubmitted_reservation,
 )
 from app.services.stock_training_jobs import (
@@ -924,6 +927,9 @@ def record_stock_watchdog_heartbeat(db: Session, *, status: str, details: dict |
 
 
 FLATTEN_INCOMPLETE_REASON = "Recovery flattening did not complete for every position"
+UNFINISHED_CANCEL_HINT = (
+    "Press Cancel and flatten again to sell the rest, or Cancel orders to keep the positions; "
+    "Resume is available once one of them finishes and the cooldown ends.")
 FLATTEN_WORKING_REASON = "Recovery sells are at the broker and not filled yet; the positions are still held"
 
 
@@ -979,6 +985,8 @@ def _flatten_blocker(db: Session, account: StockPaperAccount, symbol: str, now: 
     blocked = _flatten_account_blocker(account)
     if blocked:
         return blocked
+    if not regular_session_open(now):
+        return "nothing can be sold outside the regular market session"
     rows = db.query(StockPaperOrder).filter_by(account_id=account.id, symbol=symbol).order_by(StockPaperOrder.id).all()
     live = [row for row in rows if row.status in NONTERMINAL_ORDER_STATUSES]
     if live:
@@ -998,7 +1006,22 @@ def _flatten_blocker(db: Session, account: StockPaperAccount, symbol: str, now: 
 
 def _broker_holdings(gateway: AlpacaPaperGateway) -> dict[str, Decimal]:
     """Shares the broker reports right now, per symbol. A short is negative."""
-    rows = gateway.positions()
+    return _holdings_of(gateway.positions())
+
+
+def _holding_left_out(gateway: AlpacaPaperGateway, symbol: str) -> Decimal:
+    """Shares of a symbol that the broker's list of holdings does not name.
+
+    A list that came back short looks exactly like a sale: the flatten then
+    said "no longer held" about shares that were still there. Asked for one
+    symbol, the broker answers that it holds none, or how many.
+    """
+    ask = getattr(gateway, "position", None)
+    row = ask(symbol) if ask is not None else None
+    return _holdings_of([row])[symbol] if row is not None else Decimal("0")
+
+
+def _holdings_of(rows: list[dict]) -> dict[str, Decimal]:
     if not isinstance(rows, list):
         raise StockPaperError("the broker returned an invalid list of holdings")
     holdings: dict[str, Decimal] = {}
@@ -1036,7 +1059,8 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
         buys = [row.id for row in _unanswered_buys(db, account_id, _now()) if row.symbol == symbol]
         reason = _flatten_blocker(db, account, symbol, _now())
         if reason is None:
-            held = _broker_holdings(gateway).get(symbol, Decimal("0"))
+            holdings = _broker_holdings(gateway)
+            held = holdings[symbol] if symbol in holdings else _holding_left_out(gateway, symbol)
             if held > 0:
                 quantity = min(quantity, held)
                 order_id = _recovery_order(db, account, position, quantity).id
@@ -1072,6 +1096,44 @@ def _flatten_position(db: Session, account_id: int, symbol: str, gateway: Alpaca
         "broker_held": held,  # when it was sold; None when the broker was not asked
         "unanswered_buys": buys,
     }
+
+
+def _vanished_holdings(db: Session, account_id: int, gateway: AlpacaPaperGateway, *, skip: set[str]) -> list[dict]:
+    """Holdings the broker's list left out before the sells began, which the ledger now shows as zero.
+
+    Nothing can be sold while the account has this difference, but the stops
+    are cancelled by now, so a holding that is still there must be named. The
+    fills say what should be held; the broker is asked about each one.
+    """
+    account = db.get(StockPaperAccount, account_id)
+    if not account.unexplained_residual:
+        db.commit()
+        return []
+    # What the app started with, and every fill since.
+    baseline = account.activity_baseline if isinstance(account.activity_baseline, dict) else {}
+    counted = {str(row.get("id")) for row in baseline.get("activities") or []}
+    owned = {symbol: Decimal(str(quantity)) for symbol, quantity in (baseline.get("positions") or {}).items()}
+    for fill in db.query(StockPaperFill).filter_by(account_id=account_id):
+        if fill.broker_activity_id not in counted:
+            owned[fill.symbol] = owned.get(fill.symbol, Decimal("0")) + (fill.quantity if fill.side == "buy" else -fill.quantity)
+    listed = {row.symbol for row in db.query(StockPaperPosition).filter(
+        StockPaperPosition.account_id == account_id, StockPaperPosition.quantity != 0)}
+    db.commit()  # no transaction while the broker answers
+    rows = []
+    for symbol, quantity in sorted(owned.items()):
+        if quantity <= 0 or symbol in listed or symbol in skip:
+            continue
+        try:
+            held = _holding_left_out(gateway, symbol)
+            if held == 0:
+                continue  # the broker confirms it: gone, not forgotten
+            quantity, reason = held, "the broker's list of holdings leaves it out, but asked about it the broker still holds it"
+        except Exception as exc:
+            reason = ("the broker's list of holdings leaves it out, and asking about it failed: "
+                      + (str(exc) if isinstance(exc, StockPaperError) else exc.__class__.__name__))
+        rows.append({"symbol": symbol, "quantity": quantity, "order_id": None, "client_order_id": None, "sent": False,
+                     "order_status": None, "reason": reason, "broker_held": None, "unanswered_buys": []})
+    return rows
 
 
 def _flatten_outcome(row: dict, gateway: AlpacaPaperGateway) -> None:
@@ -1224,6 +1286,7 @@ def _flatten_positions(db: Session, account_id: int, gateway: AlpacaPaperGateway
         StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0,
     ).order_by(StockPaperPosition.symbol).all()]
     rows = [row for row in (_flatten_position(db, account_id, symbol, gateway) for symbol in symbols) if row]
+    rows += _vanished_holdings(db, account_id, gateway, skip=set(symbols))
     for row in rows:
         _flatten_outcome(row, gateway)
         # A stop whose cancel was only requested is not protection to rely on.
@@ -1233,6 +1296,14 @@ def _flatten_positions(db: Session, account_id: int, gateway: AlpacaPaperGateway
             StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES - {"pending_cancel"}),
         ).count() > 0
     return rows
+
+
+OUTSIDE_ORDER_ADVICE = "Cancel it at Alpaca if you do not want it: this app does not touch an order it did not place."
+
+
+def _outside_orders(rows: list[StockPaperOrder]) -> str:
+    """Open orders placed at the broker by hand, which no button here cancels."""
+    return ", ".join(f"{row.side} {_number(row.quantity)} {row.symbol}" for row in rows if row.source == "broker_import")
 
 
 def _left_without_stop(db: Session, account_id: int) -> dict:
@@ -1265,6 +1336,74 @@ def _left_without_stop(db: Session, account_id: int) -> dict:
     return {"summary": summary, "positions_without_stop": [row.symbol for row in bare]}
 
 
+def _stops_left(db: Session, account_id: int) -> str:
+    """Which holdings still have a stop: an earlier "Cancel orders" may have taken every one of them."""
+    from app.services.target_weight_book import book_symbols
+
+    orders = _open_orders(db, account_id)
+    ending = {row.parent_order_id or row.id for row in orders if row.status == "pending_cancel"}
+    by_hand: dict[str, Decimal] = {}
+    for row in orders:
+        if (row.source == "broker_import" and row.side == "sell" and row.order_type in {"stop", "stop_limit"}
+                and (row.parent_order_id or row.id) not in ending):
+            by_hand[row.symbol] = by_hand.get(row.symbol, Decimal("0")) + row.quantity
+    slow_book = book_symbols(db)  # never carries a stop-loss
+    bare, only_by_hand, kept = [], [], False
+    for row in db.query(StockPaperPosition).filter(
+        StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0,
+    ).order_by(StockPaperPosition.symbol):
+        if row.symbol in slow_book:
+            continue
+        covered = broker_stop_coverage(db, account_id, row.symbol, without_groups=ending)
+        kept = kept or covered > 0
+        hand = min(by_hand.get(row.symbol, Decimal("0")), row.quantity - covered)
+        if hand > 0:
+            only_by_hand.append(f"{row.symbol} {_number(hand)}")
+        # Alpaca takes a stop for whole shares only; the app watches the fraction itself.
+        missing = row.quantity - covered - hand
+        if missing >= 1 or covered + hand <= 0:
+            bare.append(f"{row.symbol} {_number(missing)}" + (f" of {_number(row.quantity)}" if covered + hand > 0 else ""))
+    parts = []
+    if bare:
+        parts.append(f"NO stop-loss protects: {', '.join(bare)}.")
+    if only_by_hand:
+        parts.append(f"Only a stop placed by hand protects: {', '.join(only_by_hand)}.")
+    if kept:
+        parts.append("Stop-losses are left in place.")
+    return " ".join(parts)
+
+
+def _flatten_refused_for_outside_order(db: Session, account_id: int, outside: str, actor: str,
+                                       gateway: AlpacaPaperGateway) -> dict:
+    """The pause is in force and any stop stays at the broker. Only the app's own waiting buys are cancelled."""
+    cancelled, failures = [], [{"order_id": None, "symbol": None, "error": f"an outside order is open: {outside}"}]
+    for order in db.query(StockPaperOrder).filter(
+        StockPaperOrder.account_id == account_id, StockPaperOrder.side == "buy",
+        StockPaperOrder.status.in_(UNFILLED_ENTRY_STATUSES), StockPaperOrder.source != "broker_import",
+        StockPaperOrder.leg_role.is_(None), StockPaperOrder.broker_order_id.isnot(None),
+    ).order_by(StockPaperOrder.id).with_for_update().all():
+        try:
+            gateway.cancel_order(order.broker_order_id)
+        except Exception as exc:  # one refused cancel must not keep the rest
+            failures.append({"order_id": order.id, "symbol": order.symbol,
+                             "error": str(exc) if isinstance(exc, StockPaperError) else exc.__class__.__name__})
+            continue
+        order.status = "pending_cancel"
+        cancelled.append(order.id)
+    summary = (f"Trading is paused, but NO position was sold: an order placed outside this app is open: {outside}. "
+               f"{_stops_left(db, account_id)} Cancel that order at Alpaca, then press Cancel and flatten again.")
+    if cancelled:
+        summary += f" Waiting buys cancelled: {len(cancelled)}."
+    if len(failures) > 1:
+        refused = ", ".join(f"#{row['order_id']} {row['symbol']}" for row in failures[1:])
+        summary += f" Waiting buys the broker did not cancel: {refused}."
+    _event(db, action="flatten", status="blocked", actor=actor, reason=summary,
+           payload={"outside_orders": outside, "cancelled_order_ids": cancelled, "failures": failures})
+    db.commit()
+    return {"status": "failed", "cancelled_order_ids": cancelled, "flattened_order_ids": [], "positions": [],
+            "summary": summary, "failures": failures}
+
+
 def cancel_open_stock_orders(
     db: Session,
     *,
@@ -1278,7 +1417,12 @@ def cancel_open_stock_orders(
         return result  # its own summary names them, position by position
     try:
         db.expire_all()
-        return result | _left_without_stop(db, active_paper_account(db).id)
+        account_id = active_paper_account(db).id
+        left = _left_without_stop(db, account_id)
+        outside = _outside_orders(_open_orders(db, account_id))
+        if outside:
+            left["summary"] += f" Still open, because it was placed outside this app: {outside}. {OUTSIDE_ORDER_ADVICE}"
+        return result | left
     except Exception as exc:  # the orders are cancelled; a failed read must not report otherwise
         db.rollback()
         logger.warning("positions without a stop could not be listed: %s", exc.__class__.__name__)
@@ -1303,6 +1447,14 @@ def _cancel_open_stock_orders(
     that cannot be (no price, a cancel the broker refused, a rejected or
     unconfirmed sell) is reported in ``positions`` and ``summary`` and never
     stops the others: by then the protective stops are already cancelled.
+
+    An open order placed at the broker by hand is never cancelled here. With
+    one open, "Cancel orders" cancels the app's own orders and names it; a
+    flatten stops after the pause, before it cancels a stop, because nothing
+    can be sold until the outside order ends. The same goes for an account that
+    cannot be read or has an unexplained difference, and for a closed market:
+    nothing can be sold, so only the buys are cancelled and every stop and open
+    sell stays.
     """
     flatten = flatten_policy == "positions"
     state = enter_operator_pause(
@@ -1315,15 +1467,37 @@ def _cancel_open_stock_orders(
     account = active_paper_account(db, for_update=True)
     if not account:
         raise StockPaperError("Stock paper account is not initialized")
-    orders = db.query(StockPaperOrder).filter(
+    if flatten:
+        # The ledger can be a reconciliation behind the broker, either way: an
+        # outside order placed a minute ago would only be found once every stop
+        # was cancelled, and one cancelled a minute ago would still be refused.
+        account_id, pause_reason = account.id, account.halt_reason
+        db.commit()  # the pause stands whatever happens next
+        gateway = gateway or active_paper_gateway()
+        _reconcile_after_cancel(db, account_id, gateway)
+        account = db.get(StockPaperAccount, account_id, populate_existing=True)
+        if _flatten_account_blocker(account):  # one failed read must not stop a flatten
+            account.halt_reason = pause_reason
+            db.commit()
+            _reconcile_after_cancel(db, account_id, gateway)
+        outside = _outside_orders(_open_orders(db, account_id))
+        if outside:
+            return _flatten_refused_for_outside_order(db, account_id, outside, actor, gateway)
+        account = db.query(StockPaperAccount).filter_by(id=account_id).with_for_update().one()
+    orders = [order for order in db.query(StockPaperOrder).filter(
         StockPaperOrder.account_id == account.id,
         StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
-    ).with_for_update().all()
+    ).with_for_update().all() if order.source != "broker_import"]
+    kept = []
+    if flatten and (_flatten_account_blocker(account) or not regular_session_open(_now())):
+        ending = {order.id for order in orders if order.side == "buy"} | {
+            order.parent_order_id or order.id for order in orders if order.status == "pending_cancel"}
+        kept = [order for order in orders if order.side == "sell" and order.broker_order_id
+                and (order.parent_order_id or order.id) not in ending]
+        orders = [order for order in orders if order not in kept]
     local_only = []
     broker_orders = []
     for order in orders:
-        if order.source == "broker_import":
-            raise StockPaperError("Externally submitted nonterminal order requires manual broker review")
         if order.broker_order_id:
             order.status = "pending_cancel"
             broker_orders.append(order)
@@ -1428,6 +1602,14 @@ def _cancel_open_stock_orders(
             if row["outcome"] in {"not_sold", "unknown"} or (row["outcome"] == "partly_sold" and not row["order_open"])
         ]
         result["summary"] = _flatten_summary(positions)
+        still_open = {row.id for row in open_orders if row.status != "pending_cancel"}
+        kept_stops = {order.symbol for order in kept if order.id in still_open
+                      and (order.leg_role == "stop_loss" or order.order_type in {"stop", "stop_limit"})}
+        kept_sells = {order.symbol for order in kept if order.id in still_open} - kept_stops
+        if kept_stops:
+            result["summary"] += f" Stop-losses left in place: {', '.join(sorted(kept_stops))}."
+        if kept_sells:
+            result["summary"] += f" Open sells left in place: {', '.join(sorted(kept_sells))}."
         if (unread or holdings_error) and not positions:
             # An empty ledger proves nothing when the broker could not be read.
             result["summary"] = f"Nothing was sold, and the broker's positions could not be confirmed: {unread or holdings_error}."
@@ -1693,7 +1875,9 @@ def resume_stock_paper_after_revalidation(
     if actor == AUTOMATIC_RECOVERY_ACTOR:
         raise StockPaperError("Authorized operator revalidation is required before recovery can resume")
     if state.status not in {"cooldown", "revalidation_required", "resumable"}:
-        raise StockPaperError(f"Recovery state {state.status} is not waiting for revalidation")
+        raise StockPaperError(
+            f"Recovery state {state.status} is not waiting for revalidation"
+            + (f" ({state.pause_reason}). {UNFINISHED_CANCEL_HINT}" if state.status == "paused" else ""))
     if state.cooldown_until and _utc(state.cooldown_until) > now:
         raise StockPaperError(f"Recovery cooldown remains active until {_utc(state.cooldown_until).isoformat()}")
     account = _account_after_state(db, wait=wait_for_account)
@@ -2355,21 +2539,27 @@ def run_stock_watchdog(db: Session) -> dict:
     )
 
     state = _state(db)
+    # Decide (once per supervised boot) before this run refreshes the watchdog
+    # heartbeat, so the previous generation's heartbeat is the evidence used.
+    grace = open_restart_grace(
+        db,
+        now=_now(),
+        recovery_status=state.status,
+        prior_watchdog_heartbeat_at=state.last_watchdog_heartbeat_at,
+        source="stock_watchdog",
+    )
+    # Recording that decision takes the audit writers' lock, and a pause below
+    # can wait over a minute for an account a reconciliation holds. Keeping the
+    # lock through that wait stopped every other audit writer, the kill switch
+    # included.
+    db.commit()
+    state = _state(db)
     account = active_paper_account(db)
     # Read the clock after the evidence. ``_state`` waits for the recovery
     # row lock; on a loaded VM that wait exceeded the future-date tolerance
     # while reconciliation wrote a newer heartbeat, and the watchdog paused on
     # a "future-dated" heartbeat after each boot (2026-11-02, 2026-11-04 twice).
     now = _now()
-    # Decide (once per supervised boot) before this run refreshes the watchdog
-    # heartbeat, so the previous generation's heartbeat is the evidence used.
-    grace = open_restart_grace(
-        db,
-        now=now,
-        recovery_status=state.status,
-        prior_watchdog_heartbeat_at=state.last_watchdog_heartbeat_at,
-        source="stock_watchdog",
-    )
     observations = []
     if account:
         observations.append((account.last_reconciled_at, "broker reconciliation heartbeat"))

@@ -38,6 +38,9 @@ MAX_WAIT = timedelta(hours=24)
 MAX_TOTAL = Decimal("1.00")
 MAX_FEES = 10
 REPORT_KEY = "fees_awaiting_debit"
+# The longest wait seen between the listing and the charge was 90 minutes.
+USUALLY_CHARGED_WITHIN = timedelta(hours=3)
+LISTED_KEY = "fees_listed_lately"
 
 
 def _open_fees(db: Session, account: StockPaperAccount) -> list[dict]:
@@ -45,6 +48,16 @@ def _open_fees(db: Session, account: StockPaperAccount) -> list[dict]:
     row = (db.query(StockPaperLedgerEvent).filter_by(account_id=account.id, event_type=EVENT)
            .order_by(StockPaperLedgerEvent.id.desc()).first())
     return list((row.payload or {}).get("fees") or []) if row is not None and row.status == PENDING else []
+
+
+def _within_wait(fees: list[dict], observed: datetime) -> list[dict]:
+    return [fee for fee in fees
+            if observed - datetime.fromisoformat(fee["first_seen_at"]).astimezone(timezone.utc) <= MAX_WAIT]
+
+
+def waits_for_fee_debit(db: Session, account: StockPaperAccount, observed: datetime) -> bool:
+    """A hold is open, for as long as one may last: cash can still be those cents too high."""
+    return bool(_within_wait(_open_fees(db, account), observed))
 
 
 def _new_fees(raw_activities: list[dict], known_ids: set[str], observed: datetime) -> list[dict]:
@@ -58,6 +71,18 @@ def _new_fees(raw_activities: list[dict], known_ids: set[str], observed: datetim
             fees[identifier] = {"activity_id": identifier, "date": row.get("date"), "amount": format(-value, "f"),
                                 "description": row.get("description"), "first_seen_at": observed.isoformat()}
     return list(fees.values())
+
+
+def listed_lately(previous: dict, raw_activities: list[dict], known_ids: set[str], observed: datetime) -> dict[str, str]:
+    """``{fee id: first seen}`` of the fees that may still be uncharged, carried from one check's report to the next.
+
+    Until they are charged, cash is a cent or two too high. An order that can be
+    rounded two ways can explain that cent as well, which must not be recorded.
+    """
+    seen = dict(previous.get(LISTED_KEY) or {})
+    seen |= {fee["activity_id"]: fee["first_seen_at"] for fee in _new_fees(raw_activities, known_ids, observed)}
+    return {identifier: first for identifier, first in seen.items()
+            if observed - datetime.fromisoformat(first).astimezone(timezone.utc) <= USUALLY_CHARGED_WITHIN}
 
 
 def _gap(report: dict, *, rounding: bool) -> Decimal:
@@ -88,16 +113,18 @@ def hold_for_fee_debit(db: Session, account: StockPaperAccount, report: dict, ra
 
     waiting = _open_fees(db, account)
     if report["status"] == "matched":
-        if waiting:
+        recorded = report.get("settled_roundings") or {}
+        undecided = [order for order in (report.get("cash_precision_diagnostic") or {}).get("ambiguous_rounding") or {}
+                     if order not in recorded]
+        # An order that can be rounded two ways explains the same cent, so this match does not prove the charge.
+        if waiting and not (undecided and _within_wait(waiting, observed)):
             _event(db, account, EVENT, SETTLED, "The broker charged the listed fees; cash matches again",
                    {"fees": waiting, "settled_at": observed.isoformat()})
         return report
     if (not settings.alpaca_paper_fee_debit_hold or account.broker != "alpaca_paper" or account.currency != "USD"
             or account.unexplained_residual or report.get("inventory_equation_matches") is not True):
         return report
-    fees = waiting + _new_fees(raw_activities, known_ids, observed)
-    fees = [fee for fee in fees
-            if observed - datetime.fromisoformat(fee["first_seen_at"]).astimezone(timezone.utc) <= MAX_WAIT]
+    fees = _within_wait(waiting + _new_fees(raw_activities, known_ids, observed), observed)
     gap = _gap(report, rounding=settings.alpaca_paper_cent_rounding_explained)
     pending = _explaining(gap, fees)
     if pending is None:

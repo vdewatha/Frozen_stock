@@ -2,8 +2,9 @@
 
 Added to ``SimBroker``: unreachable for a while; an order whose reply is lost;
 fills that reach the activity feed late; cash settled to the cent per order;
-event-stream labels merged in by the app's own code; protective orders sent on
-their own (OCO and stop), which the app uses to put back missing stops.
+a wrong price reported with a holding; event-stream labels merged in by the
+app's own code; protective orders sent on their own (OCO and stop), which the
+app uses to put back missing stops.
 """
 from __future__ import annotations
 
@@ -29,6 +30,10 @@ class BrokerFaults:
     stream_down: tuple[tuple[datetime, datetime], ...] = ()
     # The largest part of an entry or app-side sell that trades at once. Stops fill whole.
     largest_part: Decimal | None = None
+    # The price reported with a holding is off by this factor; the market itself is not.
+    wrong_price: tuple[datetime, datetime] | None = None
+    wrong_factor: Decimal = Decimal(1)
+    wrong_symbols: tuple[str, ...] = ()
 
 
 def _inside(window, moment: datetime) -> bool:
@@ -78,8 +83,13 @@ class CrisisBroker(SimBroker):
 
     def positions(self) -> list[dict]:
         self._answer()
-        return [row | {"qty_available": str(Decimal(row["qty"]) - self.committed(row["symbol"]))}
+        rows = [row | {"qty_available": str(Decimal(row["qty"]) - self.committed(row["symbol"]))}
                 for row in super().positions()]
+        if _inside(self.faults.wrong_price, self.clock.now):
+            for row in rows:
+                if row["symbol"] in self.faults.wrong_symbols:
+                    row["current_price"] = str(Decimal(row["current_price"]) * self.faults.wrong_factor)
+        return rows
 
     def _raw(self, order: SimOrder, nested: bool = True) -> dict:
         row = super()._raw(order, nested)

@@ -64,7 +64,9 @@ def write_audit_logs(db: Session, events: list[dict]) -> list[AuditLog]:
             "action": event["action"],
             "status": event["status"],
             "message": event["message"],
-            "payload": event.get("payload") or {},
+            # As the database gives it back. A number used as a name comes back as text and sorts differently, and the
+            # digest then failed: after Pause Strategies or Resume the launch check refused every automatic buy.
+            "payload": json.loads(json.dumps(event.get("payload") or {}, default=str)),
             "previous_event_sha256": previous,
         }
         previous = sha256(

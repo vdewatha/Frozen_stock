@@ -74,6 +74,29 @@ FILL_CHANGED_REASON = "Broker fill immutable fields changed; refusing corrupted 
 CHANGED_EVIDENCE_HALT_REASONS = frozenset({ACTIVITY_CHANGED_REASON, FILL_CHANGED_REASON})
 CHANGED_EVIDENCE_CLEAN_PASSES = 2
 NONTERMINAL_ORDER_STATUSES = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace", "open", "held", "stopped", "calculated", "reserved", "submitting", "unknown"})
+# Alpaca's rare words for an order that is still alive. It may be cancelled, and
+# can fill, until it is filled, cancelled, expired or rejected.
+RARE_LIVE_STATUSES = frozenset({"accepted_for_bidding", "suspended"})
+
+
+def ledger_status(raw: dict, missing: str = "unknown") -> str:
+    """The broker's order status in the words this app knows. ``raw_payload`` keeps the original.
+
+    A live stop that read as ended was not cancelled by "Cancel and flatten",
+    so the broker refused the sale of the shares it holds. ``done_for_day`` ends
+    an order for one day; any other order goes on at the next session.
+    """
+    status = str(raw.get("status") or missing)
+    another_day = status == "done_for_day" and str(raw.get("time_in_force") or "day").lower() != "day"
+    if not another_day and status not in RARE_LIVE_STATUSES:
+        return status
+    try:
+        filled = Decimal(str(raw.get("filled_qty") or 0))
+    except InvalidOperation:
+        filled = Decimal("0")
+    return "partially_filled" if filled > 0 else "accepted"
+
+
 # "recovery_flatten" is not here on purpose: only stock_recovery creates those
 # sells, and a paused account and a late price feed let them through. An order
 # reserved in any other way may not claim to be one.
@@ -252,6 +275,18 @@ class AlpacaPaperClient:
         result = self._request("GET", "/v2/positions")
         if not isinstance(result, list):
             raise StockPaperUnavailable("Alpaca paper positions response is invalid")
+        return result
+
+    def position(self, symbol: str) -> dict | None:
+        """One holding; None only when the broker says that it holds none (HTTP 404)."""
+        try:
+            result = self._request("GET", f"/v2/positions/{symbol.strip().upper()}")
+        except StockPaperUnavailable as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        if not isinstance(result, dict) or str(result.get("symbol") or "").upper() != symbol.strip().upper():
+            raise StockPaperUnavailable("Alpaca paper position response is invalid")
         return result
 
     def _activity_pages(self, params: dict[str, str]) -> list[dict]:
@@ -1041,13 +1076,19 @@ def live_exit_orders(db: Session, account_id: int, symbol: str | None = None,
     return rows
 
 
-def broker_stop_coverage(db: Session, account_id: int, symbol: str) -> Decimal:
-    """Position quantity currently protected by a live broker stop-loss leg."""
+def regular_session_open(now: datetime) -> bool:
+    """Whether an order can be sent now: outside the regular session every one is refused."""
+    bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
+    return bounds is not None and bounds[0] <= now < bounds[1]
+
+
+def broker_stop_coverage(db: Session, account_id: int, symbol: str, *, without_groups=()) -> Decimal:
+    """Position quantity currently protected by a live broker stop-loss leg (``without_groups``: leave these out)."""
     groups: dict[int, list[StockPaperOrder]] = {}
     for row in live_exit_orders(db, account_id, symbol):
         if row.leg_role == "stop_loss":
             groups.setdefault(row.parent_order_id or row.id, []).append(row)
-    return sum((_exit_group_exposure(db, key, legs) for key, legs in groups.items()), Decimal("0"))
+    return sum((_exit_group_exposure(db, key, legs) for key, legs in groups.items() if key not in without_groups), Decimal("0"))
 
 
 def exit_cancel_targets(orders: list[StockPaperOrder]) -> list[StockPaperOrder]:
@@ -1116,7 +1157,7 @@ def _exit_leg_row(db: Session, parent: StockPaperOrder, raw: dict) -> StockPaper
             account_id=parent.account_id, client_order_id=client_order_id, broker_order_id=broker_order_id,
             symbol=symbol, side=side, quantity=quantity, order_type=order_type,
             time_in_force=str(raw.get("time_in_force") or parent.time_in_force).lower(),
-            limit_price=limit_price, reserved_cash=Decimal("0"), status=str(raw.get("status") or "held"),
+            limit_price=limit_price, reserved_cash=Decimal("0"), status=ledger_status(raw, "held"),
             raw_payload=raw,
         )
         db.add(row)
@@ -1174,7 +1215,7 @@ def cancel_broker_exit_orders(db: Session, orders: list[StockPaperOrder],
     for row in live:
         resolved = gateway.order_by_client_id(row.client_order_id)
         if resolved and str(resolved.get("id") or "") == row.broker_order_id:
-            row.status = str(resolved.get("status") or row.status)
+            row.status = ledger_status(resolved, row.status)
             row.raw_payload = resolved
             if row.leg_role:
                 try:
@@ -1189,6 +1230,27 @@ def cancel_broker_exit_orders(db: Session, orders: list[StockPaperOrder],
     db.commit()
     return {"cancelled_order_ids": [row.id for row in targets], "still_live_order_ids": still_live,
             "leg_filled": leg_filled, "clear": not still_live and not leg_filled}
+
+
+def _cancel_each(gateway: AlpacaPaperGateway, rows: list[StockPaperOrder], what: str) -> tuple[list[int], bool]:
+    """Ask the broker to cancel each order; the ids it accepted, and whether it answered every time.
+
+    A refusal concerns one order, so the others still go, and reconciliation
+    settles it. No answer at all concerns them all: each would wait 20 seconds
+    for nothing and hold up the sells of this cycle. The next cycle tries again.
+    """
+    cancelled = []
+    for row in rows:
+        try:
+            gateway.cancel_order(row.broker_order_id)
+        except Exception as exc:  # never block the cycle
+            logger.warning("%s cancel failed for order %s: %s", what, row.id, exc)
+            if isinstance(exc, StockPaperUnavailable) and exc.status_code is None:
+                return cancelled, False
+            continue
+        row.status = "pending_cancel"
+        cancelled.append(row.id)
+    return cancelled, True
 
 
 def cancel_stale_exit_entries(db: Session, account: StockPaperAccount, now: datetime,
@@ -1219,15 +1281,12 @@ def cancel_stale_exit_entries(db: Session, account: StockPaperAccount, now: date
     if not stale:
         return cancel_aged_open_entries(db, account, now, gateway)
     gateway = gateway or active_paper_gateway()
-    cancelled = []
-    for row in stale:
-        gateway.cancel_order(row.broker_order_id)
-        row.status = "pending_cancel"
-        cancelled.append(row.id)
-    _event(db, account, "stale_exit_entry_cancel", "requested",
-           "Unfilled GTC bracket entry from an earlier session was cancelled", {"order_ids": cancelled})
-    db.commit()
-    return cancelled + cancel_aged_open_entries(db, account, now, gateway)
+    cancelled, answered = _cancel_each(gateway, stale, "earlier-session entry")
+    if cancelled:
+        _event(db, account, "stale_exit_entry_cancel", "requested",
+               "Unfilled GTC bracket entry from an earlier session was cancelled", {"order_ids": cancelled})
+        db.commit()
+    return cancelled + (cancel_aged_open_entries(db, account, now, gateway) if answered else [])
 
 
 def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetime,
@@ -1266,15 +1325,7 @@ def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetim
     if not aged:
         return []
     gateway = gateway or active_paper_gateway()
-    cancelled = []
-    for row in aged:
-        try:
-            gateway.cancel_order(row.broker_order_id)
-        except Exception as exc:  # leave it for reconciliation; never block the cycle
-            logger.warning("stale exit cancel failed for order %s: %s", row.id, exc)
-            continue
-        row.status = "pending_cancel"
-        cancelled.append(row.id)
+    cancelled, _ = _cancel_each(gateway, aged, "stale exit")
     if cancelled:
         _event(db, account, "stale_open_exit_cancel", "requested",
                f"Unfilled exit sell still open after {minutes} minutes was cancelled for re-issue",
@@ -1286,6 +1337,9 @@ def cancel_aged_open_exits(db: Session, account: StockPaperAccount, now: datetim
 # Entry orders with no fill yet; partially filled entries are left alone (the
 # filled shares need their legs / the protective stop, not a cancel race).
 UNFILLED_ENTRY_STATUSES = frozenset({"new", "accepted", "pending_new"})
+# A GTC entry still unfilled this close to the bell would rest overnight and
+# could fill at the next open, before the first cycle's prior-session sweep.
+CLOSING_ENTRY_SWEEP = timedelta(minutes=5)
 
 
 def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datetime,
@@ -1300,12 +1354,15 @@ def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datet
     The per-session idempotency key prevents a same-session re-entry.  A
     cancel the broker refuses is logged and left for reconciliation.
     ``settings.paper_stale_entry_cancel_minutes`` = 0 disables this.
+    In the last ``CLOSING_ENTRY_SWEEP`` before the close every such GTC entry
+    is cancelled whatever its age, so none is live overnight.
     """
     minutes = settings.paper_stale_entry_cancel_minutes if max_open_minutes is None else max_open_minutes
-    if not minutes:
-        return []
     bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
     if bounds is None:
+        return []
+    closing = now >= bounds[1] - CLOSING_ENTRY_SWEEP
+    if not minutes and not closing:
         return []
     cutoff = now - timedelta(minutes=minutes)
     rows = db.query(StockPaperOrder).filter(
@@ -1317,23 +1374,18 @@ def cancel_aged_open_entries(db: Session, account: StockPaperAccount, now: datet
         row for row in rows
         if row.side == "buy" and row.status in UNFILLED_ENTRY_STATUSES and row.broker_order_id
         and row.source in AUTONOMOUS_ORDER_SOURCES and row.parent_order_id is None
-        and row.submitted_at is not None and bounds[0] <= _utc(row.submitted_at) <= cutoff
+        and row.submitted_at is not None and bounds[0] <= _utc(row.submitted_at)
+        and ((minutes and _utc(row.submitted_at) <= cutoff)
+             or (closing and row.order_class in ENTRY_EXIT_ORDER_CLASSES))
     ]
     if not aged:
         return []
     gateway = gateway or active_paper_gateway()
-    cancelled = []
-    for row in aged:
-        try:
-            gateway.cancel_order(row.broker_order_id)
-        except Exception as exc:  # leave it for reconciliation; never block the cycle
-            logger.warning("stale entry cancel failed for order %s: %s", row.id, exc)
-            continue
-        row.status = "pending_cancel"
-        cancelled.append(row.id)
+    cancelled, _ = _cancel_each(gateway, aged, "stale entry")
     if cancelled:
         _event(db, account, "stale_open_entry_cancel", "requested",
-               f"Unfilled entry still open after {minutes} minutes was cancelled", {"order_ids": cancelled})
+               "Unfilled entry was cancelled before the close, so it cannot fill at the next open" if closing
+               else f"Unfilled entry still open after {minutes} minutes was cancelled", {"order_ids": cancelled})
         db.commit()
     return cancelled
 
@@ -1385,8 +1437,20 @@ def _halt(account: StockPaperAccount, reason: str, *, reconciliation_required: b
     account.halted_at = datetime.now(UTC)
 
 
-def _mark_accounting_review_required(db: Session) -> None:
-    state = db.get(StockPaperRecoveryState, 1)
+def _mark_accounting_review_required(db: Session, account: StockPaperAccount) -> bool:
+    """Ask for an operator's accounting review, for a caller that holds the account; False when the row was busy.
+
+    A pause holds the recovery row while it waits for that account, so waiting
+    for the row here let PostgreSQL kill the pause. A reconciliation can go on
+    without the mark: the unexplained residual it puts on the account blocks
+    every order and every resume by itself, and the next reconciliation marks
+    the row for as long as it lasts.
+    """
+    state = _recovery_row_without_waiting(db)
+    if state is RECOVERY_ROW_BUSY:
+        _event(db, account, "reconcile", "review_flag_deferred",
+               "Another process held the recovery state; the next reconciliation asks for the accounting review")
+        return False
     if state is None:
         state = StockPaperRecoveryState(id=1, status="armed", flatten_policy="none", updated_by="stock_reconciler")
         db.add(state)
@@ -1396,6 +1460,7 @@ def _mark_accounting_review_required(db: Session) -> None:
     state.accounting_review_reason = None
     state.accounting_review_digest = None
     state.updated_by = "stock_reconciler"
+    return True
 
 
 def _account_values(raw: dict, observed: datetime) -> dict:
@@ -1575,7 +1640,7 @@ def _upsert_orders(db: Session, account: StockPaperAccount, rows: list[dict],
                 owner = db.get(StockPaperOrder, order.parent_order_id)
                 if owner is not None and owner.account_id == account.id and owner.strategy_id is not None:
                     order.strategy_id = owner.strategy_id
-            order.status = str(raw.get("status") or "unknown")
+            order.status = ledger_status(raw)
             order.uncertain_submission = False
             if raw.get("stop_price") is not None:
                 order.stop_price = _decimal(raw["stop_price"], "stop price")
@@ -1588,7 +1653,7 @@ def _upsert_orders(db: Session, account: StockPaperAccount, rows: list[dict],
                                     limit_price=limit_price,
                                     stop_price=_decimal(raw["stop_price"], "stop price") if raw.get("stop_price") is not None else None,
                                     order_class=str(raw.get("order_class") or "simple").lower()[:16] or "simple",
-                                    reserved_cash=Decimal("0"), status=str(raw.get("status") or "unknown"), source="broker_import")
+                                    reserved_cash=Decimal("0"), status=ledger_status(raw), source="broker_import")
             db.add(order)
         else:
             # A market order has no broker limit price. Cost probes are market
@@ -1601,7 +1666,7 @@ def _upsert_orders(db: Session, account: StockPaperAccount, rows: list[dict],
             if immutable != (symbol, side, quantity, order_type, tif, limit_price):
                 raise StockPaperError("Broker order immutable fields changed; refusing corrupted evidence")
             order.broker_order_id = broker_order_id
-            order.status = str(raw.get("status") or "unknown")
+            order.status = ledger_status(raw)
             order.uncertain_submission = False
             order.raw_payload = raw
         order.raw_payload = raw
@@ -2285,7 +2350,7 @@ def initialize_stock_paper_account(db: Session, gateway: AlpacaPaperGateway | No
                 + ", ".join(review_activity_types)
             )
             account.unexplained_residual = True
-            _mark_accounting_review_required(db)
+            _mark_accounting_review_required(db, account)
         _halt(account, "; ".join(reasons))
         _event(
             db,
@@ -2416,6 +2481,14 @@ LATE_ACTIVITY_GRACE = timedelta(minutes=90)
 LATE_ACTIVITY_MAX_ORDERS = 10
 
 
+def _previous_report(db: Session, account: StockPaperAccount) -> dict:
+    """The last check's report: what it recorded is carried along by the next one."""
+    row = db.query(StockPaperLedgerEvent).filter_by(
+        account_id=account.id, event_type="activity_reconciliation",
+    ).order_by(StockPaperLedgerEvent.id.desc()).first()
+    return (row.payload or {}) if row else {}
+
+
 def _late_activity_explanation(
     baseline: dict | None,
     raw_fills: list[dict],
@@ -2427,6 +2500,7 @@ def _late_activity_explanation(
     *,
     currency: str,
     broker: str,
+    settled: dict | None = None,
 ) -> dict | None:
     """The pending fills that make the frozen-baseline replay match exactly, or ``None``.
 
@@ -2501,6 +2575,7 @@ def _late_activity_explanation(
 
         if not settings.alpaca_paper_cent_rounding_explained or diagnose(
             baseline, rows, raw_orders, cash, positions, currency=currency, broker=broker, allow_unfinished=True,
+            allow_ambiguous=True, settled=settled,
         )["status"] != "consistent":
             return None
     return {
@@ -2842,15 +2917,30 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     previously_seen_ids=prior_activity_ids,
                 )
                 from app.services.alpaca_cash_precision import diagnose
-                report["cash_precision_diagnostic"] = diagnose(
+                from app.services.paper_fee_debit import LISTED_KEY, hold_for_fee_debit, listed_lately, waits_for_fee_debit
+                previous = _previous_report(db, account)
+                # How earlier matched checks found the broker had rounded each such order.
+                settled = previous.get("settled_roundings") or {}
+                report["cash_precision_diagnostic"] = precision = diagnose(
                     account.activity_baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
-                    currency=account.currency, broker=account.broker, allow_unfinished=True,
+                    currency=account.currency, broker=account.broker, allow_unfinished=True, allow_ambiguous=True,
+                    settled=settled,
                 )
+                # An order still open can take up half a cent, and a listed fee that
+                # is not charged yet leaves a cent too many. Either would make this
+                # choice a guess: it is recorded at the next check without one.
+                fees_listed = listed_lately(previous, raw_fills, prior_activity_ids, observed)
+                if fees_listed:
+                    report[LISTED_KEY] = fees_listed
+                if precision["status"] == "consistent" and not precision.get("unfinished_orders") and not fees_listed \
+                        and not waits_for_fee_debit(db, account, observed):
+                    settled = settled | precision.get("ambiguous_rounding", {})
+                if settled:  # carried along by every check, also one that does not match
+                    report["settled_roundings"] = settled
                 from app.services.paper_cash_policy import reconcile_with_policy
                 report = reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
                                                broker=account.broker, currency=account.currency)
-                from app.services.paper_fee_debit import hold_for_fee_debit
                 report = hold_for_fee_debit(db, account, report, raw_fills, prior_activity_ids, observed)
                 from app.services.paper_cost_sensitivity import evaluate
                 report["modeled_cost_sensitivity"] = evaluate(
@@ -2900,7 +2990,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 late_activity = _late_activity_explanation(
                     account.activity_baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
-                    prior_activity_ids, observed, currency=account.currency, broker=account.broker,
+                    prior_activity_ids, observed, currency=account.currency, broker=account.broker, settled=settled,
                 )
                 if late_activity is not None:
                     report["late_activity"] = late_activity
@@ -2967,7 +3057,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             # a second reconcile silently establish the discrepant value as a
             # new baseline.
             account.unexplained_residual = True
-            _mark_accounting_review_required(db)
+            _mark_accounting_review_required(db, account)
             _halt(account, equation_error)
             residual_payload = {"activity_ids": [str(row.get("id")) for row in new_activities]}
             activity_types = sorted({
@@ -3103,7 +3193,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 )
             else:
                 _halt(account, ACCOUNTING_RESIDUAL_REVIEW_REASON)
-                _mark_accounting_review_required(db)
+                _mark_accounting_review_required(db, account)
                 prior_halt = db.query(StockPaperLedgerEvent).filter_by(
                     account_id=account.id,
                     event_type="reconcile",
@@ -4311,7 +4401,7 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
             # as this reply: keep its status, only record the submission time.
             order.submitted_at = order.submitted_at or datetime.now(UTC)
         else:
-            order.broker_order_id, order.status, order.submitted_at, order.raw_payload = broker_id, str(raw.get("status") or "accepted"), datetime.now(UTC), raw
+            order.broker_order_id, order.status, order.submitted_at, order.raw_payload = broker_id, ledger_status(raw, "accepted"), datetime.now(UTC), raw
         legs = []
         if (order.order_class or "simple") != "simple":
             try:

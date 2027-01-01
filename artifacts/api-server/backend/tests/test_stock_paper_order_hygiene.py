@@ -61,6 +61,30 @@ def test_only_aged_unfilled_autonomous_entries_are_cancelled(sqlite_db):
         5: "accepted", 6: "accepted", 7: "accepted"}
 
 
+def test_an_unfilled_bracket_entry_does_not_stay_live_overnight(sqlite_db):
+    """A buy sent after about 15:30 was too young to be swept before the close and could fill at the next open."""
+    db = sqlite_db
+    account = _seed_account(db)
+    _order(db, account, 1, minutes_ago=11, order_class="bracket")
+    _order(db, account, 2, minutes_ago=11, order_class="oto")
+    _order(db, account, 3, minutes_ago=11)                                            # DAY order: ends by itself
+    _order(db, account, 4, minutes_ago=11, order_class="bracket", status="partially_filled")
+    _order(db, account, 5, minutes_ago=11, order_class="oco", side="sell")            # an exit
+    _order(db, account, 6, minutes_ago=11, order_class="bracket", source="broker_import")
+    db.commit()
+    gateway = _Gateway()
+
+    def sweep(minutes_to_close, limit=30):
+        with patch("app.services.stock_paper_ledger.session_bounds",
+                   return_value=(BOUNDS[0], NOW + timedelta(minutes=minutes_to_close))), \
+             patch.object(settings, "paper_stale_entry_cancel_minutes", limit):
+            return cancel_stale_exit_entries(db, account, NOW, gateway)
+
+    assert sweep(6) == []
+    assert sweep(5) == [1, 2] and gateway.cancelled == ["b1", "b2"]
+    assert sweep(1, limit=0) == []  # already asked for
+
+
 def test_cancel_failure_is_left_for_reconciliation_and_zero_disables(sqlite_db):
     db = sqlite_db
     account = _seed_account(db)
@@ -83,6 +107,52 @@ def test_stale_sweep_entry_point_includes_aged_same_session_entries(sqlite_db):
     with patch("app.services.stock_paper_ledger.session_bounds", return_value=BOUNDS), \
          patch.object(settings, "paper_stale_entry_cancel_minutes", 30):
         assert cancel_stale_exit_entries(db, account, NOW, gateway) == [1]
+
+
+def test_one_refused_cancel_does_not_keep_other_old_entries_open(sqlite_db):
+    db = sqlite_db
+    account = _seed_account(db)
+    day = 60 * 24
+    _order(db, account, 1, minutes_ago=day, order_class="bracket")
+    _order(db, account, 2, minutes_ago=day, order_class="bracket")  # the broker refuses this one
+    _order(db, account, 3, minutes_ago=day, order_class="bracket")
+    _order(db, account, 4, minutes_ago=45)                          # today's, unfilled too long
+    db.commit()
+    gateway = _Gateway(fail={"b2"})
+    with patch("app.services.stock_paper_ledger.session_bounds", return_value=BOUNDS), \
+         patch.object(settings, "paper_stale_entry_cancel_minutes", 30):
+        assert cancel_stale_exit_entries(db, account, NOW, gateway) == [1, 3, 4]
+    db.rollback()  # what was cancelled is stored, whatever happens next
+    assert gateway.cancelled == ["b1", "b3", "b4"]
+    assert {row.id: row.status for row in db.query(StockPaperOrder).all()} == {
+        1: "pending_cancel", 2: "accepted", 3: "pending_cancel", 4: "pending_cancel"}
+
+
+def test_a_broker_that_does_not_answer_is_asked_once_not_once_per_order(sqlite_db):
+    """Each unanswered request waits 20 seconds, and the cycle's sells wait behind it."""
+    from app.services.stock_paper_ledger import StockPaperUnavailable
+
+    class Silent(_Gateway):
+        def cancel_order(self, order_id):
+            if order_id != "b1":
+                self.asked = getattr(self, "asked", 0) + 1
+                raise StockPaperUnavailable("Alpaca paper broker is unavailable or returned invalid data")
+            return super().cancel_order(order_id)
+
+    db = sqlite_db
+    account = _seed_account(db)
+    for number in (1, 2, 3):
+        _order(db, account, number, minutes_ago=60 * 24, order_class="bracket")
+    _order(db, account, 4, minutes_ago=45)
+    db.commit()
+    gateway = Silent()
+    with patch("app.services.stock_paper_ledger.session_bounds", return_value=BOUNDS), \
+         patch.object(settings, "paper_stale_entry_cancel_minutes", 30):
+        assert cancel_stale_exit_entries(db, account, NOW, gateway) == [1]
+    assert gateway.asked == 1
+    db.rollback()
+    assert {row.id: row.status for row in db.query(StockPaperOrder).all()} == {
+        1: "pending_cancel", 2: "accepted", 3: "accepted", 4: "accepted"}
 
 
 def test_repeated_rejects_raise_one_warning_notification(sqlite_db):

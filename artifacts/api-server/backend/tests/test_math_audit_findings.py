@@ -7,7 +7,7 @@ numbers are the ones in the report.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -281,7 +281,8 @@ def test_importing_identical_prices_does_not_invalidate_a_decision(accuracy):
     upsert_prices(accuracy.db, "SPY", pd.DataFrame([
         {"date": date(2025, 1, day), "open": close, "high": close, "low": close, "close": close,
          "adjusted_close": close, "volume": 100} for day, close in ((2, 100.0), (3, 101.0), (4, 102.0))]), "yfinance")
-    outcome = resolve_trial_outcomes(accuracy.db, accuracy.trial.id, as_of=LATER)[0]
+    # The prices count from the moment they were imported, which is now, whatever day the test runs.
+    outcome = resolve_trial_outcomes(accuracy.db, accuracy.trial.id, as_of=datetime.now(UTC) + timedelta(minutes=1))[0]
     assert outcome.label_status == "resolved"
 
 

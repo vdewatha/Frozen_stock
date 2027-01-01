@@ -291,6 +291,24 @@ class ReconcileLookupTests(unittest.TestCase):
             self.assertEqual(second.looked_up, [])
 
 
+class OneHoldingTests(unittest.TestCase):
+    def test_only_a_404_means_that_nothing_is_held(self):
+        answers = {"SPY": httpx.Response(200, json={"symbol": "SPY", "qty": "2"}), "GONE": httpx.Response(404, json={}),
+                   "BUSY": httpx.Response(429, json={}), "ODD": httpx.Response(200, json={"message": "internal error"}),
+                   "LIST": httpx.Response(200, json=[])}
+        real_client = httpx.Client
+        transport = httpx.MockTransport(lambda request: answers[request.url.path.rsplit("/", 1)[1]])
+        with patch.object(AlpacaPaperClient, "_headers", return_value={}), \
+             patch("app.services.stock_paper_ledger.httpx.Client",
+                   side_effect=lambda **kwargs: real_client(transport=transport, **kwargs)):
+            client = AlpacaPaperClient()
+            self.assertEqual(client.position("spy")["qty"], "2")
+            self.assertIsNone(client.position("GONE"))
+            for symbol in ("BUSY", "ODD", "LIST"):
+                with self.subTest(symbol), self.assertRaises(StockPaperUnavailable):
+                    client.position(symbol)
+
+
 class OneConnectionTests(unittest.TestCase):
     def client(self, stack, built):
         real_client = httpx.Client

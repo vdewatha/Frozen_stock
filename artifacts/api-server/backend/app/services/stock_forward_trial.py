@@ -35,6 +35,7 @@ from app.services.stock_paper_ledger import (
     active_paper_account, NONTERMINAL_ORDER_STATUSES,
 )
 from app.services.audit import write_audit_log
+from app.services.safety_controls import strategies_paused
 from app.services.strategy_edge_decay import review_strategy_edge, strategy_is_suspended
 from app.services.intraday_data import (
     ALLOWED_SYMBOLS,
@@ -175,6 +176,8 @@ def _evidence_allows_trade(db: Session, trial: StockPaperTrial, manifest: dict, 
                                      source="stock_forward_trial_pretrade")
         if decay["assessment"]["status"] == "decayed":
             return False, "edge_decay_detected"
+    elif strategies_paused(db):  # its strategy is created below, after the pause, so it would buy at once
+        return False, "strategies_paused"
     if not trial.strategy_id:
         strategy = Strategy(name=f"forward_trial:{trial.id}", strategy_type="stock_forward_trial",
             description="Task12 controlled forward paper trial", parameters={"trial_id": trial.id},

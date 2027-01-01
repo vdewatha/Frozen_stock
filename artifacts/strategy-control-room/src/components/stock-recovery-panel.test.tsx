@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { StockAutoResumeStatus, StockRecoveryActionResult } from "@/lib/api";
-import { AutoResumeSection, CancelOrdersWarning, FlattenResult } from "./stock-recovery-panel";
+import { AutoResumeSection, CancelOrdersWarning, FlattenResult, recoveryKillSwitchGuidance } from "./stock-recovery-panel";
 
 function result(status: string, outcome: string, summary?: string): StockRecoveryActionResult {
   return {
@@ -52,6 +52,13 @@ test("a complete flatten is green, and a result without a summary shows nothing"
   assert.match(renderToStaticMarkup(<FlattenResult result={result("revalidation_required", "already_closed", "No longer held: SPY 2.")} />), /bg-emerald-50/);
   assert.equal(renderToStaticMarkup(<FlattenResult result={{ ...result("failed", "sold"), summary: undefined }} />), "");
   assert.equal(renderToStaticMarkup(<FlattenResult result={null} />), "");
+});
+
+test("after an unfinished flatten the panel says why there is no Resume and what to press", () => {
+  const unfinished = recoveryKillSwitchGuidance("paused", true);
+  assert.equal(unfinished.canResume, false);
+  assert.match(unfinished.hint, /Press Cancel and flatten again to sell the rest, or Cancel orders to keep the positions/);
+  assert.match(recoveryKillSwitchGuidance("cooldown", true).hint, /Resume paper recovery also clears/);
 });
 
 test("a halted account is named even though no recovery pause is waiting", () => {
