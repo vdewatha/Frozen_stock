@@ -189,3 +189,38 @@ def test_missing_daily_prices_give_one_warning_until_they_arrive(sqlite_db):  # 
 def test_a_failed_import_with_the_price_already_there_is_no_alarm(sqlite_db):  # noqa: F811
     assert _import_prices(sqlite_db, "AAPL", "KO", "XLE") == []
     assert _import_prices(sqlite_db) == []
+
+
+# ------------------------------------------------- report days nobody knows
+
+def test_unknown_report_dates_give_one_warning_until_they_are_known(sqlite_db, monkeypatch):  # noqa: F811
+    from datetime import date
+
+    from app.services import market_events as events
+
+    monkeypatch.setattr(events.settings, "market_event_blackout_enabled", True)
+
+    def refresh(*dates, day=4):
+        fred = {"release_dates": [{"date": value} for value in dates]}
+        events.refresh_market_events(sqlite_db, datetime(2027, 1, day, 13, tzinfo=UTC),
+                                     fomc=lambda: [date(2027, 1, 27)], fred=lambda *_a, **_k: fred)
+        return [(row.severity, row.status) for row in sqlite_db.query(Notification).filter_by(source="market_event_dates_missing")]
+
+    assert refresh("2026-12-04") == [("warning", "open")]  # an answer without an error, and no coming date in it
+    assert refresh("2026-12-04", day=5) == [("warning", "open")]
+    assert "CPI inflation report and the jobs report is not known." in sqlite_db.query(Notification).one().message
+    assert refresh("2026-12-04", "2027-01-08", day=6) == [("warning", "resolved")]
+
+
+def test_a_lookup_that_fails_says_why_the_dates_are_unknown(sqlite_db, monkeypatch):  # noqa: F811
+    from datetime import date
+
+    from app.services import market_events as events
+
+    monkeypatch.setattr(events.settings, "market_event_blackout_enabled", True)
+
+    def down(*_a, **_k):
+        raise ConnectionError
+
+    events.refresh_market_events(sqlite_db, datetime(2027, 1, 4, 13, tzinfo=UTC), fomc=lambda: [date(2027, 1, 27)], fred=down)
+    assert "is not known (ConnectionError). Until it is, new BUYs are not held back" in sqlite_db.query(Notification).one().message

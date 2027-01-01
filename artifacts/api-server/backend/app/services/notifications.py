@@ -166,11 +166,24 @@ def close_earlier_notices(db: Session, source: str) -> None:
         row.status, row.resolved_at, row.updated_at = "resolved", now, now
 
 
-MISSING_PRICES_SOURCE = "daily_prices_missing"
+def keep_one_warning(db: Session, source: str, title: str, message: Optional[str]) -> None:
+    """One open warning while ``message`` says what is missing; ``None`` closes it. Commits. Never stops trading."""
+    row = db.query(Notification).filter(
+        Notification.source == source, Notification.status != "resolved").first()
+    now = datetime.utcnow()
+    if message is None:
+        if row is None:
+            return
+        row.status, row.resolved_at, row.updated_at = "resolved", now, now
+    elif row is None:
+        create_notification(db, category="market_data", severity="warning", source=source, title=title, message=message)
+    else:
+        row.message, row.updated_at = message, now
+    db.commit()
 
 
 def tell_about_missing_prices(db: Session, symbols: list[str], *, now: Optional[datetime] = None) -> None:
-    """One warning while most stocks lack the previous session's daily price. Commits.
+    """A warning while most stocks lack the previous session's daily price.
 
     Such a stock is not bought (strategy_execution_policy.stale_signal_bar) and
     nothing else said so: the import ends without an error, and readiness calls
@@ -180,28 +193,14 @@ def tell_about_missing_prices(db: Session, symbols: list[str], *, now: Optional[
     from app.services.strategy_execution_policy import ET, previous_session
     from app.services.trusted_data import TRUSTED_SOURCES
 
-    now = now or datetime.now(timezone.utc)
-    needed = previous_session(now.astimezone(ET).date())
+    needed = previous_session((now or datetime.now(timezone.utc)).astimezone(ET).date())
     there = db.query(MarketPrice.symbol).filter(
         MarketPrice.symbol.in_(symbols), MarketPrice.price_date >= needed, MarketPrice.source.in_(TRUSTED_SOURCES),
     ).distinct().count()
-    row = db.query(Notification).filter(
-        Notification.source == MISSING_PRICES_SOURCE, Notification.status != "resolved").first()
-    stamp = now.astimezone(timezone.utc).replace(tzinfo=None)
-    if 2 * there >= len(symbols):
-        if row is not None:
-            row.status, row.resolved_at, row.updated_at = "resolved", stamp, stamp
-            db.commit()
-        return
-    message = (f"Only {there} of {len(symbols)} stocks have a daily price for {needed.isoformat()}. A stock without it is not "
-               "bought; stops and sales go on. The app tries again at 8:15 and 17:15 New York time, and this warning closes "
-               "once the prices are there. If it is still open tomorrow, check the price providers.")
-    if row is None:
-        create_notification(db, category="market_data", severity="warning", source=MISSING_PRICES_SOURCE,
-                            title="Daily prices are missing", message=message)
-    else:
-        row.message, row.updated_at = message, stamp
-    db.commit()
+    keep_one_warning(db, "daily_prices_missing", "Daily prices are missing", None if 2 * there >= len(symbols) else (
+        f"Only {there} of {len(symbols)} stocks have a daily price for {needed.isoformat()}. A stock without it is not "
+        "bought; stops and sales go on. The app tries again at 8:15 and 17:15 New York time, and this warning closes "
+        "once the prices are there. If it is still open tomorrow, check the price providers."))
 
 
 LEARNING_SCOPE_SOURCE_PREFIX = "strategy_learning_scope_job:"
