@@ -16,7 +16,7 @@ from app.core.config import settings
 from app.db.base import Base
 from app.models import RiskRule, Strategy, StrategySignal
 from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperOrder
-from app.services.stock_paper_autotrader import run_stock_paper_signal_cycle
+from app.services.stock_paper_autotrader import _entry_limit_state, run_stock_paper_signal_cycle
 from app.services.stock_paper_ledger import (
     EXPLORATION_SOURCE,
     StockPaperError,
@@ -159,6 +159,31 @@ class ExplorationLedgerTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.reserve(db, signal, self.budget_quantity(account))
             self.assertEqual(db.query(StockPaperOrder).count(), 0)
+
+    def test_a_waiting_buy_takes_up_one_of_the_open_position_slots(self):
+        with Session(self.engine) as db, ExitStack() as stack:
+            for item in self.gates():
+                stack.enter_context(item)
+            stack.enter_context(patch.object(settings, "paper_exploration_max_positions", 12))
+            signals = {}
+            for symbol in ("SPY", "QQQ", "IWM"):
+                account, _strategy, signals[symbol] = self.seed(db, symbol=symbol)
+            _account, _strategy, again = self.seed(db, status="research", symbol="SPY")
+            db.query(RiskRule).one().value = {"max_open_positions": 2}
+            db.commit()
+            quantity = self.budget_quantity(account)
+            self.reserve(db, signals["SPY"], quantity, key="SPY")
+            second = self.reserve(db, signals["QQQ"], quantity, key="QQQ", symbol="QQQ")
+            with self.assertRaisesRegex(StockPaperError, "open-position risk limit"):
+                self.reserve(db, signals["IWM"], quantity, key="IWM", symbol="IWM")
+            limits = _entry_limit_state(db, account, {"max_open_positions": 2})
+            self.assertEqual(limits.check("IWM", {"confidence": 0.8}, exploring=True),
+                             "Order exceeds the configured open-position risk limit")
+            # A stock that already has its slot needs no second one, and a cancelled order gives its slot back.
+            self.reserve(db, again, quantity, key="SPY again")
+            second.status = "cancelled"
+            db.commit()
+            self.reserve(db, signals["IWM"], quantity, key="IWM", symbol="IWM")
 
     def test_launch_gates_run_before_the_account_row_lock(self):
         from app.services import stock_paper_ledger

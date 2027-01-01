@@ -358,7 +358,7 @@ def test_model_lifecycle_is_auditable_without_mutating_immutable_registry_rows()
 def test_last_known_good_rollback_restores_binding_and_lifecycle_atomically():
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
-    with Session(engine) as db:
+    with Session(engine, autoflush=False) as db:  # as the app opens it: nothing is saved unasked
         model = StockModelRegistry(
             run_id="e" * 64, snapshot_id="f" * 64, manifest_sha256="1" * 64,
             artifact_path="/immutable/model", training_metadata={"selected_model": "test"},

@@ -104,17 +104,17 @@ export function NewsSentimentLab() {
         <div className="rounded-md border border-line p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-semibold">Sentiment Summary</div>
-            <StatusPill status={summary?.sentiment_label ?? "neutral"} />
+            <StatusPill status={summary?.sentiment_label ?? "unknown"} />
           </div>
           <div className="mt-3 grid gap-3 text-sm">
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded-md bg-panel p-2">
                 <div className="text-xs font-semibold uppercase text-slate-500">Articles</div>
-                <div className="mt-1 text-lg font-semibold">{summary?.article_count ?? 0}</div>
+                <div className="mt-1 text-lg font-semibold">{summary?.article_count ?? "Unknown"}</div>
               </div>
               <div className="rounded-md bg-panel p-2">
                 <div className="text-xs font-semibold uppercase text-slate-500">Avg Sentiment</div>
-                <div className={`mt-1 text-lg font-semibold ${sentimentTone(summary?.average_sentiment ?? 0)}`}>{(summary?.average_sentiment ?? 0).toFixed(2)}</div>
+                <div className={`mt-1 text-lg font-semibold ${sentimentTone(summary?.average_sentiment ?? 0)}`}>{summary?.article_count ? summary.average_sentiment.toFixed(2) : "n/a"}</div>
               </div>
             </div>
             <div className="rounded-md border border-line bg-panel p-3 text-slate-700">{summary?.summary ?? "No news context loaded yet"}</div>

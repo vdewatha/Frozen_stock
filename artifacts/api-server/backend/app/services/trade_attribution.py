@@ -633,11 +633,15 @@ def attribute_round_trips(db: Session, *, account_id: Optional[int] = None,
         news_used, news_sentiment = loss_diagnosis.news_from_features(features)
         market = features.get("market_context") if isinstance(features.get("market_context"), dict) else {}
         sector = _sector_symbol(lot.symbol)
+        reported = loss_diagnosis.earnings_between(lot.symbol, opened_at, closed_at, lookup)
+        reaction = loss_diagnosis.earnings_reaction(
+            lot.symbol, opened_at, closed_at, lookup, _daily_bars(db, lot.symbol, entry_session, exit_session),
+            entry_price=trade["entry_price"], exit_price=trade["exit_price"]) if reported else None
         diagnosis = loss_diagnosis.diagnose(
             gross_return=gross_return, is_loss=effective <= 0,
             benchmark_return=prices.window_return("SPY", opened_at, closed_at),
             sector_symbol=sector, sector_return=prices.window_return(sector, opened_at, closed_at) if sector else None,
-            earnings_in_hold=loss_diagnosis.earnings_between(lot.symbol, opened_at, closed_at, lookup),
+            earnings_in_hold=reported, earnings_reaction=reaction,
             news_used=news_used, news_sentiment=news_sentiment,
             concurrent_same_symbol=overlaps.get(lot.entry_order.id, 0),
             same_session_stops=stops_by_day[closed_at.astimezone(et).date()]

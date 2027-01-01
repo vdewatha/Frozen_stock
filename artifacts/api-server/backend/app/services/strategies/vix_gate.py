@@ -39,7 +39,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from app.services.strategies.base import BaseStrategy, StrategySignalResult
+from app.services.strategies.base import BaseStrategy, PreparedSignals, StrategySignalResult, gated_buys, prepares
 
 logger = logging.getLogger(__name__)
 
@@ -193,6 +193,10 @@ class VixGatedStrategy:
             why = f"VIX {reading['vix']:.1f} {'>=' if self.gate == 'below' else '<'} {self.level:g}"
         return replace(result, action="HOLD", features={**features, "gated_action": "BUY"},
                        reason=f"VIX gate {self.gate}: {why} blocks entry. {result.reason}")
+
+    @prepares(generate_signal)
+    def prepare_entries(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        return gated_buys(self, self._inner, symbol, prices)
 
 
 def apply_vix_gate(strategy: BaseStrategy, parameters: Optional[dict]) -> BaseStrategy:

@@ -17,8 +17,9 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, Strategy
+from app.models import AuditLog, StockMonitoringSnapshot, Strategy
 from app.services.audit import write_audit_log
+from app.services.exchange_sessions import session_bounds
 from app.services.paper_trade_scorecard import GOAL, GOAL_LABEL, MIN_TRADES_FOR_EVIDENCE, build_scorecard
 
 UTC = timezone.utc
@@ -50,6 +51,20 @@ BACKTEST_EXPECTANCY_BPS: dict[str, tuple[float, str]] = {
 def _week_key(now: datetime) -> str:
     year, week, _ = now.astimezone(ET).isocalendar()
     return f"{year}-W{week:02d}"
+
+
+def _reported_until(now: datetime) -> datetime:
+    """The end of the week a report made at ``now`` is about.
+
+    The report is due on Saturday.  One that was missed is caught up on a
+    weekday, and is still about the week that ended: labelled with the new
+    week it kept that week's own report from ever being written.
+    """
+    local = now.astimezone(ET)
+    if local.weekday() >= 5:
+        return now
+    monday = datetime.combine(local.date() - timedelta(days=local.weekday()), datetime.min.time(), tzinfo=ET)
+    return (monday - timedelta(seconds=1)).astimezone(UTC)
 
 
 def _bps(value: Optional[float]) -> Optional[float]:
@@ -107,6 +122,26 @@ def blocked_buy_reasons(db: Session, start: datetime, end: datetime, *, limit: i
         "top_reasons": [{"reason": reason, "count": count} for reason, count in reasons.most_common(limit)],
         "snapshots": len(rows),
     }
+
+
+def missed_sessions(db: Session, start: datetime, end: datetime) -> Optional[list[str]]:
+    """Trading days that closed in the window without one monitor check while the market was open.
+
+    The monitor writes a row every minute, so a day without any is a day the app
+    was off: no trades that day says nothing about the strategies.  ``None`` when
+    the monitor has never written, as then nobody can tell.
+    """
+    if db.query(StockMonitoringSnapshot.id).first() is None:
+        return None
+    missed, day = [], start.astimezone(ET).date()
+    while day <= end.astimezone(ET).date():
+        bounds = session_bounds(day)
+        if bounds is not None and start < bounds[1] <= end and db.query(StockMonitoringSnapshot.id).filter(
+                StockMonitoringSnapshot.generated_at >= bounds[0],
+                StockMonitoringSnapshot.generated_at <= bounds[1]).first() is None:
+            missed.append(day.isoformat())
+        day += timedelta(days=1)
+    return missed
 
 
 def _short_pilot_summary(db: Session) -> Optional[dict]:
@@ -381,6 +416,7 @@ def build_weekly_report(db: Session, *, now: Optional[datetime] = None) -> dict:
         "all_time": {"trades": headline.get("trades", 0), "win_rate": headline.get("win_rate"),
                      "total_pnl": headline.get("total_pnl", 0.0), "avg_pnl": headline.get("expectancy"),
                      "paper_bps": _bps(headline.get("expectancy_return"))},
+        "missed_sessions": missed_sessions(db, now - timedelta(days=7), now),
         "goal": {"target": GOAL, "label": GOAL_LABEL, "min_trades_for_evidence": MIN_TRADES_FOR_EVIDENCE},
         "strategies": strategies,
         "blocked_buys": blocked_buy_reasons(db, now - timedelta(days=7), now),
@@ -402,26 +438,31 @@ def latest_weekly_report(db: Session) -> Optional[dict]:
 
 
 def record_weekly_report(db: Session, *, now: Optional[datetime] = None) -> dict:
-    """Store this ISO week's report once and raise an info notification."""
+    """Store one report per ISO week, about the week that ended, and raise an info notification."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
-    week = _week_key(now)
+    until = _reported_until(now)
+    week = _week_key(until)
     latest = latest_weekly_report(db)
     if latest and latest.get("week") == week:
         return {"status": "complete", "recorded": False, "week": week, "reason": "report already recorded this week"}
-    report = build_weekly_report(db, now=now)
+    report = build_weekly_report(db, now=until) | {"generated_at": now.isoformat()}
     write_audit_log(db, event_type="stock_paper", action=REPORT_ACTION, status="recorded",
                     message=f"Weekly paper performance report {week}", payload={"report": report})
     db.commit()
     try:
-        from app.services.notifications import create_notification
+        from app.services.notifications import close_earlier_notices, create_notification
 
         totals = report["all_time"]
+        close_earlier_notices(db, "weekly_report")
+        missed = report["missed_sessions"] or []
         create_notification(
             db, category="weekly_performance_report", severity="info", source="weekly_report",
             title=f"Weekly paper report {week}",
             message=(f"This week: {report['this_week']['trades']} closed trades, "
                      f"${report['this_week']['total_pnl'] or 0:,.2f}. All time: {totals['trades']} trades, "
-                     f"${totals['total_pnl'] or 0:,.2f}."),
+                     f"${totals['total_pnl'] or 0:,.2f}."
+                     + (f" The app was off on {len(missed)} trading day{'s' if len(missed) > 1 else ''}: "
+                        f"{', '.join(missed)}." if missed else "")),
             payload={"week": week}, commit=True,
         )
     except Exception:  # the stored report is the deliverable; the notice is a convenience

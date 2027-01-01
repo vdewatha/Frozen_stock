@@ -146,17 +146,18 @@ def prepares(generate_signal: Callable) -> Callable[[Callable], Callable]:
 
 
 def prepared_signals(strategy: BaseStrategy, symbol: str, prices: pd.DataFrame,
-                     cls: Optional[type] = None) -> Optional[PreparedSignals]:
+                     cls: Optional[type] = None, *, method: str = "prepare_signals") -> Optional[PreparedSignals]:
     """The strategy's prepared signals for ``prices``, or None to call ``generate_signal`` per bar.
 
     Used only when the ``generate_signal`` in effect is the very function the
     method was written for, so a subclass, wrapper or patch that replaces it is
     never bypassed.  The lookup is on the class because the gate wrappers
     forward unknown instance attributes to the strategy inside them.  ``cls``
-    asks about a base class of the strategy (see ``market_hedge.fenced_class``).
+    asks about a base class of the strategy (see ``market_hedge.fenced_class``);
+    ``method`` is ``prepare_entries`` for the signals of ``prepared_buys``.
     """
     cls = cls or type(strategy)
-    prepare = getattr(cls, "prepare_signals", None)
+    prepare = getattr(cls, method, None)
     source = getattr(prepare, "prepared_for", None)
     if source is None or getattr(cls, "generate_signal", None) is not source:
         return None
@@ -165,8 +166,30 @@ def prepared_signals(strategy: BaseStrategy, symbol: str, prices: pd.DataFrame,
     try:
         return prepare(strategy, symbol, prices)
     except Exception:  # bad parameters or data: let generate_signal report it on the bar where it matters
-        logger.debug("prepare_signals failed for %s; using generate_signal per bar", cls.__name__, exc_info=True)
+        logger.debug("%s failed for %s", method, cls.__name__, exc_info=True)
         return None
+
+
+def prepared_buys(strategy: BaseStrategy, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+    """Signals for a caller that acts only on a BUY: every BUY and its confidence are ``generate_signal``'s.
+
+    On other bars the action is not BUY and nothing else may be read. A model
+    strategy can then leave out the fits that could not have led to a buy
+    (``prepare_entries``); the others give their prepared signals.
+    """
+    return (prepared_signals(strategy, symbol, prices, method="prepare_entries")
+            or prepared_signals(strategy, symbol, prices))
+
+
+def gated_buys(gate, inner: BaseStrategy, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+    """``prepare_entries`` of a wrapper that only ever withholds a BUY: it is asked where its inner strategy would buy."""
+    buys = prepared_buys(inner, symbol, prices) or (lambda rows: inner.generate_signal(symbol, prices.iloc[:rows]))
+
+    def entry(rows: int) -> StrategySignalResult:
+        found = buys(rows)
+        return gate.generate_signal(symbol, prices.iloc[:rows]) if found.action == "BUY" else found
+
+    return entry
 
 
 def float_closes(prices: pd.DataFrame) -> Optional[pd.Series]:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import and_, or_
@@ -32,7 +32,10 @@ ORDER_SAFETY_JOB_SOURCES = (
 ACCOUNT_HALT_CATEGORY = "stock_paper_account_halt"
 # One holding that only a person can decide to sell. Stopping the other orders would not help it.
 LEFT_UNSOLD_CATEGORY = "stock_exit_left_unsold"
-NON_BLOCKING_CATEGORIES = ("deployment_monitor", "scanner_refresh", ACCOUNT_HALT_CATEGORY, LEFT_UNSOLD_CATEGORY)
+# The short pilot trades its own account; its alert must not stop the main one.
+SHORT_PILOT_CATEGORY = "short_pilot"
+NON_BLOCKING_CATEGORIES = ("deployment_monitor", "scanner_refresh", ACCOUNT_HALT_CATEGORY, LEFT_UNSOLD_CATEGORY,
+                           SHORT_PILOT_CATEGORY)
 
 
 def trading_blocking_critical_filter():
@@ -157,6 +160,52 @@ def resolve_successful_job_notifications(db: Session, source: str) -> int:
         notification.resolved_at = now
         notification.updated_at = now
     return len(notifications)
+
+
+def close_earlier_notices(db: Session, source: str) -> None:
+    """A new info notice of this source takes the place of the open ones before it. The caller commits."""
+    now = datetime.utcnow()
+    for row in db.query(Notification).filter(
+        Notification.source == source, Notification.severity == "info", Notification.status != "resolved",
+    ).all():
+        row.status, row.resolved_at, row.updated_at = "resolved", now, now
+
+
+def keep_one_warning(db: Session, source: str, title: str, message: Optional[str]) -> None:
+    """One open warning while ``message`` says what is missing; ``None`` closes it. Commits. Never stops trading."""
+    row = db.query(Notification).filter(
+        Notification.source == source, Notification.status != "resolved").first()
+    now = datetime.utcnow()
+    if message is None:
+        if row is None:
+            return
+        row.status, row.resolved_at, row.updated_at = "resolved", now, now
+    elif row is None:
+        create_notification(db, category="market_data", severity="warning", source=source, title=title, message=message)
+    else:
+        row.message, row.updated_at = message, now
+    db.commit()
+
+
+def tell_about_missing_prices(db: Session, symbols: list[str], *, now: Optional[datetime] = None) -> None:
+    """A warning while most stocks lack the previous session's daily price.
+
+    The daily strategies skip it (strategy_execution_policy.stale_signal_bar) and
+    nothing else said so: the import ends without an error, and readiness calls
+    daily prices stale only after a week.
+    """
+    from app.models import MarketPrice
+    from app.services.strategy_execution_policy import ET, previous_session
+    from app.services.trusted_data import TRUSTED_SOURCES
+
+    needed = previous_session((now or datetime.now(timezone.utc)).astimezone(ET).date())
+    there = db.query(MarketPrice.symbol).filter(
+        MarketPrice.symbol.in_(symbols), MarketPrice.price_date >= needed, MarketPrice.source.in_(TRUSTED_SOURCES),
+    ).distinct().count()
+    keep_one_warning(db, "daily_prices_missing", "Daily prices are missing", None if 2 * there >= len(symbols) else (
+        f"Only {there} of {len(symbols)} stocks have a daily price for {needed.isoformat()}. The daily strategies do "
+        "not buy a stock without it; stops, sales and the fund book go on. The app tries again at 8:15 and 17:15 New York time, and this warning closes "
+        "once the prices are there. If it is still open tomorrow, check the price providers."))
 
 
 LEARNING_SCOPE_SOURCE_PREFIX = "strategy_learning_scope_job:"

@@ -36,15 +36,30 @@ def test_scheduler_health_retries_transient_worker_and_beat_probe():
     assert result["healthy"] is True
 
 
+def test_a_ping_that_answers_when_its_own_timeout_ends_is_heard():
+    """Celery collects replies until its timeout, then returns them; the probe gave up at that very moment."""
+    class CeleryLikeInspector:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        def ping(self):
+            time.sleep(self.timeout)
+            return {"paper-core@vm": {"ok": "pong"}}
+
+    with patch.object(readiness.celery_app.control, "inspect", side_effect=CeleryLikeInspector), \
+            patch.object(readiness, "_worker_probe_lock", threading.Lock()):
+        assert readiness._bounded_worker_ping(0.2) == ({"paper-core@vm": {"ok": "pong"}}, None)
+
+
 def test_scheduler_health_returns_when_worker_broker_ignores_inspect_timeout():
     release = threading.Event()
 
     class SlowInspector:
         def ping(self):
-            release.wait(2)
+            release.wait(30)
             return {}
 
-    started = time.monotonic()
+    readiness.celery_app.conf.beat_schedule  # loaded once per process; not part of the wait
     redis_client = type("RedisClient", (), {})()
     redis_client.scan_iter = lambda match: iter(())
     redis_client.close = lambda: None
@@ -53,10 +68,13 @@ def test_scheduler_health_returns_when_worker_broker_ignores_inspect_timeout():
         "inspect",
         return_value=SlowInspector(),
     ), patch.object(readiness.redis.Redis, "from_url", return_value=redis_client):
+        started = time.monotonic()
         result = readiness._scheduler_health()
+        waited = time.monotonic() - started
     release.set()
 
-    assert time.monotonic() - started < 2
+    # The first ping gives up after 0.75 s. The retry may wait 3 s, but not behind a ping that still hangs.
+    assert waited < 3.5
     assert result["healthy"] is False
     assert result["worker_error"] in {"RuntimeError", "probe_in_progress"}
 

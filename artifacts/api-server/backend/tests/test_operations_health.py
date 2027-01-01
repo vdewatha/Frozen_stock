@@ -269,6 +269,16 @@ def test_daily_summary_pause_minutes_reasons_watchdog_and_feed(db):
     assert feed["ready_share"] == pytest.approx(0.5)
 
 
+def test_an_automatic_resume_ends_the_pause_it_lifted(db):
+    """A 20-minute pause that the app lifted itself was counted until the close: 360 minutes."""
+    _event(db, "pause", OPEN + timedelta(minutes=30), actor="stock_monitor", reason="Feed late")
+    _event(db, "automatic_resume", OPEN + timedelta(minutes=40), status="blocked", actor="auto")
+    _event(db, "automatic_resume", OPEN + timedelta(minutes=50), status="revalidated", actor="auto")
+    db.commit()
+    summary = ops.daily_operations_summary(db, now=CLOSE + timedelta(minutes=20))
+    assert summary["paused_session_minutes"] == pytest.approx(20)
+
+
 def test_daily_summary_mid_session_and_holiday(db):
     _event(db, "pause", OPEN + timedelta(minutes=30), actor="stock_watchdog")
     summary = ops.daily_operations_summary(db, now=OPEN + timedelta(minutes=60))

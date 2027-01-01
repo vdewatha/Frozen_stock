@@ -96,7 +96,7 @@ PAPER_BEAT_EXCLUDE = "scalp-research-batch,scalp-research-queue-recovery,strateg
 PAPER_STARTUP_REFRESH = "true"
 PAPER_DIRECT_MONITOR_LOOP = "true"
 PAPER_MONITOR_INTERVAL_SECONDS = "60"
-# Let candidate/research strategies place small tagged paper orders (max 12
+# Let candidate/research strategies place small tagged paper orders (max 20
 # open lots) so the learning loop gets outcomes quickly.
 # Exploration fills never count as promotion evidence.
 PAPER_EXPLORATION_ENABLED = "true"

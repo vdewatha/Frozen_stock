@@ -38,7 +38,7 @@ function runDetail(run: AgentResearchRun | undefined) {
 
 export function ResearchControlRoom() {
   const [runs, setRuns] = useState<AgentResearchRun[]>([]);
-  const [total, setTotal] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
   const [selectedSymbol, setSelectedSymbol] = useState<(typeof SYMBOLS)[number]>("AAPL");
   const [busy, setBusy] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -87,7 +87,7 @@ export function ResearchControlRoom() {
 
   const stageDetails = (stage: "context" | "claude" | "evaluation" | "paper" | "learning") => {
     const state = stageState(selectedRun, stage);
-    if (stage === "context") return latestObserved ? `Latest observation ${new Date(latestObserved).toLocaleString()}` : "Waiting for bounded source context";
+    if (stage === "context") return latestObserved ? `Latest daily price ${latestObserved.slice(0, 10)}` : "Waiting for bounded source context";
     if (stage === "claude") return selectedRun?.result ? `${selectedRun.result.recommendation} · ${Math.round(selectedRun.result.confidence * 100)}% self-reported confidence` : "Provider response pending";
     if (stage === "evaluation") return selectedRun?.evaluation.status === "complete" ? "Forward outcome scored" : "Waiting for future observations";
     if (stage === "paper") return "Research-only; order path disabled";
@@ -98,7 +98,7 @@ export function ResearchControlRoom() {
     <section className="research-control-room border-y border-line bg-white">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line px-1 pb-5">
         <div><div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-mint"><FlaskConical size={15} />Live research control room</div><h2 className="mt-2 text-xl font-semibold text-ink">Pipeline and symbol investigation</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">Select a symbol to follow its bounded market context, Claude analysis, evaluation state, and paper-trading decision in one trace.</p></div>
-        <div className="flex items-center gap-2"><span className="text-xs text-slate-500">{busy ? "Refreshing…" : `${total} recorded runs`}</span><button className="focus-ring inline-flex h-9 items-center gap-2 border border-line px-3 text-xs font-semibold" onClick={() => void refresh()} disabled={busy}><RefreshCw size={14} className={busy ? "animate-spin" : ""} />Refresh</button></div>
+        <div className="flex items-center gap-2"><span className="text-xs text-slate-500">{busy ? "Refreshing…" : total === null ? "Runs not loaded" : `${total} recorded runs`}</span><button className="focus-ring inline-flex h-9 items-center gap-2 border border-line px-3 text-xs font-semibold" onClick={() => void refresh()} disabled={busy}><RefreshCw size={14} className={busy ? "animate-spin" : ""} />Refresh</button></div>
       </div>
       {error && <p className="mt-4 border-l-2 border-coral bg-red-50 px-3 py-2 text-sm text-coral" role="alert">{error}</p>}
       <div className="mt-5 flex items-center gap-2 overflow-x-auto pb-2">{SYMBOLS.map(symbol => { const run = bySymbol.get(symbol); const selected = symbol === selectedSymbol; return <button key={symbol} className={`focus-ring shrink-0 border px-4 py-2 text-left ${selected ? "border-mint bg-mint/10" : "border-line bg-white"}`} onClick={() => setSelectedSymbol(symbol)}><strong className="block text-sm">{symbol}</strong><span className="mt-1 block text-[10px] uppercase text-slate-500">{run?.status ?? "no run"}</span></button>; })}</div>

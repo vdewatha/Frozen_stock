@@ -98,11 +98,11 @@ export function ModelPerformanceLab() {
         <div className="grid gap-3 sm:grid-cols-4">
           <div className="rounded-md border border-line bg-panel p-3">
             <div className="text-xs font-semibold uppercase text-slate-500">Stored</div>
-            <div className="mt-2 text-2xl font-semibold">{performance?.total_predictions ?? 0}</div>
+            <div className="mt-2 text-2xl font-semibold">{performance?.total_predictions ?? "Unknown"}</div>
           </div>
           <div className="rounded-md border border-line bg-panel p-3">
             <div className="text-xs font-semibold uppercase text-slate-500">Realized</div>
-            <div className="mt-2 text-2xl font-semibold">{performance?.realized_predictions ?? 0}</div>
+            <div className="mt-2 text-2xl font-semibold">{performance?.realized_predictions ?? "Unknown"}</div>
           </div>
           <div className="rounded-md border border-line bg-panel p-3">
             <div className="text-xs font-semibold uppercase text-slate-500">Hit Rate</div>
@@ -143,7 +143,7 @@ export function ModelPerformanceLab() {
                 </div>
               </div>
             )) : (
-              <div className="p-4 text-sm text-slate-600">No stored predictions yet</div>
+              <div className="p-4 text-sm text-slate-600">{performance ? "No stored predictions yet" : "Stored predictions not loaded"}</div>
             )}
           </div>
         </div>

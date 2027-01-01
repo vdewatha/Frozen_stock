@@ -777,6 +777,31 @@ def test_a_closed_candidate_s_sample_ends_at_its_closure_and_the_pool_keeps_its_
     assert fx.review_due(review, None, now=later)["reasons"] == []
 
 
+def test_a_shadow_candidate_keeps_its_sample_after_its_closure_retires_the_row(db):  # noqa: F811
+    """Three closed shadow tests read "final n = 0" from the next review on, and left the pool without their losses."""
+    rows = _registered_rows(db)
+    c2 = rows["rule_1cd460d679"]
+    c2.current_status = fx.SHADOW_STATUS
+    _signal(db, c2, "AAPL", "2026-11-12")
+    _signal(db, c2, "MSFT", "2026-11-13")
+    _signal(db, c2, "AAPL", "2026-12-02")  # after the closure
+    frames = _flat_frames(["SPY", "AAPL", "MSFT"], start="2026-06-01", rows=200)
+
+    def reading():
+        with patch("app.services.meta_label_primary.replay_exit_signals", lambda frame, slug: np.ones(len(frame), dtype=bool)):
+            review = fx.build_review(db, now=datetime(2027, 1, 15, 22, 0, tzinfo=UTC), loader=frames.get, measured={}, inputs={})
+        return {c["candidate"]: c for c in review["candidates"]}[2], review["pooled"]["trades"]
+
+    fx.close_candidate_by_number(db, 2, reason="cannot reach a verdict in a useful time",
+                                 now=datetime(2026, 12, 1, 18, 0, tzinfo=UTC))
+    closed, pooled = reading()
+    assert closed["trades"] == 2 and pooled == 2
+    assert fx.settle_closures(db)["retired"] == ["rule_1cd460d679"] and c2.current_status == "retired"
+    retired, pooled = reading()
+    assert retired["status"] == "closed 2026-12-01 (operator closure), final n = 2" and pooled == 2
+    assert retired["sample_source"] == "shadow_signals_scored" and retired["acting"] == closed["acting"]
+
+
 def test_a_tag_candidate_closes_its_sample_only_and_a_rule_row_closes_its_entries(db):  # noqa: F811
     rows = _registered_rows(db)
     ibs = rows["ibs_mean_reversion"]
@@ -1052,3 +1077,31 @@ def test_two_closers_at_once_write_one_close_row_on_postgresql():
         with owner.begin() as conn:
             conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
         owner.dispose()
+
+
+@pytest.mark.parametrize("new, old", [(2, 1), (10, 1), (3, 2), (1, 10)])
+def test_a_split_after_the_trade_does_not_change_the_curve(new, old):
+    """Bars are restated after a split, stored fills are not: a 2-for-1 split turned a 3% loss into a 21% gain."""
+    trades = [_trade("XLK", "2026-11-12", -0.03), _trade("XLF", "2027-02-10", 0.01)]
+    names = ["XLK", "XLF", "XLE"]
+    before = fx.equal_weight_series(trades, _flat_frames(names).get, names, cost_bps=25.0)
+    frames = _flat_frames(names)
+    frames["XLK"][["open", "high", "low", "close"]] *= old / new
+    after = fx.equal_weight_series(trades, frames.get, names, cost_bps=25.0)
+    assert before["return_pct"] < 0 and after["trades_marked"] == before["trades_marked"] == 2
+    assert (after["return_pct"], after["max_drawdown"]) == (before["return_pct"], before["max_drawdown"])
+
+
+def test_a_split_during_the_trade_restates_the_entry_only():
+    trade = _trade("XLK", "2026-11-12", 0.0) | {"exit_price": 50.0}      # bought at 100, sold at 50 after 2-for-1
+    frames = _flat_frames(["XLK"])
+    frames["XLK"][["open", "high", "low", "close"]] /= 2
+    series = fx.equal_weight_series([trade], frames.get, ["XLK"], cost_bps=25.0)
+    assert series["return_pct"] == pytest.approx(-0.25) and series["max_drawdown"] == pytest.approx(0.0025)
+
+
+def test_only_a_price_a_split_explains_is_restated():
+    assert fx.split_factor(100.0, 49.0, 51.0) == 1 / 2 and fx.split_factor(10.0, 99.0, 101.0) == 10.0
+    assert fx.split_factor(100.0, 98.0, 103.0) == 1.0 and fx.split_factor(100.0, 100.5, 102.0) == 1.0   # its own day
+    assert fx.split_factor(100.0, 91.3, 91.4) is None            # no split fits: the price is used as it is
+    assert fx.split_factor(100.0, float("nan"), 50.0) is None    # no range to compare with

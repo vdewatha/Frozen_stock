@@ -19,10 +19,13 @@ _import_stage("fastapi")
 
 from app.core.config import settings
 _import_stage("config")
+from app.core.error_answers import install_error_answers
 from app.core.security import AuthenticationMiddleware
 _import_stage("security")
 
 app = FastAPI(title=settings.app_name, docs_url=None, redoc_url=None, openapi_url=None)
+
+install_error_answers(app)
 
 app.add_middleware(AuthenticationMiddleware)
 

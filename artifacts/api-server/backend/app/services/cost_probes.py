@@ -506,7 +506,7 @@ def run_probe_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
     history = probes(db, since=now - timedelta(days=LOOKBACK_DAYS))
     recorded = [r for r in (_record(db, p) for p in history if not p["recorded"] and not p["closed_elsewhere"]) if r]
     open_probes = [p for p in history if (p["sell"] is None or _sell_awaits_dispatch(p) or _sell_ended_unfilled(db, p)) and not p["closed_elsewhere"]
-                   and p["buy"] is not None and p["buy"].status not in {"cancelled", "rejected", "expired"}]
+                   and p["buy"] is not None and p["buy"].status not in ENDED_WITHOUT_A_FILL]
     if open_probes:
         result = _close_probe(db, account, open_probes[0], now) or {"status": "waiting_for_buy_fill",
                                                                      "symbol": open_probes[0]["symbol"]}

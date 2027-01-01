@@ -18,7 +18,7 @@ from app.services.market_simulator.broker import ExecutionAssumptions
 from app.services.market_simulator.clock import SimClock
 from app.services.market_simulator.crisis_breaks import BREAKS
 from app.services.market_simulator.crisis_broker import BrokerFaults, CrisisBroker
-from app.services.market_simulator.crisis_market import FaultyView, at, make_market
+from app.services.market_simulator.crisis_market import FaultyView, after_event, at, make_market
 from app.services.market_simulator.engine import SimulationError
 from app.services.stock_paper_ledger import StockPaperUnavailable
 
@@ -183,6 +183,53 @@ def short_rules(monkeypatch):
     rules["calendar"]["last_session"] = rules["calendar"]["shock_session"]
     monkeypatch.setattr(crisis, "load_rules", lambda: rules)
     return rules
+
+
+def test_a_halted_stock_trades_nothing_until_it_reopens_lower(slide):
+    spec = RULES["scenarios"]["halted_for_an_hour"]
+    calm = make_market(spec, 1, RULES)
+    broker = _broker(after_event(calm, spec, ("AAPL",), SHOCK), halted=(at(SHOCK, "10:30"), at(SHOCK, "11:30")),
+                     halted_symbols=("AAPL",))
+    before = broker.store.price("AAPL", broker.clock.now)
+    _entry(broker)
+    _move(broker, "10:25")
+    assert broker.holdings == {"AAPL": Decimal("10")}
+    _move(broker, "11:25")
+    assert broker.holdings == {"AAPL": Decimal("10")}
+    _move(broker, "11:40")
+    assert not broker.holdings
+    assert Decimal(broker.activity[-1]["price"]) < Decimal(str(before)) * Decimal("0.88")  # the 5% stop cannot fill at 5%
+
+
+def test_the_paper_broker_pays_a_dividend_and_ignores_a_split(slide):
+    broker = _broker(slide)
+    _entry(broker)
+    _move(broker, "10:30")
+    shares, cash, stops = dict(broker.holdings), Decimal(broker.account()["cash"]), len(broker.orders())
+    assert broker.corporate_action({"kind": "split_not_applied"}, ("AAPL", "KO"), "2023-03-15") == 1
+    assert (broker.holdings, Decimal(broker.account()["cash"]), len(broker.orders())) == (shares, cash, stops)
+    price = Decimal(str(broker.store.price("AAPL", broker.clock.now)))
+    assert broker.corporate_action({"kind": "dividend", "size": 0.01}, ("AAPL", "KO"), "2023-03-15") == 1
+    (paid,) = [row for row in broker._activity_pages({}) if row["activity_type"] == "DIV"]
+    assert Decimal(paid["net_amount"]) == (price / 10).quantize(Decimal("0.01")) == Decimal(broker.account()["cash"]) - cash
+
+
+def test_a_refusing_broker_and_a_wrong_clock(slide):
+    broker = _broker(slide, refuses=(at(SHOCK, "10:00"), at(SHOCK, "10:10")), clock_error=timedelta(minutes=10))
+    with pytest.raises(StockPaperUnavailable, match="refuses every order"):
+        _entry(broker)
+    assert broker.refused == 1 and not broker.orders()
+    _move(broker, "10:15")
+    order = _entry(broker)
+    assert order["submitted_at"] == at(SHOCK, "10:25").isoformat()
+
+
+def test_a_half_day_has_no_prices_after_it_closes():
+    spec = RULES["scenarios"]["half_day_crash"]
+    rules = {**RULES, "calendar": RULES["calendar"] | spec["calendar"]}
+    bars = make_market(spec, 1, rules).intraday["AAPL"]
+    day = bars[[stamp.date() == date(2023, 7, 3) for stamp in bars.index]]
+    assert len(day) == 42 and day.index[-1] == at(date(2023, 7, 3), "12:55")
 
 
 def test_an_outage_in_a_crash_halts_and_clears(short_rules):

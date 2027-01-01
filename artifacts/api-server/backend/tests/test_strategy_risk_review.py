@@ -283,7 +283,7 @@ def _plan(candidates, gross_exposure=0.0, symbol_exposure=None):
     }
     with patch.object(portfolio_allocation, "portfolio_risk_snapshot", return_value=risk), \
          patch.object(portfolio_allocation, "memory_replay_evaluation", return_value={}), \
-         patch.object(portfolio_allocation, "get_trade_candidate_snapshot", return_value={"candidates": candidates}):
+         patch.object(portfolio_allocation, "read_trade_candidate_snapshot", return_value={"candidates": candidates}):
         plan = portfolio_allocation.allocation_plan(db)
     return {row["symbol"]: row for row in plan["recommendations"]}
 

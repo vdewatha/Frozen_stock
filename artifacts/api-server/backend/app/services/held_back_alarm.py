@@ -60,6 +60,8 @@ SIGNAL_GATE_PREFIXES = (
     "Scheduled paper execution blocked by launch admission",
     "Stock paper exposure is blocked until reconciled",
 )
+# entry_protections.py: the closing buffer, for entries of every strategy.
+TOO_LATE_TODAY = "no new entries in the last"
 # Slow-book skips that are calendar or configuration, not a held-back tranche.
 TARGET_WEIGHT_HELD_PREFIXES = (
     "engine is paused",
@@ -105,6 +107,28 @@ def signal_cycle_held_back(result: Mapping) -> tuple[int, Optional[str]]:
         return 0, None
     reason, _ = reasons.most_common(1)[0]
     return sum(reasons.values()), reason
+
+
+def signal_cycle_nothing_left(db: Session, result: Mapping) -> bool:
+    """Whether this cycle shows that no BUY refused earlier today is still missing.
+
+    Every strategy was asked and no gate refused. A BUY that can no longer be
+    sent because its time of day is over does not count as settled: refused
+    until 10:15, a daily-bar BUY (sent in the first 45 minutes only) was lost,
+    and that is what the warning is for.
+    """
+    if result.get("status") != "complete" or signal_cycle_held_back(result)[0]:
+        return False
+    rows = [item for item in result.get("results") or [] if isinstance(item, Mapping)]
+    if any(TOO_LATE_TODAY in str(item.get("reason") or "") for item in rows):
+        return False
+    missed = {item.get("symbol") for item in rows if item.get("entry_window_missed")}
+    if not missed:
+        return True
+    from app.models.stock_paper import StockPaperPosition
+
+    held = {symbol for symbol, in db.query(StockPaperPosition.symbol).filter(StockPaperPosition.quantity > 0)}
+    return not missed - held      # a symbol that is held would not have been bought again
 
 
 def target_weight_held_back(result: Mapping) -> Optional[str]:
@@ -260,6 +284,18 @@ def _open_alarm(db: Session, day: date):
     )
 
 
+def _close_earlier_sessions(db: Session, today: date, now: datetime) -> None:
+    """Yesterday's warning is over once today has been judged; if the cause is still there, today has its own."""
+    from app.models import Notification
+
+    for row in db.query(Notification).filter(
+        Notification.source == NOTIFICATION_SOURCE, Notification.status != "resolved",
+        Notification.entity_type == "session", Notification.entity_id < int(today.strftime("%Y%m%d")),
+    ).all():
+        row.status = "resolved"
+        row.resolved_at = row.updated_at = now.replace(tzinfo=None)
+
+
 def describe(held: Mapping[str, Mapping]) -> str:
     parts = []
     for source in sorted(held, key=lambda name: list(SOURCE_LABELS).index(name) if name in SOURCE_LABELS else 99):
@@ -289,6 +325,7 @@ def check_held_back_session(db: Session, *, now: Optional[datetime] = None, clie
     existing = _open_alarm(db, today)
     attempts = held_back_on(today, client=client)
     held = still_held_back(attempts, _sent_since_held(db, attempts, by_source))
+    _close_earlier_sessions(db, today, now)
     if not held:
         if existing is not None:
             existing.status = "resolved"
@@ -298,7 +335,7 @@ def check_held_back_session(db: Session, *, now: Optional[datetime] = None, clie
                        "resolved_alarm": existing is not None}
     labels = ", ".join(SOURCE_LABELS.get(s, s) for s in held)
     message = (
-        f"These wanted to trade this session but were held back and have sent no order since: {describe(held)}."
+        f"Trading was stopped this session and these have not traded since: {describe(held)}."
         + (f" ({sent} other autonomous or probe order(s) did reach the broker.)" if sent else "")
     )
     payload = {"session": today.isoformat(), "held_back": held, "orders_sent": by_source,

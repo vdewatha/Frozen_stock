@@ -48,8 +48,11 @@ BUDGET_CATEGORY = "paper_auto_revalidation"
 TRADABLE_STATUSES = frozenset({"armed", "resumable"})
 # Recovery events that return paper trading to a tradable state.
 CLEARING_ACTIONS = ("resume", "automatic_resume", "automatic_restore")
-# Alerts raised when a pause starts; each describes that pause only.
+# Alerts raised when a pause starts, or while a pause loop waits for a person;
+# each describes that pause only. The loop warning stays silent while one is
+# open, so one left open after the resume was the last ever raised.
 PAUSE_NOTICES = {
+    BUDGET_CATEGORY: frozenset({"auto_revalidation"}),
     "stock_recovery": frozenset({"stock_recovery_pause", "stock_explained_halt_automation"}),
     "stock_monitoring": frozenset({"stock_monitoring"}),
 }

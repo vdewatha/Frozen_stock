@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, func, text, true
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -1282,7 +1283,7 @@ class StockPaperPromotionReadinessReport(Base):
     # without rewriting an immutable row.
     report_version: Mapped[Optional[int]] = mapped_column(Integer)
     as_of: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
-    evidence: Mapped[Optional[dict]] = mapped_column(JSON)
+    evidence: Mapped[Optional[dict]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

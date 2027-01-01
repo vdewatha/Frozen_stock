@@ -169,6 +169,11 @@ celery_app.conf.task_queues = (
 )
 celery_app.conf.task_default_queue = "default"
 celery_app.conf.worker_prefetch_multiplier = 1
+# A message a worker holds longer than this is handed out a second time.  At
+# Redis's default of one hour, a job waiting behind a long one, or sent at boot
+# to start most of an hour later, could run twice.  It is also how long a
+# message of a killed worker waits, so hours and not a day.
+celery_app.conf.broker_transport_options = {"visibility_timeout": 4 * 60 * 60}
 celery_app.conf.task_routes = {
     "app.tasks.jobs.delayed_sip_collection_job": {"queue": RESEARCH_MARKET_DATA_QUEUE},
     "app.tasks.jobs.iex_research_collection_job": {"queue": RESEARCH_MARKET_DATA_QUEUE},
@@ -188,6 +193,7 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.model_realization_scoring_job": {"queue": "learning"},
     "app.tasks.jobs.daily_market_regime_detection": {"queue": "market_data"},
     "app.tasks.jobs.trade_candidate_scan_job": {"queue": "market_data"},
+    "app.tasks.jobs.scanner_refresh_job": {"queue": "learning"},
     "app.tasks.jobs.nightly_backtest_job": {"queue": "learning"},
     "app.tasks.jobs.nightly_strategy_learning_job": {"queue": "learning"},
     "app.tasks.jobs.strategy_learning_scope_job": {"queue": "learning"},
@@ -206,6 +212,7 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.risk_monitor_job": {"queue": "risk"},
     "app.tasks.jobs.stock_monitoring_job": {"queue": MONITORING_QUEUE},
     "app.tasks.jobs.live_broker_reconciliation_job": {"queue": "risk"},
+    "app.tasks.jobs.short_pilot_watch_job": {"queue": "risk"},
     "app.tasks.jobs.stock_training_job": {"queue": "learning"},
     "app.tasks.jobs.recover_stock_training_jobs_job": {"queue": "learning"},
     "app.tasks.jobs.scheduled_stock_challenger_retraining_job": {"queue": "learning"},
@@ -258,6 +265,7 @@ celery_app.conf.task_routes = {
     "app.tasks.jobs.alert_delivery_job": {"queue": "risk"},
     "app.tasks.jobs.alert_daily_digest_job": {"queue": "risk"},
     "app.tasks.jobs.paper_mandate_expiry_warning_job": {"queue": "learning"},
+    "app.tasks.jobs.database_size_warning_job": {"queue": LEARNING_FAST_QUEUE},
     "app.tasks.jobs.live_mandate_job": {"queue": "risk"},
     "app.tasks.jobs.paper_graduation_auto_review_job": {"queue": "learning"},
 }
@@ -354,6 +362,7 @@ celery_app.conf.beat_schedule = {
         "options": {"expires": 4 * 60},
     },
     "deployment-monitor-job": {"task": "app.tasks.jobs.deployment_monitor_job", "schedule": 60 * 15},
+    "short-pilot-watch-job": {"task": "app.tasks.jobs.short_pilot_watch_job", "schedule": 60 * 5},
     "stock-monitoring-job": {
         "task": "app.tasks.jobs.stock_monitoring_job",
         "schedule": 60 * 5,
@@ -690,6 +699,10 @@ celery_app.conf.beat_schedule = {
     "paper-mandate-expiry-warning": {
         "task": "app.tasks.jobs.paper_mandate_expiry_warning_job",
         "schedule": crontab(minute=5, hour="*/6"),
+    },
+    "database-size-warning": {
+        "task": "app.tasks.jobs.database_size_warning_job",
+        "schedule": crontab(minute=35, hour="*/6"),
     },
     "stock-forward-trial-reconcile": {
         "task": "app.tasks.jobs.stock_forward_trial_reconcile_job",

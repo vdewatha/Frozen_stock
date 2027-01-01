@@ -534,6 +534,44 @@ def test_scheduled_handoff_mints_from_mandate_or_blocks_with_reason(with_mandate
         assert db.query(StockPaperRunApproval).count() == 0
 
 
+def test_a_waiting_handoff_raises_one_alert_and_closes_it_when_the_trial_starts():
+    from app.models import Notification
+    from app.services.stock_learning_cycle import start_scheduled_learning_trial
+
+    db = _db()
+    cycle_id = _handoff_fixture(db)
+
+    def alerts():
+        return [row.status for row in db.query(Notification).filter_by(source="scheduled_paper_handoff").order_by(Notification.id)]
+
+    for _ in range(3):
+        # As the five-minute job does: reading the training job again puts the cycle back to an earlier stage.
+        cycle = db.get(StockLearningCycle, cycle_id)
+        cycle.stage, cycle.last_reason = "validation", "Leakage-safe training validation passed"
+        assert start_scheduled_learning_trial(db, cycle_id).status == "blocked"
+        db.commit()
+    assert alerts() == ["open"]
+    _mandate(db)
+    db.commit()
+    not_ready = {"ready": False, "status": "blocked", "regular_session": False, "reason": "Market is closed"}
+    ready = {"ready": True, "status": "ready", "regular_session": True, "reason": None, "paper_ledger": {"status": "reconciled"}}
+
+    def _start(db, trial_id, actor):
+        row = db.get(StockPaperTrial, trial_id)
+        row.status = "running"
+        return row
+
+    with patch("app.services.stock_learning_cycle.validate_trial_artifact", return_value={}), \
+            patch("app.services.stock_learning_cycle.trial_feed_preflight", side_effect=[not_ready, ready]), \
+            patch("app.services.stock_learning_cycle.start_trial", side_effect=_start):
+        start_scheduled_learning_trial(db, cycle_id)
+        db.commit()
+        assert alerts() == ["resolved", "open"]  # another reason: a new alert, and the old one is settled
+        assert start_scheduled_learning_trial(db, cycle_id).status == "running_forward_trial"
+    db.commit()
+    assert alerts() == ["resolved", "resolved"]
+
+
 def _one_session_cycle(db: Session) -> tuple[StockLearningCycle, StockPaperTrial]:
     from types import SimpleNamespace  # noqa: F401
 

@@ -59,6 +59,7 @@ function ComparisonSummary({ cycle }: { cycle: StockLearningCycle }) {
 
 export function StockLearningCyclePanel() {
   const [cycles, setCycles] = useState<StockLearningCycle[]>([]);
+  const [cyclesLoaded, setCyclesLoaded] = useState(false);
   const [scheduleControl, setScheduleControl] = useState<StockLearningScheduleControl | null>(null);
   const [reason, setReason] = useState("");
   const [status, setStatus] = useState("Loading governed learning cycles");
@@ -84,6 +85,7 @@ export function StockLearningCyclePanel() {
         .catch((error) => setStatus(`Schedule control unavailable: ${getErrorMessage(error)}`));
       const nextCycles = await getStockLearningCycles(12);
       setCycles(nextCycles);
+      setCyclesLoaded(true);
       setApprovalDrafts((current) => {
         const next = { ...current };
         for (const cycle of nextCycles) {
@@ -261,13 +263,15 @@ export function StockLearningCyclePanel() {
             <div>
               <div className="text-sm font-semibold text-ink">Scheduled learning decisions</div>
               <div className="text-xs text-slate-600">
-                {scheduleControl?.paused
+                {!scheduleControl
+                  ? "Whether it is running or paused has not been loaded"
+                  : scheduleControl.paused
                   ? `Paused: ${scheduleControl.pause_reason ?? "operator maintenance"}`
                   : "Running on its normal schedule"}
               </div>
             </div>
-            <span className={`text-xs font-semibold ${scheduleControl?.paused ? "text-amber-800" : "text-mint"}`}>
-              {scheduleControl?.paused ? "Paused" : "Active"}
+            <span className={`text-xs font-semibold ${!scheduleControl || scheduleControl.paused ? "text-amber-800" : "text-mint"}`}>
+              {!scheduleControl ? "Unknown" : scheduleControl.paused ? "Paused" : "Active"}
             </span>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -326,7 +330,7 @@ export function StockLearningCyclePanel() {
       {cycles.length === 0 ? (
         <div className="mt-4 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <LaunchPrerequisiteResults result={prerequisites.none} error={prerequisiteError} loading={refreshing} />
-          No durable cycle run exists yet. Scheduled work will show blocked or deferred prerequisite evidence here rather than claiming coverage.
+          {cyclesLoaded ? "No durable cycle run exists yet. Scheduled work will show blocked or deferred prerequisite evidence here rather than claiming coverage." : "Learning cycles not loaded."}
         </div>
       ) : (
         <div className="mt-4 grid gap-3">

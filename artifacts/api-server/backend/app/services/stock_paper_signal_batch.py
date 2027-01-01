@@ -13,7 +13,8 @@ This module computes the same signals in one pass:
   and shared by every strategy (O(symbols) loads, not O(symbols x strategies)),
 * strategy outputs are memoized on a content fingerprint of the daily frame,
   so a deterministic strategy (incl. the seeded model fit) is recomputed only
-  when the frame actually changes (normally twice a day after daily import),
+  when the frame actually changes (normally twice a day after daily import).
+  A signal that read anything else, such as the VIX, is computed every cycle,
 * every ``StrategySignal`` row and its ledger event are persisted with one
   flush and one commit.
 
@@ -43,6 +44,10 @@ from app.core.config import settings
 from app.services import sector_ranking
 from app.services import stock_paper_ledger as ledger
 from app.services.forward_gate_readings import FEATURE_KEY as GATE_READINGS_KEY, GateReadingContext
+from app.services.earnings_history import SURPRISE_COLUMN
+from app.services.strategies.market_hedge import MarketHedgeStrategy
+from app.services.strategies.rules import uses_feature, uses_news, uses_sector
+from app.services.strategies.sector_reversal import SectorReversalStrategy
 from app.services.strategy_execution_policy import (
     daily_bar_execution, gate_daily_bar_entry, needs_every_minute, symbol_scope_for,
 )
@@ -72,6 +77,19 @@ def _frame_fingerprint(prices: Any) -> str | None:
     return digest.hexdigest()
 
 
+def _read_outside_data(strategy_type: str, parameters: dict | None, generated: Any) -> bool:
+    """Whether the signal used data the daily frame does not hold: VIX, SPY, a sector ETF, news or earnings.
+
+    Such a reading can fail, or arrive late, while the frame stays the same all day.
+    """
+    if strategy_type == MarketHedgeStrategy.slug or "vix_gate" in (getattr(generated, "features", None) or {}):
+        return True
+    rule = (parameters or {}).get("rule")
+    if rule is None:
+        return strategy_type == SectorReversalStrategy.slug
+    return uses_sector(rule) or uses_news(rule) or uses_feature(rule, SURPRISE_COLUMN)
+
+
 def _generate(strategy_type: str, parameters: dict | None, symbol: str, prices: Any,
               fingerprint: str | None, stats: dict) -> Any:
     factory = ledger.get_strategy
@@ -95,7 +113,7 @@ def _generate(strategy_type: str, parameters: dict | None, symbol: str, prices: 
             return copy.deepcopy(cached)
     generated = factory(strategy_type, parameters).generate_signal(symbol, prices)
     stats["strategy_computes"] += 1
-    if key is not None:
+    if key is not None and not _read_outside_data(strategy_type, parameters, generated):
         with _cache_lock:
             _cache[key] = copy.deepcopy(generated)
             while len(_cache) > _CACHE_MAX_ENTRIES:

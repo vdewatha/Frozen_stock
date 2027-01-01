@@ -205,6 +205,11 @@ class AlpacaPaperClient:
     _kept_clients: list[httpx.Client] | None = None
 
     def _headers(self) -> dict[str, str]:
+        if settings.paper_account_belongs_to_published_app:
+            raise StockPaperUnavailable(
+                "This workspace has no paper account of its own, and the shared keys belong to the published "
+                "app. Set DEV_PAPER_ALPACA_API_KEY, DEV_PAPER_ALPACA_API_SECRET and DEV_PAPER_BROKER_ACCOUNT_ID."
+            )
         key, secret = settings.paper_broker_credentials()
         if not key or not secret:
             raise StockPaperUnavailable("Alpaca paper credentials are not configured")
@@ -1076,6 +1081,12 @@ def live_exit_orders(db: Session, account_id: int, symbol: str | None = None,
     return rows
 
 
+def time_to_the_close(now: datetime) -> timedelta:
+    """How long an order can still be sent today; zero outside the regular session."""
+    bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
+    return bounds[1] - now if bounds is not None and bounds[0] <= now < bounds[1] else timedelta(0)
+
+
 def regular_session_open(now: datetime) -> bool:
     """Whether an order can be sent now: outside the regular session every one is refused."""
     bounds = session_bounds(now.astimezone(ZoneInfo("America/New_York")).date())
@@ -1396,7 +1407,7 @@ def alert_repeated_order_rejects(db: Session, account: StockPaperAccount, now: d
     Counts orders the broker reported as ``rejected`` (reconciled status) in
     the last 24 hours.  At ``settings.paper_order_reject_alert_count`` or more
     (0 disables) an open warning notification is created unless one from the
-    same source is already open.  Severity is ``warning`` on purpose: critical
+    same source is already open; below it, that one is closed.  Severity is ``warning`` on purpose: critical
     notifications gate readiness, and an alert must never block an exit.
     """
     from app.models import Notification
@@ -1411,12 +1422,18 @@ def alert_repeated_order_rejects(db: Session, account: StockPaperAccount, now: d
     ).all()
     rejected = [row for row in rows if row.status == "rejected"
                 and _utc(getattr(row, "updated_at", None) or getattr(row, "created_at", None) or now) >= since]
-    if len(rejected) < threshold:
-        return None
     source = "stock_paper_order_rejects"
     already_open = db.query(Notification).filter(
-        Notification.source == source, Notification.status == "open",
+        Notification.source == source, Notification.status != "resolved",
     ).first()
+    if len(rejected) < threshold:
+        if already_open is not None:
+            # The 24 hours it speaks of are over. Left open it was the last
+            # reject warning ever raised.
+            stamp = datetime.utcnow()
+            already_open.status, already_open.resolved_at, already_open.updated_at = "resolved", stamp, stamp
+            db.commit()
+        return None
     out = {"rejected_orders_24h": len(rejected), "threshold": threshold,
            "order_ids": sorted(row.id for row in rejected), "alerted": already_open is None}
     if already_open is None:
@@ -1502,7 +1519,46 @@ def _position_values(raw: dict, observed: datetime) -> dict:
     }
 
 
+# A reading takes several requests. At the open nine orders can fill one after
+# another, so it is repeated as patiently as for the live account.
+_SNAPSHOT_READINGS = 6
+_SNAPSHOT_LAST_START = timedelta(seconds=20)
+# Alpaca's clock and ours may differ by a second.
+_SNAPSHOT_CLOCK_SLACK = timedelta(seconds=1)
+
+
 def _snapshot(gateway: AlpacaPaperGateway, after: datetime | None = None) -> tuple[dict, list[dict], list[dict], list[dict], datetime]:
+    """Cash, positions, orders and activities, read again when something filled meanwhile.
+
+    They are asked for one after another. A fill between two requests is in the
+    later answers and not in the earlier ones, which looks like missing cash.
+    The last reading is used whatever it shows, so a real gap halts as before.
+    """
+    started = None
+    for _ in range(_SNAPSHOT_READINGS):
+        snapshot = _one_snapshot(gateway, after)
+        observed = snapshot[-1]
+        started = started or observed
+        if observed - started >= _SNAPSHOT_LAST_START or not _filled_since(snapshot, observed - _SNAPSHOT_CLOCK_SLACK):
+            break
+    return snapshot
+
+
+def _filled_since(snapshot: tuple, since: datetime) -> bool:
+    _account, _positions, orders, activities, _observed = snapshot
+    stamps = [row.get("transaction_time") for row in activities if isinstance(row, dict)]
+    stamps += [row.get("filled_at") or row.get("updated_at") for row in orders
+               if isinstance(row, dict) and str(row.get("filled_qty") or "0") != "0"]
+    for stamp in stamps:
+        try:
+            if stamp and _utc(datetime.fromisoformat(str(stamp))) >= since:
+                return True
+        except ValueError:
+            continue  # the ordinary checks judge a malformed row
+    return False
+
+
+def _one_snapshot(gateway: AlpacaPaperGateway, after: datetime | None = None) -> tuple[dict, list[dict], list[dict], list[dict], datetime]:
     observed = datetime.now(UTC)
     # Alpaca's `after` filter is based on submission time rather than
     # a terminal-state watermark. A prior order can fill or cancel days later,
@@ -3521,6 +3577,16 @@ def target_weight_buy_refusals(db: Session, account: StockPaperAccount, buys: li
     return refusals
 
 
+def _symbols_held_or_being_bought(db: Session, account_id: int) -> set[str]:
+    """Every stock that takes up an open-position slot: shares held, or a buy that may still fill."""
+    held = db.query(StockPaperPosition.symbol).filter(
+        StockPaperPosition.account_id == account_id, StockPaperPosition.quantity > 0)
+    buying = db.query(StockPaperOrder.symbol).filter(
+        StockPaperOrder.account_id == account_id, StockPaperOrder.side == "buy",
+        StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES))
+    return {row.symbol for row in (*held.all(), *buying.all())}
+
+
 def _book_symbols_or_empty(db: Session) -> set[str]:
     """The slow book's symbols; they sit outside the slot caps (empty when unreadable)."""
     try:
@@ -3859,6 +3925,9 @@ def _stock_paper_signal_result(signal: StrategySignal, strategy_slug: str, obser
         # A BUY the strategy's own gate (VIX, regime) turned into a HOLD: the
         # cycle records it as a withheld BUY so the gate's cost is measurable.
         result.update({"gated_action": gated, "gate_reason": signal.reason})
+    timing = (signal.features or {}).get("entry_timing") or {}
+    if timing.get("withheld_action") == "BUY" and not timing.get("in_window", True):
+        result["entry_window_missed"] = True
     return result
 
 
@@ -4135,9 +4204,7 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
         # The slow book's holdings sit outside the slot system: they never
         # count toward, or are blocked by, the open-position cap.
         target_book = _book_symbols_or_empty(db)
-        held = [row.symbol for row in db.query(StockPaperPosition.symbol).filter(
-            StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0
-        ).all() if row.symbol not in target_book]
+        held = _symbols_held_or_being_bought(db, account.id) - target_book
         # Exploration-lane positions (exploration_universe.py) have their own
         # slots and never count toward, or are blocked by, the core cap.
         book = _lane_book(db)
@@ -4146,9 +4213,9 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
         elif symbol in book:
             if source != EXPLORATION_SOURCE:
                 raise StockPaperError("Exploration-lane names take learning-sized exploration entries only")
-            if current is None and sum(1 for held_symbol in held if held_symbol in book) >= settings.exploration_max_open:
+            if symbol not in held and sum(1 for held_symbol in held if held_symbol in book) >= settings.exploration_max_open:
                 raise StockPaperError("Exploration lane slots are full")
-        elif current is None and sum(1 for held_symbol in held if held_symbol not in book) >= int(
+        elif symbol not in held and sum(1 for held_symbol in held if held_symbol not in book) >= int(
                 rules.get("max_open_positions", 1)):
             raise StockPaperError("Order exceeds the configured open-position risk limit")
     order = StockPaperOrder(account_id=account.id, client_order_id=client_order_id, symbol=symbol, side=side, quantity=quantity,

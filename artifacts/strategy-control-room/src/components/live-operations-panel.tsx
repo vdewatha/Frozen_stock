@@ -99,7 +99,7 @@ export function LiveOperationsPanel() {
         <div className={`rounded-md border p-3 text-sm ${statusClasses(overall)}`}>
           <div className="flex items-center gap-2 font-semibold"><StatusIcon status={overall} /> Overall {overall}</div>
           <div className="mt-2">Mode: <strong>{snapshot?.mode ?? "Unknown"}</strong></div>
-          <div className="mt-1">{snapshot?.live_orders_allowed ? "Live orders allowed" : "Live orders blocked"}</div>
+          <div className="mt-1">{!snapshot ? "Live orders unknown" : snapshot.live_orders_allowed ? "Live orders allowed" : "Live orders blocked"}</div>
           <div className="mt-3 text-xs">Checked {formatTime(snapshot?.generated_at)}</div>
         </div>
 
@@ -138,7 +138,7 @@ export function LiveOperationsPanel() {
 
       <div className="grid gap-4 border-t border-line p-4 lg:grid-cols-2">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={16} /> Alerts</div>
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={16} /> Alerts{snapshot && snapshot.alerts.length > 8 ? ` · 8 of ${snapshot.alerts.length}, worst first` : ""}</div>
           <div className="grid gap-2">
             {snapshot?.alerts.length ? snapshot.alerts.slice(0, 8).map((alert, index) => (
               <div className={`rounded-md border p-3 text-sm ${statusClasses(alert.state)}`} key={`${alert.id ?? alert.source}-${index}`}>
@@ -156,7 +156,7 @@ export function LiveOperationsPanel() {
                   ) : null}
                 </div>
               </div>
-            )) : <div className="rounded-md border border-line p-3 text-sm text-slate-500">No alert observations yet.</div>}
+            )) : <div className="rounded-md border border-line p-3 text-sm text-slate-500">{snapshot ? "No alert observations yet." : "Alerts not loaded."}</div>}
           </div>
         </div>
         <div>
@@ -175,7 +175,7 @@ export function LiveOperationsPanel() {
                 ))}</tbody>
               </table>
             </div>
-          ) : <div className="rounded-md border border-line p-3 text-sm text-slate-500">No open live orders observed.</div>}
+          ) : <div className="rounded-md border border-line p-3 text-sm text-slate-500">{snapshot ? "No open live orders observed." : "Open orders not loaded."}</div>}
         </div>
       </div>
     </section>

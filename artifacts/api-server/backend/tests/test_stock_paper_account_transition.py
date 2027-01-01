@@ -17,7 +17,8 @@ from app.models.stock_paper import (
     StockPaperAccount, StockPaperFill, StockPaperLedgerEvent, StockPaperOrder, StockPaperPosition,
 )
 from app.services.stock_paper_ledger import (
-    StockPaperError, initialize_stock_paper_account, stock_paper_status, transition_stock_paper_account,
+    AlpacaPaperClient, StockPaperError, StockPaperUnavailable, initialize_stock_paper_account, stock_paper_status,
+    transition_stock_paper_account,
 )
 from tests.test_stock_paper_ledger import FakeAlpaca
 
@@ -186,6 +187,27 @@ class DevelopmentPaperBindingTests(unittest.TestCase):
             # Explicit blanks keep workspace secrets from completing the set.
             Settings(environment="local", dev_paper_alpaca_api_key="dev-key",
                      dev_paper_alpaca_api_secret="", dev_paper_broker_account_id="")
+
+    SHARED = {"paper_alpaca_api_key": "shared-key", "paper_alpaca_api_secret": "shared-secret",
+              "paper_broker_account_id": "shared", "dev_paper_alpaca_api_key": "",
+              "dev_paper_alpaca_api_secret": "", "dev_paper_broker_account_id": ""}
+
+    def headers(self, config, repl_id):
+        with patch.dict("os.environ", {"REPL_ID": repl_id}), \
+             patch("app.services.stock_paper_ledger.settings", config):
+            return AlpacaPaperClient()._headers()
+
+    def test_workspace_without_its_own_account_never_calls_the_published_apps_broker(self):
+        with self.assertRaisesRegex(StockPaperUnavailable, "DEV_PAPER_ALPACA_API_KEY"):
+            self.headers(Settings(environment="local", **self.SHARED), "a-workspace")
+
+    def test_everyone_else_keeps_their_broker_keys(self):
+        own = Settings(environment="local", **{**self.SHARED, **self.DEV})
+        self.assertEqual(self.headers(own, "a-workspace")["APCA-API-KEY-ID"], "dev-key")
+        published = Settings(environment="production", **self.SHARED)
+        self.assertEqual(self.headers(published, "a-workspace")["APCA-API-KEY-ID"], "shared-key")
+        own_machine = Settings(environment="local", **self.SHARED)
+        self.assertEqual(self.headers(own_machine, "")["APCA-API-KEY-ID"], "shared-key")
 
 
 if __name__ == "__main__":

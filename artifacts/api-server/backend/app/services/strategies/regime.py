@@ -29,7 +29,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from app.services.strategies.base import BaseStrategy, StrategySignalResult
+from app.services.strategies.base import BaseStrategy, PreparedSignals, StrategySignalResult, gated_buys, prepares
 
 REGIME_GATES = {
     "range": frozenset({"range"}),
@@ -120,6 +120,10 @@ class RegimeGatedStrategy:
             result, action="HOLD", features={**features, "gated_action": "BUY"},
             reason=f"Regime gate {self.gate}: {state['regime']} market (ADX {adx}) blocks entry. {result.reason}",
         )
+
+    @prepares(generate_signal)
+    def prepare_entries(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+        return gated_buys(self, self._inner, symbol, prices)
 
 
 def apply_regime_gate(strategy: BaseStrategy, parameters: Optional[dict]) -> BaseStrategy:

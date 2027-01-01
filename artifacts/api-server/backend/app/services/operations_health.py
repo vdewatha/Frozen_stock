@@ -42,7 +42,7 @@ INTRADAY_IMPORT_RUN_KEY = "operations:intraday_market_data_import:last_run"
 INTRADAY_IMPORT_RUN_TTL_SECONDS = 24 * 60 * 60
 
 # Recovery events that end a pause (the recovery state is tradable again).
-_RESUME_ACTIONS = frozenset({"resume", "automatic_restore"})
+_RESUME_ACTIONS = frozenset({"resume", "automatic_resume", "automatic_restore"})
 
 
 def _utc(value: datetime) -> datetime:
@@ -347,7 +347,7 @@ def _pause_intervals(db: Session, start: datetime, end: datetime) -> list[tuple[
 
 
 def _is_resume(event: StockPaperRecoveryEvent) -> bool:
-    if event.action == "resume":
+    if event.action in {"resume", "automatic_resume"}:
         return event.status == "revalidated"
     return event.action == "automatic_restore" and event.status in TRADABLE_RECOVERY_STATUSES
 

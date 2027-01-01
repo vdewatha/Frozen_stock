@@ -1029,7 +1029,7 @@ export type TradeCandidate = {
 
 export type TradeCandidateResponse = {
   generated_at: string;
-  cache_status: "fresh" | "cached" | string;
+  cache_status: "cached" | "no_scan" | string;
   cached_at: string | null;
   candidate_count: number;
   positive_count: number;
@@ -1863,6 +1863,13 @@ async function responseDetail(response: Response): Promise<string | null> {
       const record = payload as Record<string, unknown>;
       for (const key of ["detail", "reason", "message", "error"]) {
         if (typeof record[key] === "string") return record[key] as string;
+      }
+      // Some refusals carry their reason one level down, beside the evidence.
+      const inner = record.detail as Record<string, unknown> | null | undefined;
+      if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+        for (const key of ["message", "reason"]) {
+          if (typeof inner[key] === "string") return inner[key] as string;
+        }
       }
     }
   } catch {

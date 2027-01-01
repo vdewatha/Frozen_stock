@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from app.core.security import required_role
 from app.services import decision_review as review
 from app.services.audit import write_audit_log
+from app.services.gate_cost import aggregate
 from tests.test_experiment_engine import _attribution
 from tests.test_loss_feedback_loop import db  # noqa: F401  (fixture)
 
@@ -30,7 +31,9 @@ def _alt(symbol, net, session, *, gate="entry_cap", status="scored"):
 
 
 def _report(trades, taken=()):
-    return {"as_of": "2026-11-06", "window": WINDOW, "trades": trades, "taken": list(taken), "trades_truncated": 0}
+    """The gate-cost report; a trade that names the day's other stocks counts toward its gate's daily figures."""
+    judged = [trade | {"settled_return": trade["net_return"]} for trade in trades if "same_day_return" in trade]
+    return {**aggregate(judged), "as_of": "2026-11-06", "window": WINDOW, "trades": trades, "taken": list(taken), "trades_truncated": 0}
 
 
 def _trade(db, index, net, *, symbol="AAPL", post=None, path=None):
@@ -71,7 +74,7 @@ def test_many_trades_on_one_day_count_as_one_session_not_as_many(db):  # noqa: F
     """Forty withheld winners on a single day are one day's market move, not forty confirmations."""
     rows = [_trade(db, 0, -0.03)]
     session = _day(0).date().isoformat()
-    out = review.build_decision_review(rows, _report([_alt(f"S{i}", 0.04, session) for i in range(40)],
+    out = review.build_decision_review(rows, _report([_alt(f"S{i}", 0.04, session) | {"same_day_return": 0.0} for i in range(40)],
                                                      [_alt("AAPL", -0.03, session)]), now=NOW)
     assert out["selection"]["test"]["sessions"] == 1 and out["selection"]["test"]["verdict"] == "collecting"
     gate = out["filters"][0]
@@ -85,16 +88,38 @@ def test_a_consistent_gap_over_many_sessions_is_called_and_noise_is_not(db):  # 
     for index in range(120):
         session = _day(index).date().isoformat()
         rows.append(_alt("AAPL", rng.gauss(-0.01, 0.02), session))
-        trades.append(_alt("MSFT", rng.gauss(0.01, 0.02), session, gate="market_trend"))
+        trades.append(_alt("MSFT", rng.gauss(0.01, 0.02), session, gate="market_trend") | {"same_day_return": 0.0})
         noise_rows.append(_alt("QQQ", rng.gauss(0, 0.02), session))
-        noise_trades.append(_alt("MSFT", rng.gauss(0, 0.02), session, gate="vix"))
+        noise_trades.append(_alt("MSFT", rng.gauss(0, 0.02), session, gate="vix") | {"same_day_return": 0.0})
     worse = review.build_decision_review([], _report(trades, rows), now=NOW)
     assert worse["selection"]["test"]["verdict"] == "loses_value"
     assert worse["selection"]["answer"] == "the trades passed over did better than the ones taken, beyond chance"
-    assert worse["filters"][0]["answer"] == "it blocked trades that made money, beyond chance"
+    assert worse["filters"][0]["answer"] == "it blocked trades that did better than other stocks the same day, beyond chance"
     noise = review.build_decision_review([], _report(noise_trades, noise_rows), now=NOW)
     assert noise["selection"]["test"]["verdict"] == "undecided"
     assert noise["filters"][0]["test"]["verdict"] == "undecided"
+
+
+def test_a_filter_that_blocks_at_random_is_not_praised_for_the_costs_every_trade_pays():
+    rng = random.Random(7)
+    days = [_day(index).date().isoformat() for index in range(150)]
+    # Every stock loses 0.4% a trade after costs, blocked or not.
+    blocked = [_alt("MSFT", rng.gauss(-0.004, 0.01), day) | {"same_day_return": -0.004} for day in days]
+    gate = review.build_decision_review([], _report(blocked), now=NOW)["filters"][0]
+    assert gate["mean_net_bps"] < -20 and gate["test"]["verdict"] == "undecided"
+    assert gate["compared_with"] == "other stocks the same day" and abs(gate["test"]["mean_bps"]) < 25
+    # A gate that closes the whole day is set against holding cash: there, avoiding a loss is the point.
+    whole_day = review.build_decision_review([], _report([trade | {"gate": "market_gate"} for trade in blocked]), now=NOW)["filters"][0]
+    assert whole_day["answer"] == "it blocked trades that did worse than holding cash, beyond chance"
+
+
+def test_the_days_before_the_window_count_as_they_do_in_the_gate_cost_report():
+    session = _day(100).date().isoformat()
+    report = _report([_alt("MSFT", -0.03, session) | {"same_day_return": 0.0}])
+    earlier = [[_day(index).date().isoformat(), 1, -0.03] for index in range(40)]
+    report["evidence_days"][0]["days"][:0] = earlier
+    gate = review.build_decision_review([], report, now=NOW)["filters"][0]
+    assert (gate["replays"], gate["test"]["sessions"], gate["test"]["verdict"]) == (1, 41, "loses_value")
 
 
 def test_exit_timing_reads_the_price_after_each_exit_and_the_path_while_held(db):  # noqa: F811

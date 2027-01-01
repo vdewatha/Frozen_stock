@@ -134,7 +134,7 @@ export function LiveMandatePanel() {
             <RefreshCw size={14} />
           </button>
           <span className={`rounded-md border px-2 py-1 text-xs font-semibold uppercase ${STATE_TONE[current?.state ?? ""] ?? "border-line"}`} data-testid="live-mandate-state">
-            {current?.state ?? "none"}
+            {current?.state ?? (snapshot ? "none" : "unknown")}
           </span>
         </div>
       </div>
@@ -188,7 +188,7 @@ export function LiveMandatePanel() {
       ) : (
         <div className="p-4 text-sm text-slate-500">
           <CircleHelp size={14} className="mr-1 inline" />
-          No standing mandate. Live authority exists only through a manual two-person pilot.
+          {snapshot ? "No standing mandate." : "The standing mandate has not been loaded."} Live authority exists only through a manual two-person pilot.
         </div>
       )}
 
@@ -198,7 +198,7 @@ export function LiveMandatePanel() {
           <ul data-testid="live-mandate-revocations">
             {snapshot.revocation_history.map(event => <EventRow key={event.id} event={event} />)}
           </ul>
-        ) : <div className="text-slate-500">No suspensions, revocations or lapses recorded.</div>}
+        ) : <div className="text-slate-500">{snapshot ? "No suspensions, revocations or lapses recorded." : "Not loaded."}</div>}
       </div>
 
       <RoleGate requires="operator" className="border-t border-line p-4">

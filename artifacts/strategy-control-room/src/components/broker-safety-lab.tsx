@@ -39,12 +39,12 @@ export function BrokerSafetyLab() {
         <div className="rounded-md border border-line p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-semibold">Adapter Status</div>
-            <StatusPill status={brokerStatus?.live_trading_blocked ? "live_blocked" : "live_enabled"} />
+            <StatusPill status={!brokerStatus ? "unknown" : brokerStatus.live_trading_blocked ? "live_blocked" : "live_enabled"} />
           </div>
           <div className="mt-3 grid gap-2 text-sm">
             <div className="flex justify-between gap-3"><span>Paper broker</span><strong>{brokerStatus?.paper_broker ?? "unknown"}</strong></div>
-            <div className="flex justify-between gap-3"><span>Paper enabled</span><strong>{brokerStatus?.paper_trading_enabled ? "Yes" : "No"}</strong></div>
-            <div className="flex justify-between gap-3"><span>Live enabled</span><strong>{brokerStatus?.live_trading_enabled ? "Yes" : "No"}</strong></div>
+            <div className="flex justify-between gap-3"><span>Paper enabled</span><strong>{!brokerStatus ? "Unknown" : brokerStatus.paper_trading_enabled ? "Yes" : "No"}</strong></div>
+            <div className="flex justify-between gap-3"><span>Live enabled</span><strong>{!brokerStatus ? "Unknown" : brokerStatus.live_trading_enabled ? "Yes" : "No"}</strong></div>
             <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber">{brokerStatus?.message ?? "Broker boundary not loaded yet"}</div>
           </div>
         </div>

@@ -12,7 +12,7 @@ from decimal import Decimal
 from statistics import mean
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -29,7 +29,7 @@ from app.models import (
     RiskRule,
     StockMonitoringSnapshot,
 )
-from app.services.intraday_data import feed_status
+from app.services.intraday_data import feed_status, feed_statuses
 from app.services.live_safety import evaluate_live_safety
 from app.services.operational_hardening import operational_hardening_snapshot
 from app.services.readiness import _scheduler_health
@@ -276,9 +276,15 @@ def _data_feed(db: Session, now: datetime) -> dict:
         return _component("unknown", "No active stock data universe is configured.", symbols={})
     symbols: dict[str, dict] = {}
     statuses: list[str] = []
+    # Every symbol in three queries instead of three each; a symbol the batch
+    # leaves out (or a failed batch) is asked for individually, as before.
+    try:
+        read = feed_statuses(db, [asset.symbol for asset in assets])
+    except Exception:
+        read = {}
     for asset in assets:
         try:
-            value = feed_status(db, asset.symbol)
+            value = read.get(asset.symbol) or feed_status(db, asset.symbol)
             status = _status_from_feed(value)
             statuses.append(status)
             symbols[asset.symbol] = {
@@ -499,8 +505,9 @@ def _alerts(db: Session, components: dict, now: datetime) -> list[dict]:
     alerts: list[dict] = []
     notifications = (
         db.query(Notification)
-        .filter(Notification.status != "resolved")
-        .order_by(Notification.created_at.desc())
+        # Good news (a resume, the weekly report) is no alert.
+        .filter(Notification.status != "resolved", Notification.severity != "info")
+        .order_by(case((Notification.severity == "critical", 0), else_=1), Notification.created_at.desc())
         .limit(MAX_ITEMS)
         .all()
     )
@@ -532,6 +539,9 @@ def _alerts(db: Session, components: dict, now: datetime) -> list[dict]:
                 "source": "live_operations_projection",
             }
         )
+    # The page shows the first few, so the worst come first: eight newer
+    # notices used to push an open critical alert off it.
+    alerts.sort(key=lambda alert: alert["severity"] != "critical")
     return alerts[:MAX_ITEMS]
 
 

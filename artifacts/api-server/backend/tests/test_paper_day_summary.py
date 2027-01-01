@@ -135,3 +135,15 @@ def test_orders_and_fills_of_the_session(book):
     assert [(t["symbol"], t["side"], t["quantity"], t["price"], t["exit"]) for t in result["trades"]] == [
         ("KO", "buy", "5", "94.6000", None), ("GOOGL", "sell", "1", "281.0600", "stop_loss")]
     assert result["trades"][0]["strategy"] == "Model Predictive Long"
+
+
+def test_a_cost_probe_is_named_like_on_the_rest_of_the_page(book):
+    """It said "Unattributed" here and "Cost probe" under Recent activity, for the same fill."""
+    db, account, _ = book
+    db.add(StockPaperOrder(id=9001, account_id=account.id, client_order_id="probe", symbol="SPY", side="buy", quantity=Decimal(1),
+                           status="filled", source="cost_probe", created_at=OPEN + timedelta(hours=1)))
+    db.flush()
+    db.add(StockPaperFill(account_id=account.id, order_id=9001, broker_activity_id="probe-fill", symbol="SPY", side="buy",
+                          quantity=Decimal(1), price=Decimal(600), filled_at=OPEN + timedelta(hours=1), raw_payload={}))
+    db.commit()
+    assert [t["strategy"] for t in summary.day_summary(db, account, {}, EVENING)["trades"]] == ["Cost probe"]

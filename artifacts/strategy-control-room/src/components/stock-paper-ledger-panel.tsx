@@ -221,6 +221,9 @@ function SignalEvaluationCard({
   );
 }
 
+/** Nothing is held back for these any more, whatever was reserved when they were placed. */
+const FINISHED_ORDER = new Set(["filled", "canceled", "cancelled", "expired", "rejected", "replaced"]);
+
 export function StockPaperLedgerPanel() {
   const [ledger, setLedger] = useState<StockPaperStatus | null>(null);
   const [legacyTrades, setLegacyTrades] = useState<PaperTrade[]>([]);
@@ -890,7 +893,7 @@ export function StockPaperLedgerPanel() {
       <div className="border-b border-line">
         <div className="flex items-center justify-between gap-3 border-b border-line p-3">
           <div className="flex items-center gap-2 text-sm font-semibold"><Landmark size={16} className="text-mint" /> Current positions</div>
-          <span className="text-xs text-slate-500" data-testid="text-stock-paper-position-count">{positions.length} reported</span>
+          <span className="text-xs text-slate-500" data-testid="text-stock-paper-position-count">{ledger ? `${positions.length} reported` : "Not loaded"}</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-collapse text-sm">
@@ -946,7 +949,7 @@ export function StockPaperLedgerPanel() {
                   </td>
                 </tr>
               )) : (
-                <tr className="border-t border-line"><td className="px-3 py-3 text-slate-600" colSpan={9}>{account ? "No reported long positions." : "Positions unavailable until the broker account is initialized."}</td></tr>
+                <tr className="border-t border-line"><td className="px-3 py-3 text-slate-600" colSpan={9}>{account ? "No reported long positions." : ledger ? "Positions unavailable until the broker account is initialized." : "Positions not loaded."}</td></tr>
               )}
             </tbody>
           </table>
@@ -957,7 +960,7 @@ export function StockPaperLedgerPanel() {
         <div className="rounded-md border border-line">
           <div className="flex items-center justify-between gap-3 border-b border-line p-3">
             <div className="text-sm font-semibold">Broker-reported orders</div>
-            <span className="text-xs text-slate-500" data-testid="text-stock-paper-order-count">{orders.length} retained</span>
+            <span className="text-xs text-slate-500" data-testid="text-stock-paper-order-count">{ledger ? `${orders.length} retained` : "Not loaded"}</span>
           </div>
           <div className="max-h-80 overflow-auto">
             {orders.length ? orders.map((order) => (
@@ -969,17 +972,17 @@ export function StockPaperLedgerPanel() {
                 <div className="grid gap-1 text-slate-500">
                   <span>Client ID: <strong className="break-all text-slate-700">{order.client_order_id}</strong></span>
                   <span>Broker ID: <strong className="break-all text-slate-700">{order.broker_order_id ?? "Not reported"}</strong></span>
-                  <span>Reserved cash: <strong className="text-slate-700">{formatMoney(order.reserved_cash)}</strong> · Submitted {formatTimestamp(order.submitted_at)}</span>
+                  <span>{FINISHED_ORDER.has(order.status) ? "Reserved when placed" : "Reserved cash"}: <strong className="text-slate-700">{formatMoney(order.reserved_cash)}</strong> · Submitted {formatTimestamp(order.submitted_at)}</span>
                 </div>
               </div>
-            )) : <div className="p-3 text-sm text-slate-600">No broker orders have been imported.</div>}
+            )) : <div className="p-3 text-sm text-slate-600">{ledger ? "No broker orders have been imported." : "Orders not loaded."}</div>}
           </div>
         </div>
 
         <div className="rounded-md border border-line">
           <div className="flex items-center justify-between gap-3 border-b border-line p-3">
             <div className="text-sm font-semibold">Broker-reported fills</div>
-            <span className="text-xs text-amber-700" data-testid="text-stock-paper-fill-cost-count">{unknownCostFills} unknown cost record{unknownCostFills === 1 ? "" : "s"}</span>
+            <span className="text-xs text-amber-700" data-testid="text-stock-paper-fill-cost-count">{ledger ? `${unknownCostFills} unknown cost record${unknownCostFills === 1 ? "" : "s"}` : "Not loaded"}</span>
           </div>
           <div className="max-h-80 overflow-auto">
             {fills.length ? fills.map((fill) => (
@@ -994,7 +997,7 @@ export function StockPaperLedgerPanel() {
                   <span>Filled: <strong className="text-slate-700">{formatTimestamp(fill.filled_at)}</strong></span>
                 </div>
               </div>
-            )) : <div className="p-3 text-sm text-slate-600">No broker fills have been imported.</div>}
+            )) : <div className="p-3 text-sm text-slate-600">{ledger ? "No broker fills have been imported." : "Fills not loaded."}</div>}
           </div>
         </div>
       </div>
@@ -1003,7 +1006,7 @@ export function StockPaperLedgerPanel() {
         <div className="mb-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-sm font-semibold"><Activity size={16} className="text-mint" /> Equity snapshots</div>
           <span className="text-xs text-slate-500" data-testid="text-stock-paper-equity-count">
-            Showing {visibleSnapshots.length} most recent of {snapshots.length} retained
+            {ledger ? `Showing ${visibleSnapshots.length} most recent of ${snapshots.length} retained` : "Not loaded"}
           </span>
         </div>
         <div className="overflow-x-auto">

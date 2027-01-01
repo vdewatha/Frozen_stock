@@ -14,7 +14,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,7 @@ from app.core.config import settings
 from app.models import (
     StockDatasetSnapshot, StockModelRegistry, StockPaperModelBinding,
     StockPaperTrial, StockPaperTrialDecision, StockPaperTrialMetric, StockLearningCycle,
-    StockPaperRunApproval, IntradayBar, MarketPrice,
+    StockPaperRunApproval, IntradayBar, MarketPrice, RiskRule,
     Strategy, StrategySignal,
 )
 from app.models.stock_paper import StockPaperOrder, StockPaperPosition, StockPaperStrategyEvidence, StockPaperAccount, StockPaperTrialLot, StockPaperFill
@@ -283,6 +283,10 @@ def benchmark_matched_pnl(outcomes: list[dict], benchmark: Decimal | None, dates
         total += Decimal(cost) * benchmark * min(held / window, Decimal("1"))
     return total
 
+# Alpaca writes "canceled"; the app itself writes "cancelled".
+ENDED_ORDER_STATUSES = ("cancelled", "canceled", "expired", "rejected", "failed")
+
+
 def _trial_allocated_notional(db: Session, trial: StockPaperTrial) -> Decimal:
     """Conservative open allocation, counting each owned entry exactly once."""
     lots = db.scalars(select(StockPaperTrialLot).where(
@@ -310,7 +314,7 @@ def _trial_allocated_notional(db: Session, trial: StockPaperTrial) -> Decimal:
             StockPaperOrder.account_id == (active_paper_account(db).id if active_paper_account(db) else -1),
         StockPaperOrder.strategy_id == trial.strategy_id,
         StockPaperOrder.side == "buy",
-        StockPaperOrder.status.not_in(("cancelled", "rejected", "failed")),
+        StockPaperOrder.status.not_in(ENDED_ORDER_STATUSES),
     )).all() if trial.strategy_id else []
     for order in orders:
         fills = db.scalars(select(StockPaperFill).where(
@@ -351,11 +355,12 @@ def _ensure_exit_intents(db: Session, trial: StockPaperTrial, reason: str, now: 
         )).all()), Decimal("0"))
         entry_order = db.get(StockPaperOrder, lot.entry_order_id) if lot.entry_order_id else None
         entry_can_still_fill = bool(
-            entry_order and entry_order.status not in {"cancelled", "rejected", "failed"}
+            entry_order and entry_order.status not in ENDED_ORDER_STATUSES
         )
         if entry > (lot.exited_quantity or Decimal("0")) or entry_can_still_fill:
             lot.exit_reason = lot.exit_reason or reason
             lot.exit_decided_at = lot.exit_decided_at or now
+    db.flush()  # the callers look up the lots that have an exit reason
 
 def trial_position_handling_projection(db: Session, trial: StockPaperTrial) -> dict:
     """Return safe, read-only evidence of how a stopped trial handled positions."""
@@ -584,6 +589,10 @@ def _trial_approved_limits(db: Session, trial: StockPaperTrial) -> dict:
         "max_symbol_notional": trial.policy.get("max_symbol_notional", "2500"),
         "max_aggregate_notional": trial.policy.get("max_aggregate_notional", "10000"),
     }
+
+
+# Trading in a session stops at this account loss from the peak, whatever was approved.
+SESSION_LOSS_LIMIT = Decimal("0.02")
 
 
 def _trial_approved_loss_limit(db: Session, trial: StockPaperTrial) -> Decimal:
@@ -877,6 +886,36 @@ def validate_trial_artifact(db: Session, trial: StockPaperTrial) -> dict:
         # Older rows predate the digest; new rows below always carry one.
         if trial.lineage.get("lineage_sha256"): raise StockTrainingError("Trial lineage digest mismatch")
     return manifest
+
+
+BAR_PAGE = 500
+
+
+def _newest_bar(db: Session, symbol: str, before: datetime) -> IntradayBar | None:
+    """The newest minute opened before a moment, whatever session it belongs to."""
+    return db.scalars(select(IntradayBar).where(
+        IntradayBar.timeframe == "1m", IntradayBar.symbol == symbol,
+        func.lower(IntradayBar.provider) == MARKET_DATA_PROVIDER, IntradayBar.exchange_timestamp.is_not(None),
+        IntradayBar.opened_at < before.astimezone(timezone.utc),
+    ).order_by(IntradayBar.opened_at.desc()).limit(1)).first()
+
+
+def _newest_session_bar(db: Session, symbol: str, now: datetime) -> IntradayBar | None:
+    """The newest completed regular-session minute, read a page at a time: the table only grows."""
+    query = select(IntradayBar).where(
+        IntradayBar.symbol == symbol, IntradayBar.timeframe == "1m",
+        IntradayBar.provider == MARKET_DATA_PROVIDER, IntradayBar.exchange_timestamp.is_not(None),
+        IntradayBar.opened_at < now,
+    ).order_by(IntradayBar.opened_at.desc())
+    offset = 0
+    while rows := db.scalars(query.limit(BAR_PAGE).offset(offset)).all():
+        for bar in rows:
+            opened = bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at
+            session = session_bounds(opened.date())
+            if session and session[0] <= opened < session[1]:
+                return bar
+        offset += BAR_PAGE
+    return None
 
 
 def trial_feed_preflight(
@@ -1512,14 +1551,7 @@ def observe_trial(db: Session, trial_id: str) -> dict:
                                                    "pending_new", "partially_filled", "unknown",
                                                    "open", "held"}:
             continue
-        candidates = db.scalars(select(IntradayBar).where(
-            IntradayBar.symbol == lot.symbol, IntradayBar.timeframe == "1m",
-            IntradayBar.provider == MARKET_DATA_PROVIDER, IntradayBar.exchange_timestamp.is_not(None)
-        ).order_by(IntradayBar.opened_at.desc())).all()
-        final_bar = next((bar for bar in candidates
-            if (lambda opened: (session_bounds(opened.date()) and
-                session_bounds(opened.date())[0] <= opened < session_bounds(opened.date())[1] and opened < now))
-               (bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at)), None)
+        final_bar = _newest_session_bar(db, lot.symbol, now)
         entries = db.scalars(select(StockPaperFill).where(
             StockPaperFill.order_id == lot.entry_order_id, StockPaperFill.side == "buy"
         )).all()
@@ -1561,17 +1593,9 @@ def observe_trial(db: Session, trial_id: str) -> dict:
         return {"status": trial.status, "trial_id": trial_id, "decisions": 0, "paper_only": True}
     inserted = 0
     for symbol in symbols:
-        bars = db.scalars(select(IntradayBar).where(
-            IntradayBar.timeframe == "1m", IntradayBar.symbol == symbol
-        ).order_by(IntradayBar.opened_at.desc())).all()
-        bars = [bar for bar in bars
-                if (bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at)
-                < bounds[1] and
-                (bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at) < now
-                and str(bar.provider).lower() == MARKET_DATA_PROVIDER and bar.exchange_timestamp is not None]
-        if not bars:
+        bar = _newest_bar(db, symbol, min(bounds[1], now))
+        if bar is None:
             continue
-        bar = bars[0]
         opened = bar.opened_at.replace(tzinfo=timezone.utc) if bar.opened_at.tzinfo is None else bar.opened_at
         if opened < bounds[0] or opened < bounds[1] - timedelta(minutes=1):
             continue
@@ -1736,14 +1760,21 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
         previous_day -= timedelta(days=1)
     if trial.peak_equity is None or account.equity > trial.peak_equity:
         trial.peak_equity = account.equity
+    # A tighter approved limit applies here too: observe_trial checks it only
+    # after the close, when a one-session approval is already over.
+    approved_loss = _trial_approved_loss_limit(db, trial)
+    loss_limit = min(SESSION_LOSS_LIMIT, approved_loss)
     drawdown_blocked = bool(
-        trial.peak_equity > 0 and account.equity <= trial.peak_equity * Decimal("0.98")
+        trial.peak_equity > 0 and account.equity <= trial.peak_equity * (Decimal("1") - loss_limit)
     )
     if drawdown_blocked:
         if trial.status != "stopped":
             trial.status = "paused"
-        trial.pause_reason = "drawdown_limit_2_percent"
-        _apply_remaining_position_policy(db, trial, "drawdown_limit_2_percent", now)
+        loss_reason = (
+            "approved_loss_limit_exceeded" if approved_loss < SESSION_LOSS_LIMIT else "drawdown_limit_2_percent"
+        )
+        trial.pause_reason = loss_reason
+        _apply_remaining_position_policy(db, trial, loss_reason, now)
     # Dispatch durable post-close exit intents first.  Only completed current
     # session references are accepted by the shared ledger.
     for lot in db.scalars(select(StockPaperTrialLot).where(
@@ -1839,7 +1870,11 @@ def execute_pending_decisions(db: Session, trial_id: str) -> dict:
             remaining = max(Decimal("0"), aggregate_cap - trial_exposure)
             symbol_cap = max(Decimal("0"), symbol_cap_limit - symbol_exposure)
             trial_stop_risk_cap = account.equity * Decimal("0.0025") / Decimal("0.02")
-            ledger_risk_cap = account.equity * Decimal(str(DEFAULT_RISK_RULES["max_risk_per_trade"]))
+            # The ledger refuses a buy over the saved limit, so size by that one.  A
+            # looser setting never enlarges a trial order.
+            rule = db.scalar(select(RiskRule).where(RiskRule.is_active.is_(True)).order_by(RiskRule.id))
+            saved_risk = Decimal(str((DEFAULT_RISK_RULES | ((rule.value if rule else {}) or {}))["max_risk_per_trade"]))
+            ledger_risk_cap = account.equity * min(saved_risk, Decimal(str(DEFAULT_RISK_RULES["max_risk_per_trade"])))
             risk_cap = min(trial_stop_risk_cap, ledger_risk_cap)
             notional = min(remaining, symbol_cap, order_cap, risk_cap,
                            max(Decimal("0"), account.equity * Decimal("0.10") - total_exposure))

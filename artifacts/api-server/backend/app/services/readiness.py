@@ -46,6 +46,10 @@ SCHEDULER_PROBE_ATTEMPTS = 2
 SCHEDULER_PROBE_TIMEOUT_SECONDS = 0.75
 SCHEDULER_PROBE_RETRY_TIMEOUT_SECONDS = 3.0
 SCHEDULER_PROBE_RETRY_DELAY_SECONDS = 0.1
+# Celery hands the replies over only when its own timeout has passed. Waiting
+# exactly that long gave up just before they arrived, every time: the ping never
+# succeeded, each check lost 3.9 s, and only the heartbeat keys named a worker.
+SCHEDULER_PROBE_REPLY_MARGIN_SECONDS = 0.5
 _worker_probe_lock = threading.Lock()
 
 
@@ -68,7 +72,7 @@ def _bounded_worker_ping(timeout_seconds: float = SCHEDULER_PROBE_TIMEOUT_SECOND
 
     thread = threading.Thread(target=probe, name="readiness-worker-probe", daemon=True)
     thread.start()
-    thread.join(timeout_seconds)
+    thread.join(timeout_seconds + SCHEDULER_PROBE_REPLY_MARGIN_SECONDS)
     if thread.is_alive():
         return {}, "timeout"
     return result, error

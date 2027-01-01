@@ -106,6 +106,16 @@ class MonitorSecurityTests(unittest.TestCase):
         inspector.active_queues.assert_not_called()
         inspector.registered.assert_not_called()
 
+    def test_the_second_and_third_question_stop_waiting_when_every_worker_has_answered(self):
+        """Without an expected number of replies each one waited its full 5 s."""
+        inspector = MagicMock()
+        inspector.ping.return_value = {"a@host": {"ok": "pong"}, "b@host": {"ok": "pong"}}
+        with patch.object(deployment_monitor.celery_app.control, "inspect", return_value=inspector) as inspect:
+            deployment_monitor._check_celery_workers()
+        self.assertNotIn("limit", inspect.call_args_list[0].kwargs)
+        self.assertEqual(inspect.call_args_list[1].kwargs["limit"], 2)
+        self.assertEqual(inspect.call_args_list[1].kwargs["destination"], ["a@host", "b@host"])
+
     def test_worker_evidence_distinguishes_intraday_and_general_queues(self):
         inspector = MagicMock()
         inspector.ping.return_value = {

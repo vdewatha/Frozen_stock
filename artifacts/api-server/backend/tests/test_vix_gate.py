@@ -107,3 +107,25 @@ def test_registry_applies_the_gate_only_when_asked_and_stacks_with_adx():
     assert gated.slug == "rsi_mean_reversion" and gated.level == vix_gate.DEFAULT_LEVELS["below"]
     with pytest.raises(ValueError, match="vix_gate"):
         get_strategy("rsi2_pullback", {"vix_gate": "calm"})
+
+
+@pytest.mark.parametrize("first,then,actions", [({}, 22.0, ["BUY", "HOLD"]), (22.0, 15.0, ["HOLD", "BUY"])])
+def test_a_later_vix_reading_changes_the_signal_the_cycle_uses(monkeypatch, first, then, actions):
+    """The daily frame stays the same all day, so a BUY made without a VIX reading was served until the next one."""
+    from app.services import stock_paper_signal_batch as batch
+
+    computed = []
+
+    def factory(_slug, parameters):
+        computed.append(parameters)
+        return VixGatedStrategy(_AlwaysBuy(), "below", parameters) if "vix_gate" in parameters else _AlwaysBuy()
+
+    monkeypatch.setattr(batch.ledger, "get_strategy", factory)
+    data, stats = _bars("2024-03-13"), {"strategy_cache_hits": 0, "strategy_computes": 0}
+    seen = []
+    for vix in (first, then):
+        set_vix_history({"2024-03-13": vix} if vix else {})
+        seen.append(batch._generate("x", {"vix_gate": "below", "vix_level": 20}, "SPY", data, "frame", stats).action)
+        batch._generate("x", {}, "SPY", data, "frame", stats)  # one that reads the frame alone is still kept
+    assert seen == actions
+    assert computed.count({}) == 1 and stats["strategy_cache_hits"] == 1

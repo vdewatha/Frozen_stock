@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 import os
 
 import redis
@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.models import Notification
 from app.services.audit import write_audit_log
 from app.services.broker import broker_status
+from app.services.intraday_data import NY, session_bounds
 from app.services.notifications import create_notification
 from app.services.readiness import monitor_readiness, readiness_snapshot  # noqa: F401  (readiness_snapshot: patched by tests)
 from app.tasks.celery_app import (
@@ -163,6 +164,12 @@ def _check_celery_workers() -> dict:
                 name for name, response in responses.items()
                 if isinstance(response, dict) and response.get("ok") == "pong"
             )
+            # A broadcast waits out its whole timeout unless it knows how many
+            # replies to expect; the ping has just told who is there. Two more
+            # full waits made this check, and the Health page, take 15 s.
+            if workers:
+                inspector = celery_app.control.inspect(
+                    destination=workers, timeout=5, connection=connection, limit=len(workers))
             active_queues = (inspector.active_queues() or {}) if workers else {}
             registered_responses = (inspector.registered() or {}) if workers else {}
     except Exception as exc:
@@ -437,11 +444,27 @@ def deployment_monitor_snapshot(db: Session) -> dict:
     }
 
 
+# The first minute of a session is stored one to three minutes after the open.
+FIRST_MINUTE_WAIT = timedelta(minutes=3)
+
+
+def _only_waits_for_the_first_minute(snapshot: dict) -> bool:
+    """Blocked by nothing but the minute feed, judged when the new session cannot have a minute yet."""
+    if snapshot["blockers"] or snapshot["readiness_blockers"] != ["Intraday feed"]:
+        return False
+    judged = (snapshot.get("readiness") or {}).get("generated_at")
+    if not isinstance(judged, datetime):
+        return False
+    judged = judged.replace(tzinfo=UTC) if judged.tzinfo is None else judged
+    bounds = session_bounds(judged.astimezone(NY).date())
+    return bounds is not None and bounds[0] <= judged < bounds[0] + FIRST_MINUTE_WAIT
+
+
 def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
     snapshot = deployment_monitor_snapshot(db)
     snapshot_payload = jsonable_encoder(snapshot)
-    blocker_text = ", ".join(snapshot["blockers"]) or "none"
-    readiness_text = ", ".join(snapshot["readiness_blockers"]) or "none"
+    # Each check by name, once; "blocked: none" in a critical alert told nobody anything.
+    blocker_text = ", ".join(dict.fromkeys([*snapshot["blockers"], *snapshot["readiness_blockers"]])) or "no check named"
     status = "ready" if snapshot["deployable"] else "blocked"
     # Readiness can hold paper runs on a warning outside its allowed set (for
     # example "Strategy availability" while only the slow book and probes
@@ -455,9 +478,14 @@ def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
     message = (
         "Deployment monitor is ready for paper-only operation."
         if snapshot["deployable"]
-        else f"Deployment monitor blocked: {blocker_text}. Readiness blockers: {readiness_text}."
+        else (f"Blocked by: {blocker_text}." if hard_block or not held_by else "No check is blocked.")
         + (f" Readiness warnings holding paper runs: {', '.join(held_by)}." if held_by else "")
     )
+    # The whole report is in this run's audit row. A copy in the alert made each
+    # one 125-500 KB, and the alerts page downloads forty at a time.
+    alert_payload = {"source": source, "snapshot_in": "audit_logs", **{
+        key: snapshot_payload.get(key) for key in (
+            "generated_at", "status", "blockers", "readiness_status", "readiness_blockers", "readiness_warnings")}}
     notification = (
         db.query(Notification)
         .filter(
@@ -481,11 +509,13 @@ def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
             notification.updated_at = datetime.utcnow()
             notification_action = "resolved"
             notification_id = notification.id
+    elif _only_waits_for_the_first_minute(snapshot):
+        notification_action = "waiting_for_the_first_minute"  # the next check, 15 minutes later, speaks up if it stays
     elif notification:
         notification.severity = severity
         notification.title = title
         notification.message = message
-        notification.payload = {"source": source, "snapshot": snapshot_payload}
+        notification.payload = alert_payload
         notification.updated_at = datetime.utcnow()
         notification_action = "updated"
         notification_id = notification.id
@@ -498,7 +528,7 @@ def run_deployment_monitor(db: Session, *, source: str = "manual") -> dict:
             title=title,
             message=message,
             entity_type="deployment",
-            payload={"source": source, "snapshot": snapshot_payload},
+            payload=alert_payload,
         )
         notification_action = "created"
         db.flush()
