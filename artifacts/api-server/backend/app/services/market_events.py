@@ -161,14 +161,23 @@ def build_calendar(today: date, *, fomc: Optional[Callable] = None, fred: Option
 
 def refresh_market_events(db: Session, now: Optional[datetime] = None, **fetchers) -> dict:
     now = now or datetime.now(UTC)
-    calendar = build_calendar(now.astimezone(ET).date(), **fetchers)
+    today = now.astimezone(ET).date()
+    calendar = build_calendar(today, **fetchers)
     missing = [kind for kind in RELEASE_TIME if kind not in calendar["sources"]]
+    # A source that failed today does not take back the dates it gave before.
+    since, listed = (today - timedelta(days=HISTORY_DAYS)).isoformat(), {(e["kind"], e["date"]) for e in calendar["events"]}
+    kept = [event for event in latest_calendar(db).get("events") or []
+            if event["kind"] in calendar["errors"] and event["date"] >= since
+            and (event["kind"], event["date"]) not in listed]
+    if kept:
+        calendar["events"] = sorted(calendar["events"] + kept, key=lambda item: (item["date"], item["time_et"], item["kind"]))
+        calendar["kept_from_earlier"] = sorted({event["kind"] for event in kept})
     status = "complete" if not missing else "partial"
     payload = calendar | {"observed_at": now.astimezone(UTC).isoformat(), "status": status, "missing": missing}
     write_audit_log(
         db, event_type=EVENT_TYPE, entity_type="market_event_calendar", action="refresh", status=status,
         message=f"{len(calendar['events'])} scheduled events"
-                + (f"; no dates for {', '.join(missing)}" if missing else "."),
+                + (f"; no new dates for {', '.join(missing)}" if missing else "."),
         payload=payload,
     )
     db.commit()

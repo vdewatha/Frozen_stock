@@ -4,7 +4,9 @@ Earnings gaps are how mean-reversion and momentum lots jump past their stop,
 so new paper BUYs are skipped when a report falls inside the hold window.
 Dates come from yfinance and are cached per process. Funds have no earnings
 (an empty, known answer). A provider failure is "unknown" and does not block:
-a data outage must not stop paper trading, and the result records it.
+a data outage must not stop paper trading, and the result records it.  The
+provider also hides failures behind an empty answer, so an empty answer for a
+company counts as one.  Dates already known outlast a failed refresh.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from app.core.config import settings
 from app.services.exchange_sessions import is_nyse_session
+from app.services.trading_universe import ETF_SYMBOLS
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +27,9 @@ FRESH_FOR = timedelta(hours=12)
 RETRY_AFTER = timedelta(minutes=30)
 FETCH_TIMEOUT_SECONDS = 10
 
-_cache: dict[str, tuple[datetime, list[date] | None]] = {}
+FUNDS = ETF_SYMBOLS | {"VOO", "SGOV"}
+
+_cache: dict[str, tuple[datetime, list[date] | None]] = {}  # symbol -> (when to ask again, dates)
 _lock = threading.Lock()
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="earnings")
 
@@ -49,8 +54,8 @@ def upcoming_earnings(symbol: str, now: datetime, fetch=None) -> list[date] | No
     with _lock:
         cached = _cache.get(symbol)
     if cached is not None:
-        fetched_at, dates = cached
-        if now - fetched_at < (FRESH_FOR if dates is not None else RETRY_AFTER):
+        ask_again_at, dates = cached
+        if now < ask_again_at:
             return dates
     try:
         dates = _pool.submit(fetch or _fetch, symbol).result(timeout=FETCH_TIMEOUT_SECONDS)
@@ -60,8 +65,15 @@ def upcoming_earnings(symbol: str, now: datetime, fetch=None) -> list[date] | No
     except Exception as exc:  # provider errors must not stop the cycle
         logger.info("earnings calendar unavailable for %s: %s", symbol, exc.__class__.__name__)
         dates = None
+    if not dates and symbol not in FUNDS:
+        # Every company reports: an empty answer is a failed lookup, not "none".
+        today = now.astimezone(ET).date()
+        known = [day for day in (cached[1] if cached is not None else None) or [] if day >= today]
+        dates, ask_again_at = known or None, now + RETRY_AFTER
+    else:
+        ask_again_at = now + (FRESH_FOR if dates is not None else RETRY_AFTER)
     with _lock:
-        _cache[symbol] = (now, dates)
+        _cache[symbol] = (ask_again_at, dates)
     return dates
 
 

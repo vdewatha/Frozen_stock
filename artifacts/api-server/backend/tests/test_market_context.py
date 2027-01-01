@@ -188,6 +188,33 @@ def test_refresh_stores_cpi_and_jobs_dates_from_fred(db):
     assert market_events.cached_events(db) == state["events"]
 
 
+def test_a_source_that_fails_keeps_the_dates_it_gave_before(db):
+    """One failed request took the known inflation and jobs dates out of the calendar, and BUYs went through."""
+    def fred(_path, params):
+        return {"release_dates": [{"date": "2026-11-13"}] if params["release_id"] == 10 else [{"date": "2026-12-04"}]}
+
+    def down(*_args):
+        raise TimeoutError()
+
+    def only_cpi(_path, params):
+        if params["release_id"] != 10:
+            raise TimeoutError()
+        return {"release_dates": [{"date": "2026-11-17"}]}
+
+    fomc = lambda: [date(2026, 12, 9), date(2027, 1, 28)]  # noqa: E731
+    first = market_events.refresh_market_events(db, now=et(2026, 11, 6), fomc=fomc, fred=fred)
+    second = market_events.refresh_market_events(db, now=et(2026, 11, 7), fomc=down, fred=down)
+    assert [e for e in first["events"] if e not in second["events"]] == []
+    assert (second["status"], second["missing"]) == ("partial", ["cpi", "jobs"])
+    assert second["kept_from_earlier"] == ["cpi", "fomc", "jobs"]
+    days = [(e["kind"], e["date"]) for e in second["events"]]
+    assert len(days) == len(set(days))
+    # A source that answers replaces its own dates; the one that failed keeps them.
+    third = market_events.refresh_market_events(db, now=et(2026, 11, 8), fomc=fomc, fred=only_cpi)
+    assert [(e["kind"], e["date"]) for e in third["events"]] == [
+        ("cpi", "2026-11-17"), ("jobs", "2026-12-04"), ("fomc", "2026-12-09"), ("fomc", "2027-01-28")]
+
+
 @pytest.fixture()
 def blackout_on(monkeypatch):
     monkeypatch.setattr(settings, "market_event_blackout_enabled", True)
