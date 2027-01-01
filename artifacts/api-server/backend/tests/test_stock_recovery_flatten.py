@@ -483,8 +483,10 @@ class RecoveryFlattenTests(unittest.TestCase):
         self.assertEqual((result["status"], result["flattened_order_ids"], broker.payloads), ("failed", [], []))
         self.assertIn("outside the regular market session", result["summary"])
         # A leftover reservation could be dispatched later and blocks resume.
-        live = self.db.query(StockPaperOrder).filter(StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES)).count()
-        self.assertEqual(live, 0)
+        live = self.db.query(StockPaperOrder).filter(StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES)).all()
+        # Only the stop is left: cancelled, SPY would open the next day without one.
+        self.assertEqual(([row.order_type for row in live], broker.cancelled), (["stop"], []))
+        self.assertIn("Stop-losses and open sells were left in place", result["summary"])
         # The same button works once the market is open.
         now = datetime.now(timezone.utc)
         self.session.return_value = (now - timedelta(hours=1), now + timedelta(hours=1))
