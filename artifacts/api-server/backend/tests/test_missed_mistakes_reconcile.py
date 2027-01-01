@@ -147,6 +147,8 @@ def test_a_stop_follows_alpacas_size_price_and_state_but_nothing_else(protected)
 def test_a_stop_that_replaced_another_still_belongs_to_the_lot(protected):
     rows = protected.take(_leg("newer", replaces="stop"), _leg("stranger", replaces="nobody"), _leg("odd", replaces="entry"))
     assert (rows["newer"].parent_order_id, rows["newer"].leg_role, rows["newer"].source) == (protected.entry.id, "stop_loss", "scheduled_paper_signal")
+    protected.take(_leg("seen"))  # first seen without a word about what it replaces
+    assert protected.take(_leg("seen", replaces="stop"))["seen"].parent_order_id == protected.entry.id
     for name in ("stranger", "odd"):
         assert (rows[name].parent_order_id, rows[name].source) == (None, "broker_import")
 
