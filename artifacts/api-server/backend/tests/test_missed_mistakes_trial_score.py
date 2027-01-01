@@ -22,7 +22,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 import app.models  # noqa: F401  register all tables
 from app.db.base import Base
-from app.models import (IntradayBar, StockDatasetSnapshot, StockModelRegistry, StockPaperModelBinding, StockPaperTrial,
+from app.models import (IntradayBar, RiskRule, StockDatasetSnapshot, StockModelRegistry, StockPaperModelBinding, StockPaperTrial,
                         StockPaperTrialDecision)
 from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperOrder, StockPaperTrialLot
 from app.services import stock_forward_trial as trials
@@ -392,6 +392,16 @@ def test_an_order_is_held_to_the_tightest_limit(db, setup, shares):
     result = desk.run()
     assert result["executed"] == 1 and result["paper_only"] is True, result
     assert desk.sent == [("buy", "AAA", D(shares), D(setup.get("price", "50")), f"trial:trial:entry:{desk.waiting.id}")]
+
+
+@pytest.mark.parametrize("limit,shares", [("0.005", 10), ("0.0001", D("0.2")), ("0.05", 20), (None, 20)])
+def test_an_order_keeps_to_the_risk_per_trade_the_owner_set(db, limit, shares):
+    # The order ledger refuses a buy over the saved limit, so a trial that sized by
+    # the built-in 1% would have every buy refused.  A looser setting adds nothing.
+    db.add(RiskRule(name="owner", value={} if limit is None else {"max_risk_per_trade": limit}))
+    desk = Desk(db)
+    desk.run()
+    assert [row[2] for row in desk.sent] == [D(shares)]
 
 
 @pytest.mark.parametrize("deadline,late", [(NOW, True), (NOW + timedelta(seconds=1), False)])
