@@ -43,7 +43,7 @@ jobs:
           play() {
             db=o_$1_$2_$3; psql -q -h localhost -U postgres -c "create database $db"
             psql -q -h localhost -U postgres $db -c "CREATE FUNCTION public.now() RETURNS timestamptz LANGUAGE sql STABLE AS \$\$ select coalesce(nullif(current_setting('sim.now', true), '')::timestamptz, pg_catalog.now()) \$\$" -c "ALTER DATABASE $db SET search_path = public, pg_catalog"
-            export DATABASE_URL=postgresql+psycopg://postgres@localhost:5432/$db
+            export DATABASE_URL="postgresql+psycopg://postgres@127.0.0.1:5432/$db?hostaddr=127.0.0.1"
             python -m alembic upgrade head > /tmp/out/$db.migrate 2>&1 && rm /tmp/out/$db.migrate
             timeout 900 python -W ignore scripts/tmpoverlap/overlap.py $1 $2 /tmp/out/rows.jsonl $3 > /tmp/out/$db.txt 2>&1 || true
           }
