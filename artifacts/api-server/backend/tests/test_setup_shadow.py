@@ -212,21 +212,24 @@ def test_decisions_are_scored_once_per_symbol_strategy_session_open_or_scored(db
     assert report["decisions"][0]["entry_date"] == rising["date"][31]
     off = next(r for r in report["records"] if r["candidate"] == "off")
     assert (off["decisions"], off["allowed"], off["trades"], off["open"]) == (4, 4, 3, 1)
-    assert off["live"] == "sma20" and off["live_record"]["trades"] == 0 and off["beats_live"]
+    assert off["live"] == "sma20" and off["live_record"]["trades"] == 0
+    assert off["days_compared"] == 2 and not off["beats_live"] and "2 days compared" in off["evidence"]
     assert off["delta_expectancy_bps"] == off["expectancy_bps"] > 500
 
 
 def test_scores_are_recorded_once_per_session_and_feed_the_views(db, monkeypatch):  # noqa: F811
     monkeypatch.setattr("app.services.stock_paper_ledger.active_paper_broker_name", lambda: "alpaca_paper")
     _strategy(db, "channel_breakout")
-    rising = _frame(100 + np.arange(70) * 0.6, start="2026-08-03")
-    for i in range(20, 26):
+    steps = np.random.default_rng(1).normal(0.02, 0.01, 90)     # every trade wins, by an amount of its own
+    rising = _frame(100 * np.exp(np.cumsum(steps)), start="2026-07-06")
+    assert rising["date"].iloc[-1] == "2026-11-06"
+    for i in range(20, 65):
         at = datetime.combine(date.fromisoformat(rising["date"][i]), datetime.min.time(), UTC) + timedelta(hours=15)
         _decision_row(db, at, [_templated("AAPL", "channel_breakout")], session=rising["date"][i])
     kwargs = {"loader": {"AAPL": rising}.get, "policies": {"channel_breakout": BRACKET},
               "opens": lambda symbol, session: None, "min_trades": 5}
     result = shadow.record_scores(db, now=AFTER_CLOSE, **kwargs)
-    assert result["recorded"] and result["as_of"] == "2026-11-06" and result["decisions"] == 6
+    assert result["recorded"] and result["as_of"] == "2026-11-06" and result["decisions"] == 45
     assert result["beating"] == ["channel_breakout/market_gate=off"]
     again = shadow.record_scores(db, now=AFTER_CLOSE + timedelta(hours=1), **kwargs)
     assert not again["recorded"] and "already recorded" in again["reason"]
@@ -239,14 +242,14 @@ def test_scores_are_recorded_once_per_session_and_feed_the_views(db, monkeypatch
                                                       "breadth_gate"}
     assert "decisions" not in view and "live_record" not in view["records"][0]
     board = shadow.scoreboard_setup_shadow(db)
-    assert board["status"] == "ok" and "6 BUY decisions in the window, 6 scored" in board["detail"]
+    assert board["status"] == "ok" and "45 BUY decisions in the window, 45 scored" in board["detail"]
     assert board["beating"][0]["delta_expectancy_bps"] > 0
     from app.services.learning_scoreboard import build_learning_scoreboard
 
     section = build_learning_scoreboard(db, now=AFTER_CLOSE)["setup_shadow"]
     assert section["as_of"] == "2026-11-06" and section["beating"][0]["candidate"] == "off"
     record = shadow.shadow_track_record(db, "channel_breakout", "market_gate", min_trades=5)
-    assert record["live"] == "sma20" and record["beating"] == ["off"] and record["decisions"] == 6
+    assert record["live"] == "sma20" and record["beating"] == ["off"] and record["decisions"] == 45
 
 
 def test_scoreboard_and_view_wait_before_the_first_scores(db):  # noqa: F811
@@ -260,7 +263,14 @@ def test_scoreboard_and_view_wait_before_the_first_scores(db):  # noqa: F811
 def _scored(symbol, session, net, *, candidates, live="sma20", live_allowed=None, status="scored"):
     live_allowed = candidates[live] if live_allowed is None else live_allowed
     return {"symbol": symbol, "strategy": "channel_breakout", "session": session, "status": status, "net_return": net,
+            "entry_date": session, **({"settled_return": net} if status == "scored" else {}),
             "templates": {"market_gate": {"live": live, "live_allowed": live_allowed, "candidates": candidates}}}
+
+
+def _winners(count, *, candidates, first="2026-09-01", net=0.02):
+    """One +2% trade a day, taken only by the candidates that allow it: thirty separate days are the least that judges."""
+    return [_scored(f"S{i}", (date.fromisoformat(first) + timedelta(days=i)).isoformat(), net, candidates=candidates)
+            for i in range(count)]
 
 
 def test_track_record_counts_each_candidates_trades_and_the_delta_on_the_overlap():
@@ -282,7 +292,8 @@ def test_track_record_counts_each_candidates_trades_and_the_delta_on_the_overlap
     assert off["live_record"] == {"trades": 3, "expectancy_bps": pytest.approx(66.7), "win_rate": pytest.approx(0.6667),
                                   "total_profit_bps": 200.0}
     assert off["overlap"] == 5 and off["delta_total_bps"] == -100.0 and off["delta_expectancy_bps"] == pytest.approx(-46.7)
-    assert not off["beats_live"] and off["evidence"] == "enough overlapping decisions to compare"
+    assert not off["beats_live"] and off["evidence"] == (
+        "where the two differ: 2 days compared with holding cash, worth 2 separate ones; 30 needed")
     assert sma20["is_live"] and sma20["delta_expectancy_bps"] == 0.0 and not sma20["beats_live"]
     assert (sma50["trades"], sma50["overlap"], sma50["delta_total_bps"]) == (0, 3, -200.0)
     assert sma50["evidence"] == "3 more scored decisions before comparing"
@@ -293,17 +304,80 @@ def test_track_record_counts_each_candidates_trades_and_the_delta_on_the_overlap
 
 
 def test_beats_live_needs_the_margin_the_overlap_and_more_total_profit():
-    winners = [_scored(f"S{i}", f"2026-10-{i + 1:02d}", 0.02, candidates={"off": True, "sma20": False})
-               for i in range(4)]
-    off = {r["candidate"]: r for r in shadow.track_records(winners, min_trades=4)}["off"]
+    winners = _winners(30, candidates={"off": True, "sma20": False})
+    off = {r["candidate"]: r for r in shadow.track_records(winners, min_trades=30)}["off"]
     assert off["beats_live"] and off["delta_expectancy_bps"] == 200.0 and off["live_record"]["trades"] == 0
-    assert not {r["candidate"]: r for r in shadow.track_records(winners, min_trades=5)}["off"]["beats_live"]
-    assert not {r["candidate"]: r for r in shadow.track_records(winners, min_trades=4, margin_bps=250)}["off"]["beats_live"]
+    assert not {r["candidate"]: r for r in shadow.track_records(winners, min_trades=31)}["off"]["beats_live"]
+    assert not {r["candidate"]: r for r in shadow.track_records(winners, min_trades=30, margin_bps=250)}["off"]["beats_live"]
     # Same expectancy on fewer trades: not more total profit, so a stricter gate never "beats" by sample size.
     equal = [_scored(f"S{i}", f"2026-10-{i + 1:02d}", 0.02, candidates={"off": True, "sma20": i < 4}, live="off")
              for i in range(6)]
     sma20 = {r["candidate"]: r for r in shadow.track_records(equal, min_trades=4)}["sma20"]
     assert sma20["delta_expectancy_bps"] == 0.0 and sma20["delta_total_bps"] == -400.0 and not sma20["beats_live"]
+
+
+def test_a_better_average_that_luck_explains_does_not_beat_the_live_setting():
+    """Forty days of wins and losses that average +20 bps: the old rule called this a better setting."""
+    candidates = {"off": True, "sma20": False}
+    lucky = [_scored(f"S{i}", (date(2026, 9, 1) + timedelta(days=i)).isoformat(), 0.062 if i % 2 else -0.058,
+                     candidates=candidates) for i in range(40)]
+    off = {r["candidate"]: r for r in shadow.track_records(lucky, min_trades=20)}["off"]
+    assert off["delta_expectancy_bps"] == pytest.approx(20.0) and off["delta_total_bps"] > 0 and off["trades"] == 40
+    assert not off["beats_live"] and off["evidence"].endswith("no difference beyond chance yet")
+
+
+def test_a_day_counts_once_and_only_when_its_whole_holding_time_has_passed():
+    candidates = {"off": True, "sma20": False}
+    one_day = [_scored(f"S{i}", "2026-09-01", 0.02, candidates=candidates) for i in range(40)]
+    off = {r["candidate"]: r for r in shadow.track_records(one_day, min_trades=20)}["off"]
+    assert (off["days_compared"], off["beats_live"]) == (1, False)
+    finished_early = [{k: v for k, v in d.items() if k != "settled_return"} for d in _winners(40, candidates=candidates)]
+    off = {r["candidate"]: r for r in shadow.track_records(finished_early, min_trades=20)}["off"]
+    assert (off["trades"], off["days_compared"], off["beats_live"]) == (40, 0, False)
+
+
+@pytest.mark.parametrize("peers, beats", [(-0.01, True), (-0.02, False), (-0.03, False)])
+def test_a_stock_gate_is_compared_with_the_other_stocks_of_the_day(peers, beats):
+    """Trades that lost 2% were worth blocking only when the other stocks bought that day lost less."""
+    trades = []
+    for i in range(40):
+        day = (date(2026, 9, 1) + timedelta(days=i)).isoformat()
+        for net, strict_allows in ((-0.02, False), (0.05, True)):
+            trades.append({"symbol": f"S{net}", "strategy": "x", "session": day, "entry_date": day, "status": "scored",
+                           "net_return": net, "settled_return": net, "same_day_return": peers,
+                           "templates": {"earnings_blackout": {"live": "0", "live_allowed": True,
+                                                               "candidates": {"0": True, "10": strict_allows}}}})
+    strict = {r["candidate"]: r for r in shadow.track_records(trades, min_trades=20)}["10"]
+    assert strict["delta_expectancy_bps"] == pytest.approx(350.0) and strict["delta_total_bps"] > 0
+    assert strict["days_compared"] == 40 and strict["beats_live"] is beats
+
+
+def test_days_that_leave_the_window_stay_in_the_evidence_once(db):  # noqa: F811
+    """A sliding window would start the test again and again, and luck wins a test that is repeated."""
+    _strategy(db, "channel_breakout")
+    steps = np.random.default_rng(1).normal(0.02, 0.01, 90)
+    rising = _frame(100 * np.exp(np.cumsum(steps)), start="2026-07-06")
+    for i in range(5, 65):
+        at = datetime.combine(date.fromisoformat(rising["date"][i]), datetime.min.time(), UTC) + timedelta(hours=15)
+        _decision_row(db, at, [_templated("AAPL", "channel_breakout")], session=rising["date"][i])
+    kwargs = {"loader": {"AAPL": rising}.get, "policies": {"channel_breakout": BRACKET},
+              "opens": lambda symbol, session: None, "min_trades": 5}
+
+    def off(report):
+        return next(r for r in report["records"] if r["candidate"] == "off")
+
+    whole = shadow.build_scores(db, now=AFTER_CLOSE, sessions=90, **kwargs)
+    assert off(whole)["days_compared"] == 60 and off(whole)["beats_live"]
+    short = shadow.build_scores(db, now=AFTER_CLOSE, sessions=40, **kwargs)
+    assert off(short)["days_compared"] == 15 and not off(short)["beats_live"]
+    shadow.record_scores(db, now=AFTER_CLOSE, sessions=90, **kwargs)
+    later = shadow.build_scores(db, now=AFTER_CLOSE, sessions=40, **kwargs)
+    assert later["evidence_days"] == whole["evidence_days"] and off(later)["days_compared"] == 60
+    assert off(later)["decisions"] == off(short)["decisions"] == 15      # the counts describe the window only
+    # A change is judged on the days after it: the decision of its own session was made before it.
+    since = datetime.combine(date.fromisoformat(rising["date"][40]), datetime.min.time(), UTC) + timedelta(hours=22)
+    record = shadow.shadow_track_record(db, "channel_breakout", "market_gate", since=since, min_trades=5)
+    assert next(c for c in record["candidates"] if c["candidate"] == "off")["days_compared"] == 24
 
 
 # --------------------------------------------------------------- the engine
@@ -314,35 +388,33 @@ def _report(decisions, as_of="2026-11-06"):
 
 
 def test_shadow_lessons_name_the_template_and_plan_exactly_it(db, monkeypatch):  # noqa: F811
-    decisions = [_scored(f"S{i}", f"2026-10-{i + 1:02d}", 0.02, candidates={"off": True, "sma10": True, "sma20": False})
-                 for i in range(5)]
+    decisions = _winners(30, candidates={"off": True, "sma10": True, "sma20": False})
     monkeypatch.setattr(shadow, "latest_scores", lambda db: _report(decisions))
     lessons = shadow.shadow_lessons(db, min_trades=4)
     assert len(lessons) == 1
     lesson = lessons[0]
     assert (lesson["strategy_type"], lesson["cause"], lesson["template"], lesson["live"]) == (
         "channel_breakout", "shadow_evidence", "market_gate", "sma20")
-    assert lesson["candidate"] in {"off", "sma10"} and lesson["count"] == 5 and "In shadow" in lesson["lesson"]
-    assert shadow.shadow_lessons(db, min_trades=6) == []
+    assert lesson["candidate"] in {"off", "sma10"} and lesson["count"] == 30 and "In shadow" in lesson["lesson"]
+    assert shadow.shadow_lessons(db, min_trades=31) == []
     plan = engine.plan_experiments(lessons, {"channel_breakout": object(), "rsi2_pullback": object()}, now=NOW,
                                    history=[], cooldown_days=28, max_experiments=4)
     assert [(p["strategy_type"], p["template"], p["trigger"], p["lesson_count"]) for p in plan["planned"]] == [
-        ("channel_breakout", "market_gate", "shadow_evidence", 5)]
+        ("channel_breakout", "market_gate", "shadow_evidence", 30)]
     assert plan["planned"][0]["shadow_candidate"] == lesson["candidate"]
     assert plan["untemplated"] == [] and plan["skipped"] == []
 
 
 def test_engine_run_replays_shadow_evidence_under_the_unchanged_rule(db, monkeypatch, small_universe):  # noqa: F811
     row = _strategy(db, "channel_breakout", {"market_gate_sma": 20})
-    decisions = [_scored(f"S{i}", f"2026-10-{i + 1:02d}", 0.02, candidates={"off": True, "sma20": False})
-                 for i in range(25)]
+    decisions = _winners(30, candidates={"off": True, "sma20": False})
     monkeypatch.setattr(shadow, "latest_scores", lambda db: _report(decisions))
     # The replay rejects "off": the shadow lesson plans the experiment but the rule still decides.
     simulate = _fake_replay(monkeypatch, {"baseline": (5.0, 0.20, 200), "off": (4.0, 0.25, 220),
                                           "sma10": (4.0, 0.20, 190), "sma50": (3.0, 0.20, 100)}, baseline_label="sma20")
     result = engine.run_experiment_engine(db, now=NOW, simulate=simulate, **small_universe)
     assert result["planned"] == 1 and result["adopted"] == []
-    assert result["shadow_lessons"][0]["candidate"] == "off" and result["shadow_lessons"][0]["count"] == 25
+    assert result["shadow_lessons"][0]["candidate"] == "off" and result["shadow_lessons"][0]["count"] == 30
     experiment = result["experiments"][0]
     assert experiment["trigger"] == "shadow_evidence" and experiment["adopted"] is None
     assert engine.RULE == engine.decide({"baseline": {}, "x": {}})["rule"]   # the rule text is untouched
@@ -370,26 +442,26 @@ def test_verdict_carries_the_shadow_record_and_reverts_on_shadow_evidence(db, mo
     # One live trade so far: too few for the live verdict.
     _attribution(db, strategy_type="channel_breakout", cause="edge", net_return=0.01,
                  closed_at=ENGINE_NOW + timedelta(days=3), opened_at=ENGINE_NOW + timedelta(days=2))
-    # Shadow: five decisions since the change where "off" would have taken +2% winners that sma20 blocked,
+    # Shadow: thirty decisions, one a day, since the change where "off" would have taken +2% winners that sma20 blocked,
     # plus one on the adoption session itself (not counted) and one before it.
-    since = [_scored(f"S{i}", (date.fromisoformat(adopted_session) + timedelta(days=i + 1)).isoformat(), 0.02,
-                     candidates={"off": True, "sma20": False}) for i in range(5)]
+    since = _winners(30, candidates={"off": True, "sma20": False},
+                     first=(date.fromisoformat(adopted_session) + timedelta(days=1)).isoformat())
     stale = [_scored("OLD", adopted_session, 0.5, candidates={"off": True, "sma20": False}),
              _scored("OLDER", "2026-10-01", 0.5, candidates={"off": True, "sma20": False})]
-    monkeypatch.setattr(shadow, "latest_scores", lambda db: _report(since[:4] + stale))
+    monkeypatch.setattr(shadow, "latest_scores", lambda db: _report(since[:29] + stale))
     review = engine.review_changes(db, now=ENGINE_NOW + timedelta(days=8))
     assert review["reviewed"] == [] and review["pending"][0]["needed"] == 4
     pending_shadow = review["pending"][0]["shadow"]
-    assert pending_shadow["decisions"] == 4 and pending_shadow["beating"] == []
+    assert pending_shadow["decisions"] == 29 and pending_shadow["beating"] == []
     off = next(c for c in pending_shadow["candidates"] if c["candidate"] == "off")
-    assert off["overlap"] == 4 and off["delta_expectancy_bps"] == 200.0 and not off["beats_live"]
+    assert off["overlap"] == 29 and off["delta_expectancy_bps"] == 200.0 and not off["beats_live"]
 
     monkeypatch.setattr(shadow, "latest_scores", lambda db: _report(since + stale))
     review = engine.review_changes(db, now=ENGINE_NOW + timedelta(days=9))
     verdict = review["reviewed"][0]
     assert verdict["verdict"] == "not_helping" and verdict["state"] == "reverted" and verdict["reverted"]
     assert verdict["shadow_verdict"] and verdict["beaten_by"]["candidate"] == "off"
-    assert verdict["beaten_by"]["overlap"] == 5 and verdict["beaten_by"]["delta_expectancy_bps"] == 200.0
+    assert verdict["beaten_by"]["overlap"] == 30 and verdict["beaten_by"]["delta_expectancy_bps"] == 200.0
     assert verdict["after"]["trades"] == 1 and verdict["shadow"]["beating"] == ["off"]
     db.refresh(row)
     assert "market_gate_sma" not in row.parameters or not row.parameters["market_gate_sma"]
