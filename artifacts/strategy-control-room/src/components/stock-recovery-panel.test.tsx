@@ -3,8 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { StockAutoResumeStatus, StockRecoveryActionResult } from "@/lib/api";
-import { AutoResumeSection, CancelOrdersWarning, FlattenResult } from "./stock-recovery-panel";
+import type { AccessRole, StockAutoResumeStatus, StockRecoveryActionResult, StockSplitReview } from "@/lib/api";
+import { AccessRoleProvider } from "./access-control";
+import { AutoResumeSection, CancelOrdersWarning, FlattenResult, SplitReview } from "./stock-recovery-panel";
 
 function result(status: string, outcome: string, summary?: string): StockRecoveryActionResult {
   return {
@@ -64,4 +65,26 @@ test("a halted account is named even though no recovery pause is waiting", () =>
   assert.match(halted, /bg-red-50/);
   assert.doesNotMatch(halted, /No halt is waiting/);
   assert.match(renderToStaticMarkup(<AutoResumeSection autoResume={autoResume} accountStatus="reconciled" />), /No halt is waiting for recovery\./);
+});
+
+test("a changed share count shows both counts, and can only be accepted when cash matches", () => {
+  const show = (extra: Partial<StockSplitReview>, role: AccessRole = "admin") => renderToStaticMarkup(
+    <AccessRoleProvider role={role}>
+      <SplitReview
+        busy={false}
+        onAccept={() => undefined}
+        row={{ symbol: "SPY", expected_shares: "10", broker_shares: "20", listed_split: "2 for 1", ex_date: "2026-12-31",
+          cash_matches: true, explained: true, why: "10 shares become 20", ...extra }}
+      />
+    </AccessRoleProvider>);
+  const explained = show({});
+  assert.match(explained, /SPY: Alpaca shows 20 shares, the recorded trades give 10/);
+  assert.match(explained, /2 for 1 split on 2026-12-31\. 10 shares become 20\./);
+  assert.match(explained, /<button[^>]*disabled=""[^>]*>Accept 20 shares/); // a reason comes first
+  assert.doesNotMatch(explained, /for old shares/);
+  assert.match(show({ explained: false, listed_split: null, ex_date: null, why: "no split of this stock is listed" }), /for old shares/);
+  const cash = show({ cash_matches: false, explained: false });
+  assert.match(cash, /Cash does not match either/);
+  assert.doesNotMatch(cash, /<button/);
+  assert.doesNotMatch(show({}, "viewer"), /<button/);
 });

@@ -23,6 +23,7 @@ from app.services.learning_evidence import learning_status
 from app.services.paper_day_summary import day_summary
 from app.services.paper_mandate import current_mandate, mandate_state
 from app.services.stock_paper_ledger import PROBE_SOURCE, active_paper_account
+from app.services.stock_splits import in_todays_shares
 from app.services.strategy_execution_policy import daily_bar_entry_window, exit_policy_for, sessions_held
 
 ET = ZoneInfo("America/New_York")
@@ -415,6 +416,7 @@ def paper_overview(db: Session, *, now: datetime | None = None) -> dict:
     fills = db.scalars(select(StockPaperFill).where(
         StockPaperFill.account_id == account.id, StockPaperFill.symbol.in_(symbols),
     ).order_by(StockPaperFill.filled_at, StockPaperFill.id)).all() if symbols else []
+    fills = in_todays_shares(db, account.id, fills) if fills else []
     # All fill history for open symbols is required, not a display-limited tail.
     orders = {o.id: o for o in db.scalars(select(StockPaperOrder).where(
         StockPaperOrder.account_id == account.id,

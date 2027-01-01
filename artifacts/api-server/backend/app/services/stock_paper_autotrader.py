@@ -65,6 +65,7 @@ from app.services.position_sizing import sizing_parameters
 from app.services.sector_ranking import order_symbols
 from app.services.tie_break import shuffle_symbols
 from app.services.stock_paper_signal_batch import CYCLE_FRAMES, generate_cycle_signals
+from app.services.stock_splits import in_todays_shares, stop_basis
 from app.services.strategy_execution_policy import (
     evaluate_policy_exit,
     exit_leg_percentages,
@@ -318,6 +319,7 @@ def _cycle_reads(db: Session, account_id: int) -> dict | None:
             StockPaperFill.order_id, StockPaperFill.symbol, StockPaperFill.side, StockPaperFill.quantity,
             StockPaperFill.filled_at,
         ).filter_by(account_id=account_id).order_by(StockPaperFill.id).all()
+        fills = in_todays_shares(db, account_id, fills)
         order_ids = {row.order_id for row in fills if row.order_id is not None}
         orders = {row.id: row for row in db.query(StockPaperOrder.id, StockPaperOrder.strategy_id)
                   .filter(StockPaperOrder.id.in_(order_ids)).all()} if order_ids else {}
@@ -399,7 +401,8 @@ def _strategy_lots(db: Session, account_id: int, symbol: str, type_by_id: dict) 
         fills = reads["fills"].get(symbol, [])
         orders = reads["orders"]
     else:
-        fills = db.query(StockPaperFill).filter_by(account_id=account_id, symbol=symbol).all()
+        fills = in_todays_shares(db, account_id, db.query(StockPaperFill).filter_by(
+            account_id=account_id, symbol=symbol).all())
         order_ids = {row.order_id for row in fills if row.order_id is not None}
         orders = {
             row.id: row for row in db.query(StockPaperOrder).filter(StockPaperOrder.id.in_(order_ids)).all()
@@ -699,6 +702,10 @@ def _stop_price_doubt(db: Session, account, position, price: Decimal, stop: Deci
     return reason
 
 
+# No holding gains this much in a day or two; a reverse split the broker ignored looks like it.
+SPLIT_SIZED_RISE = Decimal("1.3")
+
+
 def _protective_stop(db: Session, account, symbol: str, price: Decimal | None,
                      rules: dict, session_key: str, type_by_id: dict | None = None, *,
                      broker_price_only: bool = False) -> dict | None:
@@ -719,6 +726,10 @@ def _protective_stop(db: Session, account, symbol: str, price: Decimal | None,
     if not position or position.quantity <= 0 or not entry or entry <= 0:
         return None
     loss = (entry - price) / entry
+    if loss >= stop_pct or price > entry * SPLIT_SIZED_RISE:
+        # Only now is the list of splits read: this runs every minute for every holding.
+        entry = stop_basis(db, account.id, symbol, position.quantity, entry, price, datetime.now(UTC))
+        loss = (entry - price) / entry
     if loss < stop_pct:
         return None
     result = {"symbol": symbol, "strategy": "protective_stop", "signal_action": "SELL",

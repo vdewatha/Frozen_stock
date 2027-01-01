@@ -401,9 +401,22 @@ export type StockPaperRecoveryStatus = {
     payload: { checked_at?: string } & Record<string, unknown>;
   } | null;
   auto_resume?: StockAutoResumeStatus;
+  /** Holdings whose share count at Alpaca differs from the recorded trades; missing on older servers. */
+  split_review?: StockSplitReview[];
   /** Only in the reply to a cancel request, never in the polled status. */
   action_result?: StockRecoveryActionResult;
   events: Array<{ id: number; action: string; status: string; actor: string; reason: string; created_at: string | null; payload: Record<string, unknown> }>;
+};
+
+export type StockSplitReview = {
+  symbol: string;
+  expected_shares: string;
+  broker_shares: string;
+  listed_split: string | null;
+  ex_date: string | null;
+  cash_matches: boolean;
+  explained: boolean;
+  why: string;
 };
 
 export type StockRecoveryActionResult = {
@@ -2204,6 +2217,12 @@ export async function acknowledgeStockPaperAccountingReview(reason: string): Pro
     reason,
     confirm_residual_review: true,
   });
+}
+
+export async function acceptStockSplit(request: {
+  symbol: string; broker_shares: string; reason: string; new_shares?: string; old_shares?: string; ex_date?: string;
+}): Promise<StockPaperRecoveryStatus> {
+  return postJson<StockPaperRecoveryStatus>("/stock-paper/recovery/accept-split", request);
 }
 
 export type StockPaperOrderRequest = {

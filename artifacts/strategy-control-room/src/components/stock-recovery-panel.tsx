@@ -4,6 +4,7 @@ import { RotateCcw, ShieldAlert, ShieldCheck, Square, Waves } from "lucide-react
 import { RoleGate } from "@/components/access-control";
 import { SafetyControlBar } from "@/components/safety-control-bar";
 import {
+  acceptStockSplit,
   acknowledgeStockPaperAccountingReview,
   cancelStockPaperRecovery,
   getErrorMessage,
@@ -14,6 +15,7 @@ import {
   type StockAutoResumeStatus,
   type StockPaperRecoveryStatus,
   type StockRecoveryActionResult,
+  type StockSplitReview,
 } from "@/lib/api";
 import { pollWhileVisible } from "@/lib/poll-while-visible";
 
@@ -126,6 +128,51 @@ export function FlattenResult({ result }: { result: StockRecoveryActionResult | 
       role="status"
     >
       <strong>{flatten ? "Cancel and flatten:" : "Cancel orders:"}</strong> {result.summary}
+    </div>
+  );
+}
+
+/** A holding whose share count changed at Alpaca: a person checks it and accepts it. Nothing is accepted without this. */
+export function SplitReview({ row, busy, onAccept }: {
+  row: StockSplitReview; busy: boolean; onAccept: (request: Parameters<typeof acceptStockSplit>[0]) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [newShares, setNewShares] = useState("");
+  const [oldShares, setOldShares] = useState("");
+  const [day, setDay] = useState("");
+  const typed = !row.explained && row.cash_matches;
+  const ready = row.cash_matches && reason.trim().length >= 3 && (row.explained || (Number(newShares) > 0 && Number(oldShares) > 0 && day !== ""));
+  const input = "focus-ring h-9 rounded-md border border-amber-300 bg-white px-2 text-sm";
+  return (
+    <div className="grid w-full gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid={`split-review-${row.symbol}`}>
+      <div className="font-semibold">{row.symbol}: Alpaca shows {row.broker_shares} shares, the recorded trades give {row.expected_shares}</div>
+      <p>
+        {row.listed_split ? `Alpaca lists a ${row.listed_split} split on ${row.ex_date}. ` : ""}
+        {row.cash_matches ? `${row.why[0].toUpperCase()}${row.why.slice(1)}.` : "Cash does not match either, so a split cannot be the whole reason. It cannot be accepted here."}
+      </p>
+      {row.cash_matches ? (
+        <RoleGate requires="admin" className="flex flex-wrap items-end gap-2">
+          {typed ? (
+            <>
+              <label className="grid gap-1">New shares<input className={`${input} w-20`} inputMode="decimal" onChange={(event) => setNewShares(event.target.value)} value={newShares} /></label>
+              <label className="grid gap-1">for old shares<input className={`${input} w-20`} inputMode="decimal" onChange={(event) => setOldShares(event.target.value)} value={oldShares} /></label>
+              <label className="grid gap-1">First day at the new price<input className={input} onChange={(event) => setDay(event.target.value)} type="date" value={day} /></label>
+            </>
+          ) : null}
+          <label className="grid flex-1 gap-1">Why you accept it<input className={`${input} w-full`} maxLength={500} onChange={(event) => setReason(event.target.value)} value={reason} /></label>
+          <button
+            className="focus-ring h-9 rounded-md border border-amber-400 bg-white px-3 text-sm font-semibold disabled:opacity-60"
+            disabled={busy || !ready}
+            onClick={() => onAccept({
+              symbol: row.symbol, broker_shares: row.broker_shares, reason: reason.trim(),
+              ...(typed ? { new_shares: newShares, old_shares: oldShares, ex_date: day } : {}),
+            })}
+            type="button"
+          >
+            Accept {row.broker_shares} shares
+          </button>
+        </RoleGate>
+      ) : null}
     </div>
   );
 }
@@ -248,6 +295,18 @@ export function StockRecoveryPanel({ onKillSwitchChange }: { onKillSwitchChange?
             <div className="font-semibold">Broker halt reason</div>
             <div className="mt-1 text-slate-600">{recovery.account_halt_reason ?? "None recorded"}</div>
           </div>
+        </div>
+      ) : null}
+      {recovery?.split_review?.length ? (
+        <div className="grid gap-2 border-t border-line p-4">
+          {recovery.split_review.map((row) => (
+            <SplitReview
+              busy={busy}
+              key={`${row.symbol}-${row.broker_shares}`}
+              onAccept={(request) => void run(() => acceptStockSplit(request), `Accepting ${row.broker_shares} shares of ${row.symbol}`)}
+              row={row}
+            />
+          ))}
         </div>
       ) : null}
       <RoleGate requires="operator" className="flex flex-wrap gap-2 border-t border-line p-4">

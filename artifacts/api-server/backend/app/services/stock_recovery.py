@@ -55,6 +55,7 @@ from app.services.stock_paper_ledger import (
     reconcile_stock_paper_account,
     release_unsubmitted_reservation,
 )
+from app.services.stock_splits import split_review
 from app.services.stock_training_jobs import (
     StockTrainingError,
     transition_stock_model_lifecycle,
@@ -2199,6 +2200,7 @@ def recovery_status(db: Session) -> dict:
         "accounting_verified": bool(account.accounting_verified) if account else False,
         "costs_known": bool(account.costs_known) if account else False,
         "auto_resume": auto_resume_projection(db),
+        "split_review": split_review(db, account),
         "events": [{"id": event.id, "action": event.action, "status": event.status, "actor": event.actor, "reason": event.reason, "created_at": event.created_at.isoformat() if event.created_at else None, "payload": event.payload} for event in events],
     }
 

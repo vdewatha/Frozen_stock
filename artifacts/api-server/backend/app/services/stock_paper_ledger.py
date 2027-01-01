@@ -2710,6 +2710,21 @@ def reconcile_stock_paper_account(db: Session, gateway: AlpacaPaperGateway | Non
         return _reconcile_locked_account(db, account, gateway)
 
 
+def _replay_with_cash_policy(account: StockPaperAccount, baseline: dict | None, raw_fills: list[dict], raw_orders: list[dict],
+                             positions: dict[str, Decimal], prior_activity_ids: set[str]) -> dict:
+    """Replay the broker's activities from ``baseline`` and apply the account's cent policy. Writes nothing."""
+    from app.services.alpaca_cash_precision import diagnose
+    from app.services.paper_cash_policy import reconcile_with_policy
+
+    report = alpaca_activity_v2.reconcile_baseline(
+        baseline, raw_fills, account.cash, positions, previously_seen_ids=prior_activity_ids)
+    report["cash_precision_diagnostic"] = diagnose(
+        baseline, raw_fills, raw_orders, account.cash, positions,
+        currency=account.currency, broker=account.broker, allow_unfinished=True)
+    return reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
+                                 broker=account.broker, currency=account.currency)
+
+
 def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: AlpacaPaperGateway) -> dict:
     automatic_recovery = None
     try:
@@ -2836,20 +2851,17 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             if len({row["symbol"] for row in position_values}) != len(position_values):
                 raise StockPaperError("Duplicate broker positions require review")
             try:
-                report = alpaca_activity_v2.reconcile_baseline(
-                    account.activity_baseline, raw_fills, account.cash,
-                    {row["symbol"]: row["quantity"] for row in position_values},
-                    previously_seen_ids=prior_activity_ids,
-                )
-                from app.services.alpaca_cash_precision import diagnose
-                report["cash_precision_diagnostic"] = diagnose(
-                    account.activity_baseline, raw_fills, raw_orders, account.cash,
-                    {row["symbol"]: row["quantity"] for row in position_values},
-                    currency=account.currency, broker=account.broker, allow_unfinished=True,
-                )
-                from app.services.paper_cash_policy import reconcile_with_policy
-                report = reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
-                                               broker=account.broker, currency=account.currency)
+                from app.services.stock_splits import baseline_with_accepted
+                baseline = baseline_with_accepted(db, account)
+                broker_shares = {row["symbol"]: row["quantity"] for row in position_values}
+                report = _replay_with_cash_policy(account, baseline, raw_fills, raw_orders, broker_shares, prior_activity_ids)
+                if report.get("position_differences"):
+                    # Whether cash would match if only the share counts differed: then a
+                    # person may accept a split (``stock_splits.accept_split``).
+                    as_expected = broker_shares | {
+                        symbol: Decimal(row["expected"]) for symbol, row in report["position_differences"].items()}
+                    report["cash_matches_apart_from_shares"] = _replay_with_cash_policy(
+                        account, baseline, raw_fills, raw_orders, as_expected, prior_activity_ids)["status"] == "matched"
                 from app.services.paper_fee_debit import hold_for_fee_debit
                 report = hold_for_fee_debit(db, account, report, raw_fills, prior_activity_ids, observed)
                 from app.services.paper_cost_sensitivity import evaluate
@@ -2898,7 +2910,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                    "Observed-baseline reconciliation is not cost or trading qualification", report)
             if report["status"] != "matched":
                 late_activity = _late_activity_explanation(
-                    account.activity_baseline, raw_fills, raw_orders, account.cash,
+                    baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
                     prior_activity_ids, observed, currency=account.currency, broker=account.broker,
                 )
@@ -2915,8 +2927,13 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
         ).all()
         external_outstanding = [row.broker_order_id for row in outstanding if row.source == "broker_import"]
+        # Recorded with the accounting evidence only. A dividend is explained by its
+        # own cash activity, and a split the broker applies shows as shares that do
+        # not match, which halts above. A listed event alone is no discrepancy.
         actions = db.query(CorporateAction).filter(
+            CorporateAction.action_type.in_(("forward_split", "reverse_split", "stock_dividend")),
             CorporateAction.ex_date >= _utc(account.last_reconciled_at or observed).date(),
+            CorporateAction.ex_date <= _utc(observed).date(),
             CorporateAction.symbol.in_([str(row.get("symbol", "")).upper() for row in raw_positions]),
         ).count()
         automatic_review_candidate = bool(
@@ -2994,9 +3011,6 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             _halt(account, "Externally submitted nonterminal broker order requires manual review")
             _event(db, account, "reconcile", "halted", account.halt_reason,
                    {"external_broker_order_ids": external_outstanding, "outstanding_order_count": len(outstanding)})
-        elif actions:
-            _halt(account, "Corporate action requires manual accounting review")
-            _event(db, account, "reconcile", "halted", account.halt_reason, {"corporate_actions": actions})
         elif drift:
             _halt(account, "Broker position drift detected; reconciliation review is required")
             _event(db, account, "reconcile", "drift", account.halt_reason, {"symbols": drift})
@@ -3924,6 +3938,12 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
             )
     if side not in {"buy", "sell"} or quantity <= 0 or reference_price <= 0:
         raise StockPaperError("Only positive long buy/sell paper orders are permitted")
+    if side == "buy":
+        from app.services.stock_splits import buy_block
+
+        blocked = buy_block(db, account.id, symbol, now)
+        if blocked:
+            raise StockPaperError(blocked)
     target_weight = source == TARGET_WEIGHT_SOURCE
     if target_weight and (strategy_id is None or trial_id or signal_id is not None or exit_plan is not None):
         raise StockPaperError("A target-weight order names its sleeve and carries no signal, trial or exit legs")

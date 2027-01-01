@@ -47,6 +47,7 @@ from app.models.stock_paper import (
 from app.services.market_data import covering_source
 from app.services.trade_mistakes import aggregate_mistakes, classify_round_trips
 from app.services.entry_protections import protective_stop_idempotency_key, sell_key_variants
+from app.services.stock_splits import in_todays_shares
 
 SCORECARD_VERSION = "paper-trade-scorecard-v1"
 SNAPSHOT_EVENT_TYPE = "paper_scorecard_snapshot"
@@ -244,7 +245,7 @@ def reconstruct_round_trips(db: Session, account_id: int) -> dict:
     """Rebuild every lot for the account from its orders and fills."""
     orders = {row.id: row for row in db.query(StockPaperOrder).filter_by(account_id=account_id).all()}
     by_broker_id = {row.broker_order_id: row for row in orders.values() if row.broker_order_id}
-    fills = db.query(StockPaperFill).filter_by(account_id=account_id).all()
+    fills = in_todays_shares(db, account_id, db.query(StockPaperFill).filter_by(account_id=account_id).all())
     fills.sort(key=lambda fill: (_utc(fill.filled_at), 0 if fill.side == "buy" else 1, fill.id))
     strategies = {row.id: row for row in db.query(Strategy).all()}
     ids_by_type: dict[str, set[int]] = defaultdict(set)
