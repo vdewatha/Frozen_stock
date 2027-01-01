@@ -1,13 +1,16 @@
 """Only minutes of the regular session are stored, and one stock's minutes never hide another's gap."""
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.base import Base
 from app.models import IntradayBar
 import app.models.stock_paper  # noqa: F401
+from app.services import intraday_data
 from app.services.intraday_data import _MinuteIndex, _session_missing, upsert_intraday_bars
 
 MINUTE = timedelta(minutes=1)
@@ -71,3 +74,11 @@ def test_an_index_of_another_window_is_not_used(db):
     index = _MinuteIndex(db, "AAPL", OPEN + 5 * MINUTE, OPEN + 10 * MINUTE)
     assert _session_missing(db, "AAPL", OPEN, OPEN + 10 * MINUTE, index=index) == []
     assert _session_missing(db, "AAPL", OPEN + 5 * MINUTE, OPEN + 20 * MINUTE, index=index) == []
+
+
+def test_an_alpaca_feed_next_to_real_money_trading_is_never_ready(db):
+    with patch.object(settings, "active_market_data_provider", "alpaca_iex"), \
+         patch.object(settings, "allow_live_trading", True):
+        answer = intraday_data.preflight_intraday(db, ["AAPL"], now=OPEN + timedelta(hours=1))
+    assert (answer["status"], answer["ready"], answer["execution_eligible"]) == ("blocked", False, False)
+    assert "live-disabled" in answer["reason"]
