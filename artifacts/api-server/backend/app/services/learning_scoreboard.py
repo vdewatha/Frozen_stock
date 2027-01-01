@@ -150,6 +150,16 @@ def _ever_admitted(runs: list[AuditLog]) -> set[str]:
     return {row["symbol"] for run in runs for row in (run.payload or {}).get("admitted") or []}
 
 
+def news_found_symbols(db: Session, runs: list[AuditLog]) -> set[str]:
+    """Every symbol the news ever admitted.
+
+    ``runs`` covers about twelve sessions.  Judged by those alone, a news trade
+    became a core trade on the scoreboard a few weeks later.
+    """
+    newly = db.query(AuditLog.payload["newly_admitted"]).filter(AuditLog.event_type == NEWS_EVENT)
+    return _ever_admitted(runs) | {symbol for (symbols,) in newly for symbol in symbols or []}
+
+
 def _news_summary(runs: list[AuditLog]) -> dict | None:
     if not runs:
         return None
@@ -525,7 +535,7 @@ def build_learning_scoreboard(db: Session, *, now: Optional[datetime] = None) ->
     now = _utc(now or datetime.now(UTC))
     rows = [row for row in trade_attribution.current_attributions(db) if row.source_key.startswith("round_trip:")]
     runs = _news_runs(db)
-    ever = _ever_admitted(runs)
+    ever = news_found_symbols(db, runs)
     equity = _equity(db)
     recent = [row for row in rows if _utc(row.closed_at) >= now - timedelta(days=30)]
     return {

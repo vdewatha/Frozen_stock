@@ -1554,6 +1554,14 @@ def evaluate_cycle(db: Session, account: Any, cycle: str, *, now: datetime) -> d
                     payload=result)
     if not passed:
         result["pause"] = pause_engine(db, reasons=reasons, cycle=cycle)
+    elif result["pass_rule_met"] and clock < settings.target_weight_pass_cycles:
+        from app.services.notifications import create_notification
+
+        create_notification(db, category="target_weight_book", severity="info", source="target_weight_book",
+                            title="Slow book passed its test",
+                            message=f"{result['clock_cycles_passed']} complete months in a row met every rule, the last "
+                                    f"one {cycle}. The book goes on as before; nothing changes by itself.",
+                            entity_type="audit_log", entity_id=None, payload={"cycle": cycle})
     db.flush()
     return result
 

@@ -79,7 +79,9 @@ def verdict(trades: int, paper_bps: Optional[float], backtest_bps: Optional[floa
         return "no measured return"
     if paper_bps <= 0:
         return "losing money"
-    if backtest_bps is not None and backtest_bps > 0 and paper_bps < backtest_bps / 2:
+    if backtest_bps is None or backtest_bps <= 0:
+        return "profitable so far; no positive backtest to compare with"
+    if paper_bps < backtest_bps / 2:
         return "profitable but below half its backtest"
     return "on track with its backtest"
 

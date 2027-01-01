@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 import app.models  # noqa: F401  register all tables
 from app.core.config import settings
 from app.db.base import Base
-from app.models import AuditLog, IntradayBar, MarketPrice, RiskRule, Strategy, StrategySignal
+from app.models import AuditLog, IntradayBar, MarketPrice, Notification, RiskRule, Strategy, StrategySignal
 from app.models.stock_paper import (
     StockPaperAccount, StockPaperFill, StockPaperOrder, StockPaperPosition, StockPaperStrategyEvidence,
 )
@@ -1004,6 +1004,8 @@ def test_pass_rule_met_after_three_complete_cycles(db):
         _pnl_row(db, last.isoformat(), 0.001, 0.001)
         db.commit()
         verdicts = twb.evaluate_cycles(db, account, last, now=datetime.combine(last, datetime.min.time(), tzinfo=UTC))
+        told = db.query(Notification).filter_by(title="Slow book passed its test").count()
+        assert told == (1 if cycle == "2027-01" else 0)   # only a failed month used to be told
     assert verdicts[-1]["clock_cycles_passed"] == 3 and verdicts[-1]["pass_rule_met"]
 
 
