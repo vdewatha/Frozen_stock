@@ -81,6 +81,7 @@ from app.services.stock_paper_ledger import (
     active_paper_broker_name,
     active_paper_gateway,
     build_exit_plan,
+    ledger_status,
     live_exit_orders,
 )
 from app.services.strategy_execution_policy import exit_leg_percentages, exit_policy_for
@@ -348,7 +349,7 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
         return _uncertain(db, account, order_id)
     account, order = _account_then_order(db, account_id, order_id)
     order.broker_order_id = broker_id
-    order.status = str(raw.get("status") or "accepted")
+    order.status = ledger_status(raw, "accepted")
     order.submitted_at = datetime.now(UTC)
     order.raw_payload = raw
     legs = []

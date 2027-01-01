@@ -74,6 +74,29 @@ FILL_CHANGED_REASON = "Broker fill immutable fields changed; refusing corrupted 
 CHANGED_EVIDENCE_HALT_REASONS = frozenset({ACTIVITY_CHANGED_REASON, FILL_CHANGED_REASON})
 CHANGED_EVIDENCE_CLEAN_PASSES = 2
 NONTERMINAL_ORDER_STATUSES = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace", "open", "held", "stopped", "calculated", "reserved", "submitting", "unknown"})
+# Alpaca's rare words for an order that is still alive. It may be cancelled, and
+# can fill, until it is filled, cancelled, expired or rejected.
+RARE_LIVE_STATUSES = frozenset({"accepted_for_bidding", "suspended"})
+
+
+def ledger_status(raw: dict, missing: str = "unknown") -> str:
+    """The broker's order status in the words this app knows. ``raw_payload`` keeps the original.
+
+    A live stop that read as ended was not cancelled by "Cancel and flatten",
+    so the broker refused the sale of the shares it holds. ``done_for_day`` ends
+    an order for one day; any other order goes on at the next session.
+    """
+    status = str(raw.get("status") or missing)
+    another_day = status == "done_for_day" and str(raw.get("time_in_force") or "day").lower() != "day"
+    if not another_day and status not in RARE_LIVE_STATUSES:
+        return status
+    try:
+        filled = Decimal(str(raw.get("filled_qty") or 0))
+    except InvalidOperation:
+        filled = Decimal("0")
+    return "partially_filled" if filled > 0 else "accepted"
+
+
 # "recovery_flatten" is not here on purpose: only stock_recovery creates those
 # sells, and a paused account and a late price feed let them through. An order
 # reserved in any other way may not claim to be one.
@@ -1116,7 +1139,7 @@ def _exit_leg_row(db: Session, parent: StockPaperOrder, raw: dict) -> StockPaper
             account_id=parent.account_id, client_order_id=client_order_id, broker_order_id=broker_order_id,
             symbol=symbol, side=side, quantity=quantity, order_type=order_type,
             time_in_force=str(raw.get("time_in_force") or parent.time_in_force).lower(),
-            limit_price=limit_price, reserved_cash=Decimal("0"), status=str(raw.get("status") or "held"),
+            limit_price=limit_price, reserved_cash=Decimal("0"), status=ledger_status(raw, "held"),
             raw_payload=raw,
         )
         db.add(row)
@@ -1174,7 +1197,7 @@ def cancel_broker_exit_orders(db: Session, orders: list[StockPaperOrder],
     for row in live:
         resolved = gateway.order_by_client_id(row.client_order_id)
         if resolved and str(resolved.get("id") or "") == row.broker_order_id:
-            row.status = str(resolved.get("status") or row.status)
+            row.status = ledger_status(resolved, row.status)
             row.raw_payload = resolved
             if row.leg_role:
                 try:
@@ -1575,7 +1598,7 @@ def _upsert_orders(db: Session, account: StockPaperAccount, rows: list[dict],
                 owner = db.get(StockPaperOrder, order.parent_order_id)
                 if owner is not None and owner.account_id == account.id and owner.strategy_id is not None:
                     order.strategy_id = owner.strategy_id
-            order.status = str(raw.get("status") or "unknown")
+            order.status = ledger_status(raw)
             order.uncertain_submission = False
             if raw.get("stop_price") is not None:
                 order.stop_price = _decimal(raw["stop_price"], "stop price")
@@ -1588,7 +1611,7 @@ def _upsert_orders(db: Session, account: StockPaperAccount, rows: list[dict],
                                     limit_price=limit_price,
                                     stop_price=_decimal(raw["stop_price"], "stop price") if raw.get("stop_price") is not None else None,
                                     order_class=str(raw.get("order_class") or "simple").lower()[:16] or "simple",
-                                    reserved_cash=Decimal("0"), status=str(raw.get("status") or "unknown"), source="broker_import")
+                                    reserved_cash=Decimal("0"), status=ledger_status(raw), source="broker_import")
             db.add(order)
         else:
             # A market order has no broker limit price. Cost probes are market
@@ -1601,7 +1624,7 @@ def _upsert_orders(db: Session, account: StockPaperAccount, rows: list[dict],
             if immutable != (symbol, side, quantity, order_type, tif, limit_price):
                 raise StockPaperError("Broker order immutable fields changed; refusing corrupted evidence")
             order.broker_order_id = broker_order_id
-            order.status = str(raw.get("status") or "unknown")
+            order.status = ledger_status(raw)
             order.uncertain_submission = False
             order.raw_payload = raw
         order.raw_payload = raw
@@ -4311,7 +4334,7 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
             # as this reply: keep its status, only record the submission time.
             order.submitted_at = order.submitted_at or datetime.now(UTC)
         else:
-            order.broker_order_id, order.status, order.submitted_at, order.raw_payload = broker_id, str(raw.get("status") or "accepted"), datetime.now(UTC), raw
+            order.broker_order_id, order.status, order.submitted_at, order.raw_payload = broker_id, ledger_status(raw, "accepted"), datetime.now(UTC), raw
         legs = []
         if (order.order_class or "simple") != "simple":
             try:

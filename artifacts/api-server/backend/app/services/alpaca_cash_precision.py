@@ -8,7 +8,7 @@ CENT = Decimal("0.01")
 FINISHED = frozenset({"filled", "canceled", "expired"})
 # Still working at the broker, so its cash is not settled to the cent yet.
 UNFINISHED = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel", "pending_replace",
-                        "held", "stopped", "suspended", "calculated", "done_for_day"})
+                        "accepted_for_bidding", "held", "stopped", "suspended", "calculated", "done_for_day"})
 
 
 def _cent(value):
