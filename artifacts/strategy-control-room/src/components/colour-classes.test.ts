@@ -23,3 +23,14 @@ test("every shade a screen asks for exists", () => {
   assert.deepEqual([...missing].sort(), []);
   assert.equal((palette.amber as Record<string, string>).DEFAULT, "#b87912");
 });
+
+/** "anywhere" let every table cell, button and badge shrink to a letter a line: "Clos e", "rea dy", "-$ 6.6 5". */
+test("words stay whole, and every button class has a style", () => {
+  const source = join(process.cwd(), "src");
+  const css = readFileSync(join(source, "index.css"), "utf8");
+  assert.doesNotMatch(css, /overflow-wrap:\s*anywhere|word-break:\s*break-all/);
+  const used = new Set((readdirSync(source, { recursive: true }) as string[]).filter((file) => /\.tsx$/.test(file) && !/\.test\./.test(file))
+    .flatMap((file) => [...readFileSync(join(source, file), "utf8").matchAll(/className="([a-z]+-action)\b/g)].map((match) => match[1])));
+  assert.ok(used.size >= 2);
+  for (const name of used) assert.match(css, new RegExp(`\\.${name} \\{`), `${name} has no style`);
+});
