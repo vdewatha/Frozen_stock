@@ -51,6 +51,10 @@ def validate_intraday_readiness(
     return status
 
 
+class TooFewObservations(UntrustedMarketData):
+    """The history is fine and too short, as for a recent listing: trying again today cannot help."""
+
+
 def trusted_intraday_observation(db, symbol: str, *, now: datetime | None = None,
                                  allow_session_gaps: bool = False) -> dict:
     """Return the exact completed production bar eligible for a paper decision.
@@ -94,7 +98,7 @@ def _observation(row, status: dict) -> dict:
 def validate_history(prices: pd.DataFrame, minimum: int = 60, max_age_days: int = 7) -> None:
     required = {"date", "open", "high", "low", "close", "volume", "source"}
     if len(prices) < minimum or not required.issubset(prices.columns):
-        raise UntrustedMarketData(f"At least {minimum} complete trusted observations are required.")
+        raise TooFewObservations(f"At least {minimum} complete trusted observations are required.")
     if not prices["source"].isin(TRUSTED_SOURCES).all():
         raise UntrustedMarketData("History contains unknown or synthetic provenance.")
     if prices["source"].nunique() != 1:

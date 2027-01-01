@@ -32,7 +32,7 @@ from app.services.notifications import create_notification, resolve_successful_j
 from app.services.paper_trading import reconcile_open_paper_trades, run_paper_signal, update_all_strategy_memory
 from app.services.risk_actions import evaluate_portfolio_risk_actions
 from app.services.trade_candidates import get_trade_candidate_snapshot
-from app.services.trusted_data import UntrustedMarketData
+from app.services.trusted_data import TooFewObservations, UntrustedMarketData
 from app.services.stock_training_jobs import (
     StockTrainingError,
     create_stock_training_job,
@@ -65,6 +65,9 @@ LEARNING_DISPATCH_LEASE = timedelta(minutes=15)
 # A batch publishes its plan within seconds; an older "planned" scope was
 # left behind by a publisher that died.
 LEARNING_PUBLISH_GRACE = timedelta(minutes=2)
+# A scope sent to a queue that has since restarted empty is sent again if it is
+# at most this old; an older one is left to the batches planned after it.
+LEARNING_LOST_MAX_AGE = timedelta(days=1)
 LEARNING_FAILURE_RETRY_COOLDOWN = timedelta(minutes=5)
 
 
@@ -808,57 +811,42 @@ def strategy_learning_scope_job(
                 "paper_only": True,
                 "deduplicated": True,
             }
+        def skip(reason: str, detail: str) -> dict:
+            # Nothing to test here, now or on a retry. Close the dispatch as
+            # done so the batch recovery does not republish it, and raise no
+            # alert. Close the alerts its earlier failures left open, or the
+            # retry job keeps requeuing them every few minutes.
+            if dispatch:
+                dispatch.status = "succeeded"
+                dispatch.lease_expires_at = None
+                dispatch.completed_at = datetime.utcnow()
+                dispatch.error_type = "skipped"
+                dispatch.error_message = detail
+            from app.services.notifications import resolve_successful_job_notifications
+
+            closed = resolve_successful_job_notifications(db, f"strategy_learning_scope_job:{symbol}:{strategy_slug}")
+            db.commit()
+            return {
+                "status": "skipped",
+                "job": "strategy_learning_scope_job",
+                "symbol": symbol,
+                "strategy": strategy_slug,
+                "reason": reason,
+                "resolved_alerts": closed,
+                "paper_only": True,
+            }
+
         from app.services.strategies.registry import is_known_strategy
 
         if not is_known_strategy(strategy_slug):
             # A target-weight row (passive arm, defensive sleeve shadow) has no
-            # indicator class to backtest. Close the dispatch as done so the
-            # batch recovery does not republish it, and raise no alert. Close
-            # the alerts its earlier "Unknown strategy" failures left open, or
-            # the retry job keeps requeuing them every few minutes.
-            if dispatch:
-                dispatch.status = "succeeded"
-                dispatch.lease_expires_at = None
-                dispatch.completed_at = datetime.utcnow()
-                dispatch.error_type = "skipped"
-                dispatch.error_message = f"{strategy_slug} is not a backtestable indicator strategy"
-            from app.services.notifications import resolve_successful_job_notifications
-
-            closed = resolve_successful_job_notifications(db, f"strategy_learning_scope_job:{symbol}:{strategy_slug}")
-            db.commit()
-            return {
-                "status": "skipped",
-                "job": "strategy_learning_scope_job",
-                "symbol": symbol,
-                "strategy": strategy_slug,
-                "reason": "not a backtestable indicator strategy",
-                "resolved_alerts": closed,
-                "paper_only": True,
-            }
+            # indicator class to backtest.
+            return skip("not a backtestable indicator strategy",
+                        f"{strategy_slug} is not a backtestable indicator strategy")
         asset = db.query(Asset).filter(Asset.symbol == symbol.strip().upper()).one_or_none()
         if asset is None or not asset.is_active:
-            # The symbol was deactivated after its scope was planned. Every
-            # recovery pass republished the failed dispatch and each failure
-            # opened another critical alert. Close the dispatch and the alerts.
-            if dispatch:
-                dispatch.status = "succeeded"
-                dispatch.lease_expires_at = None
-                dispatch.completed_at = datetime.utcnow()
-                dispatch.error_type = "skipped"
-                dispatch.error_message = f"{symbol} is not an active instrument"
-            from app.services.notifications import resolve_successful_job_notifications
-
-            closed = resolve_successful_job_notifications(db, f"strategy_learning_scope_job:{symbol}:{strategy_slug}")
-            db.commit()
-            return {
-                "status": "skipped",
-                "job": "strategy_learning_scope_job",
-                "symbol": symbol,
-                "strategy": strategy_slug,
-                "reason": "instrument is not active",
-                "resolved_alerts": closed,
-                "paper_only": True,
-            }
+            # The symbol was deactivated after its scope was planned.
+            return skip("instrument is not active", f"{symbol} is not an active instrument")
         # Keep each scheduled scope bounded, while honoring the caller's
         # candidate budget so recurring fan-out explores more than the first
         # proposal when worker capacity allows it.
@@ -878,6 +866,12 @@ def strategy_learning_scope_job(
                 # The same comparison on the same bars is the same rows again.
                 skip_repeats=True,
             )
+        except TooFewObservations as exc:
+            # A recent listing. Its scopes failed and were queued again every
+            # minute, each time with one more critical alert (6 scopes led to
+            # 68), until it had enough days. Later batches plan it again.
+            db.rollback()
+            return skip("not enough price history yet", str(exc))
         except Exception as exc:
             if dispatch:
                 dispatch.status = "failed"
@@ -1009,14 +1003,35 @@ def strategy_learning_batch_job(limit_symbols: int = 25, limit_strategies: int =
     return _run_job("strategy_learning_batch_job", work)
 
 
+def _queue_started_at() -> datetime | None:
+    """When the queue server started, naive UTC like the dispatch rows; None when it does not say.
+
+    It keeps nothing on disk in production, so what it held before is gone.
+    """
+    client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
+    try:
+        return datetime.utcnow() - timedelta(seconds=int(client.info("server")["uptime_in_seconds"]))
+    except (redis.RedisError, KeyError, TypeError, ValueError):
+        return None
+    finally:
+        _close_job_lock_client(client, "learning queue start time")
+
+
 @celery_app.task
 def recover_unpublished_strategy_learning_scopes_job() -> dict:
-    """Publish planned/failed research scopes left by a partial fan-out."""
+    """Publish planned/failed research scopes left by a partial fan-out, and those a restart lost."""
     def work(db):
         now = datetime.now(timezone.utc)
+        queue_started = _queue_started_at()
+        lost = [and_(
+            StockLearningWorkerDispatch.status == "published",
+            StockLearningWorkerDispatch.updated_at < queue_started,
+            StockLearningWorkerDispatch.created_at >= datetime.utcnow() - LEARNING_LOST_MAX_AGE,
+        )] if queue_started else []
         stale_cutoff = now - LEARNING_DISPATCH_LEASE
         rows = db.query(StockLearningWorkerDispatch).filter(
             or_(
+                *lost,
                 StockLearningWorkerDispatch.status == "failed",
                 # A fresh plan is still being published by its batch.
                 and_(
@@ -1049,7 +1064,7 @@ def recover_unpublished_strategy_learning_scopes_job() -> dict:
                     queue="learning",
                 )
                 db.refresh(row)
-                if row.status in {"planned", "failed"}:
+                if row.status in {"planned", "failed", "published"}:
                     row.task_id = task.id
                     row.status = "published"
                     row.claimed_at = None
