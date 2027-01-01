@@ -1519,8 +1519,11 @@ def _position_values(raw: dict, observed: datetime) -> dict:
     }
 
 
-# A reading takes several requests. Alpaca's clock and ours may differ by a second.
-_SNAPSHOT_READINGS = 3
+# A reading takes several requests. At the open nine orders can fill one after
+# another, so it is repeated as patiently as for the live account.
+_SNAPSHOT_READINGS = 6
+_SNAPSHOT_LAST_START = timedelta(seconds=20)
+# Alpaca's clock and ours may differ by a second.
 _SNAPSHOT_CLOCK_SLACK = timedelta(seconds=1)
 
 
@@ -1531,9 +1534,12 @@ def _snapshot(gateway: AlpacaPaperGateway, after: datetime | None = None) -> tup
     later answers and not in the earlier ones, which looks like missing cash.
     The last reading is used whatever it shows, so a real gap halts as before.
     """
+    started = None
     for _ in range(_SNAPSHOT_READINGS):
         snapshot = _one_snapshot(gateway, after)
-        if not _filled_since(snapshot, snapshot[-1] - _SNAPSHOT_CLOCK_SLACK):
+        observed = snapshot[-1]
+        started = started or observed
+        if observed - started >= _SNAPSHOT_LAST_START or not _filled_since(snapshot, observed - _SNAPSHOT_CLOCK_SLACK):
             break
     return snapshot
 
