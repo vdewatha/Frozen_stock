@@ -1234,6 +1234,7 @@ def start_trial(
         or account.unexplained_residual
     ):
         row.status, row.blocked_reason = "blocked", "Active paper broker ledger is not reconciled"
+        row.pause_reason = None  # resumed: from now on only the passing cause holds it
         write_audit_log(
             db,
             event_type="stock_forward_trial",
@@ -1249,6 +1250,7 @@ def start_trial(
     if not preflight["ready"]:
         row.status = "blocked"
         row.blocked_reason = f"fresh_complete_feed_required:{preflight['reason']}"
+        row.pause_reason = None  # resumed: from now on only the passing cause holds it
         write_audit_log(
             db,
             event_type="stock_forward_trial",
