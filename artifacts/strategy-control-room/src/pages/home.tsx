@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { Activity, ArrowRight, Bell, BookOpen, ChartNoAxesCombined, ChevronRight, FlaskConical, Gauge, LayoutDashboard, Menu, RefreshCw, Settings2, ShieldCheck, TrendingUp, Wallet, X } from "lucide-react";
 import { AccessRoleProvider, RoleGate } from "@/components/access-control";
+import { ViewerNotice } from "@/components/viewer-notice";
 import { RiskSettingsPanel } from "@/components/risk-settings-panel";
 import { StatusPill } from "@/components/status-pill";
 import { ShortPilotMonitor, ShortPilotNotice } from "@/components/short-pilot-monitor";
@@ -122,6 +123,7 @@ function Workspace() {
          {!isOverview && <div className="page-heading"><div><div className="eyebrow">FROZEN STOCK / WORKSPACE</div><h1>{title}</h1><p>{page?.description ?? "This page is not available."}</p></div><button className="icon-button refresh-button" aria-label="Refresh data" title="Refresh data" disabled={isFetching} onClick={() => void client.invalidateQueries()}><RefreshCw size={18} className={isFetching ? "animate-spin" : ""} /></button></div>}
         {page && page.tabs.length > 0 && <nav className="page-tabs" aria-label={`${page.label} sections`}>{page.tabs.map(tab => <Link key={tab.id} href={`${page.path}/${tab.id}`} aria-current={resolved?.section === tab.id ? "page" : undefined} className={resolved?.section === tab.id ? "selected" : ""}>{tab.label}</Link>)}</nav>}
         {error && <div className="workspace-error" role="alert">{getErrorMessage(error, "Workspace unavailable")} <button onClick={() => void refetch()}>Retry</button></div>}
+        {data && !localPaperAuth && <ViewerNotice session={data.session} />}
          {!page ? <Link className="text-link" href="/">Return to overview <ArrowRight size={16} /></Link> : !data ? !error && <div className="loading-grid" aria-label="Loading workspace">{[0, 1, 2].map(i => <div key={i} className="loading-block" />)}</div> : <AccessRoleProvider role={data.session.role}><div className={`page-panels${isOverview ? " ov-page-panels" : ""}`} key={`${page.id}/${resolved?.section}`}><PanelLoader><PageContent page={page.id} section={resolved?.section ?? ""} dashboard={data.dashboard} session={data.session} /></PanelLoader></div></AccessRoleProvider>}
         <footer className="workspace-footer"><span>Frozen Stock</span><span>{data ? `Snapshot ${new Date(data.dashboard.generated_at).toLocaleString()}` : "Connecting to local service"}</span></footer>
       </main>
