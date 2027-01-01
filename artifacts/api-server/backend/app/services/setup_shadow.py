@@ -597,6 +597,26 @@ def shadow_track_record(db: Session, strategy_type: str, template: str, *, since
             "beating": [r["candidate"] for r in records if r["beats_live"] and not r["is_live"]]}
 
 
+def decisions_since(db: Session, strategy_type: str, since: datetime, *, now: Optional[datetime] = None, **kwargs) -> list[dict]:
+    """Every scored decision of ``strategy_type`` made after the session of ``since``.
+
+    The stored report covers the last ``setup_shadow_lookback_sessions`` and at
+    most ``MAX_STORED_DECISIONS``.  A change under watch for longer would lose
+    its first results: a strategy with less than about one BUY a session then
+    never reaches a verdict, and a test that drops old results is no longer
+    valid.  When the report does not reach back that far, the recorded
+    decisions are read and scored again.
+    """
+    latest = latest_scores(db) or {}
+    first = gate_cost.last_completed_session(_utc(since)).isoformat()
+    window = latest.get("window") or {}
+    if latest.get("decisions_truncated") or str(window.get("first_session") or first) > first:
+        now = _utc(now or datetime.now(UTC))
+        recorded = recorded_decisions(_decision_rows(db, _utc(since), now))
+        return score_decisions(db, [d for d in recorded if d["strategy"] == strategy_type and d["session"] > first], **kwargs)
+    return [d for d in latest.get("decisions") or [] if d.get("strategy") == strategy_type and str(d.get("session")) > first]
+
+
 def shadow_lessons(db: Session, *, report: Optional[Mapping] = None, min_trades: Optional[int] = None,
                    margin_bps: float = 0.0) -> list[dict]:
     """Lessons for the experiment engine: one per (strategy, template) whose best shadow candidate beats the live value.
