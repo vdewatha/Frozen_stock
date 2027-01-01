@@ -1,15 +1,16 @@
 """Readiness: quiet symbols on a live feed are blocked one by one, not as a market-wide outage."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
 from app.db.base import Base
-from app.models import Asset
+from app.models import Asset, ModelPrediction, Notification, RiskRule, Strategy
 from app.services import readiness
 
 UTC = timezone.utc
@@ -109,3 +110,81 @@ def test_a_new_app_lists_every_check_and_may_not_trade():
         "Recovery state", "Risk state", "Strategy availability", "Critical notifications", "Scheduler health"}
     assert checks["Paper execution policy"] == checks["Recovery state"] == "blocked"
     assert snapshot["paper_trading_allowed"] is False
+
+
+def _verdict(*, daily=None, broker=None, recovery="not_required", kill_switch=False, risk_alerts=(), model_age=1,
+             strategy="paper_trading_active", notices=(), scheduler=True):
+    """The whole report for an app where everything is in order, except what the caller changes."""
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    good = {"error": None, "latest_date": date.today(), "latest_source": "yfinance"}
+    trading = {"paper_trading_enabled": True, "live_trading_blocked": True, "message": "ok",
+               "accounting": {"ready": True, "reason": "ok"}, "paper_execution": {"ready": True}} | (broker or {})
+    now = datetime.now(UTC).replace(tzinfo=None)
+    try:
+        db.add_all([Asset(symbol=symbol, asset_type="stock", is_active=True) for symbol in SYMBOLS])
+        db.add(RiskRule(name="rule", is_active=True, value={"kill_switch_enabled": kill_switch}))
+        db.add(Strategy(name="One", strategy_type="rsi", parameters={}, is_active=True,
+                        current_status=strategy))
+        db.add(ModelPrediction(symbol="SPY", prediction_date=date.today(), horizon_days=5, probability_up=0.5,
+                               probability_down=0.5, expected_return=0, source="yfinance", features={},
+                               probabilities_by_model={}, created_at=now - timedelta(hours=model_age)))
+        db.add_all([Notification(title="t", message="m", created_at=now - timedelta(hours=hours), status=status,
+                                 category=category, severity=severity, source=source)
+                    for category, severity, source, status, hours in notices])
+        db.commit()
+        with patch.object(readiness, "daily_history_checks", return_value={
+                 symbol: good | (daily or {}).get(symbol, {}) for symbol in SYMBOLS}), \
+             patch.object(readiness, "feed_statuses", return_value={symbol: dict(CLOSED) for symbol in SYMBOLS}), \
+             patch.object(readiness, "never_ingested_symbols", return_value=set()), \
+             patch.object(readiness, "intraday_symbols", return_value=frozenset(SYMBOLS)), \
+             patch.object(settings, "paper_execution_symbols", SYMBOLS), \
+             patch.object(readiness, "stock_paper_broker_status", return_value=trading), \
+             patch.object(readiness, "portfolio_risk_snapshot", return_value={"alerts": list(risk_alerts)}), \
+             patch.object(readiness, "_scheduler_health", return_value={"healthy": scheduler}), \
+             patch("app.services.stock_recovery.recovery_status", return_value={"status": recovery}), \
+             patch("app.services.live_safety.evaluate_live_safety", return_value={}):
+            snapshot = readiness.readiness_snapshot(db)
+    finally:
+        db.close()
+        engine.dispose()
+    return snapshot, {check["name"]: check["status"] for check in snapshot["checks"] if check["status"] != "ready"}
+
+
+OLD, JOB = date.today() - timedelta(days=8), "scheduled_job"
+
+
+@pytest.mark.parametrize("changed,not_ready,allowed", [
+    ({}, {}, True),
+    ({"daily": {"PEP": {"latest_date": OLD}}}, {"Market data": "warning"}, True),
+    ({"daily": {"PEP": {"latest_date": OLD + timedelta(days=1)}}}, {}, True),
+    ({"daily": {"PEP": {"latest_source": "unknown"}}}, {"Market data": "warning"}, True),
+    ({"daily": {"SPY": {"latest_date": OLD}}}, {"Market data": "blocked"}, False),
+    ({"model_age": 47}, {}, True),
+    ({"model_age": 24 * 7}, {"Model freshness": "warning"}, False),
+    ({"broker": {"paper_trading_enabled": False}}, {"Broker safety": "blocked"}, False),
+    ({"broker": {"live_trading_blocked": False}}, {"Broker safety": "blocked"}, False),
+    ({"broker": {"accounting": {"ready": False, "reason": "no"}}}, {"Complete accounting": "warning"}, True),
+    ({"broker": {"paper_execution": {"ready": False}}}, {"Paper execution policy": "blocked"}, False),
+    ({"recovery": "resumable"}, {}, True),
+    ({"recovery": "revalidation_required"}, {"Recovery state": "blocked"}, False),
+    ({"kill_switch": True}, {"Risk state": "blocked"}, False),
+    ({"risk_alerts": [{"severity": "breach"}]}, {"Risk state": "blocked"}, False),
+    ({"risk_alerts": [{"severity": "warning"}]}, {}, True),
+    ({"strategy": "retired"}, {"Strategy availability": "warning"}, False),
+    ({"scheduler": False}, {"Scheduler health": "blocked"}, False),
+    ({"notices": [("monitoring", "critical", "x", "open", 50)]}, {"Critical notifications": "blocked"}, False),
+    ({"notices": [("monitoring", "critical", "x", "resolved", 1)]}, {}, True),
+    ({"notices": [(JOB, "warning", "x", "open", 23)]}, {"Scheduler health": "blocked"}, False),
+    ({"notices": [(JOB, "warning", "x", "open", 25), (JOB, "warning", "x", "resolved", 1)]}, {}, True),
+])
+def test_one_thing_out_of_order_gives_the_right_answer(changed, not_ready, allowed):
+    """One fault at a time: the report names it, and only a harmless one still lets a cycle start by hand."""
+    snapshot, found = _verdict(**changed)
+    assert found == not_ready
+    assert snapshot["paper_trading_allowed"] is allowed
+    worst = set(not_ready.values())
+    assert snapshot["overall_status"] == ("blocked" if "blocked" in worst else "warning" if worst else "ready")
+    assert snapshot["summary"] == {status: list(not_ready.values()).count(status) for status in ("warning", "blocked")} | {
+        "ready": 11 - len(not_ready)}
