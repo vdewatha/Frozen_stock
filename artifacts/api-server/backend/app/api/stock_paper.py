@@ -119,8 +119,13 @@ def _attribute(db: Session, request: Request) -> None:
 
 
 @router.get("/status")
-def status(db: Session = Depends(get_db)) -> dict:
-    return stock_paper_status(db)
+def status(request: Request, db: Session = Depends(get_db)) -> dict:
+    result = stock_paper_status(db)
+    account = result.get("account")
+    if account and getattr(request.state, "auth_role", "viewer") not in {"operator", "admin"}:
+        # Every new sign-up is a viewer; only the people who run the account need its number.
+        account["account_id"] = "••••" + str(account.get("account_id") or "")[-4:]
+    return result
 
 
 @router.get("/overview")
