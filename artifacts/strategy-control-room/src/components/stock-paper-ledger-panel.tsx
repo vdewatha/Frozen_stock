@@ -471,7 +471,9 @@ export function StockPaperLedgerPanel() {
   const canReconcile = Boolean(account) && status !== "unavailable" && status !== "loading";
   const canHalt = Boolean(account) && status !== "halted" && status !== "unavailable" && status !== "loading";
   const canResume = Boolean(account) && (status === "halted" || status === "drift" || status === "uncertain");
-  const whyNoPositionAction = pendingOrder
+  const whyNoPositionAction = pendingOrder && (pendingOrder.uncertain_submission || pendingOrder.status === "unknown")
+    ? "Close and Reduce wait: nobody knows yet whether the order above reached Alpaca. Press Reconcile, then reload this page."
+    : pendingOrder
     ? "Close and Reduce wait: send or finish the reserved order above first."
     : status !== "reconciled" ? "Close and Reduce are off while the account is not reconciled. During a halt, Cancel and flatten (Risk & Safety, Recovery) sells everything." : null;
   const canCreateSafeOrders = status === "reconciled" && Boolean(account) && !pendingOrder;

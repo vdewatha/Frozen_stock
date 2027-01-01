@@ -1913,6 +1913,8 @@ def review_changes(db: Session, *, now: Optional[datetime] = None) -> dict:
         if not _still_in_force(db, change):
             # Someone set another value since: the trades no longer test this change, and there is nothing to take back.
             verdict, reason, shadow_acted = "inconclusive", "the setting was changed again since, so this change is no longer tested", False
+            if change["change_id"] in state["changes"]:  # no proven improvement: it must not ease the later tests
+                state["changes"][change["change_id"]]["discovered"] = False
         if verdict == "watching":
             if acting == SLEEVE_GUARDRAIL:
                 needed = None

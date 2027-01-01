@@ -30,3 +30,13 @@ test("a paused book gives its reason and says that it waits for a person", () =>
 test("a book that is turned off is not called running", () => {
   assert.equal(slowBookState({ ...book.engine, enabled: false }).label, "Turned off");
 });
+
+test("a book that something else holds back is not called running and promises no date", () => {
+  const held = { ...book, engine: { ...book.engine, held_back: "the Kill Switch is on." } };
+  const html = renderToStaticMarkup(<SlowBookView book={held} />);
+  assert.match(html, /Waiting\.<\/span> It places no orders now: the Kill Switch is on\./);
+  assert.doesNotMatch(html, /Running|Next date/);
+  const both = renderToStaticMarkup(<SlowBookView book={{ ...held, engine: { ...held.engine, paused: true, reason: "weights" } }} />);
+  assert.match(both, /Paused\./);
+  assert.match(both, /After that it still waits: the Kill Switch is on\./);
+});

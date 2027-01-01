@@ -744,11 +744,11 @@ class Settings(BaseSettings):
         return {name: value.strip() if isinstance(value, str) else value for name, value in values.items()} if isinstance(values, dict) else values
 
     # The owner types these by hand. A slip may cost the alerts, never the start of the app.
-    @field_validator("alert_email_to")
+    @field_validator("alert_email_to", mode="before")
     @classmethod
-    def read_alert_addresses(cls, value: str | list[str]) -> list[str]:
+    def read_alert_addresses(cls, value) -> list[str]:
         """``a@b.com``, ``a@b.com, c@d.com`` or a JSON list."""
-        rows = value if isinstance(value, list) else re.split(r"[,;\s]+", value.strip("[] "))
+        rows = value if isinstance(value, list) else re.split(r"[,;\s]+", str(value or "").strip("[] "))
         return [row for row in (str(item).strip(" \"'") for item in rows) if row]
 
     @field_validator("alert_email_smtp_port", mode="before")
