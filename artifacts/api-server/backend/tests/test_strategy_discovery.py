@@ -187,6 +187,23 @@ def test_admission_respects_tiers_caps_and_retirement(db):  # noqa: F811
     assert actions.count("admit") == 3 and actions.count("retire") == 1
 
 
+def test_no_new_rule_starts_trading_while_pause_strategies_is_in_force(db):  # noqa: F811
+    """The weekly run used to add a trading rule in the middle of a manual Pause."""
+    from app.services.safety_controls import pause_all_strategies, resume_candidate_strategies
+
+    now = datetime(2026, 11, 8, 15, tzinfo=UTC)
+    first = {"candidates": [_row("a1", "proven")]}
+    assert sd.admit_survivors(db, first, now=now)["admitted"] == ["rule_a1"]
+    pause_all_strategies(db)
+    both = {"candidates": [_row("a1", "proven"), _row("b2", "proven")]}
+    held = sd.admit_survivors(db, both, now=now)
+    assert held["admitted"] == [] and held["refreshed"] == ["rule_a1"]
+    assert [row["reasons"] for row in held["refused"]] == [["Pause Strategies is in force"]]
+    assert {row.current_status for row in db.scalars(select(Strategy))} == {"paused"}
+    resume_candidate_strategies(db)
+    assert sd.admit_survivors(db, both, now=now)["admitted"] == ["rule_b2"]
+
+
 def test_scheduled_run_admits_and_audits(db):  # noqa: F811
     frames = {s: _walk(rows=1800, seed=30 + i, start="2014-01-02") for i, s in enumerate(["SPY", "QQQ", "XLK"])}
     with patch.object(settings, "paper_execution_symbols", ["SPY", "QQQ", "XLK"]), \

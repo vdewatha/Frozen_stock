@@ -212,6 +212,21 @@ class ForwardTrialDecayTests(_DbCase):
             trial = self.trial(db, evidence_status=None)
             self.assertEqual(_evidence_allows_trade(db, trial, {}, NOW), (False, "missing_strategy_evidence"))
 
+    def test_a_trial_that_has_not_bought_yet_waits_for_resume_during_pause_strategies(self):
+        """Its strategy is made at its first buy, so a pause could not stop it."""
+        from app.services.safety_controls import pause_all_strategies, resume_candidate_strategies
+
+        with Session(self.engine) as db:
+            self.account(db)
+            trial = self.trial(db)
+            trial.strategy_id = None
+            db.commit()
+            pause_all_strategies(db)
+            self.assertEqual(_evidence_allows_trade(db, trial, {}, NOW), (False, "strategies_paused"))
+            self.assertIsNone(trial.strategy_id)
+            resume_candidate_strategies(db)
+            self.assertEqual(_evidence_allows_trade(db, trial, {}, NOW), (True, None))
+
     def test_confident_forward_decay_pauses_strategy_and_suspends_evidence(self):
         with Session(self.engine) as db:
             self.account(db)

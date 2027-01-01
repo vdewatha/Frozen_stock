@@ -452,6 +452,37 @@ def test_policy_exit_still_runs_for_a_paused_strategy():
     assert kwargs["side"] == "sell" and kwargs["source"] == "scheduled_paper_signal"
 
 
+class _PausedDb(_ModelDb):
+    """Every strategy is paused: the cycle's status filter finds none, an unfiltered read finds them all."""
+
+    def query(self, model):
+        result = super().query(model)
+        if getattr(model, "__name__", "") == "Strategy":
+            result.filter = lambda *_a, **_k: type(result)([])
+        return result
+
+
+def test_pausing_every_strategy_keeps_the_exits_of_what_is_held():
+    """"Pause Strategies" used to end the cycle before its exits: a lot due out stayed in."""
+    entry = datetime(2026, 10, 23, 15, 0, tzinfo=UTC)
+    db = _PausedDb([_rsi2()], {"StockPaperPosition": [
+        SimpleNamespace(symbol="SPY", current_price=Decimal("104"), observed_at=NOW, **vars(_position()))]})
+    result, calls, signals = _cycle(db, _signal("BUY"), symbols=("QQQ", "SPY"),
+                                    holdings={"rsi2_pullback": Decimal("2")},
+                                    lots={"opened_at": {"rsi2_pullback": entry}, "buyers": {"rsi2_pullback"}},
+                                    frame=_rising_frame(), now=NOW)
+    kwargs = calls.reserve.call_args.kwargs
+    assert calls.reserve.call_count == 1 and kwargs["side"] == "sell" and kwargs["symbol"] == "SPY"
+    assert result["exits_only"].startswith("no strategies are approved") and result["symbols"] == ["SPY"]
+    signals.assert_not_called()  # nothing is asked for a new entry
+
+
+def test_pausing_every_strategy_with_nothing_held_still_skips():
+    result, calls, _ = _cycle(_PausedDb([_rsi2()], {}), _signal("BUY"), now=NOW)
+    assert result["status"] == "skipped" and result["reason"] == "no strategies are approved for paper trading"
+    calls.reserve.assert_not_called()
+
+
 def test_a_closed_forward_experiment_row_enters_nothing_and_keeps_its_policy_exit():
     """A closure removes entries only: the row stays in the cycle so its open lot still exits."""
     reason = "forward experiment 2 is closed (stop rule, 2027-03-06): no new entries; open lots keep their exits"

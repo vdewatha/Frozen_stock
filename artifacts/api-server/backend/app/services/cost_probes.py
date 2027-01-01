@@ -411,12 +411,15 @@ def _record(db: Session, probe: dict) -> Optional[dict]:
 
 
 def _open_probe(db: Session, account, now: datetime, history: list[dict]) -> dict:
+    from app.services.safety_controls import strategies_paused
     from app.services.stock_paper_ledger import (PROBE_SOURCE, StockPaperError, dispatch_reserved_order,
                                                  reserve_stock_paper_order)
 
     local = now.astimezone(ET)
     if not (START_WINDOW[0] <= local.time() < START_WINDOW[1]):
         return {"status": "skipped", "reason": "outside the probe start window (10:30-14:00 ET)"}
+    if strategies_paused(db):  # "Pause Strategies" stops buying; a probe already bought is still sold
+        return {"status": "skipped", "reason": "strategies are paused"}
     week = [p for p in history if p.get("started_at") and datetime.fromisoformat(p["started_at"]) >= _week_start(now)]
     plan = planned_weekdays(int(settings.cost_probe_per_week))
     if len(week) >= len(plan):

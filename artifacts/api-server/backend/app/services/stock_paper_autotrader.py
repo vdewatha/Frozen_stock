@@ -1401,7 +1401,15 @@ def _run_signal_cycle(db: Session) -> dict:
             seen_strategy_types.add(strategy.strategy_type)
             strategies.append(strategy)
     if not strategies:
-        return base | {"status": "skipped", "reason": "no strategies are approved for paper trading"}
+        # "Pause Strategies" stops buying. What is already held keeps its time
+        # stop, rule exit and app-side stop: without them a lot due out stayed
+        # in, and an exit sell cancelled above for re-issue was never re-sent.
+        held = _held_outside_cycle(db, account, set(), target_book)
+        symbols = [symbol for symbol in symbols if symbol in held]
+        if not symbols:
+            return base | {"status": "skipped", "reason": "no strategies are approved for paper trading"}
+        base["symbols"] = list(symbols)
+        base["exits_only"] = "no strategies are approved for paper trading; open positions keep their exits"
 
     rule = db.query(RiskRule).filter(RiskRule.is_active.is_(True)).order_by(RiskRule.id).first()
     rules = rule.value if rule else {}

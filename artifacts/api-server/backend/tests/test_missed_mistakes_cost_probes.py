@@ -120,6 +120,19 @@ def test_a_probe_is_sold_by_half_past_three_however_short_the_hold(desk):
     assert _run(db, late)["status"] == "sell_submitted"
 
 
+def test_pause_strategies_stops_a_new_probe_and_still_sells_an_open_one(desk):
+    from app.services.safety_controls import pause_all_strategies, resume_candidate_strategies
+
+    db, account = desk
+    pause_all_strategies(db)
+    assert _run(db, TUESDAY)["reason"] == "strategies are paused" and not db.query(StockPaperOrder).count()
+    resume_candidate_strategies(db)
+    assert _run(db, TUESDAY)["status"] == "buy_submitted"
+    _fill(db, account, db.query(StockPaperOrder).one(), "90", TUESDAY)
+    pause_all_strategies(db)
+    assert _run(db, TUESDAY + timedelta(minutes=30))["status"] == "sell_submitted"
+
+
 def _skips(db, at=TUESDAY):
     result = _run(db, at)
     assert result["status"] == "skipped", result

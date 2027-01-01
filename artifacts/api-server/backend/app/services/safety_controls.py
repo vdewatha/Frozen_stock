@@ -133,6 +133,14 @@ def _statuses_before_pause(db: Session) -> dict[int, str]:
     return before
 
 
+def strategies_paused(db: Session) -> bool:
+    """Whether "Pause Strategies" is in force: the newest of Pause and Resume in the audit log is a Pause."""
+    return db.query(AuditLog.action).filter(
+        AuditLog.event_type == "safety_control",
+        AuditLog.action.in_(("pause_all_strategies", "resume_candidate_strategies")),
+    ).order_by(AuditLog.id.desc()).limit(1).scalar() == "pause_all_strategies"
+
+
 def resume_candidate_strategies(db: Session, reason: str = "Manual resume from control room.", *, actor: str = "system", authorization: dict | None = None) -> dict:
     """Put back what "Pause Strategies" stopped, each strategy at the status it had.
 
