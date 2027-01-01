@@ -87,7 +87,7 @@ export function ResearchControlRoom() {
 
   const stageDetails = (stage: "context" | "claude" | "evaluation" | "paper" | "learning") => {
     const state = stageState(selectedRun, stage);
-    if (stage === "context") return latestObserved ? `Latest observation ${new Date(latestObserved).toLocaleString()}` : "Waiting for bounded source context";
+    if (stage === "context") return latestObserved ? `Latest daily price ${latestObserved.slice(0, 10)}` : "Waiting for bounded source context";
     if (stage === "claude") return selectedRun?.result ? `${selectedRun.result.recommendation} · ${Math.round(selectedRun.result.confidence * 100)}% self-reported confidence` : "Provider response pending";
     if (stage === "evaluation") return selectedRun?.evaluation.status === "complete" ? "Forward outcome scored" : "Waiting for future observations";
     if (stage === "paper") return "Research-only; order path disabled";
