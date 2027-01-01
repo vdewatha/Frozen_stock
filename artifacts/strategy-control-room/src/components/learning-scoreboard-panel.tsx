@@ -40,7 +40,7 @@ function et(value: string | null) { return value ? new Date(value).toLocaleStrin
 function summary(t: Totals) { return t.trades ? `${t.trades} trades · win ${formatPct(t.win_rate)} · ${perTrade(t.avg_return)} per trade` : "no trades yet"; }
 
 const CAUSE_NAMES: Record<string, string> = {
-  signal_wrong: "The strategy's signal was wrong",
+  signal_wrong: "Fell on its own (signal or chance)",
   missed_market_move: "Missed a market drop",
   missed_sector_move: "Missed a sector drop",
   missed_earnings: "Held through earnings",
