@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from app.services.backtester import BacktestConfig, run_backtest
+from app.services.probabilistic_model import HistoryModel
 from app.services.strategies import model_prediction_cache as cache, technical
 from app.services.strategies.base import prepared_signals
 
@@ -65,6 +66,8 @@ def _count_fits(monkeypatch):
 
     monkeypatch.setattr(technical, "predict_probabilities", counted)
     monkeypatch.setattr(technical, "_PREDICT_PROBABILITIES", counted)
+    one = HistoryModel.probability_up  # what a backtest fits: one horizon of one bar
+    monkeypatch.setattr(HistoryModel, "probability_up", lambda self, rows, horizon: fits.append(rows) or one(self, rows, horizon))
     return fits
 
 

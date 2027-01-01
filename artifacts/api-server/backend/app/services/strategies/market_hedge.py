@@ -281,8 +281,14 @@ def fenced_class(cls: type[BaseStrategy]) -> type[BaseStrategy]:
             inner = prepared_signals(self, symbol, prices, cls)
             return None if inner is None else lambda rows: fence_signal(inner(rows), symbol)
 
+        @prepares(generate_signal)
+        def prepare_entries(self, symbol: str, prices: pd.DataFrame) -> Optional[PreparedSignals]:
+            inner = prepared_signals(self, symbol, prices, cls, method="prepare_entries")
+            return None if inner is None else lambda rows: fence_signal(inner(rows), symbol)
+
         fenced = type(cls.__name__, (cls,), {"generate_signal": generate_signal,
-                                              "prepare_signals": prepare_signals, "hedge_fenced": True,
+                                              "prepare_signals": prepare_signals,
+                                              "prepare_entries": prepare_entries, "hedge_fenced": True,
                                               "__module__": cls.__module__, "__qualname__": cls.__qualname__,
                                               "__doc__": cls.__doc__})
         _FENCED[cls] = fenced
