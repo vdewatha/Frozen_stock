@@ -869,7 +869,7 @@ def _approved_trial_context(
             "paper_only": True,
             "live_authorized": False,
         })
-        or approval.duration_sessions != 1
+        or approval.duration_sessions != trial.policy.get("regular_sessions")
         or approval.environment != "paper"
         or approval.paper_only is not True
         or approval.live_authorized is not False
@@ -882,6 +882,26 @@ def _approval_digest(value: dict) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
     ).hexdigest()
+
+
+def approved_caps(limits: dict) -> dict:
+    """An approval's dollar caps. A longer trial's approval names only the total it may hold."""
+    return {
+        "max_order_notional": limits.get("max_order_notional", "2500"),
+        "max_symbol_notional": limits.get("max_symbol_notional", "2500"),
+        "max_aggregate_notional": limits.get("max_aggregate_notional", limits.get("max_allocated_notional", "10000")),
+    }
+
+
+def _trial_entry_window(
+    trial: StockPaperTrial, approval: StockPaperRunApproval, now: datetime,
+) -> tuple[bool, str | None]:
+    if approval.duration_sessions == 1:
+        return _approved_entry_window(approval, now)
+    # Approved for a number of sessions, not between two times. The trial
+    # counts them and stops itself, so it may buy only while it is running.
+    running = trial.status == "running" and trial.started_at is not None
+    return running, None if running else "The approved paper trial is not running"
 
 
 def _approved_entry_window(
@@ -4126,8 +4146,8 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
         approved_context = _approved_trial_context(db, provisional, trial_id=trial_id)
         if approved_context is None:
             raise StockPaperError("Cycle-owned paper order requires an immutable approval")
-        _trial, approval = approved_context
-        in_window, window_reason = _approved_entry_window(approval, now)
+        in_window, window_reason = _trial_entry_window(*approved_context, now)
+        approval = approved_context[1]
         if side == "buy" and not in_window:
             raise StockPaperError(window_reason or "Paper run session is not active")
     if not account.source_timestamp or _utc(account.source_timestamp) < now - MAX_BROKER_SNAPSHOT_AGE:
@@ -4208,7 +4228,7 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
         ):
             raise StockPaperError("Order exceeds the configured symbol risk limit")
         if approved_context:
-            limits = approved_context[1].exposure_limits
+            limits = approved_caps(approved_context[1].exposure_limits)
             order_cap = Decimal(str(limits["max_order_notional"]))
             aggregate_cap = Decimal(str(limits["max_aggregate_notional"]))
             if reserved_cash > order_cap:
@@ -4329,7 +4349,7 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
     approved_context = _approved_trial_context(db, order)
     if approved_context:
         trial, approval = approved_context
-        in_window, window_reason = _approved_entry_window(approval, now)
+        in_window, window_reason = _trial_entry_window(trial, approval, now)
         if order.side == "buy" and not in_window:
             if approval.pending_order_treatment == "cancel":
                 order.status = "cancelled"
@@ -4340,6 +4360,8 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
         if (
             order.side == "sell"
             and not in_window
+            # A longer trial sells each lot on its own plan, the last ones after its final session.
+            and approval.duration_sessions == 1
             and approval.remaining_position_policy not in {"reduce", "flatten"}
         ):
             raise StockPaperError("Remaining-position policy does not authorize this sell")
@@ -4391,7 +4413,7 @@ def dispatch_reserved_order(db: Session, order_id: int, gateway: AlpacaPaperGate
             _validate_signal_buy(db, account, order.symbol, order.signal_id, order.quantity, order.limit_price,
                                  DEFAULT_RISK_RULES | (rule.value if rule else {}), now)
         if approved_context:
-            limits = approved_context[1].exposure_limits
+            limits = approved_caps(approved_context[1].exposure_limits)
             order_cap = Decimal(str(limits["max_order_notional"]))
             symbol_cap = Decimal(str(limits["max_symbol_notional"]))
             aggregate_cap = Decimal(str(limits["max_aggregate_notional"]))
