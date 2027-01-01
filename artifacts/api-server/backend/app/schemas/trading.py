@@ -458,6 +458,19 @@ class StockPaperSplitAcceptRequest(BaseModel):
     ex_date: Optional[date] = None
 
 
+class StockPaperSettleHoldingRequest(BaseModel):
+    outcome: Literal["paid", "became", "received"]
+    symbol: str = Field(min_length=1, max_length=16)
+    cash_received: Decimal = Field(ge=0)
+    effective_date: date
+    reason: str = Field(min_length=3, max_length=500)
+    into_symbol: Optional[str] = Field(default=None, max_length=16)
+    into_shares: Optional[Decimal] = Field(default=None, gt=0)
+    # Only when it was not one new share for each old one.
+    new_shares: Optional[Decimal] = Field(default=None, gt=0)
+    old_shares: Optional[Decimal] = Field(default=None, gt=0)
+
+
 class StockPaperRollbackRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 
