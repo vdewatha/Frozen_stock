@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
+import logging
 from typing import Any, Iterable
 
 from fastapi.encoders import jsonable_encoder
@@ -45,6 +46,7 @@ from app.services.intraday_data import NY, feed_status, session_bounds
 from app.services.readiness import _scheduler_health
 from app.services.stock_forward_trial import trial_feed_preflight
 from app.services.stock_paper_ledger import (
+    StockPaperError,
     TRADIER_PAPER_EVIDENCE,
     active_paper_account,
 )
@@ -1670,6 +1672,30 @@ def _active_scheduled_binding_is_resolved(
     return trial_status in RESOLVED_PAPER_TRIAL_STATUSES
 
 
+def _why(exc: Exception) -> str:
+    """A refusal in its own words; an unexpected error by name, with its details in the log only."""
+    if isinstance(exc, (StockTrainingError, StockPaperError)):
+        return str(exc) or exc.__class__.__name__
+    logger.error("Learning cycle step failed", exc_info=exc)
+    return exc.__class__.__name__
+
+
+def _promotion_check_alert(db: Session, cycle: StockLearningCycle, problem: str | None) -> None:
+    """One open alert while the automatic promotion check of a cycle cannot finish; closed once it does."""
+    open_alerts = [row for row in db.scalars(select(Notification).where(
+        Notification.source == "automatic_paper_promotion", Notification.status.in_(("open", "acknowledged")),
+    )) if (row.payload or {}).get("cycle_id") == cycle.cycle_id]
+    if problem is None:
+        for row in open_alerts:
+            row.status, row.resolved_at = "resolved", datetime.utcnow()
+    elif not open_alerts:
+        create_notification(
+            db, category="stock_learning_cycle", severity="warning", source="automatic_paper_promotion",
+            title="Automatic promotion check cannot finish",
+            message=f"Cycle {cycle.cycle_id[:12]} gets no verdict until this is solved. {problem}",
+            entity_type="stock_learning_cycle", payload={"cycle_id": cycle.cycle_id, "paper_only": True})
+
+
 def _handoff_failure(
     db: Session,
     cycle: StockLearningCycle,
@@ -2229,6 +2255,7 @@ def cycle_action(
 
 
 AUTOMATIC_PROMOTION_ACTOR = "paper_learning_automation"
+logger = logging.getLogger(__name__)
 AUTOMATIC_PROMOTION_JOB = "scheduled_stock_paper_promotion_job"
 
 
@@ -2810,7 +2837,7 @@ def run_scheduled_paper_trial_handoff_job(
                     cycle,
                     stage="admission",
                     status="deferred",
-                    reason=f"Scheduled paper handoff retry unavailable: {exc.__class__.__name__}",
+                    reason=f"Scheduled paper handoff retry unavailable: {_why(exc)}",
                     evidence={"error_type": exc.__class__.__name__},
                 )
                 db.commit()
@@ -2862,6 +2889,7 @@ def run_automatic_paper_promotion_job(
     for cycle in rows:
         try:
             result = automate_paper_promotion(db, cycle.cycle_id, source_job=source_job)
+            _promotion_check_alert(db, cycle, None)
             db.commit()
             results.append({
                 "cycle_id": cycle.cycle_id,
@@ -2873,8 +2901,9 @@ def run_automatic_paper_promotion_job(
             db.rollback()
             cycle = db.get(StockLearningCycle, cycle.cycle_id)
             if cycle is not None:
-                reason = f"Automatic promotion evaluation unavailable: {exc.__class__.__name__}"
+                reason = f"Automatic promotion evaluation unavailable: {_why(exc)}"
                 cycle.status, cycle.stage, cycle.last_reason = "deferred", "promotion", reason
+                _promotion_check_alert(db, cycle, reason)
                 _event(
                     db,
                     cycle=cycle,

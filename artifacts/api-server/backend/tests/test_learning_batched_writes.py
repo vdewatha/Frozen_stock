@@ -18,6 +18,7 @@ from sqlalchemy.pool import StaticPool
 import app.models  # noqa: F401  register all tables
 from app.db.base import Base
 from app.models import (
+    Notification,
     Asset, AuditLog, ModelPrediction, ModelValidationFold, StockLearningWorkerDispatch as Dispatch, Strategy,
     StrategyBacktest, StrategyExperiment,
 )
@@ -200,6 +201,22 @@ def test_a_recent_listing_is_skipped_instead_of_retried_every_minute(db):
 def test_a_waiting_job_is_not_handed_out_twice_within_the_hour():
     timeout = celery_app.conf.broker_transport_options["visibility_timeout"]
     assert timedelta(hours=2) <= timedelta(seconds=timeout) <= timedelta(hours=6)
+
+def test_tests_that_keep_failing_do_not_shut_out_newer_ones(db):
+    then = datetime.utcnow() - timedelta(hours=1)
+    for n in range(40):
+        db.add(Notification(category="scheduled_job", severity="critical", status="open", title="t",
+                            source=f"strategy_learning_scope_job:S{n:02}:ensemble", payload={},
+                            created_at=then + timedelta(seconds=n), updated_at=then + timedelta(seconds=n)))
+    db.commit()
+    sent = []
+    with patch.object(jobs, "_run_job", lambda _name, work: work(db)), \
+            patch.object(jobs.strategy_learning_scope_job, "apply_async",
+                         side_effect=lambda **kwargs: sent.append(kwargs["args"][0]) or SimpleNamespace(id="again")):
+        jobs.retry_failed_strategy_learning_scopes_job.run()
+        assert sent == [f"S{n:02}" for n in range(32)]
+        jobs.retry_failed_strategy_learning_scopes_job.run()
+        assert sent[32:] == [f"S{n}" for n in range(32, 40)]
 
 
 def test_minutely_housekeeping_stays_off_the_research_process_and_does_not_pile_up():

@@ -1104,7 +1104,10 @@ def retry_failed_strategy_learning_scopes_job() -> dict:
             Notification.status == "open",
             Notification.source.like("strategy_learning_scope_job:%"),
             Notification.created_at <= cooldown,
-        ).order_by(Notification.created_at, Notification.id).limit(32).all()
+        ).order_by(
+            # Least recently tried first: by age, 32 that keep failing would shut out every newer one.
+            Notification.updated_at, Notification.id,
+        ).limit(32).all()
         queued = []
         for alert in alerts:
             source = alert.source.removeprefix("strategy_learning_scope_job:")
