@@ -265,3 +265,39 @@ def test_a_split_of_the_fund_is_not_a_fall_of_the_sector(db):  # noqa: F811
 
 def test_the_text_does_not_claim_more_than_one_trade_can_show():
     assert "chance" in ld.LESSONS["signal_wrong"]
+
+
+# ------------------------------------------------- a split is not a loss
+
+@pytest.mark.parametrize("name, entry_day, exit_day, sold, ratio", [
+    # Bought at 100.5. Daily rows are (low, high, close), as the vendor has them today.
+    ("2:1 split while held", (50, 51, 50.5), (47, 51, 49), "48.5", 1.9901),
+    ("3:2 split while held", (66.5, 67.5, 67), (64, 68, 65), "64.5", 1.5),
+    ("a real loss of half", (99, 102, 101), (47, 51, 49), "48.5", None),
+    ("a real fall on the day it was bought", (78, 102, 80), (47, 51, 49), "48.5", None),
+    ("a split after it was sold", (50, 51, 50.5), (47, 51, 49), "97", None),
+    ("the vendor has not restated yet", (99, 102, 101), None, "48.5", None),
+])
+def test_a_trade_that_a_split_distorted_is_kept_out_of_learning(db, name, entry_day, exit_day, sold, ratio):  # noqa: F811
+    from app.models import MarketPrice
+
+    account, _trend, _entry, fill = _book(db)
+    fill.price, fill.filled_at = Decimal(sold), at(18) + timedelta(days=1)
+    for day, row in ((at(14), entry_day), (fill.filled_at, exit_day)):
+        if row:
+            db.add(MarketPrice(symbol="AAPL", price_date=day.date(), open=row[2], low=row[0], high=row[1], close=row[2],
+                               volume=1, source="yfinance", imported_at=datetime(2026, 12, 1)))
+    # A source that stopped updating before the split says nothing about it.
+    db.add(MarketPrice(symbol="AAPL", price_date=at(14).date(), open=101, low=99, high=102, close=101, volume=1,
+                       source="yahoo_chart", imported_at=datetime(2026, 11, 1)))
+    db.flush()
+    (row,) = trade_attribution.attribute_round_trips(db, account_id=account.id, earnings_lookup=None)
+    learned = trade_attribution.current_attributions(db)
+    shown = trade_attribution.attribution_projection(db, now=fill.filled_at + timedelta(days=1))
+    if ratio is None:
+        assert "share_change" not in row.detail and learned == [row] and shown["set_aside_share_changes"] == []
+        return
+    assert row.detail["share_change"]["ratio"] == pytest.approx(ratio, abs=1e-3)
+    assert learned == [] and trade_attribution.current_attributions(db, share_changes=True) == [row]
+    assert shown["summary"]["trades"] == 0
+    assert [item["net_return"] for item in shown["set_aside_share_changes"]] == [float(row.net_return)]  # still on show
