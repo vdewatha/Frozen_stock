@@ -446,12 +446,13 @@ def enter_operator_pause(db: Session, **pause) -> StockPaperRecoveryState:
 def _recovery_entry_alert(db: Session, *, actor: str, reason: str) -> None:
     """Every recovery entry reaches the external alert channel (deduplicated)."""
     from app.services.alert_delivery import queue_external_alert
+    from app.services.pause_words import explain_pause
 
     dedupe_key = f"stock_recovery:pause:{actor}"
     if actor == "stock_monitor":
         # The monitor keeps its own in-app notification; only alert externally.
         queue_external_alert(db, severity="critical", title="Stock paper trading paused",
-                             message=reason, dedupe_key=dedupe_key)
+                             message=explain_pause(db, reason), dedupe_key=dedupe_key)
         return
     existing = db.query(Notification).filter(
         Notification.source == "stock_recovery_pause",

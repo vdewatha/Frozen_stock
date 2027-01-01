@@ -40,6 +40,7 @@ from app.services.intraday_data import (
 )
 from app.services.notifications import create_notification
 from app.services import model_performance_monitor, vm_memory
+from app.services.pause_words import explain_pause
 from app.services.risk import DEFAULT_RISK_RULES
 from app.services.stock_recovery import enter_stock_recovery, record_stock_monitor_heartbeat
 from app.services.stock_restart_grace import (
@@ -593,14 +594,14 @@ def _pause_stock_path(db: Session, reasons: list[str], now: datetime) -> dict:
     if notification:
         notification.severity = "critical"
         notification.title = "Stock paper trading paused"
-        notification.message = reason
+        notification.message = explain_pause(db, reason)
         notification.payload = payload
         notification.updated_at = now
     else:
         create_notification(
             db, category="stock_monitoring", severity="critical",
             source="stock_monitoring", title="Stock paper trading paused",
-            message=reason, entity_type="stock_paper", payload=payload,
+            message=explain_pause(db, reason), entity_type="stock_paper", payload=payload,
         )
     return {
         "action": "pause_stock_path",
