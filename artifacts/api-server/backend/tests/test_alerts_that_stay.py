@@ -219,3 +219,42 @@ def test_many_open_critical_alerts_do_not_hold_up_the_job(db, webhook):  # noqa:
     assert tries == ["Halt 0"]  # each try may wait ten seconds
     alert_delivery.deliver_pending_alerts(db, now=NOW + timedelta(minutes=1), senders={"webhook": send})
     assert tries == ["Halt 0", "Halt 1"]
+
+
+def test_a_second_halt_is_sent_although_the_first_was_resolved_while_the_service_was_away(db, webhook):  # noqa: F811
+    """The waiting message belonged to the first halt alone, and was given up once that was resolved."""
+    away, arrived = [True], []
+
+    def halt(message):
+        return create_notification(db, severity="critical", category="system", title="Trading halted", message=message,
+                                   source="test")
+
+    first = halt("one")
+    db.execute(NotificationDelivery.__table__.update().values(next_attempt_at=NOW, created_at=NOW))
+    later = _away_for(db, 2.1, arrived=arrived, refuse=lambda: away[0])
+    first.status = "resolved"
+    db.commit()
+    halt("two")
+    later = _away_for(db, 1, arrived=arrived, refuse=lambda: away[0], start=later)
+    away[0] = False
+    _away_for(db, 1, arrived=arrived, refuse=lambda: away[0], start=later)
+    assert arrived == [("Trading halted", 1)]
+    assert db.scalar(select(NotificationDelivery.message)) == "two"
+
+
+def test_the_unsent_messages_of_one_channel_do_not_keep_a_new_alert_off_another(db, webhook):  # noqa: F811
+    sent = []
+
+    def dead(_row):
+        raise ConnectionError("away")
+
+    with patch.object(settings, "alert_telegram_bot_token", SecretStr("t")), \
+         patch.object(settings, "alert_telegram_chat_id", "1"):
+        for index in range(60):
+            create_notification(db, severity="critical", category="system", title=f"Old {index}", message="m",
+                                source="test", commit=False)
+        db.commit()
+        db.execute(NotificationDelivery.__table__.update().values(next_attempt_at=NOW, attempts=settings.alert_max_attempts))
+        create_notification(db, severity="critical", category="system", title="New halt", message="m", source="test")
+        alert_delivery.deliver_pending_alerts(db, senders={"webhook": dead, "telegram": lambda row: sent.append(row.title)})
+    assert sent[0] == "New halt"
