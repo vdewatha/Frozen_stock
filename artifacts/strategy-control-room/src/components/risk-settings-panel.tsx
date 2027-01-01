@@ -19,7 +19,7 @@ type RiskField = {
   hint?: string;
 };
 
-// The paper ledger reads these three only for strategies in "paper_trading_active".
+// The paper ledger reads these four only for strategies in "paper_trading_active".
 const APPROVED_ONLY = "Applies only to approved strategies. Trial strategies, which place today's trades, ignore it.";
 
 export const fields: RiskField[] = [
@@ -29,14 +29,14 @@ export const fields: RiskField[] = [
   { key: "max_open_positions", label: "Max open positions", step: "1", min: 1, max: 100, integer: true },
   { key: "max_open_positions_per_strategy", label: "Max per strategy", step: "1", min: 1, max: 100, integer: true, hint: APPROVED_ONLY },
   { key: "max_symbol_exposure", label: "Max symbol exposure", step: "0.01", min: 0, max: 1 },
-  { key: "max_risk_per_trade", label: "Max risk per trade", step: "0.001", min: 0, max: 1 },
+  { key: "max_risk_per_trade", label: "Max risk per trade", step: "0.001", min: 0, max: 1, hint: APPROVED_ONLY },
   {
     key: "position_stop_loss_pct",
     label: "Position stop-loss",
     step: "0.005",
     min: 0,
     max: 0.5,
-    hint: "Fraction below the entry price. It sets the broker stop leg and the app-side protective stop. 0 disables both."
+    hint: "Fraction below the entry price at which the app itself sells shares that have no stop at the broker. 0 turns that off. A strategy's own stop comes first for the broker order, so this does not move it."
   },
   {
     key: "position_take_profit_pct",
@@ -44,7 +44,7 @@ export const fields: RiskField[] = [
     step: "0.005",
     min: 0,
     max: 0.5,
-    hint: "Fraction above the entry price for the broker take-profit leg. 0 means a stop-only exit."
+    hint: "Fraction above the entry price, used only when a strategy has no target of its own. 0 means a stop-only exit."
   },
   { key: "stop_after_consecutive_losses", label: "Loss pause count", step: "1", min: 1, max: 100, integer: true, hint: APPROVED_ONLY },
   { key: "candidate_review_score_threshold", label: "Review score gate", step: "0.01", min: 0, max: 2 },

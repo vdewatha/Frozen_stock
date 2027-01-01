@@ -138,7 +138,6 @@ class Settings(BaseSettings):
     tradier_sandbox_url: str = "https://sandbox.tradier.com/v1"
     active_market_data_provider: str = "tradier"
     active_paper_broker: str = "tradier_sandbox"
-    intraday_enabled: bool = True
     intraday_backfill_chunks_per_cycle: int = Field(default=1, ge=1, le=8)
     # Longest run of consecutive bar-less minutes, bracketed by real bars, that a
     # partial-venue feed (Alpaca IEX) may resolve as provider-verified no-trade
