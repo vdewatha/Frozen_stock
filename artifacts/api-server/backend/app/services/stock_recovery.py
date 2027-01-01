@@ -56,6 +56,7 @@ from app.services.stock_paper_ledger import (
     exit_cancel_targets,
     reconcile_stock_paper_account,
     regular_session_open,
+    time_to_the_close,
     release_unsubmitted_reservation,
 )
 from app.services.stock_training_jobs import (
@@ -971,6 +972,11 @@ def _recovery_order(
     return order
 
 
+def _flatten_needs(positions: int) -> timedelta:
+    """How long a flatten may take. Measured: about 20 seconds for one holding and 80 for fourteen, at 0.1 s per query."""
+    return timedelta(seconds=30 + 6 * positions)
+
+
 def _flatten_account_blocker(account: StockPaperAccount) -> str | None:
     """Why nothing in this account can be sold right now, or None."""
     if account.unexplained_residual:
@@ -1397,9 +1403,9 @@ def _cancel_open_stock_orders(
     one open, "Cancel orders" cancels the app's own orders and names it; a
     flatten stops after the pause, before it cancels a stop, because nothing
     can be sold until the outside order ends. The same goes for an account that
-    cannot be read or has an unexplained difference, and for a closed market:
-    nothing can be sold, so only the buys are cancelled and every stop and open
-    sell stays.
+    cannot be read or has an unexplained difference, and for a closed market or
+    one that closes before the sells could be sent: nothing can be sold, so only
+    the buys are cancelled and every stop and open sell stays.
     """
     flatten = flatten_policy == "positions"
     state = enter_operator_pause(
@@ -1434,7 +1440,10 @@ def _cancel_open_stock_orders(
         StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
     ).with_for_update().all() if order.source != "broker_import"]
     kept = []
-    if flatten and (_flatten_account_blocker(account) or not regular_session_open(_now())):
+    held = db.query(StockPaperPosition).filter(
+        StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0).count()
+    too_late = flatten and time_to_the_close(_now()) < _flatten_needs(held)  # also when it is closed
+    if flatten and (_flatten_account_blocker(account) or too_late):
         ending = {order.id for order in orders if order.side == "buy"} | {
             order.parent_order_id or order.id for order in orders if order.status == "pending_cancel"}
         kept = [order for order in orders if order.side == "sell" and order.broker_order_id
@@ -1504,6 +1513,10 @@ def _cancel_open_stock_orders(
         unanswered_before = [row.id for row in _unanswered_buys(db, account_id, _now())]
         db.commit()  # the first position must read its orders again under the lock
         positions = _flatten_positions(db, account_id, gateway)
+        if too_late and regular_session_open(_now()):
+            for row in positions:
+                if not row["sent"] and row["symbol"] in {order.symbol for order in kept}:
+                    row["reason"] = "the market closes too soon to replace its stop with a sale; press again after the next open"
         db.expire_all()
     # What is left is read after the sells, because a buy can be answered or
     # fill while they run. A buy goes from unanswered to open to held, so
