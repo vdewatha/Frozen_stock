@@ -420,7 +420,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
         if not key or not self.configuration.production_identity_required:
             return None
         fingerprint = hashlib.sha256(
-            f"{request.method}:{request.url.path}:{request.url.query}".encode()
+            f"{request.method}:{request.scope['path']}:{request.url.query}".encode()
         ).hexdigest()
         replay_key = (actor, key, request.method)
         if replay_key in self.replayed_requests:
@@ -441,7 +441,9 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
         return count >= 120
 
     async def dispatch(self, request: Request, call_next):
-        path = request.url.path.removeprefix("/api") or "/"
+        # The path the router will use. request.url is assembled from the Host
+        # header, which the caller writes.
+        path = request.scope["path"].removeprefix("/api") or "/"
         if request.method == "GET" and path in {"/health", "/ready", "/heartbeat", "/auth/config"}:
             return await call_next(request)
         correlation = str(uuid4())
