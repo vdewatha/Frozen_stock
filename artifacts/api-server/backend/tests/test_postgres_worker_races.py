@@ -15,10 +15,12 @@ from uuid import uuid4
 
 import pytest
 import redis
-from sqlalchemy import event, func, select, text
+from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+from app.db.session import release_previous_boot_transactions
 from app.models import AuditLog, IntradayBar, IntradayNoTradeInterval, StockLearningWorkerDispatch
 from app.services import intraday_data
 from app.services.audit import write_audit_log
@@ -413,3 +415,46 @@ def test_advisory_lock_still_fences_a_job_whose_redis_lease_a_new_boot_released(
     finally:
         client.delete(key)
         client.close()
+
+
+def _named_engine(engine, boot):
+    return create_engine(engine.url, poolclass=NullPool, connect_args={"application_name": f"frozen-paper:{boot}"})
+
+
+@pytest.mark.parametrize("old_copy", ["vanished", "alive"])
+def test_a_vanished_deploys_job_lock_is_freed_and_a_live_ones_is_not(postgres_schema, old_copy):
+    """A machine that disappears mid-job never closes its connections.
+
+    Its job lock sits on an idle session, which PostgreSQL drops only after its
+    own keepalive (two hours by default). The new deploy skipped that job until
+    then: no broker check, no missing stop put back.
+    """
+    engine, boot = postgres_schema.engine, f"old-{uuid4().hex[:8]}"
+    job_name = "postgres_vanished_" + uuid4().hex
+    lock_key = int.from_bytes(sha256(f"job:{job_name}".encode()).digest()[:8], "big") % 2_147_483_647
+    old = _named_engine(engine, boot)
+    lock_session, other_session = old.connect(), old.connect()
+    try:
+        assert lock_session.execution_options(isolation_level="AUTOCOMMIT").scalar(
+            text("SELECT pg_try_advisory_lock(:key)"), {"key": lock_key})
+        other_session.execution_options(isolation_level="AUTOCOMMIT").scalar(text("SELECT 1"))
+        time.sleep(1.5)
+        if old_copy == "alive":  # its watchdog, on another session, while the job waits for the broker
+            other_session.scalar(text("SELECT 1"))
+
+        def work(_db):
+            return {"status": "complete", "job": job_name}
+
+        with patch.object(jobs, "SessionLocal", sessionmaker(bind=engine)):
+            assert jobs._run_job(job_name, work)["reason"] == "duplicate worker lease is active"
+            ended = release_previous_boot_transactions(engine, {"PAPER_BOOT_ID": "new-boot"}, silent_seconds=1)
+            result = jobs._run_job(job_name, work)
+        if old_copy == "alive":
+            assert ended == [] and result["reason"] == "duplicate worker lease is active"
+        else:
+            assert len(ended) == 2 and result["status"] == "complete"
+    finally:
+        for connection in (lock_session, other_session):
+            connection.invalidate()
+            connection.close()
+        old.dispose()

@@ -7,15 +7,18 @@ from sqlalchemy import create_engine
 from app.db import session
 
 
-def _postgres(rows, terminated=True):
+def _postgres(rows, terminated=True, silent=()):
     connection = MagicMock()
     connection.execution_options.return_value = connection
     selected = MagicMock()
     selected.all.return_value = rows
+    abandoned = MagicMock()
+    abandoned.all.return_value = list(silent)
     terminate = MagicMock()
     terminate.scalar.return_value = terminated
     connection.execute.side_effect = lambda statement, params=None: (
-        terminate if "pg_terminate_backend" in str(statement) else selected)
+        terminate if "pg_terminate_backend" in str(statement)
+        else abandoned if "silent_seconds" in str(statement) else selected)
     bind = MagicMock()
     bind.dialect = SimpleNamespace(name="postgresql")
     bind.connect.return_value.__enter__.return_value = connection
@@ -37,6 +40,13 @@ def test_only_other_boots_idle_transactions_are_ended():
     assert "idle in transaction" in sql and "state_change" in sql and "pg_backend_pid()" in sql
     assert params == {"prefix": "frozen-paper:%", "current": "frozen-paper:new-boot", "idle_seconds": 60}
     assert connection.execution_options.call_args.kwargs == {"isolation_level": "AUTOCOMMIT"}
+
+
+def test_every_session_of_a_silent_boot_is_ended_and_the_wait_outlasts_a_live_watchdog():
+    bind, connection = _postgres([], silent=[(4201, "frozen-paper:gone"), (4202, "frozen-paper:gone")])
+    assert session.release_previous_boot_transactions(bind, {"PAPER_BOOT_ID": "new-boot"}) == [4201, 4202]
+    params = next(call.args[1] for call in connection.execute.call_args_list if "silent_seconds" in str(call.args[0]))
+    assert params == {"prefix": "frozen-paper:%", "current": "frozen-paper:new-boot", "silent_seconds": 180}
 
 
 def test_a_refused_termination_is_not_reported():
