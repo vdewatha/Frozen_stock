@@ -622,6 +622,29 @@ class RecoveryFlattenTests(unittest.TestCase):
                 self.assertEqual(broker.holdings["SPY"][0], Decimal(left))
                 self.assertEqual([row["symbol"] for row in result["failures"]], [] if left == "0" else ["SPY"])
 
+    def test_a_holding_already_missing_from_the_list_at_the_click_is_named(self):
+        """The reconciliation inside the flatten set it to zero, and the answer did not mention it."""
+        for asked_again, words in (("holds it", "SPY 2 (the broker's list of holdings leaves it out, but asked"),
+                                   ("fails", "SPY 2 (the broker's list of holdings leaves it out, and asking"),
+                                   ("gone", None)):
+            with self.subTest(asked_again=asked_again):
+                self.tearDown()
+                self.setUp()
+                broker = self.account_v2({"AAPL": ("1", "100"), "SPY": ("2", "100")})
+                self.protect(broker, "SPY", "2")
+                broker.single_offline = asked_again == "fails"
+                broker.positions = lambda: [row for row in FakeBroker.positions(broker) if row["symbol"] != "SPY"]
+                if asked_again == "gone":
+                    broker.position = lambda symbol: None
+                for press in ("first", "second"):
+                    result = self.flatten(broker)
+                    self.assertEqual(self.outcomes(result), {"AAPL": "not_sold"} | ({"SPY": "not_sold"} if words else {}), press)
+                    self.assertEqual(broker.sent("SPY"), [])
+                    if words:
+                        self.assertIn(words, result["summary"])
+                        self.assertIn("No stop at the broker protects: AAPL, SPY.", result["summary"])
+                        self.assertEqual([row["symbol"] for row in result["failures"]], ["AAPL", "SPY"])
+
     def test_only_what_a_partly_filled_stop_left_is_sold(self):
         broker = self.account_v2({"SPY": ("5", "100")})
         self.race(broker, self.protect(broker, "SPY", "5"), "2", activity_posts=False)
