@@ -14,7 +14,7 @@ import pytest
 
 from app.core.config import settings
 from app.models import Asset, AuditLog, NewsArticle
-from app.models.stock_paper import StockPaperPosition
+from app.models.stock_paper import StockPaperOrder, StockPaperPosition
 from app.services import news_discovery as nd
 from app.services.market_data import upsert_prices
 from tests.test_loss_feedback_loop import db  # noqa: F401  (fixture)
@@ -203,6 +203,21 @@ def test_discovery_admits_expires_and_keeps_held_symbols_for_exits(db):  # noqa:
     assert db.query(Asset).filter_by(symbol="PLTR").one().is_active is False
     assert db.query(Asset).filter_by(symbol="SOFI").one().is_active is True
     assert nd.news_universe(db, NOW + timedelta(days=5)) == ({}, {"SOFI"})
+
+
+@pytest.mark.parametrize("status, kept", [
+    ("new", True), ("partially_filled", True), ("unknown", True), ("canceled", False), ("rejected", False)])
+def test_a_stock_dropped_while_its_purchase_waits_stays_active(db, status, kept):  # noqa: F811
+    """Its daily prices must keep coming: without them the strategy's own sell signal never comes."""
+    _discover(db)
+    db.add(StockPaperOrder(account_id=1, symbol="PLTR", side="buy", quantity=Decimal("3"), status=status,
+                           client_order_id="k", order_type="limit",
+                           limit_price=Decimal("40"), source="paper_exploration"))
+    db.flush()
+    expired = _discover(db, now=NOW + timedelta(days=5), news=[])
+    assert (expired["holding"] == ["PLTR"]) is kept and (expired["managed"] == ["PLTR"]) is kept
+    assert db.query(Asset).filter_by(symbol="PLTR").one().is_active is kept
+    assert nd.news_universe(db, NOW + timedelta(days=5)) == ({}, {"PLTR"} if kept else set())  # never bought again
 
 
 def test_discovery_respects_the_cap_and_keeps_admissions_when_news_is_down(db, monkeypatch):  # noqa: F811
