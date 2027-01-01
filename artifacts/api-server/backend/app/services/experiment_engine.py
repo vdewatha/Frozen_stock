@@ -156,6 +156,7 @@ LEARNING_STATUSES = (*ACTIVE_STATUSES, SHADOW_STATUS)
 FROZEN_REASON = ("frozen forward experiment: its rule, exits and gate are pre-registered and judged only at its "
                  "scheduled review")
 FROZEN_NOT_REPLAYABLE_REASON = FROZEN_REASON + " (its rule cannot be replayed over daily history, so no proposal either)"
+STILL_JUDGED_REASON = "an adopted change of this setting is still being judged; it is tested again after the verdict"
 SHADOW_GATES_ONLY_REASON = ("shadow strategy: it has no trades to judge an exit or scope change, so only entry "
                             "gates are tested")
 SOURCES = ("scheduled_round_trip", "exploration_round_trip")
@@ -527,7 +528,8 @@ def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, 
                      history: Iterable[dict], cooldown_days: int, max_experiments: int,
                      frozen: Iterable[str] = (), shadow: Iterable[str] = (),
                      statuses: Optional[Mapping[str, str]] = None,
-                     frozen_rows: Optional[Mapping[str, Any]] = None) -> dict:
+                     frozen_rows: Optional[Mapping[str, Any]] = None,
+                     judging: Iterable[tuple[str, str]] = ()) -> dict:
     """Which (strategy, template) experiments the repeating failures call for.
 
     ``history`` is earlier experiment payloads (``experiment_history``).  A
@@ -545,7 +547,13 @@ def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, 
     a **successor proposal** when the row can be replayed: the experiment
     runs, is recorded with ``proposal: true`` and is never adopted.  Without
     it a frozen row is skipped, as before.
+
+    ``judging`` holds the (strategy type, template) pairs whose adopted change
+    has no verdict yet.  They are not tested again until it has: with two
+    changes of one setting open, taking back the first also removed the
+    second, and taking back the second put the rejected first value back.
     """
+    judging = frozenset(judging)
     frozen, shadow, statuses = frozenset(frozen), frozenset(shadow), dict(statuses or {})
     frozen_rows = dict(frozen_rows or {})
     from app.services.gate_replay import replayable
@@ -639,6 +647,9 @@ def plan_experiments(lessons: Iterable[dict], strategies: Mapping[str, Any], *, 
                                 "template": no_candidates["template"], "reason": no_candidates["reason"]})
     planned, deferred = [], []
     for key, candidate in sorted(wanted.items(), key=lambda pair: (-pair[1]["lesson_count"], pair[0])):
+        if key in judging and not candidate.get("proposal"):
+            skipped.append({**candidate, "reason": STILL_JUDGED_REASON})
+            continue
         previous = latest.get(key)
         if previous:
             ran = _parse(previous.get("ran_at"))
@@ -1307,7 +1318,9 @@ def _run_experiment_engine(db: Session, *, now: Optional[datetime] = None, loade
                             cooldown_days=settings.experiment_engine_cooldown_days,
                             max_experiments=settings.experiment_engine_max_experiments,
                             frozen=learning["frozen"], shadow=learning["shadow"], statuses=learning["statuses"],
-                            frozen_rows=frozen_rows)
+                            frozen_rows=frozen_rows,
+                            judging={(change["strategy_type"], change["template"]) for change in adopted_changes(db)
+                                     if change.get("state") == "watching"})
     plan = apply_admission(db, plan, attributions, now=now)
     experiments, adopted, errors = [], [], []
     history = None
@@ -1522,18 +1535,26 @@ def judge(before: Mapping, after: Mapping, *, max_trades: int) -> str:
     return "inconclusive" if after.get("trades", 0) >= max_trades else "watching"
 
 
+def _still_in_force(values: Optional[Mapping], change: Mapping) -> bool:
+    """Whether every key the change set still holds the value it set (an absent key reads as None)."""
+    return all((values or {}).get(key) == value for key, value in (change.get("after") or {}).items())
+
+
 def revert_change(db: Session, change: Mapping, *, now: datetime, reason: str) -> bool:
+    """Put the values from before the change back; False (nothing written) when the setting was changed again since."""
     template = TEMPLATE_BY_NAME[change["template"]]
     message = f"experiment {change['change_id']} reverted: {reason}. Parameters restored to their values before the change."
     if template.kind == "book":
         # A key that was absent before the change goes back to off (0): the
         # risk rule never drops a key, and 0 is the protection's "off".
+        if not _still_in_force(_risk_rule_value(db), change):
+            return False
         before = {key: (value if value is not None else 0) for key, value in change["before"].items()}
         _apply_book_setting(db, before, reason=message)
         entity_type, entity_id = "risk_rule", None
     else:
         strategy = db.get(Strategy, change["strategy_id"])
-        if strategy is None:
+        if strategy is None or not _still_in_force(strategy.parameters, change):
             return False
         _apply_parameters(strategy, change["before"])
         entity_type, entity_id = "strategy", strategy.id
@@ -1909,6 +1930,7 @@ def review_changes(db: Session, *, now: Optional[datetime] = None) -> dict:
             reverted = revert_change(db, change, now=now, reason=reason)
             if not reverted:
                 state_name = "closed"
+                reason = f"{reason}; nothing was put back: the setting was changed again since, or the strategy is gone"
         acted_beaten = beaten_by if shadow_acted else None
         payload = {"change_id": change["change_id"], "strategy_id": change["strategy_id"],
                    "strategy_type": change["strategy_type"], "template": change["template"],
