@@ -23,7 +23,10 @@ from app.services.stock_paper_ledger import NONTERMINAL_ORDER_STATUSES, active_p
 SOURCE = "shares_without_stop"
 TITLE = "Shares without a stop-loss"
 GRACE = timedelta(minutes=5)       # a flatten that is still working, and the time to read its answer
-ADVICE = "Press Resume paper recovery to have the stops put back, or Cancel and flatten to sell the shares."
+ADVICE = "Press Resume paper recovery to have the stops put back, or Cancel and flatten while the market is open to sell the shares."
+# Resume is refused while a cancel or flatten is unfinished.
+UNFINISHED_ADVICE = ("The last cancel or flatten did not finish. To sell the shares, press Cancel and flatten again while the market is "
+                     "open. To keep them, press Cancel orders until it reports nothing left, then Resume paper recovery.")
 
 
 def _shares(quantity: Decimal) -> str:
@@ -46,10 +49,13 @@ def holdings_without_stop(db: Session, account_id: int) -> list[str]:
         # A stop whose cancel was asked for is not protection to rely on.
         ending = any(order.status == "pending_cancel" for order in sells)
         covered = Decimal("0") if ending else broker_stop_coverage(db, account_id, row.symbol)
+        by_hand = [order for order in sells if order.source == "broker_import" and order.order_type in {"stop", "stop_limit"}
+                   and order.status != "pending_cancel"]
+        covered += sum((order.quantity for order in by_hand), Decimal("0"))  # a person's own stop protects as well
         missing = row.quantity - covered
         if missing < 1 and covered > 0:    # the broker takes a stop for whole shares only
             continue
-        waiting = any(not order.leg_role and order.status not in {"pending_cancel", "reserved"} for order in sells)
+        waiting = any(not order.leg_role and order.status not in {"pending_cancel", "reserved"} and order not in by_hand for order in sells)
         found.append(f"{row.symbol} {_shares(missing)}" + (" (a sale is waiting at the broker)" if waiting else ""))
     return found
 
@@ -73,7 +79,8 @@ def tell_shares_without_stop(db: Session, *, now: datetime | None = None) -> lis
     if not names:
         resolve_successful_job_notifications(db, SOURCE)
         return []
-    message = f"No stop-loss protects {', '.join(names)}, and none is put back until paper trading resumes. {ADVICE}"
+    advice = UNFINISHED_ADVICE if recovery.status == "paused" else ADVICE
+    message = f"No stop-loss protects {', '.join(names)}, and none is put back until paper trading resumes. {advice}"
     alert = db.query(Notification).filter(
         Notification.category == "scheduled_job", Notification.source == SOURCE,
         Notification.status.in_(("open", "acknowledged"))).first()

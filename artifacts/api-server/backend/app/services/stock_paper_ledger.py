@@ -1519,8 +1519,11 @@ def _position_values(raw: dict, observed: datetime) -> dict:
     }
 
 
-# A reading takes several requests. Alpaca's clock and ours may differ by a second.
-_SNAPSHOT_READINGS = 3
+# A reading takes several requests. At the open nine orders can fill one after
+# another, so it is repeated as patiently as for the live account.
+_SNAPSHOT_READINGS = 6
+_SNAPSHOT_LAST_START = timedelta(seconds=20)
+# Alpaca's clock and ours may differ by a second.
 _SNAPSHOT_CLOCK_SLACK = timedelta(seconds=1)
 
 
@@ -1531,9 +1534,12 @@ def _snapshot(gateway: AlpacaPaperGateway, after: datetime | None = None) -> tup
     later answers and not in the earlier ones, which looks like missing cash.
     The last reading is used whatever it shows, so a real gap halts as before.
     """
+    started = None
     for _ in range(_SNAPSHOT_READINGS):
         snapshot = _one_snapshot(gateway, after)
-        if not _filled_since(snapshot, snapshot[-1] - _SNAPSHOT_CLOCK_SLACK):
+        observed = snapshot[-1]
+        started = started or observed
+        if observed - started >= _SNAPSHOT_LAST_START or not _filled_since(snapshot, observed - _SNAPSHOT_CLOCK_SLACK):
             break
     return snapshot
 
@@ -2967,7 +2973,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     previously_seen_ids=prior_activity_ids,
                 )
                 from app.services.alpaca_cash_precision import diagnose
-                from app.services.paper_fee_debit import LISTED_KEY, hold_for_fee_debit, listed_lately
+                from app.services.paper_fee_debit import LISTED_KEY, hold_for_fee_debit, listed_lately, waits_for_fee_debit
                 previous = _previous_report(db, account)
                 # How earlier matched checks found the broker had rounded each such order.
                 settled = previous.get("settled_roundings") or {}
@@ -2983,7 +2989,8 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                 fees_listed = listed_lately(previous, raw_fills, prior_activity_ids, observed)
                 if fees_listed:
                     report[LISTED_KEY] = fees_listed
-                if precision["status"] == "consistent" and not precision.get("unfinished_orders") and not fees_listed:
+                if precision["status"] == "consistent" and not precision.get("unfinished_orders") and not fees_listed \
+                        and not waits_for_fee_debit(db, account, observed):
                     settled = settled | precision.get("ambiguous_rounding", {})
                 if settled:  # carried along by every check, also one that does not match
                     report["settled_roundings"] = settled
@@ -3918,6 +3925,9 @@ def _stock_paper_signal_result(signal: StrategySignal, strategy_slug: str, obser
         # A BUY the strategy's own gate (VIX, regime) turned into a HOLD: the
         # cycle records it as a withheld BUY so the gate's cost is measurable.
         result.update({"gated_action": gated, "gate_reason": signal.reason})
+    timing = (signal.features or {}).get("entry_timing") or {}
+    if timing.get("withheld_action") == "BUY" and not timing.get("in_window", True):
+        result["entry_window_missed"] = True
     return result
 
 

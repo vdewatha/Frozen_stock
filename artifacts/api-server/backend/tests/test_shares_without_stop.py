@@ -102,6 +102,36 @@ def test_slow_book_holdings_are_left_out_and_a_waiting_sale_is_named(db):  # noq
     assert "MSFT 2 (a sale is waiting at the broker)" in message and "SGOV" not in message
 
 
+def test_after_an_unfinished_press_the_advice_is_one_that_works(db):  # noqa: F811
+    _hold(db, "MSFT", "1")
+    _cancel_orders(db)
+    db.get(StockPaperRecoveryState, 1).status = "paused"  # as after a sale the broker rejected: Resume is refused
+    db.commit()
+    _age(db, 30)
+    assert "press Cancel orders until it reports nothing left, then Resume" in _tell(db)[0]
+    _broker_cancelled(db)
+    db.get(StockPaperRecoveryState, 1).status = "revalidation_required"
+    db.commit()
+    assert "Press Resume paper recovery to have the stops put back" in _tell(db)[0]
+
+
+def test_a_stop_placed_by_hand_counts(db):  # noqa: F811
+    _hold(db, "MSFT", "3")
+    _cancel_orders(db)
+    _broker_cancelled(db)
+    account = db.query(StockPaperAccount).one()
+    by_hand = StockPaperOrder(account_id=account.id, client_order_id="mine", broker_order_id="b-mine", symbol="MSFT", side="sell",
+                              quantity=Decimal("3"), order_type="stop", stop_price=Decimal("90"), time_in_force="gtc", status="new",
+                              source="broker_import", reserved_cash=Decimal("0"), uncertain_submission=False, raw_payload={})
+    db.add(by_hand)
+    db.commit()
+    _age(db, 30)
+    assert _tell(db) == []
+    by_hand.quantity = Decimal("1")
+    db.commit()
+    assert "No stop-loss protects MSFT 2, and" in _tell(db)[0]
+
+
 def test_the_five_minute_check_tells_and_a_failure_there_does_not_break_it(db, monkeypatch):  # noqa: F811
     from app.tasks import jobs
 

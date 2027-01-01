@@ -200,6 +200,34 @@ def test_a_rounding_worked_out_beside_an_uncharged_fee_is_not_recorded_yet(ledge
     assert report(db)["settled_roundings"] == {"odd": "-0.005"} and "fees_listed_lately" not in report(db)
 
 
+def test_no_rounding_is_recorded_while_a_fee_is_still_waited_for(ledger):
+    """A fee held for longer than usual: the order's rounding was recorded a cent wrong, and the charge halted the account for good."""
+    from datetime import timedelta
+    from unittest.mock import patch
+
+    from app.services import paper_fee_debit
+    from tests.test_fee_listed_before_debit import fee
+
+    db, broker = ledger
+    initialize(db, broker)
+    broker.rows.append(fee("fee-1", "-0.01"))
+    assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert report(db)["fees_awaiting_debit"]["total"] == "0.01"
+    with patch.object(paper_fee_debit, "USUALLY_CHARGED_WITHIN", timedelta(0)):  # as if more than three hours passed
+        ordered(broker, "odd", HALF_CENT, "656.34")
+        for _ in range(2):
+            assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+        broker.cash = str(Decimal(broker.cash) - Decimal("0.01"))  # the fee is charged
+        for _ in range(3):
+            assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+        assert "settled_roundings" not in report(db)
+        with patch.object(paper_fee_debit, "MAX_WAIT", timedelta(0)):  # a day after the listing it is settled
+            assert reconcile_stock_paper_account(db, broker)["status"] == "reconciled"
+    assert report(db)["settled_roundings"] == {"odd": "-0.005"}
+    last = db.query(StockPaperLedgerEvent).filter_by(event_type="fee_debit").order_by(StockPaperLedgerEvent.id.desc()).first()
+    assert last.status == "settled"
+
+
 def test_any_number_of_them_is_explained_one_after_the_other(ledger):
     db, broker = ledger
     broker.cash = "10000"
