@@ -1185,6 +1185,18 @@ def _held_outside_cycle(db: Session, account, symbols: set[str], target_book) ->
     return {symbol for symbol in held if symbol and symbol not in symbols and symbol not in target_book}
 
 
+def _minute_price(db: Session, symbol: str) -> Decimal | None:
+    """The trusted minute price a signal would have been given; ``None`` when the feed has none right now."""
+    from app.services.trusted_data import trusted_intraday_observation
+
+    try:
+        return Decimal(str(trusted_intraday_observation(db, symbol, allow_session_gaps=True)["close"]))
+    except Exception as exc:  # the broker's mark is used instead
+        db.rollback()
+        logger.info("no minute price for the exits of %s: %s", symbol, exc.__class__.__name__)
+        return None
+
+
 def _exit_fallback_price(db: Session, account, symbol: str, now: datetime) -> tuple[Decimal | None, str | None]:
     """A recent broker mark for a held symbol with no signal price: ``(price, why_not)``.
 
@@ -1527,7 +1539,10 @@ def _run_signal_cycle(db: Session) -> dict:
         # opposing signals from different strategies are resolved
         # deterministically instead of by strategy id order.
         actionable: list[tuple[object, dict, dict]] = []
-        observed_price: Decimal | None = None
+        # Normally the first strategy's signal brings the minute price along. With
+        # every strategy paused no signal is made, and exits used the broker's mark
+        # of up to five minutes ago although a fresh price was there.
+        observed_price: Decimal | None = None if strategies else _minute_price(db, symbol)
         for strategy in strategies:
             scope = scope_by_type.get(strategy.strategy_type)
             if scope is not None and symbol not in scope:
