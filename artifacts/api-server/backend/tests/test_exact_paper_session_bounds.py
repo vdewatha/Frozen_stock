@@ -81,6 +81,7 @@ def test_pre_session_window_does_not_allow_entries():
 
 @pytest.mark.parametrize("approved,equity,stopped", [
     ("0.01", "98900", "approved_loss_limit_exceeded"),  # past the approved 1%, short of the fixed 2%
+    ("0.01", "99000", "approved_loss_limit_exceeded"),  # exactly the limit counts as reached
     ("0.01", "99100", None),
     ("0.05", "97900", "drawdown_limit_2_percent"),      # a wider approval never loosens the fixed 2%
 ])
