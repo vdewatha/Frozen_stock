@@ -985,6 +985,8 @@ def _flatten_blocker(db: Session, account: StockPaperAccount, symbol: str, now: 
     blocked = _flatten_account_blocker(account)
     if blocked:
         return blocked
+    if not regular_session_open(now):
+        return "nothing can be sold outside the regular market session"
     rows = db.query(StockPaperOrder).filter_by(account_id=account.id, symbol=symbol).order_by(StockPaperOrder.id).all()
     live = [row for row in rows if row.status in NONTERMINAL_ORDER_STATUSES]
     if live:
@@ -1285,8 +1287,11 @@ def _stops_left(db: Session, account_id: int) -> str:
 
     orders = _open_orders(db, account_id)
     ending = {row.parent_order_id or row.id for row in orders if row.status == "pending_cancel"}
-    by_hand = {row.symbol for row in orders if row.source == "broker_import" and row.side == "sell"
-               and row.order_type in {"stop", "stop_limit"}}
+    by_hand: dict[str, Decimal] = {}
+    for row in orders:
+        if (row.source == "broker_import" and row.side == "sell" and row.order_type in {"stop", "stop_limit"}
+                and (row.parent_order_id or row.id) not in ending):
+            by_hand[row.symbol] = by_hand.get(row.symbol, Decimal("0")) + row.quantity
     slow_book = book_symbols(db)  # never carries a stop-loss
     bare, only_by_hand, kept = [], [], False
     for row in db.query(StockPaperPosition).filter(
@@ -1296,12 +1301,13 @@ def _stops_left(db: Session, account_id: int) -> str:
             continue
         covered = broker_stop_coverage(db, account_id, row.symbol, without_groups=ending)
         kept = kept or covered > 0
+        hand = min(by_hand.get(row.symbol, Decimal("0")), row.quantity - covered)
+        if hand > 0:
+            only_by_hand.append(f"{row.symbol} {_number(hand)}")
         # Alpaca takes a stop for whole shares only; the app watches the fraction itself.
-        missing = row.quantity - covered
-        if missing < 1 and covered > 0:
-            continue
-        name = f"{row.symbol} {_number(missing)}" + (f" of {_number(row.quantity)}" if covered > 0 else "")
-        (only_by_hand if row.symbol in by_hand else bare).append(name)
+        missing = row.quantity - covered - hand
+        if missing >= 1 or covered + hand <= 0:
+            bare.append(f"{row.symbol} {_number(missing)}" + (f" of {_number(row.quantity)}" if covered + hand > 0 else ""))
     parts = []
     if bare:
         parts.append(f"NO stop-loss protects: {', '.join(bare)}.")
@@ -1429,9 +1435,10 @@ def _cancel_open_stock_orders(
     ).with_for_update().all() if order.source != "broker_import"]
     kept = []
     if flatten and (_flatten_account_blocker(account) or not regular_session_open(_now())):
-        buys = {order.id for order in orders if order.side == "buy"}
+        ending = {order.id for order in orders if order.side == "buy"} | {
+            order.parent_order_id or order.id for order in orders if order.status == "pending_cancel"}
         kept = [order for order in orders if order.side == "sell" and order.broker_order_id
-                and order.parent_order_id not in buys]
+                and (order.parent_order_id or order.id) not in ending]
         orders = [order for order in orders if order not in kept]
     local_only = []
     broker_orders = []
@@ -1540,8 +1547,14 @@ def _cancel_open_stock_orders(
             if row["outcome"] in {"not_sold", "unknown"} or (row["outcome"] == "partly_sold" and not row["order_open"])
         ]
         result["summary"] = _flatten_summary(positions)
-        if kept:
-            result["summary"] += " Stop-losses and open sells were left in place."
+        still_open = {row.id for row in open_orders if row.status != "pending_cancel"}
+        kept_stops = {order.symbol for order in kept if order.id in still_open
+                      and (order.leg_role == "stop_loss" or order.order_type in {"stop", "stop_limit"})}
+        kept_sells = {order.symbol for order in kept if order.id in still_open} - kept_stops
+        if kept_stops:
+            result["summary"] += f" Stop-losses left in place: {', '.join(sorted(kept_stops))}."
+        if kept_sells:
+            result["summary"] += f" Open sells left in place: {', '.join(sorted(kept_sells))}."
         if (unread or holdings_error) and not positions:
             # An empty ledger proves nothing when the broker could not be read.
             result["summary"] = f"Nothing was sold, and the broker's positions could not be confirmed: {unread or holdings_error}."
