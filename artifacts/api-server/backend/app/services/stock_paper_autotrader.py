@@ -815,14 +815,12 @@ class _EntryLimits:
 
 
 def _entry_limit_state(db: Session, account, rules: dict, lane_book: set[str] | None = None) -> _EntryLimits:
-    from app.services.stock_paper_ledger import _open_exploration_lots
+    from app.services.stock_paper_ledger import _open_exploration_lots, _symbols_held_or_being_bought
 
     lane_book = set(lane_book or ())
     try:
         target_book = _target_book_symbols(db)  # outside the slot caps, as in the ledger
-        held = {row.symbol for row in db.query(StockPaperPosition).filter(
-            StockPaperPosition.account_id == account.id, StockPaperPosition.quantity > 0).all()
-            if row.symbol not in target_book}
+        held = _symbols_held_or_being_bought(db, account.id) - target_book
         lots = _open_exploration_lots(db, account, exclude_symbols=lane_book) \
             if settings.paper_exploration_enabled else None
         lane_lots = _open_exploration_lots(db, account, only_symbols=lane_book) \

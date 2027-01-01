@@ -1139,7 +1139,7 @@ class StockPaperLedgerTests(unittest.TestCase):
             third_signal = self.add_approved_signal(db, strategy, "QQQ", "three", now)
             fourth_signal = self.add_approved_signal(db, strategy, "IWM", "four", now)
             db.add(RiskRule(name="pending-limits", value={"max_risk_per_trade": "0.02",
-                "max_symbol_exposure": "0.015", "max_open_positions_per_strategy": 2}))
+                "max_symbol_exposure": "0.015", "max_open_positions": 3, "max_open_positions_per_strategy": 2}))
             db.commit()
             with ExitStack() as stack:
                 for patcher in self.reserve_context(now):
