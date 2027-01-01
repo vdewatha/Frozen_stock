@@ -187,6 +187,16 @@ def probes(db: Session, *, since: Optional[datetime] = None) -> list[dict]:
     return out
 
 
+def _still_to_settle(db: Session, probe: Mapping) -> bool:
+    """The probe bought its share and no sale of it is recorded: due however old it is.
+
+    After a halt or an outage longer than LOOKBACK_DAYS the share was never
+    sold, and its symbol stayed out of the protective-exit re-arm for good.
+    """
+    return (not probe["recorded"] and not probe["closed_elsewhere"] and probe["buy"] is not None
+            and int(probe.get("sell_attempts") or 0) < MAX_ATTEMPTS and _fills(db, probe["buy"].id)["quantity"] > 0)
+
+
 def open_probe_symbols(db: Session) -> set[str]:
     """Symbols whose probe share is bought and not yet sold or recorded.
 
@@ -503,7 +513,9 @@ def run_probe_cycle(db: Session, *, now: Optional[datetime] = None) -> dict:
     if account is None or account.status != "reconciled":
         return base | {"status": "skipped", "reason": "paper account is not reconciled"}
     _release_abandoned_buys(db, account, now)
-    history = probes(db, since=now - timedelta(days=LOOKBACK_DAYS))
+    oldest = now - timedelta(days=LOOKBACK_DAYS)
+    history = [p for p in probes(db) if not p.get("started_at") or datetime.fromisoformat(p["started_at"]) >= oldest
+               or _still_to_settle(db, p)]
     recorded = [r for r in (_record(db, p) for p in history if not p["recorded"] and not p["closed_elsewhere"]) if r]
     open_probes = [p for p in history if (p["sell"] is None or _sell_awaits_dispatch(p) or _sell_ended_unfilled(db, p)) and not p["closed_elsewhere"]
                    and p["buy"] is not None and p["buy"].status not in ENDED_WITHOUT_A_FILL]

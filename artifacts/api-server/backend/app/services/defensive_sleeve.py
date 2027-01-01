@@ -62,6 +62,7 @@ from app.core.config import settings
 from app.models import AuditLog, Strategy
 from app.services import defensive_sleeve_rule as rule
 from app.services.audit import write_audit_log
+from app.services.exchange_sessions import is_nyse_session
 
 logger = logging.getLogger(__name__)
 UTC = timezone.utc
@@ -233,13 +234,26 @@ def step_session(state: Mapping, day: date, prev_day: date, closes: pd.DataFrame
             "fill": fill, "returns": rets}
 
 
-def _book_passive_return(db, day: date) -> Optional[float]:
-    for row in reversed(_rows(db, "sleeve_daily_pnl", event="target_weight_book")):
+def _book_passive_return(db, day: date, prev_day: date) -> Optional[float]:
+    """The book's passive return from ``prev_day``'s close to ``day``'s; None unless it has every session between.
+
+    The two are more than a session apart when a price of the day between was
+    late: the shadow's own return then covers both days, and so must this one.
+    """
+    returns: dict[str, Optional[float]] = {}
+    for row in _rows(db, "sleeve_daily_pnl", event="target_weight_book"):  # the newest row of a session counts
         payload = row.payload or {}
-        if payload.get("session") == day.isoformat():
-            value = (payload.get("passive_arm") or {}).get("return")
-            return float(value) if value is not None else None
-    return None
+        value = (payload.get("passive_arm") or {}).get("return")
+        returns[str(payload.get("session"))] = float(value) if value is not None else None
+    growth, cursor = 1.0, prev_day + timedelta(days=1)
+    while cursor <= day:
+        if cursor == day or is_nyse_session(cursor):
+            value = returns.get(cursor.isoformat())
+            if value is None:
+                return None
+            growth *= 1.0 + value
+        cursor += timedelta(days=1)
+    return growth - 1.0
 
 
 def _modeled_passive_return(closes: pd.DataFrame, day: date, prev_day: date) -> Optional[float]:
@@ -334,7 +348,7 @@ def run_shadow(db, *, now: Optional[datetime] = None, fetcher: Optional[Fetcher]
         prev_day = max(d for d in sessions if d < day)
         tranche = tranche_due(day, sessions, fired)
         step = step_session(state, day, prev_day, closes, tranche)
-        book = _book_passive_return(db, day)
+        book = _book_passive_return(db, day, prev_day)
         passive = book if book is not None else _modeled_passive_return(closes, day, prev_day)
         if step["fill"] is not None:
             write_audit_log(db, event_type=EVENT, entity_type="strategy", entity_id=row.id, action=TRANCHE_ACTION,
