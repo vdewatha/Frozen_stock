@@ -370,7 +370,7 @@ def test_invalid_provider_evidence_halts_and_does_not_rebase(ledger, change):
     elif change == "changed":
         broker.rows[0]["net_amount"] = "999"
     elif change == "unsupported":
-        broker.rows.append(cash_event(id="split", activity_type="SSP"))
+        broker.rows.append(cash_event(id="other", activity_type="PTC"))
     elif change == "mixed_fees":
         broker.rows.extend([fill_event(commission="1"), cash_event(id="fee", activity_type="FEE", net_amount="-1")])
     elif change == "duplicate_conflict":

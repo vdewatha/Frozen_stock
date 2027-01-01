@@ -10,7 +10,17 @@ import json
 
 MISSING_ACTIVITY_REASON = "Previously observed activity missing from broker history"
 VERSION = "alpaca-activities-v2"
-CASH_TYPES = frozenset({"CSD", "CSW", "DIV", "DIVNRA", "FEE", "CFEE", "INT", "JNLC"})
+CASH_TYPES = frozenset({
+    "CSD", "CSW", "DIV", "DIVNRA", "FEE", "CFEE", "INT", "JNLC",
+    # More of Alpaca's list that only moves cash. CIL is the cash for a part
+    # share after a split or merger. Each was refused before, and one such record
+    # kept the account halted for good. The cash must still match to the cent.
+    "CIL", "CGD", "DIVCGL", "DIVCGS", "DIVROC", "DIVFEE", "DIVFT", "DIVTW", "DIVTXEX", "DIVWH", "WH",
+    "INTNRA", "INTTW",
+})
+# A split moves no cash and is not counted as shares here: a person accepts the
+# broker's new count (``stock_splits``), and until then the shares do not match.
+SPLIT_TYPES = frozenset({"SPLIT", "SSP"})
 
 
 def amount(value):
@@ -52,7 +62,7 @@ def normalize(row):
                 "effective_date": None, "symbol": symbol.upper(), "order_id": order_id,
                 "quantity_delta": str(signed), "gross_cash_delta": str(-signed*price),
                 "reported_fill_commission": str(commission) if commission is not None else None}
-    if kind not in CASH_TYPES:
+    if kind not in CASH_TYPES | SPLIT_TYPES:
         raise ValueError("Unsupported activity requires accounting review")
     value = row.get("date")
     try:
@@ -60,7 +70,7 @@ def normalize(row):
             raise ValueError()
     except ValueError:
         raise ValueError("Cash activity requires exact effective date") from None
-    cash = amount(row.get("net_amount"))
+    cash = amount("0" if kind in SPLIT_TYPES and row.get("net_amount") is None else row.get("net_amount"))
     if (kind == "CSD" and cash < 0) or (kind == "CSW" and cash > 0):
         raise ValueError("Cash transfer sign conflicts with activity type")
     return {**base, "execution_at": None, "effective_date": value,
@@ -163,7 +173,11 @@ def reconcile_baseline(baseline, activities, cash, positions, *, previously_seen
     actual_positions = {key: amount(value) for key, value in positions.items()}
     cash_matches = expected_cash == amount(cash)
     inventory_matches = {k: v for k, v in expected_positions.items() if v} == {k: v for k, v in actual_positions.items() if v}
-    return {"version": VERSION, "status": "matched" if cash_matches and inventory_matches else "mismatch",
+    differences = {symbol: {"expected": str(expected_positions.get(symbol, Decimal(0))), "broker": str(actual_positions.get(symbol, Decimal(0)))}
+                   for symbol in sorted(set(expected_positions) | set(actual_positions))
+                   if expected_positions.get(symbol, Decimal(0)) != actual_positions.get(symbol, Decimal(0))}
+    return {**({"position_differences": differences} if differences else {}),
+            "version": VERSION, "status": "matched" if cash_matches and inventory_matches else "mismatch",
             "event_count": current["event_count"], "journal_sha256": current["journal_sha256"],
             "baseline_journal_sha256": before["journal_sha256"],
             "cash_equation_matches": cash_matches, "inventory_equation_matches": inventory_matches,

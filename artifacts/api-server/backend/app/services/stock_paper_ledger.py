@@ -1719,10 +1719,18 @@ def _upsert_orders(db: Session, account: StockPaperAccount, rows: list[dict],
                 order = adopted
         if order is not None and order.leg_role:
             # Exit legs: quantity follows the broker (the stop is reduced
-            # after a partial take-profit fill); the rest stays immutable.
-            immutable = (order.symbol, order.side, order.order_type, order.time_in_force, order.limit_price)
-            if immutable != (symbol, side, order_type, tif, limit_price):
+            # after a partial take-profit fill), and so do both prices: Alpaca
+            # adjusts a resting limit for a dividend or a split. The order stays
+            # in the history, so refusing the new price halted the account for
+            # good. The rest stays immutable.
+            immutable = (order.symbol, order.side, order.order_type, order.time_in_force, order.limit_price is None)
+            if immutable != (symbol, side, order_type, tif, limit_price is None):
                 raise StockPaperError("Broker exit leg immutable fields changed; refusing corrupted evidence")
+            if order.limit_price != limit_price:
+                _event(db, account, "exit_leg_repriced", "recorded", f"The broker changed the limit of a resting {symbol} exit",
+                       {"order_id": order.id, "broker_order_id": broker_order_id, "symbol": symbol,
+                        "before": str(order.limit_price), "after": str(limit_price)})
+                order.limit_price = limit_price
             order.broker_order_id = broker_order_id
             order.quantity = quantity
             if order.strategy_id is None and order.parent_order_id:
@@ -2898,6 +2906,21 @@ def reconcile_stock_paper_account(db: Session, gateway: AlpacaPaperGateway | Non
         return _reconcile_locked_account(db, account, gateway)
 
 
+def _replay_with_cash_policy(account: StockPaperAccount, baseline: dict | None, raw_fills: list[dict], raw_orders: list[dict],
+                             positions: dict[str, Decimal], prior_activity_ids: set[str], settled: dict) -> dict:
+    """Replay the broker's activities from ``baseline`` and apply the account's cent policy. Writes nothing."""
+    from app.services.alpaca_cash_precision import diagnose
+    from app.services.paper_cash_policy import reconcile_with_policy
+
+    report = alpaca_activity_v2.reconcile_baseline(
+        baseline, raw_fills, account.cash, positions, previously_seen_ids=prior_activity_ids)
+    report["cash_precision_diagnostic"] = diagnose(
+        baseline, raw_fills, raw_orders, account.cash, positions,
+        currency=account.currency, broker=account.broker, allow_unfinished=True, allow_ambiguous=True, settled=settled)
+    return reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
+                                 broker=account.broker, currency=account.currency)
+
+
 def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: AlpacaPaperGateway) -> dict:
     automatic_recovery = None
     try:
@@ -3024,25 +3047,26 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             if len({row["symbol"] for row in position_values}) != len(position_values):
                 raise StockPaperError("Duplicate broker positions require review")
             try:
-                report = alpaca_activity_v2.reconcile_baseline(
-                    account.activity_baseline, raw_fills, account.cash,
-                    {row["symbol"]: row["quantity"] for row in position_values},
-                    previously_seen_ids=prior_activity_ids,
-                )
-                from app.services.alpaca_cash_precision import diagnose
                 from app.services.paper_fee_debit import LISTED_KEY, hold_for_fee_debit, listed_lately
+                from app.services.stock_splits import baseline_with_accepted
+                baseline = baseline_with_accepted(db, account)
+                broker_shares = {row["symbol"]: row["quantity"] for row in position_values}
                 previous = _previous_report(db, account)
                 # How earlier matched checks found the broker had rounded each such order.
                 settled = previous.get("settled_roundings") or {}
-                report["cash_precision_diagnostic"] = precision = diagnose(
-                    account.activity_baseline, raw_fills, raw_orders, account.cash,
-                    {row["symbol"]: row["quantity"] for row in position_values},
-                    currency=account.currency, broker=account.broker, allow_unfinished=True, allow_ambiguous=True,
-                    settled=settled,
-                )
+                report = _replay_with_cash_policy(
+                    account, baseline, raw_fills, raw_orders, broker_shares, prior_activity_ids, settled)
+                if report.get("position_differences"):
+                    # Whether cash would match if only the share counts differed: then a
+                    # person may accept a split (``stock_splits.accept_split``).
+                    as_expected = broker_shares | {
+                        symbol: Decimal(row["expected"]) for symbol, row in report["position_differences"].items()}
+                    report["cash_matches_apart_from_shares"] = _replay_with_cash_policy(
+                        account, baseline, raw_fills, raw_orders, as_expected, prior_activity_ids, settled)["status"] == "matched"
                 # An order still open can take up half a cent, and a listed fee that
                 # is not charged yet leaves a cent too many. Either would make this
                 # choice a guess: it is recorded at the next check without one.
+                precision = report["cash_precision_diagnostic"]
                 fees_listed = listed_lately(previous, raw_fills, prior_activity_ids, observed)
                 if fees_listed:
                     report[LISTED_KEY] = fees_listed
@@ -3050,9 +3074,6 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                     settled = settled | precision.get("ambiguous_rounding", {})
                 if settled:  # carried along by every check, also one that does not match
                     report["settled_roundings"] = settled
-                from app.services.paper_cash_policy import reconcile_with_policy
-                report = reconcile_with_policy(report, report["cash_precision_diagnostic"], account.cash_policy,
-                                               broker=account.broker, currency=account.currency)
                 report = hold_for_fee_debit(db, account, report, raw_fills, prior_activity_ids, observed)
                 from app.services.paper_cost_sensitivity import evaluate
                 report["modeled_cost_sensitivity"] = evaluate(
@@ -3103,7 +3124,7 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
                    "Observed-baseline reconciliation is not cost or trading qualification", report)
             if report["status"] != "matched":
                 late_activity = _late_activity_explanation(
-                    account.activity_baseline, raw_fills, raw_orders, account.cash,
+                    baseline, raw_fills, raw_orders, account.cash,
                     {row["symbol"]: row["quantity"] for row in position_values},
                     prior_activity_ids, observed, currency=account.currency, broker=account.broker, settled=settled,
                 )
@@ -3120,8 +3141,13 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             StockPaperOrder.status.in_(NONTERMINAL_ORDER_STATUSES),
         ).all()
         external_outstanding = [row.broker_order_id for row in outstanding if row.source == "broker_import"]
+        # Recorded with the accounting evidence only. A dividend is explained by its
+        # own cash activity, and a split the broker applies shows as shares that do
+        # not match, which halts above. A listed event alone is no discrepancy.
         actions = db.query(CorporateAction).filter(
+            CorporateAction.action_type.in_(("forward_split", "reverse_split", "stock_dividend")),
             CorporateAction.ex_date >= _utc(account.last_reconciled_at or observed).date(),
+            CorporateAction.ex_date <= _utc(observed).date(),
             CorporateAction.symbol.in_([str(row.get("symbol", "")).upper() for row in raw_positions]),
         ).count()
         automatic_review_candidate = bool(
@@ -3199,9 +3225,6 @@ def _reconcile_locked_account(db: Session, account: StockPaperAccount, gateway: 
             _halt(account, "Externally submitted nonterminal broker order requires manual review")
             _event(db, account, "reconcile", "halted", account.halt_reason,
                    {"external_broker_order_ids": external_outstanding, "outstanding_order_count": len(outstanding)})
-        elif actions:
-            _halt(account, "Corporate action requires manual accounting review")
-            _event(db, account, "reconcile", "halted", account.halt_reason, {"corporate_actions": actions})
         elif drift:
             _halt(account, "Broker position drift detected; reconciliation review is required")
             _event(db, account, "reconcile", "drift", account.halt_reason, {"symbols": drift})
@@ -4145,6 +4168,12 @@ def reserve_stock_paper_order(db: Session, *, symbol: str, side: str, quantity: 
             )
     if side not in {"buy", "sell"} or quantity <= 0 or reference_price <= 0:
         raise StockPaperError("Only positive long buy/sell paper orders are permitted")
+    if side == "buy":
+        from app.services.stock_splits import buy_block
+
+        blocked = buy_block(db, account.id, symbol, now)
+        if blocked:
+            raise StockPaperError(blocked)
     target_weight = source == TARGET_WEIGHT_SOURCE
     if target_weight and (strategy_id is None or trial_id or signal_id is not None or exit_plan is not None):
         raise StockPaperError("A target-weight order names its sleeve and carries no signal, trial or exit legs")

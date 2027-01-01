@@ -3,9 +3,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { ApiError, type StockPaperRecoveryStatus, type StockAutoResumeStatus, type StockRecoveryActionResult } from "@/lib/api";
+import { ApiError, type AccessRole, type StockPaperRecoveryStatus, type StockAutoResumeStatus, type StockRecoveryActionResult, type StockSplitReview } from "@/lib/api";
+import { AccessRoleProvider } from "./access-control";
 import {
-  answerWasLost, recordedFlatten, AutoResumeSection, CancelOrdersWarning, FlattenResult, recoveryKillSwitchGuidance,
+  answerWasLost, recordedFlatten, AutoResumeSection, CancelOrdersWarning, FlattenResult, recoveryKillSwitchGuidance, SplitReview,
 } from "./stock-recovery-panel";
 
 function result(status: string, outcome: string, summary?: string): StockRecoveryActionResult {
@@ -93,4 +94,26 @@ test("a flatten whose answer was lost shows the result the server recorded", () 
   assert.match(renderToStaticMarkup(<FlattenResult result={recordedFlatten({ ...recovery, events: recovery.events.slice(2) }, 0)} />), /bg-emerald-50/);
   assert.equal(shown(8), "", "an earlier press is not this one's result");
   assert.equal(recordedFlatten(null, 0), null);
+});
+
+test("a changed share count shows both counts, and can only be accepted when cash matches", () => {
+  const show = (extra: Partial<StockSplitReview>, role: AccessRole = "admin") => renderToStaticMarkup(
+    <AccessRoleProvider role={role}>
+      <SplitReview
+        busy={false}
+        onAccept={() => undefined}
+        row={{ symbol: "SPY", expected_shares: "10", broker_shares: "20", listed_split: "2 for 1", ex_date: "2026-12-31",
+          cash_matches: true, explained: true, why: "10 shares become 20", ...extra }}
+      />
+    </AccessRoleProvider>);
+  const explained = show({});
+  assert.match(explained, /SPY: Alpaca shows 20 shares, the recorded trades give 10/);
+  assert.match(explained, /2 for 1 split on 2026-12-31\. 10 shares become 20\./);
+  assert.match(explained, /<button[^>]*disabled=""[^>]*>Accept 20 shares/); // a reason comes first
+  assert.doesNotMatch(explained, /for old shares/);
+  assert.match(show({ explained: false, listed_split: null, ex_date: null, why: "no split of this stock is listed" }), /for old shares/);
+  const cash = show({ cash_matches: false, explained: false });
+  assert.match(cash, /Cash does not match either/);
+  assert.doesNotMatch(cash, /<button/);
+  assert.doesNotMatch(show({}, "viewer"), /<button/);
 });

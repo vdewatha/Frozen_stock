@@ -448,6 +448,16 @@ class StockPaperAccountingReviewRequest(BaseModel):
     confirm_residual_review: bool
 
 
+class StockPaperSplitAcceptRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=16)
+    broker_shares: Decimal = Field(gt=0)
+    reason: str = Field(min_length=3, max_length=500)
+    # Needed only when Alpaca's list does not have the split.
+    new_shares: Optional[Decimal] = Field(default=None, gt=0)
+    old_shares: Optional[Decimal] = Field(default=None, gt=0)
+    ex_date: Optional[date] = None
+
+
 class StockPaperRollbackRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 

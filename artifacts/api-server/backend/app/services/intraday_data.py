@@ -1095,7 +1095,7 @@ def _repair_metadata(
 
 def upsert_corporate_actions(db: Session, symbol: str, actions: list[dict]) -> int:
     """Persist complete split/dividend actions; raw intraday bars remain unadjusted."""
-    symbol = _symbol(symbol)
+    symbol = symbol.strip().upper()  # a holding outside the minute-price universe can split too
     count = 0
     for raw in actions:
         action_type = str(raw.get("type") or "").lower()
@@ -1127,39 +1127,26 @@ def upsert_corporate_actions(db: Session, symbol: str, actions: list[dict]) -> i
                     action_type=action_type,
                     ex_date=ex_date,
                     value=value,
-                    provider=MARKET_DATA_PROVIDER,
+                    provider="alpaca",
                     raw_payload=raw,
                 )
             )
             count += 1
+        elif existing.raw_payload != raw:
+            existing.raw_payload = raw  # the same event with a corrected ratio
     db.commit()
     return count
 
 
 def ingest_corporate_actions(db: Session, symbols: list[str] | None = None) -> dict:
-    # Daily import passes every active asset; a watchlist asset outside the
-    # intraday universe is skipped rather than failing the whole import.
-    universe = intraday_symbols()
-    selected = [
-        value.strip().upper() for value in (symbols or sorted(ALLOWED_SYMBOLS))
-        if value.strip().upper() in universe
-    ]
-    results = [
-        {
-            "symbol": symbol,
-            "status": "unavailable",
-            "failure_class": "configuration",
-            "unavailable_reason": (
-                "Tradier market-data integration does not provide a corporate-actions "
-                "endpoint; adjustment-dependent readiness remains blocked"
-            ),
-        }
-        for symbol in selected
-    ]
+    """Store the splits Alpaca lists for the coming weeks (``stock_splits``). Dividends are not read."""
+    from app.services.stock_splits import refresh_share_changes
+
+    # An outage of this list must not fail the daily price import around it.
     return {
-        "provider": MARKET_DATA_PROVIDER,
+        "provider": "alpaca",
         "adjustment_policy": "intraday_raw; daily_adjusted_close_for_training",
-        "results": results,
+        **refresh_share_changes(db, symbols or sorted(ALLOWED_SYMBOLS)),
     }
 
 
