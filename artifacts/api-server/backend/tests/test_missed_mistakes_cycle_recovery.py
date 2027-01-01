@@ -78,16 +78,16 @@ def test_an_exit_is_never_priced_at_nothing(price, quantity, expected, why):
 def test_an_exit_sell_is_sent_again_eight_times_and_waits_after_a_rejection(sqlite_db):  # noqa: F811
     account = _seed_account(sqlite_db)
     wait = timedelta(minutes=settings.paper_exit_reject_retry_minutes)
-    row = _order(sqlite_db, account, "QQQ", side="sell", status="rejected", at=NOW)
+    row = _order(sqlite_db, account, "QQQ", side="sell", status="rejected", at=NOW, submission_attempted_at=NOW)
     with pytest.raises(StockPaperError, match="rejected the last exit sell"):
         cycle._sell_key(sqlite_db, account.id, "QQQ", "base", NOW + wait - timedelta(seconds=1))
     later = NOW + wait
     assert cycle._sell_key(sqlite_db, account.id, "QQQ", "base", later) == cycle.sell_retry_key("base", 1)
     row.status = "cancelled"
     for _ in range(cycle.SELL_RETRY_LIMIT - 1):
-        _order(sqlite_db, account, "QQQ", side="sell", status="cancelled")
+        _order(sqlite_db, account, "QQQ", side="sell", status="cancelled", submission_attempted_at=NOW)
     assert cycle._sell_key(sqlite_db, account.id, "QQQ", "base", later) == cycle.sell_retry_key("base", 8)
-    _order(sqlite_db, account, "QQQ", side="sell", status="cancelled")
+    _order(sqlite_db, account, "QQQ", side="sell", status="cancelled", submission_attempted_at=NOW)
     with pytest.raises(StockPaperError, match="re-issued 8 times"):
         cycle._sell_key(sqlite_db, account.id, "QQQ", "base", later)
 

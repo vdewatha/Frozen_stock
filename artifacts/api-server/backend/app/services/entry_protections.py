@@ -153,6 +153,9 @@ def protective_stop_idempotency_key(session_key: str, symbol: str) -> str:
 # never accepts a client order id twice); bounded so a falling price cannot
 # be chased all session and so attribution can enumerate every variant.
 SELL_RETRY_LIMIT = 8
+# The highest number an exit key can carry in a session.  Above the retry limit
+# because a sell never sent, or a filled one before a re-entry, takes a number too.
+SELL_KEY_LIMIT = 24
 
 
 def sell_retry_key(base: str, attempt: int) -> str:
@@ -160,7 +163,7 @@ def sell_retry_key(base: str, attempt: int) -> str:
 
 
 def sell_key_variants(base: str) -> list[str]:
-    return [sell_retry_key(base, attempt) for attempt in range(SELL_RETRY_LIMIT + 1)]
+    return [sell_retry_key(base, attempt) for attempt in range(SELL_KEY_LIMIT + 1)]
 
 
 def _client_order_id(idempotency_key: str) -> str:

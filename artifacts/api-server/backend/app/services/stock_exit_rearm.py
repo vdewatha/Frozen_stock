@@ -481,7 +481,7 @@ def _submit(db: Session, account, gateway, order: StockPaperOrder) -> str:
         except StockPaperError:
             legs = []  # reconciliation adopts the child by client-id lookup
     _event(db, account, "exit_rearm", "submitted",
-           "Shares with no stop, already below it, sold at the market during a pause"
+           "Shares with no stop, already below it, sold at the market"
            if order.order_type == "market" else "Broker-side protective exit re-armed",
            {"order_id": order_id, "client_order_id": order.client_order_id, "broker_order_id": broker_id,
             "symbol": order.symbol, "quantity": str(order.quantity), "order_class": order.order_class,
@@ -586,6 +586,7 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
 
     target_book = book_symbols(db)
     from app.services.cost_probes import open_probe_symbols
+    from app.services.stock_paper_autotrader import exit_sells_exhausted
 
     probe_held = open_probe_symbols(db)
     for position in positions:
@@ -701,8 +702,11 @@ def rearm_broker_exits(db: Session, gateway=None, *, now: datetime | None = None
                 continue
             stop_price, take_price = plan["stop_price"], plan["take_profit_price"]
             breached = price <= stop_price
-            if breached and not ((halted or paused) and settings.paper_sell_below_stop_while_paused
-                                 and _session_open(now)):
+            # The app's own stop sells these, unless it is off (a pause) or has
+            # used up its tries for the day and left them to this job.
+            app_stop_off = ((halted or paused) and settings.paper_sell_below_stop_while_paused) or (
+                breached and exit_sells_exhausted(db, account.id, symbol, now))
+            if breached and not (app_stop_off and _session_open(now)):
                 lots.append(lot | {"status": "skipped", "stop_price": str(stop_price), "reason": (
                     "price is already at or beyond the stop; the app-side protective stop exits it"
                     + (" once trading resumes" if halted or paused else ""))})

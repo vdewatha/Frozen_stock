@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401  register all tables
 from app.db.base import Base
-from app.models.stock_paper import StockPaperAccount, StockPaperOrder
+from app.models.stock_paper import StockPaperAccount, StockPaperFill, StockPaperOrder
 from app.services import entry_protections, stock_paper_autotrader as autotrader
 from app.services.stock_paper_ledger import (StockPaperError, active_paper_broker_name, broker_limit_price,
                                             cancel_aged_open_exits)
@@ -91,6 +91,46 @@ def test_reissues_stop_at_the_retry_limit(db):
         _order(db, f"c{n}", status="cancelled")
     with pytest.raises(StockPaperError, match="re-issued"):
         autotrader._sell_key(db, 1, "AAPL", "scheduled-paper:2026-11-05:AAPL:x:sell", NOW)
+
+
+def test_sells_that_were_never_sent_do_not_use_up_the_retries(db):
+    base = "scheduled-paper:2026-11-05:AAPL:x:sell"
+    for n in range(entry_protections.SELL_RETRY_LIMIT + 1):
+        _order(db, f"u{n}", status="cancelled", broker_order_id=None)
+    assert autotrader._sell_key(db, 1, "AAPL", base, NOW) == base + ":retry9"
+    assert not autotrader.exit_sells_exhausted(db, 1, "AAPL", NOW)
+    for n in range(entry_protections.SELL_RETRY_LIMIT + 1):
+        _order(db, f"s{n}", status="cancelled")
+    assert autotrader.exit_sells_exhausted(db, 1, "AAPL", NOW)
+
+
+def test_the_backup_job_takes_over_whenever_no_key_is_left(db):
+    """With 25 unsent sells no number was left, and the backup job was told that tries remained."""
+    for n in range(entry_protections.SELL_KEY_LIMIT + 1):
+        assert not autotrader.exit_sells_exhausted(db, 1, "AAPL", NOW)
+        _order(db, f"u{n}", status="cancelled", broker_order_id=None)
+    with pytest.raises(StockPaperError, match="re-issued 24 times"):
+        autotrader._sell_key(db, 1, "AAPL", "scheduled-paper:2026-11-05:AAPL:x:sell", NOW)
+    assert autotrader.exit_sells_exhausted(db, 1, "AAPL", NOW)
+
+
+def test_a_second_stop_after_buying_again_gets_its_own_key(db):
+    """Same day, same price: the second stop found the first one's filled order, said "submitted" and sent nothing."""
+    base = "scheduled-paper:2026-11-05:AAPL:protective_stop:sell"
+
+    def fill(order, minutes_ago):
+        db.add(StockPaperFill(
+            account_id=1, order_id=order.id, broker_activity_id=f"a-{order.id}", broker_order_id=order.broker_order_id,
+            symbol="AAPL", side=order.side, quantity=Decimal("4"), price=Decimal("350"), fee=Decimal("0"),
+            cost_known=True, filled_at=NOW - timedelta(minutes=minutes_ago), raw_payload={}))
+        db.commit()
+
+    fill(_order(db, "b1", side="buy", status="filled"), 90)
+    fill(_order(db, "s1", status="filled"), 60)
+    # Nothing was bought since: a position still showing these shares must not sell them twice.
+    assert autotrader._sell_key(db, 1, "AAPL", base, NOW) == base
+    fill(_order(db, "b2", side="buy", status="filled"), 30)
+    assert autotrader._sell_key(db, 1, "AAPL", base, NOW) == base + ":retry1"
 
 
 def test_a_reissued_protective_stop_is_still_attributed_to_the_stop():

@@ -531,6 +531,28 @@ class ExitRearmTests(unittest.TestCase):
             self.below_stop(db, price="99", minute=None, later=20)
             self.assertEqual(alerts()[0].status, "resolved")
 
+    def test_shares_below_their_stop_are_sold_once_the_app_has_used_up_its_tries(self):
+        """Each safety net used to leave the shares to the other for the rest of the day."""
+        from app.services.entry_protections import SELL_RETRY_LIMIT
+
+        def failed_sells(db, count):
+            account = db.query(StockPaperAccount).one()
+            for n in range(count):
+                db.add(StockPaperOrder(
+                    account_id=account.id, client_order_id=f"try{n}", broker_order_id=f"b-try{n}", symbol="SPY",
+                    side="sell", order_type="limit", quantity=Decimal("10"), limit_price=Decimal("96"),
+                    status="canceled", source="scheduled_paper_signal", raw_payload={}))
+            db.commit()
+
+        for count, opened, sold in ((SELL_RETRY_LIMIT, True, False), (SELL_RETRY_LIMIT + 1, True, True),
+                                    (SELL_RETRY_LIMIT + 1, False, False)):
+            with self.subTest(count=count, opened=opened), Session(self.engine) as db:
+                self.reset(db)
+                failed_sells(db, count)
+                result, payloads = self.below_stop(db, opened=opened)
+                self.assertEqual([(row["type"], row["qty"]) for row in payloads], [("market", "10")] if sold else [],
+                                 result)
+
     def test_the_direct_sale_uses_regular_hours(self):
         from app.services.stock_exit_rearm import _session_open
 
