@@ -91,3 +91,21 @@ def test_an_incomplete_symbol_without_a_verified_current_bar_is_not_quiet():
     unverified = {**INCOMPLETE, "entitlement_state": "unverified"}
     check = _feed_check({symbol: dict(unverified if symbol in QUIET else CLOSED) for symbol in SYMBOLS})
     assert check["status"] == "blocked" and check["details"]["quiet_symbols"] == []
+
+
+def test_a_new_app_lists_every_check_and_may_not_trade():
+    """A check that drops out of the list can no longer stop a trading cycle started by hand."""
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    try:
+        snapshot = readiness.readiness_snapshot(db)
+    finally:
+        db.close()
+        engine.dispose()
+    checks = {check["name"]: check["status"] for check in snapshot["checks"]}
+    assert set(checks) == {
+        "Market data", "Intraday feed", "Model freshness", "Broker safety", "Complete accounting", "Paper execution policy",
+        "Recovery state", "Risk state", "Strategy availability", "Critical notifications", "Scheduler health"}
+    assert checks["Paper execution policy"] == checks["Recovery state"] == "blocked"
+    assert snapshot["paper_trading_allowed"] is False
